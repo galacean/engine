@@ -1,0 +1,16 @@
+packages/math/src/Vector3.ts
+  h_dd004f51a3e5ec 123,134-143
+tests/src/math/Vector3.test.ts
+  h_dd004f51a3e5ec 76-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6cc4f601b2d4186b466eae2c62eae0733d901785",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

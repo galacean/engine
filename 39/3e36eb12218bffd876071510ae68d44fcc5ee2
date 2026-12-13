@@ -1,0 +1,48 @@
+e2e/config.ts
+  s_1ed1c5e2854986::t_cb4cf7e487b647 564-569
+e2e/case/postProcess-lens-flare.ts
+  s_1ed1c5e2854986::t_cb4cf7e487b647 5-6,15-16
+e2e/case/postProcess-lens-flare-resolution.ts
+  s_1ed1c5e2854986::t_cb4cf7e487b647 1-62
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_1ed1c5e2854986::t_55be3343475144 17,28-29,31,139-142
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_55be3343475144 8,47,295-296,299
+  s_824aaacca9b3a9::t_46513fb3121965 300
+e2e/case/.lensFlareScene.ts
+  s_1ed1c5e2854986::t_cb4cf7e487b647 1-75
+packages/core/src/postProcess/effects/index.ts
+  s_1ed1c5e2854986::t_55be3343475144 2
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_1ed1c5e2854986::t_55be3343475144 3-9,15,37-38
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_55be3343475144 7,111-164,166
+  s_1ed1c5e2854986::t_c2ab6bd264b9cd 165
+  s_1ed1c5e2854986::t_747696f7806754 167
+e2e/fixtures/originImage/PostProcess_postProcess-lens-flare-resolution.jpg
+  s_1ed1c5e2854986::t_f8a7981edc7c06 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "393e36eb12218bffd876071510ae68d44fcc5ee2",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_824aaacca9b3a9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23088-f67b-70c3-ba5d-946f9bb5ac8b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

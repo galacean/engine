@@ -1,0 +1,44 @@
+docs/en/physics/manager.mdx
+  s_5d95f4b46de395::t_eb3ab6a8225712 49-51
+docs/zh/physics/manager.mdx
+  s_5d95f4b46de395::t_dae55e84120dbf 48-50
+tests/src/core/physics/Rigidbody.test.ts
+  s_5d95f4b46de395::t_95503cfb7db184 17
+  s_5d95f4b46de395::t_e5580352ef8e76 2165-2188
+  s_5d95f4b46de395::t_6bdf4c2f4b1ac7 2156
+  s_5d95f4b46de395::t_6455b58b1d5ebc 23-24
+  s_5d95f4b46de395::t_6c0f2f7e19cf3e 2153-2155
+  s_5d95f4b46de395::t_36ebb1e84e694e 2157-2159,2162-2164
+  s_5d95f4b46de395::t_cc98f39dc7747a 2189-2191
+  s_5d95f4b46de395::t_dd2fc49eeb1b24 2152,2160-2161,2192-2196
+packages/core/src/physics/Collider.ts
+  s_2180d985f4e67c::t_5e03888525314c 216
+packages/core/src/physics/Rigidbody.ts
+  s_2180d985f4e67c::t_078ab15fa81f8f 445,722,735,909-913,915-916
+packages/core/src/physics/PhysicsScene.ts
+  s_5d95f4b46de395::t_84258545aff6e2 23-24,267,811,939-964
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2f3ab053e4e744b79b37a3196da7b0b517e92b57",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+world/demos/seed-world/storage/SeedWorldStorageHost.ts
+  s_9af688ded0dc9f::t_c4601ab7fc9b86 66-72,74
+world/tests/seed-world/SeedWorldMonitor.spec.ts
+  s_9af688ded0dc9f::t_2b9739a725c493 334,362,366-369,375,385,400,426-453
+  s_08871ca6d104cb::t_918d6e8f9e7f01 454-456
+world/tests/seed-world-storage/SharedWorldStorage.spec.ts
+  s_9af688ded0dc9f::t_2b9739a725c493 1311,1313-1315,1318,1323,1328-1352
+  s_08871ca6d104cb::t_77019a169557c2 1353
+world/demos/seed-world/src/SeedWorldMonitor.ts
+  s_9af688ded0dc9f::t_c4601ab7fc9b86 756,768,2054,2056-2057,2060-2064,2070-2073
+  s_9af688ded0dc9f::t_15aa83deaa11dd 687,941,962,1033,1067,2055,2058-2059
+world/demos/seed-world/storage/SharedWorldStorage.ts
+  s_9af688ded0dc9f::t_c4601ab7fc9b86 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "89152abe8dd9ee4bb08f4bec75f6a76d9048f4f8",
+  "prompts": {},
+  "sessions": {
+    "s_08871ca6d104cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23af7-5392-7000-9307-b96451368f31",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_9af688ded0dc9f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b4c-acb4-73c2-9366-7a7b042a1d95",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15aa83deaa11dd": 9,
+    "t_2b9739a725c493": 9,
+    "t_c4601ab7fc9b86": 9
+  }
+}

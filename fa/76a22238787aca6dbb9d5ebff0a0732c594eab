@@ -1,0 +1,24 @@
+packages/shader/src/ShaderLibrary/PostProcess/ExposureCommon.glsl
+  s_bf8b81e4301a1d::t_ae36e3be0735de 6
+packages/shader/src/Shaders/PostProcess/Exposure.shader
+  s_bf8b81e4301a1d::t_ae36e3be0735de 77-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "fa76a22238787aca6dbb9d5ebff0a0732c594eab",
+  "prompts": {},
+  "sessions": {
+    "s_bf8b81e4301a1d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a08-5089-7652-8185-fb2d49615c6b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ae36e3be0735de": 2
+  }
+}

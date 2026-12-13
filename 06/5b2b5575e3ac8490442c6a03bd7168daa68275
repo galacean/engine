@@ -1,0 +1,26 @@
+packages/core/src/Component.ts
+  h_bd4dd7d663e619 28-30,163-165,169,176-183
+packages/core/src/Entity.ts
+  h_bd4dd7d663e619 531-540
+packages/core/src/postProcess/PostProcess.ts
+  h_bd4dd7d663e619 2,5,11,95,112,119-125,142-151,158-162
+packages/core/src/postProcess/PostProcessEffect.ts
+  h_bd4dd7d663e619 2-4,11,13,40-52
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  h_bd4dd7d663e619 2,5,106-128,136-155
+tests/src/core/postProcess/PostProcess.test.ts
+  h_bd4dd7d663e619 234,237,240
+tests/src/core/postProcess/PostProcessGC.test.ts
+  h_bd4dd7d663e619 13,55,57-61,67,76-86,524-593
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "065b2b5575e3ac8490442c6a03bd7168daa68275",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

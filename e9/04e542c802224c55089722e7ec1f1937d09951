@@ -1,0 +1,16 @@
+tests/src/core/AnimationCurve.test.ts
+  h_bd4dd7d663e619 449-450,455,457
+tests/src/core/Animator.test.ts
+  h_bd4dd7d663e619 325-332,334-360,362-366,368-383,385
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e904e542c802224c55089722e7ec1f1937d09951",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

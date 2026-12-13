@@ -1,0 +1,41 @@
+packages/core/src/physics/CharacterController.ts
+  s_5d95f4b46de395::t_4e278d86057777 8,151,186,312
+  s_5d95f4b46de395::t_da2335c485fb05 40,142-143,188,380-381
+docs/en/physics/collider/characterController.mdx
+  s_5d95f4b46de395::t_da2335c485fb05 67
+packages/core/src/physics/joint/Joint.ts
+  s_5d95f4b46de395::t_4e278d86057777 6,41,49,118,268,442-445,464-465,595,634
+  s_5d95f4b46de395::t_da2335c485fb05 50-51,119,379,469,471,488,515,565,574,586,591-592,596,605,610,614,633,652
+  s_5d95f4b46de395::t_a7081b6a654aa3 110,113
+packages/core/src/physics/PhysicsUtils.ts
+  s_5d95f4b46de395::t_4e278d86057777 9
+  s_5d95f4b46de395::t_da2335c485fb05 115-126,130,132-133,137,139-151
+tests/src/core/physics/PhysicsGameplay.test.ts
+  s_5d95f4b46de395::t_da2335c485fb05 199,224,230-253
+  s_5d95f4b46de395::t_a735ef4bbf6398 254
+packages/core/src/physics/joint/HingeJoint.ts
+  s_5d95f4b46de395::t_da2335c485fb05 254-259
+packages/core/src/utils/DisorderedArray.ts
+  s_5d95f4b46de395::t_da2335c485fb05 116-119,121,133-135,137
+  s_5d95f4b46de395::t_4e278d86057777 5
+docs/zh/physics/collider/characterController.mdx
+  s_5d95f4b46de395::t_da2335c485fb05 67
+tests/src/core/physics/CharacterController.test.ts
+  s_5d95f4b46de395::t_da2335c485fb05 556,560-561,915,933,935
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3dedc3b768eace135a8283449d66d51a48019ebd",
+  "prompts": {},
+  "sessions": {
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/design/src/physics/shape/IMeshShape.ts
+  s_2180d985f4e67c::t_0eb4b3f4e16185 5-9,11-14,28
+packages/design/src/physics/IPhysics.ts
+  s_2180d985f4e67c::t_0eb4b3f4e16185 96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e811635cad950c3dd0f5b6c1313988ae3953c30b",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

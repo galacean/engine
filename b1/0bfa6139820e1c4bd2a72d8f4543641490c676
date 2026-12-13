@@ -1,0 +1,27 @@
+packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc
+  s_95634ff3d50f3a::t_a5f6d104b494bc 1
+world/tests/seed-world-browser/TreeLeafVertexInputs.test.ts
+  s_95634ff3d50f3a::t_3d2799a0fff3fc 1-70
+packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc
+  s_95634ff3d50f3a::t_a5f6d104b494bc 1
+packages/terrain/src/data/seed-world/public/Shader/Billboard.shaderc
+  s_95634ff3d50f3a::t_a5f6d104b494bc 1
+packages/terrain/src/shaders/shared/AssetAssemblyAttributes.glsl
+  s_95634ff3d50f3a::t_42cbe6a2c1776a 66-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b10bfa6139820e1c4bd2a72d8f4543641490c676",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}

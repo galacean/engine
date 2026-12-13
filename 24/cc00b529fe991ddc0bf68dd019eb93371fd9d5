@@ -1,0 +1,45 @@
+packages/core/src/physics/BoxCollider.ts
+  s_2180d985f4e67c::t_d8d09051f57560 40-45
+packages/core/src/physics/CharacterController.ts
+  s_2180d985f4e67c::t_d8d09051f57560 154,181-185,189-191,196,200-201,228,234
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_d8d09051f57560 13-24,53-59
+  s_2180d985f4e67c::t_d84515587d8ea2 60
+packages/design/src/physics/IDynamicActor.ts
+  s_2180d985f4e67c::t_d8d09051f57560 7
+packages/core/src/physics/PhysicsScene.ts
+  s_2180d985f4e67c::t_d8d09051f57560 158,161-162,167,169,285,321,598,780,858-862,885-887,920,937,948-949,953,987-988,1019-1024,1038-1039
+packages/core/src/physics/Rigidbody.ts
+  s_2180d985f4e67c::t_d8d09051f57560 67,69,219-221,249,257,430,588,696,698,745,761,781,813-814,957,993-1002,1092-1093,1198-1199,1214-1215,1222-1223
+tests/src/core/physics/Rigidbody.test.ts
+  s_2180d985f4e67c::t_d8d09051f57560 825-845
+packages/core/src/physics/joint/HingeJoint.ts
+  s_2180d985f4e67c::t_d8d09051f57560 185
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_2180d985f4e67c::t_d8d09051f57560 508,649,651
+packages/core/src/physics/Collider.ts
+  s_2180d985f4e67c::t_d8d09051f57560 436
+packages/core/src/physics/joint/Joint.ts
+  s_2180d985f4e67c::t_d8d09051f57560 24-29,128,131,145,148,162,176,190,204,210,341-348,356-362
+  s_2180d985f4e67c::t_33e00635245736 363
+packages/design/src/physics/IPhysicsEvents.ts
+  s_2180d985f4e67c::t_d8d09051f57560 5-7
+packages/core/src/physics/joint/SpringJoint.ts
+  s_2180d985f4e67c::t_d8d09051f57560 26,40,54,68,82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "24cc00b529fe991ddc0bf68dd019eb93371fd9d5",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

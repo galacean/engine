@@ -1,0 +1,25 @@
+tests/src/core/physics/MeshCollider.test.ts
+  s_a20fbf413cca3c::t_8d1b69a71b79c3 135
+packages/core/src/physics/Collider.ts
+  s_a20fbf413cca3c::t_14674fc34c5a0d 475-480
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a20fbf413cca3c::t_8d1b69a71b79c3 421-422
+packages/core/src/physics/PhysicsScene.ts
+  s_a20fbf413cca3c::t_14674fc34c5a0d 985-995,997,1055-1068,1071
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "034f44a6ed9683a09a935e72fe5152aab581ab1a",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}

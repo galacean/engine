@@ -1,0 +1,16 @@
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  h_dd004f51a3e5ec 138,140-142,175-179,181-188,199,202-204,206-214,218-235,238-242,246-283
+tests/src/loader/GLTFLoader.test.ts
+  h_dd004f51a3e5ec 915-916,924-925,1160,1162-1171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2a040914e017288f3d623b17e43eef9d4993c604",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
