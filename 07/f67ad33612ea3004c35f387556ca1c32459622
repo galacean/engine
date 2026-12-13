@@ -1,0 +1,27 @@
+packages/core/src/Scene.ts
+  s_5d95f4b46de395::t_9ae0ba7645da41 8,77-78
+packages/core/src/Transform.ts
+  s_5d95f4b46de395::t_7159562d398363 682,685-688,739,741,744,766,770,784,786,790
+packages/core/src/TransformChangeBatch.ts
+  s_5d95f4b46de395::t_d2c0f677714c20 1-42
+packages/core/src/UpdateFlagManager.ts
+  s_5d95f4b46de395::t_25cfca3de44cb8 15,55-59,65-67,76-77,79-81,86-91,93-94
+tests/src/core/Transform.test.ts
+  s_5d95f4b46de395::t_d9c8cf4c43229e 234,236-263,265-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "07f67ad33612ea3004c35f387556ca1c32459622",
+  "prompts": {},
+  "sessions": {
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

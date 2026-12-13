@@ -1,0 +1,47 @@
+tests/src/ui/UIOverlayStencil.test.ts
+  s_5a2d9117f904eb::t_7dfd0c7b8dad50 8,505-572
+tests/src/ui/UIMaskReceiver.test.ts
+  s_5a2d9117f904eb::t_7dfd0c7b8dad50 7,505-523,529-564
+  s_5a2d9117f904eb::t_4cc677ac2f0901 524-528
+tests/src/ui/UIBatchSorter.test.ts
+  s_5a2d9117f904eb::t_7dfd0c7b8dad50 48-55
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  s_5a2d9117f904eb::t_01768717c651c5 23,28-29
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_5a2d9117f904eb::t_79553896b6b5cf 54,119
+packages/core/src/postProcess/FinalPass.ts
+  s_5a2d9117f904eb::t_82c393ccfaac96 36-37
+packages/core/src/postProcess/PostProcessManager.ts
+  s_5a2d9117f904eb::t_dcb5354762cdc6 218,222-223,263,267-268
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_5a2d9117f904eb::t_923904703e7bc8 534-536,539,542-543
+packages/ui/src/component/UIBatchSorter.ts
+  s_5a2d9117f904eb::t_f0f070cd5b9a99 29,137-146
+packages/ui/src/component/UICanvas.ts
+  s_5a2d9117f904eb::t_84fc67feffab51 280,334,345,426
+packages/ui/src/component/UIRenderer.ts
+  s_5a2d9117f904eb::t_5d65bca2c33a6a 12,20,269,272-280,282-287,289-293,297-305,327,375-391
+packages/ui/src/component/mask/MaskPlane.ts
+  s_5a2d9117f904eb::t_a26cc93cff1d15 126
+tests/src/core/postProcess/PostProcessPass.test.ts
+  s_5a2d9117f904eb::t_04d30e3de9f7d3 2,51-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "db75696ee914694926ccafc588c401a691b96f8b",
+  "prompts": {},
+  "sessions": {
+    "s_5a2d9117f904eb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23735-e010-73b1-8bf9-4a0eece291f2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7dfd0c7b8dad50": 2
+  }
+}

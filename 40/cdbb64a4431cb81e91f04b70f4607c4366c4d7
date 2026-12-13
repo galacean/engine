@@ -1,0 +1,35 @@
+tests/src/core/AnimationCurve.test.ts
+  s_efa23a7d23a13c::t_5c1d012a322da0 582,587,589-595,602-605,735,743-745
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_efa23a7d23a13c::t_5c1d012a322da0 98,122,208,304,354,477,541
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_efa23a7d23a13c::t_5c1d012a322da0 82-90,92-93
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_efa23a7d23a13c::t_5c1d012a322da0 199
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  s_efa23a7d23a13c::t_5c1d012a322da0 33
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_efa23a7d23a13c::t_5c1d012a322da0 70-71
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_efa23a7d23a13c::t_5c1d012a322da0 107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "40cdbb64a4431cb81e91f04b70f4607c4366c4d7",
+  "prompts": {},
+  "sessions": {
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_434f7fabbfbd50": 218,
+    "t_5c1d012a322da0": 218
+  }
+}

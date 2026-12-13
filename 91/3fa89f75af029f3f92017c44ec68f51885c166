@@ -1,0 +1,19 @@
+tests/src/core/physics/Rigidbody.test.ts
+  s_5d95f4b46de395::t_5f1a1c7433d336 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "913fa89f75af029f3f92017c44ec68f51885c166",
+  "prompts": {},
+  "sessions": {
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

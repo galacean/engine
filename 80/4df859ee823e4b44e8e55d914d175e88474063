@@ -1,0 +1,24 @@
+world/demos/tree-billboard/TEXTURE-FORMATS.md
+  s_95634ff3d50f3a::t_596106c7d7c0ff 17-36
+world/demos/tree-billboard/CaptureCompression.ts
+  s_95634ff3d50f3a::t_5655b059588b98 9-12,65,79-81,83,88-89,104-108
+world/demos/tree-billboard/main.ts
+  s_95634ff3d50f3a::t_ac3fe65a24fa81 183-184,351-357,372-377,379-384,394-397,399-400,430-431
+  s_95634ff3d50f3a::t_5655b059588b98 36,91-92,120,127,138-147,160-163,165-178,227-233,347,349-350,358,366,385,398,401-403,417,419,421-423,429,432-433,515
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "804df859ee823e4b44e8e55d914d175e88474063",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}

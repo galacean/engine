@@ -1,0 +1,32 @@
+tests/src/core/resource/ResourceManager.test.ts
+  s_7a74d1fb5855d2::t_c54c936c0d73fc 12,82-94,96-105,107-112
+  s_7a74d1fb5855d2::t_b4dfc7083564ed 81,95,106
+packages/core/src/asset/AssetPromise.ts
+  s_7a74d1fb5855d2::t_f0b982a5e4583e 96,113,115,122,125-129,132-137,141,143,170-171,181,192,223-225,234-242,266-269
+  s_7a74d1fb5855d2::t_042c6ddaf97ec4 103,116,118-119,140,144,221,245,248
+  s_7a74d1fb5855d2::t_9c5c897c354676 228-231
+  s_7a74d1fb5855d2::t_7855ea5ef0d9d0 226-227,232-233
+packages/core/src/asset/ResourceManager.ts
+  s_7a74d1fb5855d2::t_f0b982a5e4583e 4
+  s_7a74d1fb5855d2::t_f342bdcc701e37 443
+tests/src/core/AssetPromise.test.ts
+  s_7a74d1fb5855d2::t_c54c936c0d73fc 31,40,89,93-101,103-114
+  s_7a74d1fb5855d2::t_042c6ddaf97ec4 90-91
+  s_7a74d1fb5855d2::t_b4dfc7083564ed 44-46,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9738ae7cca6562dae06aaccd2e9244e3b0eacc11",
+  "prompts": {},
+  "sessions": {
+    "s_7a74d1fb5855d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-533e-7613-913e-974bdc15adc6",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

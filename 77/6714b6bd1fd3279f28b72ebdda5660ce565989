@@ -1,0 +1,44 @@
+tests/src/core/postProcess/LensFlare.test.ts
+  s_1ed1c5e2854986::t_ca2cbf88a7f504 2,139-140,163-176,187-189,194-195,200,204-205,290-295,301,303-306,420,430-441
+  s_1ed1c5e2854986::t_2a572aedb0ab80 148,153,178-179,181
+  s_1ed1c5e2854986::t_1630243439024f 190-193,197-198,201-203
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_1ed1c5e2854986::t_111686a47d40fd 19-20,29
+  s_1ed1c5e2854986::t_3085134c7d48a4 21,28,30-39,202-220
+  s_1ed1c5e2854986::t_29cb21ef3b2816 221
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_5cab5ef52e1fa3 78-80,83,99-102,113,129,149-153,158,218,280-293,296-304,306-310,332,334-335,342,372
+  s_1ed1c5e2854986::t_111686a47d40fd 294-295,305
+packages/core/src/postProcess/effects/BloomEffect.ts
+  s_1ed1c5e2854986::t_5cab5ef52e1fa3 32
+  s_1ed1c5e2854986::t_111686a47d40fd 51
+packages/shader/src/ShaderLibrary/PostProcess/PostCommon.glsl
+  s_1ed1c5e2854986::t_3085134c7d48a4 13-16,19-31
+  s_1ed1c5e2854986::t_11b3c77aab14e4 17-18
+packages/shader/src/ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl
+  s_1ed1c5e2854986::t_11b3c77aab14e4 11-40,47-48
+e2e/fixtures/originImage/PostProcess_postProcess-HDR-bloom-ACES.jpg
+  s_1ed1c5e2854986::t_7a1fdbab57fd1c 2-3
+e2e/fixtures/originImage/PostProcess_postProcess-HDR-bloom-neutral.jpg
+  s_1ed1c5e2854986::t_b53e1a9dbb4015 2-3
+e2e/fixtures/originImage/PostProcess_postProcess-LDR-bloom-neutral.jpg
+  s_1ed1c5e2854986::t_693fdf651bde33 2-3
+e2e/fixtures/originImage/PostProcess_postProcess-lens-flare.jpg
+  s_1ed1c5e2854986::t_3cca4cec77636e 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "776714b6bd1fd3279f28b72ebdda5660ce565989",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

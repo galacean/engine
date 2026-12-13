@@ -1,0 +1,24 @@
+packages/water/src/water/runtime/river/RiverMaterialFactory.ts
+  h_ddbf152d31b140 13,75-82,84,86-89,91-96,99-118,121-139,143-166,168-175,177-179,181-183,186-203,205-206,222
+packages/water/src/water/runtime/river/RiverRuntimeController.ts
+  h_ddbf152d31b140 528
+packages/world-planning/src/runtime/SeedWorldTerrainRuntime.ts
+  h_ddbf152d31b140 40,531-543,562-565
+packages/world-planning/src/spatial/WorldTemplateArtDirection.ts
+  h_ddbf152d31b140 17-19,1074-1075
+world/demos/seed-world/src/DesertPresentation.ts
+  h_ddbf152d31b140 1-4,101-102
+world/scripts/seed-world-template-bundles.mjs
+  h_ddbf152d31b140 125-126,235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9f7a7da8731fd4acbb2bf87421d8477f7281d5a5",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

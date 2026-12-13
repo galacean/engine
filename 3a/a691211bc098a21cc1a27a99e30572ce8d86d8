@@ -1,0 +1,21 @@
+packages/core/src/Transform.ts
+  s_985da3a682a371::t_5970182081f8ea 238,596-612,829-837
+tests/src/core/Transform.test.ts
+  s_985da3a682a371::t_5b8be4b37458c3 104-109,121,135-189,646-647,649
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3aa691211bc098a21cc1a27a99e30572ce8d86d8",
+  "prompts": {},
+  "sessions": {
+    "s_985da3a682a371": {
+      "agent_id": {
+        "tool": "github-copilot",
+        "id": "s_985da3a682a371",
+        "model": "unknown"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

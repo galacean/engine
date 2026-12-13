@@ -1,0 +1,47 @@
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_efa23a7d23a13c::t_06ea88b8c07aad 6,11,120
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_efa23a7d23a13c::t_21f6e0601d6085 14,16-19,21,55,78,99,123,128,133,138,140-141,148,150,174,181,189-190,192-196,200,208,212
+packages/core/src/animation/animationCurve/AnimationFloatCurve.ts
+  s_efa23a7d23a13c::t_06ea88b8c07aad 2,9,60
+packages/core/src/animation/animationCurve/AnimationNumericCurve.ts
+  s_efa23a7d23a13c::t_078cdd9cc4dc89 1-352
+packages/core/src/animation/animationCurve/AnimationDiscreteCurve.ts
+  s_efa23a7d23a13c::t_078cdd9cc4dc89 1-153
+packages/core/src/animation/animationCurve/AnimationRefCurve.ts
+  s_efa23a7d23a13c::t_06ea88b8c07aad 3,10
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_efa23a7d23a13c::t_2eb20d3d718191 100-103,105-109,111,117-119
+  s_efa23a7d23a13c::t_06ea88b8c07aad 20-21,26-30,139,167,179,183-187,198,200-205
+tests/src/core/AnimationCurve.test.ts
+  s_efa23a7d23a13c::t_02cb071a456b32 507,516,536-541,567,572,579-580,583-601,742
+packages/core/src/animation/animationCurve/AnimationStringCurve.ts
+  s_efa23a7d23a13c::t_06ea88b8c07aad 2,9
+packages/core/src/animation/animationCurve/AnimationBoolCurve.ts
+  s_efa23a7d23a13c::t_06ea88b8c07aad 2,9
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_efa23a7d23a13c::t_06ea88b8c07aad 2,7,97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "70f73bd631c13dcabc13dfcbae9da3182a97c901",
+  "prompts": {},
+  "sessions": {
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02cb071a456b32": 213,
+    "t_06ea88b8c07aad": 213,
+    "t_078cdd9cc4dc89": 213,
+    "t_21f6e0601d6085": 213,
+    "t_2eb20d3d718191": 213
+  }
+}

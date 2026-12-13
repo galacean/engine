@@ -1,0 +1,22 @@
+packages/core/src/RenderPipeline/Blitter.ts
+  h_171a11afaf879a 27,30-32,54-58,60,73-82,100,130-133,151
+packages/core/src/texture/RenderTarget.ts
+  h_171a11afaf879a 30,218,273-282,287
+packages/rhi-webgl/src/GLRenderTarget.ts
+  h_171a11afaf879a 7-8,90-96,252-256
+tests/src/core/RenderPipeline/Blitter.test.ts
+  h_171a11afaf879a 156,187,218,244,275,292-318,321,323,328-334,336,341
+tests/src/rhi-webgl/GLRenderTarget.test.ts
+  h_171a11afaf879a 52-54,60-62,75-76,89-90,97-151,198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6fddcd31a82436bedfb32f6f6bc9e4269419c8c7",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

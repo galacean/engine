@@ -1,0 +1,36 @@
+world/demos/forest-benchmark/Forest.ts
+  s_95634ff3d50f3a::t_a3be6d93cb9215 390-408,488,495
+world/demos/forest-benchmark/index.html
+  s_95634ff3d50f3a::t_0c550acfe9faf1 116-128,133-135
+  s_95634ff3d50f3a::t_a3be6d93cb9215 112-115,129-132,136-137,156
+world/demos/forest-benchmark/TextureMemory.ts
+  s_95634ff3d50f3a::t_a3be6d93cb9215 1-21
+world/demos/forest-benchmark/OrbitBenchmark.ts
+  s_95634ff3d50f3a::t_a3be6d93cb9215 4,145-152,180,192,194
+world/demos/forest-benchmark/main.ts
+  s_95634ff3d50f3a::t_0c550acfe9faf1 172-181
+  s_95634ff3d50f3a::t_a3be6d93cb9215 26,163-171,182-185,216,229,396,434-436
+world/demos/forest-benchmark/README.md
+  s_95634ff3d50f3a::t_2bd22b037a25a8 51-52
+world/tests/seed-world/ForestTextureMemory.spec.ts
+  s_95634ff3d50f3a::t_a3be6d93cb9215 1-4,8-11,16-17,22-27
+  s_95634ff3d50f3a::t_0c550acfe9faf1 5-7,12-15,18-21
+world/demos/forest-benchmark/style.css
+  s_95634ff3d50f3a::t_a3be6d93cb9215 179-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "91e2f7ab2b43591b098020f77f966f630cb65887",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}

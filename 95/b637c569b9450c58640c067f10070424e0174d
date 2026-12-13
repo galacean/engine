@@ -1,0 +1,18 @@
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  h_bd4dd7d663e619 77,143,158,165-179,230-231,249,251-261,263-266,272,311,355-358,376,418-423,454-455,483-485
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  h_bd4dd7d663e619 176-180,191,193-198
+tests/src/core/AnimationCurve.test.ts
+  h_bd4dd7d663e619 537-541,572,579-580,583-601
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "95b637c569b9450c58640c067f10070424e0174d",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

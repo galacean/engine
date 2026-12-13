@@ -1,0 +1,35 @@
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  s_0bbe5c2412a0c9::t_bf52f3cf04483d 3,10,14
+packages/core/src/animation/animationCurve/AnimationVector4Curve.ts
+  s_0bbe5c2412a0c9::t_bf52f3cf04483d 3,10,14
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_0bbe5c2412a0c9::t_cb1ed4e9f6e8fd 2,11-12,15,19,21,27-28,32-39,46,52-53,60-64,71-72,79,87,93,99,176-177,179-180,185-186,193,198-199,212-213,215-220
+  s_0bbe5c2412a0c9::t_6151f6803ab5d0 205-207
+  s_0bbe5c2412a0c9::t_6643c2361fc18e 178,181
+packages/core/src/animation/animationCurve/AnimationRectCurve.ts
+  s_0bbe5c2412a0c9::t_bf52f3cf04483d 4,11,15,17
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  s_0bbe5c2412a0c9::t_bf52f3cf04483d 3,10,14
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  s_0bbe5c2412a0c9::t_bf52f3cf04483d 3,10,14
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_0bbe5c2412a0c9::t_bf52f3cf04483d 3-4,11,14-16
+  s_0bbe5c2412a0c9::t_14945c4d57ab27 25-30
+  s_0bbe5c2412a0c9::t_6643c2361fc18e 38,49,59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b522261c18f704adaf70e805487684f93a8e303f",
+  "prompts": {},
+  "sessions": {
+    "s_0bbe5c2412a0c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2423d-8da8-7343-a6af-87c2a646592e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

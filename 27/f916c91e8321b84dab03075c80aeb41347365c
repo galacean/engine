@@ -1,0 +1,135 @@
+packages/core/src/lighting/screenSpaceReflection/ScreenSpaceReflectionPass.ts
+  s_369b744b6e0a4a::t_1a8cfeb9e0db9b 307-308,314
+  s_cf94ff55e7108d::t_d2a9fea6bab084 228
+  s_122791c5ac432e::t_60a98eb4687595 80,185,281-283,305
+  s_2f6fe904c002e3::t_be4f5b8ffbb9c9 363
+  s_2f6fe904c002e3::t_87f7c5d7e019bb 250
+  s_2f6fe904c002e3::t_6e25460b4024a1 239
+  s_369b744b6e0a4a::t_bd434e664292ae 60,82,104,138,152,172,178,183-184,188,214,216,222,225,227,229,231,246,254,258,267-268,272,279,284-289,293-295,300,306,309-313,315-319,326-327,331-332,336,353-362,366-374,391-392,409,414,444,455
+  s_2f6fe904c002e3::t_758cc5c2e40fe6 209,211
+  s_369b744b6e0a4a::t_13d2a8777f21e3 103,110,126,215,245,253,290-292,296-299,301-304
+  s_bbbd013f83dc11::t_3e96190ff417e6 210
+  s_369b744b6e0a4a::t_5df23a9db633fd 57-59
+  s_369b744b6e0a4a::t_e56127fb9ff760 61-63
+  s_122791c5ac432e::t_9df89984a0092d 77-79
+  s_369b744b6e0a4a::t_885839f50c8722 100-102
+  s_369b744b6e0a4a::t_3a6b2a33ded9a8 105-107
+  s_369b744b6e0a4a::t_eda6c6eb591a4f 125
+  s_369b744b6e0a4a::t_a3bf2f837aa0bf 135-137
+  s_369b744b6e0a4a::t_fe003cd487b929 139
+  s_369b744b6e0a4a::t_0414aac4ec7a6c 150-151
+  s_369b744b6e0a4a::t_f7cc498b3a9b89 169-171
+  s_369b744b6e0a4a::t_e17dec16d36510 173-177
+  s_369b744b6e0a4a::t_ca02312a02a285 179-182
+  s_369b744b6e0a4a::t_6c52fc07c21882 187
+  s_369b744b6e0a4a::t_55def1573cafce 189
+  s_369b744b6e0a4a::t_8659f7b8e4da10 213
+  s_369b744b6e0a4a::t_3d8bf183766155 217-221
+  s_369b744b6e0a4a::t_1fe00bf9456213 223
+  s_369b744b6e0a4a::t_a0f3f44eb00877 226
+  s_369b744b6e0a4a::t_d61e8216e420fe 230
+  s_369b744b6e0a4a::t_d116e2f48496e2 255-257
+  s_369b744b6e0a4a::t_e81079f25c14ed 259-261,264-266
+  s_369b744b6e0a4a::t_9222b553e3673d 269
+  s_369b744b6e0a4a::t_5de1a132afc954 271
+  s_369b744b6e0a4a::t_e5d175b251d3b7 278
+  s_369b744b6e0a4a::t_248495da40db31 375-376
+  s_369b744b6e0a4a::t_50b616e35a01f8 388-390
+  s_369b744b6e0a4a::t_9da265b1000a13 393-395,406-408
+  s_369b744b6e0a4a::t_0a69bf923e9bc9 412-413
+  s_369b744b6e0a4a::t_02f8f736a8eace 415-417,441-443
+  s_369b744b6e0a4a::t_0d68bc79c12563 445-447,452-454
+  s_369b744b6e0a4a::t_9a45e953340580 456-457
+packages/shader/src/Shaders/Lighting/ScreenSpaceReflection.shader
+  s_2f6fe904c002e3::t_c2a4d4cc46cd67 88-124
+  s_2f6fe904c002e3::t_a7bdc987a48ab0 85-87
+  s_2f6fe904c002e3::t_cfe40d83153d71 125-127
+tests/src/core/lighting/ScreenSpaceReflection.test.ts
+  s_2f6fe904c002e3::t_a34d24c1957175 551,570,618,685,913
+  s_8cb6b63ef57c23::t_dcbdedede90aa9 153-156,318
+  s_2f6fe904c002e3::t_c726483fcb7d5e 713
+  s_2f6fe904c002e3::t_31e40b3c4905ed 374-393,395-409,411-412,415,417,419-425,427-441,443-447,451-466,468-471,473-482,484,486-489,491-492,494-497,627,691,753,930,975,1005,1082
+  s_8cb6b63ef57c23::t_d31f99b475ec24 150-152
+  s_8cb6b63ef57c23::t_fddeefd959df1e 157
+  s_8cb6b63ef57c23::t_43b725a4cb60b6 316-317
+  s_8cb6b63ef57c23::t_b85b12c3494525 319
+  s_2f6fe904c002e3::t_97e33a1aaecf1b 371-373
+  s_2f6fe904c002e3::t_d03f2d4ea06858 498
+  s_2f6fe904c002e3::t_bb51cf37fae662 567-569
+  s_2f6fe904c002e3::t_be4dca78b21a2a 571-573
+  s_2f6fe904c002e3::t_bce54f88f22d8e 615-617
+  s_2f6fe904c002e3::t_b773dba64f8238 619-620
+  s_2f6fe904c002e3::t_a9e81087a3cd71 624-626
+  s_2f6fe904c002e3::t_1d4f5043d6378d 628
+  s_2f6fe904c002e3::t_2955c4d6371a12 682-684
+  s_2f6fe904c002e3::t_6c2eed2543c862 686-688
+  s_2f6fe904c002e3::t_db3c1baa42d2f5 692-694
+  s_2f6fe904c002e3::t_1a770f66317382 710-712
+  s_2f6fe904c002e3::t_307cfe9e2ac4cb 714-716
+  s_2f6fe904c002e3::t_22aec51359ce5d 750-752
+  s_2f6fe904c002e3::t_512d2adb858171 754-756
+  s_2f6fe904c002e3::t_283c5a000fb021 910-912
+  s_2f6fe904c002e3::t_f8cd3f0e0f5c07 914-916,927-929
+  s_2f6fe904c002e3::t_e39330d31a98cc 931-932
+  s_2f6fe904c002e3::t_ff401ff6deecdd 972-974
+  s_2f6fe904c002e3::t_6cac62143b414a 976-978
+  s_2f6fe904c002e3::t_6c44ce45eb0019 1002-1004
+  s_2f6fe904c002e3::t_178fc435161a41 1079-1081
+  s_2f6fe904c002e3::t_9a7e5e9cc62f04 1083-1085
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "27f916c91e8321b84dab03075c80aeb41347365c",
+  "prompts": {},
+  "sessions": {
+    "s_122791c5ac432e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21afe-9600-73b2-8c0b-ef90f35348af",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_2f6fe904c002e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216ba-e901-7c62-b178-dfd0f67d14d8",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_369b744b6e0a4a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b2d-6e03-71e1-81a4-f4c150ff94db",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_8cb6b63ef57c23": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b33-38fd-7dd1-9225-c44a97a9eaf5",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_bbbd013f83dc11": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b16-2bba-7f70-a59c-7315fd780e71",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_cf94ff55e7108d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21b0c-43ed-7a51-b9b8-6b025e64b09a",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

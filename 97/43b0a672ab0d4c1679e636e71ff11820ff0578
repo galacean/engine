@@ -1,0 +1,106 @@
+packages/ui/src/component/UICanvas.ts
+  s_5ef28552ef5d7f::t_b15fe209ab2bfa 444
+  s_5ef28552ef5d7f::t_13d26922aab03b 598,602,607
+  s_5ef28552ef5d7f::t_9ed41338314400 696
+  s_5ef28552ef5d7f::t_e0cd328ffe92cb 87
+  s_5ef28552ef5d7f::t_a0a9381bffcbeb 558
+  s_5ef28552ef5d7f::t_be81ff49a9f051 608-609
+  s_5ef28552ef5d7f::t_bda290f28bd928 86
+  s_5ef28552ef5d7f::t_8eb70ff0af7e81 250
+  s_5ef28552ef5d7f::t_f5532eb1f943f6 599-601,603-606,610-612
+tests/src/ui/UICanvasPhysics.test.ts
+  s_5ef28552ef5d7f::t_47ea6923f6e615 2-8,27-45,47-65,67-69,109-111
+  s_5ef28552ef5d7f::t_b2787ef56b80cb 66,70-108
+  s_5ef28552ef5d7f::t_ce11632d2ec230 9-26
+  s_5ef28552ef5d7f::t_4481b989bcc657 46
+  s_5ef28552ef5d7f::t_df023da9aed652 1
+packages/core/src/physics/PhysicsScene.ts
+  s_5d95f4b46de395::t_4b882cb9f61b23 223-226
+  s_5d95f4b46de395::t_fd45693f180b29 969-974
+  s_5d95f4b46de395::t_3d551d9ed786f6 237
+  s_5d95f4b46de395::t_7ca3cf8a020a12 23-25
+  s_5d95f4b46de395::t_844edd90a1b61f 816-820,825-827
+  s_5d95f4b46de395::t_861fb3f7034dd6 981-985
+  s_5d95f4b46de395::t_148a9bb4be6ca3 828,991-1005
+  s_5d95f4b46de395::t_cda44ebae71eee 961
+  s_5d95f4b46de395::t_a8356aa23f231a 980
+  s_5d95f4b46de395::t_71b87a55dda5ea 829
+docs/zh/physics/manager.mdx
+  s_5d95f4b46de395::t_5652c8f2c414b7 49-51
+docs/en/physics/manager.mdx
+  s_5d95f4b46de395::t_93cd3fc280ca75 50-52
+tests/src/core/physics/Joint.test.ts
+  s_13ac0a6b098180::t_d3cb84de7f27fe 1331-1332
+  s_13ac0a6b098180::t_a7a9c4b17195ac 1368-1371
+  s_13ac0a6b098180::t_d9dcde9d8c9b15 11
+  s_13ac0a6b098180::t_6f0d6bd9e2f297 21
+  s_13ac0a6b098180::t_7b200ca7351b08 1432,1440-1441,1447,1453-1456
+  s_13ac0a6b098180::t_2c13ea10938545 1367,1372-1373,1385,1391-1403,1405-1406,1408-1431,1433-1439,1442-1446,1448-1452
+packages/core/src/physics/Collider.ts
+  s_5d95f4b46de395::t_5e0e04f979e106 216
+packages/core/src/physics/joint/Joint.ts
+  s_13ac0a6b098180::t_69f97ef0c7a3a4 478
+  s_13ac0a6b098180::t_70b0889fa01adc 513-517
+  s_13ac0a6b098180::t_6452cde52cbb05 476-477,479-488
+  s_13ac0a6b098180::t_0220c4a75e0fc0 391
+  s_13ac0a6b098180::t_70062c635086ac 58-59
+  s_13ac0a6b098180::t_5a55b16adaaf2e 223
+  s_13ac0a6b098180::t_bcdc04d489c2cb 311
+tests/src/core/physics/Rigidbody.test.ts
+  s_513e6954e001ab::t_8c81f2aea7d4bf 2275,2279,2281
+  s_513e6954e001ab::t_f2ba344e70a357 22
+  s_513e6954e001ab::t_d4e1d148f04385 2186-2187,2189,2193-2198
+  s_513e6954e001ab::t_06337df084d130 2157-2158
+  s_513e6954e001ab::t_73cc942db557c1 2156,2159-2166,2168-2179,2181-2185,2188,2190-2192,2199-2226,2230-2235,2237-2259,2261-2274,2276-2278,2280,2282-2292,2294-2298
+  s_513e6954e001ab::t_3488046219a44d 2260
+  s_513e6954e001ab::t_d8e1e74cc6e0f8 2293
+  s_513e6954e001ab::t_9edf3facf54fd4 72-77
+packages/core/src/physics/Rigidbody.ts
+  s_5d95f4b46de395::t_495ddf80356813 65
+  s_5d95f4b46de395::t_06be953f1f8766 586
+  s_5d95f4b46de395::t_d0e5c6b23570ed 720
+  s_5d95f4b46de395::t_cb07cfe6d79a7c 703-704
+  s_5d95f4b46de395::t_2818aa1f87e36f 448
+  s_5d95f4b46de395::t_db44a1af1113f8 916-927,929
+  s_5d95f4b46de395::t_87d3bdc87f8cfc 66-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9743b0a672ab0d4c1679e636e71ff11820ff0578",
+  "prompts": {},
+  "sessions": {
+    "s_13ac0a6b098180": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "52d553f2-0597-4c2d-a278-25dcf42a6eac",
+        "model": "unknown"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_513e6954e001ab": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "a1dd814a-c30e-4a5c-bb82-0984e6d28953",
+        "model": "unknown"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_5ef28552ef5d7f": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "52274ce5-893c-4141-8b16-4e28ba06c2d1",
+        "model": "unknown"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

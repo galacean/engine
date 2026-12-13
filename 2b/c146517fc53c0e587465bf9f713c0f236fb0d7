@@ -1,0 +1,21 @@
+packages/core/src/physics/PhysicsUtils.ts
+  s_a20fbf413cca3c::t_8b1257a1d824f2 12-16,123,132,146-170
+packages/core/src/physics/joint/Joint.ts
+  s_a20fbf413cca3c::t_e2aadfc00f6bc3 20-22,29-32,80,283,436,443,454
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2bc146517fc53c0e587465bf9f713c0f236fb0d7",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_dff096c895d71d::t_03b64735aa0732 133,369,470,503
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_dff096c895d71d::t_a45ecebb7de084 142-144
+packages/core/src/ui/IUICanvas.ts
+  s_dff096c895d71d::t_9d91354d26a370 18
+packages/ui/src/component/UICanvas.ts
+  s_dff096c895d71d::t_e8e80e0ad656a6 52,271-277,330,341-345,357-358,370-373,379,439
+packages/ui/src/component/UIRenderer.ts
+  s_dff096c895d71d::t_6430723bb303de 8,270,273-284,286,369-375,377-396
+tests/src/core/postProcess/PostProcessPass.test.ts
+  s_dff096c895d71d::t_64fe862d4253e1 3-4,7-8,12,15-16,87-126
+tests/src/ui/UIMaskReceiver.test.ts
+  s_dff096c895d71d::t_da6a7071b48ec0 3,6,9-10,15,547-619
+tests/src/ui/UIOverlayStencil.test.ts
+  s_dff096c895d71d::t_a7b8d8a73bd71c 21-30,43-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "dafb702dd989300f8f4f51d1eacf3d910c818657",
+  "prompts": {},
+  "sessions": {
+    "s_dff096c895d71d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2378c-075d-7c93-b20e-a31ab86d96e4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

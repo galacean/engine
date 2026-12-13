@@ -1,0 +1,19 @@
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  s_ca31a638856922::t_c9614d705dcef2 33-34,37-39,41,45-46,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6a0ee7c01c5274fb625b7c91349e392f3215c1ce",
+  "prompts": {},
+  "sessions": {
+    "s_ca31a638856922": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24763-276d-78b1-9919-0cf53e7f8e06",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

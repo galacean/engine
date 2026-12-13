@@ -1,0 +1,27 @@
+docs/en/physics/collider/characterController.mdx
+  s_2180d985f4e67c::t_302608989f7627 67,73
+docs/zh/physics/collider/characterController.mdx
+  s_2180d985f4e67c::t_b8dafdccc80e85 67,73
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_2790d73b2cca90 1,69-96
+tests/src/core/physics/CharacterController.test.ts
+  s_2180d985f4e67c::t_97d7af4c686449 487-488,556,558,561,608-609,613-614,844,931-939
+tests/src/core/physics/PhysicsGameplay.test.ts
+  s_2180d985f4e67c::t_5db45c49298a0d 126-132,150,181,188,190,199,225-228,233,237,251-259,264-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ef72f87e893a26d84d00bbc71fc35850b0cbfe6a",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

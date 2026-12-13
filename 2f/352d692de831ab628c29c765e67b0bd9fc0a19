@@ -1,0 +1,43 @@
+packages/terrain/src/data/seed-world/public/Shader/Billboard.shaderc
+  s_d87097aab72496::t_56295aeccbdc74 1
+packages/terrain/src/shaders/shared/Lighting.glsl
+  s_d87097aab72496::t_a6c681641cb20d 21-44,87-89,92,103
+packages/terrain/src/shaders/vegetation/VegetationEvaluation.glsl
+  s_d87097aab72496::t_a6c681641cb20d 232-233
+packages/ai-chat/src/ai-chat/asap-chat.ts
+  s_d87097aab72496::t_a6c681641cb20d 31,481-486,498-502,507,510
+world/tests/seed-world-browser/TreeCanopyShadow.test.ts
+  s_d87097aab72496::t_a6c681641cb20d 1-101
+packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc
+  s_d87097aab72496::t_a6c681641cb20d 1
+packages/ai-chat/tests/context-compaction-loop.spec.ts
+  s_d87097aab72496::t_a6c681641cb20d 58-59,72
+packages/vegetation/README.md
+  s_d87097aab72496::t_a6c681641cb20d 5-6
+packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc
+  s_d87097aab72496::t_56295aeccbdc74 1
+packages/terrain/src/data/seed-world/public/Shader/Grass.shaderc
+  s_d87097aab72496::t_a6c681641cb20d 1
+packages/ai-chat/tests/model-retry-transport.spec.ts
+  s_d87097aab72496::t_a6c681641cb20d 108-139
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  s_d87097aab72496::t_a6c681641cb20d 1191,1374,1376-1378,1443-1446,1448-1452,1455
+packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc
+  s_d87097aab72496::t_56295aeccbdc74 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2f352d692de831ab628c29c765e67b0bd9fc0a19",
+  "prompts": {},
+  "sessions": {
+    "s_d87097aab72496": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21bbf-d02f-75f0-a96c-644250dcd75d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}
