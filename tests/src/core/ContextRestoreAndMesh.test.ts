@@ -263,11 +263,13 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
       mesh.setNormals(null);
       if (lateWrite) {
         expect(mesh.vertexElements).toHaveLength(2);
+        expect(mesh.getVertexElement(VertexAttribute.Normal)).toBeNull();
         mesh.vertexBufferBindings[0]!.buffer.setData(new Float32Array([7, 8, 9]));
         expect(mesh.getUVs()).toEqual(uvs);
       }
 
       mesh.uploadData(false);
+      expect(mesh.getVertexElement(VertexAttribute.Normal)).toBeNull();
       expect(mesh.getVertexElement(VertexAttribute.UV)!.offset).toBe(12);
       const data = new Float32Array(10);
       mesh.vertexBufferBindings[0]!.buffer.getData(data);

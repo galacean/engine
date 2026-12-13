@@ -721,7 +721,7 @@ export class ModelMesh extends Mesh {
   }
 
   private _getVertexElement(attribute: VertexAttribute): VertexElement | null {
-    if (!this._vertexElementsChanged) return this._primitive._vertexElementMap[attribute];
+    if (!this._vertexElementsChanged) return this._primitive._vertexElementMap[attribute] ?? null;
     const elements = this._vertexElements;
     for (let i = 0, n = elements.length; i < n; i++) {
       if (elements[i].attribute === attribute) return elements[i];
