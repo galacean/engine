@@ -6,6 +6,7 @@ import {
   Engine,
   EngineObject,
   Layer,
+  Material,
   Matrix,
   PipelineStage,
   RenderBufferStoreAction,
@@ -23,7 +24,7 @@ import {
   Vector4,
   VirtualCamera
 } from "@galacean/engine";
-import type { Camera, DisorderedArray, Material, Scene } from "@galacean/engine";
+import type { Camera, DisorderedArray, Scene } from "@galacean/engine";
 import type { UICanvas } from "../component/UICanvas";
 import { type UIMaskDraw, UIMaskPassPlan } from "../component/advanced/mask/UIMaskPassPlan";
 
@@ -37,7 +38,6 @@ interface OverlayLayer {
 export class UIOverlayPass {
   private static readonly _shouldSRGBCorrect = ShaderMacro.getByName("ENGINE_SHOULD_SRGB_CORRECT");
   private static readonly _viewport = new Vector4(0, 0, 1, 1);
-  private static readonly _screenScaleOffset = new Vector4(1, -1, 0, 1);
   private static readonly _transparent = new Color(0, 0, 0, 0);
 
   private readonly _renderQueue = new RenderQueue(RenderQueueType.Transparent);
@@ -140,16 +140,7 @@ export class UIOverlayPass {
     const { target, material } = layer;
     engine._hardwareRenderer.finishRenderTarget(target, RenderBufferStoreAction.Store, RenderBufferStoreAction.Discard);
     scene._maskManager._discardMaskStencil();
-    Blitter.blitTexture(
-      engine,
-      target.getColorTexture(0) as Texture2D,
-      null,
-      0,
-      UIOverlayPass._viewport,
-      material,
-      0,
-      UIOverlayPass._screenScaleOffset
-    );
+    Blitter.blitTexture(engine, target.getColorTexture(0) as Texture2D, null, 0, UIOverlayPass._viewport, material, 2);
   }
 
   getLayer(width: number, height: number, samples: number): OverlayLayer {
@@ -172,11 +163,8 @@ export class UIOverlayPass {
     color.wrapModeU = color.wrapModeV = TextureWrapMode.Clamp;
     color.filterMode = TextureFilterMode.Point;
     const target = new RenderTarget(engine, width, height, color, TextureFormat.Stencil, samples);
-    const material = samples === 1 ? engine._basicResources.blitMaterial.clone() : undefined;
-    if (material) {
-      material.shaderData.setFloat("premultipliedSourceOver", 1);
-      material.isGCIgnored = true;
-    }
+    const material = samples === 1 ? new Material(engine, Engine._builtinShaders.uiMaskStencil) : undefined;
+    if (material) material.isGCIgnored = true;
     target.isGCIgnored = color.isGCIgnored = true;
     this._layer = { target, material, lastUsedFrame: engine.time.frameCount };
     return this._layer;

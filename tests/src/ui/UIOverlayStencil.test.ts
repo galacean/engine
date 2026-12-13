@@ -275,8 +275,8 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     expect(f.engine._hardwareRenderer.gl.getError()).toBe(0);
   });
 
-  it("preserves screen depth for shared and ordinary receivers", async () => {
-    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true, existingDepth: true });
+  it.each([false, true])("preserves screen depth for shared and ordinary receivers with MSAA %s", async (antialias) => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias, existingDepth: true });
     const { gl } = f.engine._hardwareRenderer;
     class Occluder extends Script {
       override onBeginRender() {

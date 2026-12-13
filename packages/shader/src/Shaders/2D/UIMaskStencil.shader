@@ -54,5 +54,28 @@ Shader "2D/UIMaskStencil" {
         #endif
       }
     }
+    Pass "Composite" {
+      Tags { pipelineStage = "UIOverlayComposite" }
+      BlendState = {
+        Enabled = true;
+        SourceColorBlendFactor = BlendFactor.One;
+        DestinationColorBlendFactor = BlendFactor.OneMinusSourceAlpha;
+        SourceAlphaBlendFactor = BlendFactor.One;
+        DestinationAlphaBlendFactor = BlendFactor.OneMinusSourceAlpha;
+      }
+      RasterState = { CullMode = CullMode.Off; }
+      DepthState = { WriteEnabled = false; }
+      VertexShader = vert;
+      FragmentShader = frag;
+      sampler2D renderer_BlitTexture;
+      struct Attributes { vec4 POSITION_UV; };
+      void vert(Attributes attr) {
+        // All built-in Overlay draws share this clip depth and never write depth.
+        gl_Position = vec4(attr.POSITION_UV.xy, 0.0, 1.0);
+      }
+      void frag() {
+        gl_FragColor = texelFetch(renderer_BlitTexture, ivec2(gl_FragCoord.xy), 0);
+      }
+    }
   }
 }
