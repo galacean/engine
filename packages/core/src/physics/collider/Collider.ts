@@ -348,9 +348,11 @@ export class Collider extends Component {
    * @internal
    */
   _findRigidbody(): Rigidbody | null {
-    for (let entity: Entity | null = this.entity; entity; entity = entity.parent) {
+    let entity: Entity | null = this.entity;
+    while (entity) {
       const body = entity.getComponent(Rigidbody);
       if (body) return body;
+      entity = entity.parent;
     }
     return null;
   }
@@ -485,10 +487,12 @@ export class Collider extends Component {
       ? Collider._tempRotation.copyFrom(localRotation)
       : Collider._tempRotation.set(0, 0, 0, 1);
     // Carry the local center through the same transforms as a child placed at that point.
-    for (let current = entity; current !== actorEntity; current = current.parent!) {
+    let current = entity;
+    while (current !== actorEntity) {
       const transform = current.transform;
       Vector3.transformToVec3(position, transform.localMatrix, position);
       Quaternion.multiply(transform.rotationQuaternion, rotation, rotation);
+      current = current.parent!;
     }
     if (PhysicsUtils.hasNonZeroComponents(position)) {
       Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);

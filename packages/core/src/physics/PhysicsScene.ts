@@ -877,12 +877,14 @@ export class PhysicsScene {
     // Reorder writeback when a dirty body now sits below a later-indexed ancestor body.
     const bodyIndex = body._index;
     if (this._bodyOrderDirty || bodyIndex === this._bodies.length - 1) return;
-    for (let parent = body.entity.parent; parent; parent = parent.parent) {
+    let parent = body.entity.parent;
+    while (parent) {
       const ancestor = parent.getComponent(Rigidbody);
       if (ancestor && ancestor._index !== -1) {
         this._bodyOrderDirty = ancestor._index > bodyIndex;
         return;
       }
+      parent = parent.parent;
     }
   }
 
@@ -962,16 +964,17 @@ export class PhysicsScene {
     // Publish ancestors first so each body's world pose is converted against its parent's simulated pose.
     for (let i = 0, n = length - 1; i < n; i++) {
       let body = bodies[i];
-      for (let parent = body.entity.parent; parent; parent = parent.parent) {
+      let parent = body.entity.parent;
+      while (parent) {
         const ancestor = parent.getComponent(Rigidbody);
-        if (ancestor) {
+        if (ancestor && ancestor._index !== -1) {
           const index = ancestor._index;
-          if (index === -1) continue;
           if (index < i) break;
           this._setBodySlot(index, body);
           this._setBodySlot(i, ancestor);
           body = ancestor;
         }
+        parent = parent.parent;
       }
     }
   }

@@ -835,12 +835,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     const writer = physics._writingBackBody;
     if (writer === this) return;
     if (writer) {
-      for (let parent = this.entity.parent; parent; parent = parent.parent) {
+      let parent = this.entity.parent;
+      while (parent) {
         if (parent === writer.entity) {
           // The parent's simulated motion invalidated this body's local pose, even if it sleeps.
           this._poseSynced = false;
           return;
         }
+        parent = parent.parent;
       }
     }
     if (this._dirtyIndex === -1) physics._markBodyDirty(this);
