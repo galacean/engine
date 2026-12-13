@@ -1,0 +1,29 @@
+tests/src/core/ContextRestoreAndMesh.test.ts
+  s_7a74d1fb5855d2::t_6c4c699cd60c74 650
+packages/loader/src/GLTFContentRestorer.ts
+  s_7a74d1fb5855d2::t_6c4c699cd60c74 195-196
+packages/core/src/mesh/ModelMesh.ts
+  s_7a74d1fb5855d2::t_cee076891ec2d2 501-503
+  s_7a74d1fb5855d2::t_5e86b68c996a0f 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "af2d9944d9c4381bf72e9f4d2bac3848e4e44054",
+  "prompts": {},
+  "sessions": {
+    "s_7a74d1fb5855d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-533e-7613-913e-974bdc15adc6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5e86b68c996a0f": 156,
+    "t_6c4c699cd60c74": 161,
+    "t_cee076891ec2d2": 158
+  }
+}

@@ -1,0 +1,60 @@
+tests/src/cloth/ClothSolver.test.ts
+  s_b208f67215a981::t_31f49e515f67a1 309-312
+  s_b208f67215a981::t_aba129ef81d91d 31,68,298,305-308,313-348
+packages/cloth/src/ClothScheduler.ts
+  s_b208f67215a981::t_86cb6f47f6c06a 41,43
+tests/src/cloth/Cloth.test.ts
+  s_b208f67215a981::t_a61736702800d5 176-178,184-238,246-266,274-294,603,626
+  s_b208f67215a981::t_31f49e515f67a1 179-183,239-245,267-273
+tests/src/cloth/ClothCharacter.test.ts
+  s_b208f67215a981::t_8a5f75ed777186 5,15,21,27-35,278-325,334-424
+  s_b208f67215a981::t_016f4b85f629b2 101-108,425,447-461,470-500,507-513,515-577,679,691,703-705,707,723-726,730-732
+  s_b208f67215a981::t_31f49e515f67a1 326-333,462-469,501-506,514
+  s_b208f67215a981::t_c174a40f1d5881 706
+packages/cloth/src/ClothRuntime.ts
+  s_b208f67215a981::t_86cb6f47f6c06a 23-35,102
+packages/cloth/src/Cloth.ts
+  s_b208f67215a981::t_7e8ea1567e374a 315-318
+  s_b208f67215a981::t_ce95e8314db4d9 269-271,280-292
+  s_b208f67215a981::t_86cb6f47f6c06a 12,73-75,84-85,254-268,272-279,293-314,319-339,391,401,411,437,595-597,742,745-750,752,755-766,782
+packages/cloth/src/ClothCollider.ts
+  s_b208f67215a981::t_d45a01c6aecac0 7,58-63,70-71,74,76-140
+packages/cloth/src/ClothAbi.ts
+  s_b208f67215a981::t_d45a01c6aecac0 15,80,351,356,369,381-383,391,393,396,401,419,436-437,442,450,474
+tests/package-consumer/Cloth.test.ts
+  s_b208f67215a981::t_aba129ef81d91d 59-66,81,120-128
+  s_b208f67215a981::t_f677c692e81ac8 129-130
+tests/src/cloth/ClothBatch.test.ts
+  s_b208f67215a981::t_7e8ea1567e374a 6,133-194
+  s_b208f67215a981::t_93da49c10f6ee0 195-197
+packages/cloth/src/wasm.generated.ts
+  s_b208f67215a981::t_321a57cc1b0f6e 3,5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cf15c99acee64a074d85eb51ec84f2625bec0966",
+  "prompts": {},
+  "sessions": {
+    "s_b208f67215a981": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24956-6869-7ea3-abd4-6db7f462046d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_016f4b85f629b2": 1,
+    "t_31f49e515f67a1": 1,
+    "t_7e8ea1567e374a": 1,
+    "t_86cb6f47f6c06a": 1,
+    "t_8a5f75ed777186": 1,
+    "t_a61736702800d5": 1,
+    "t_aba129ef81d91d": 1,
+    "t_c174a40f1d5881": 1,
+    "t_ce95e8314db4d9": 1,
+    "t_d45a01c6aecac0": 1
+  }
+}

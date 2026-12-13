@@ -1,0 +1,45 @@
+packages/core/src/mesh/BakedAnimationTexture.ts
+  s_8b4e3b5905b786::t_9aca4d32cb4755 27-32,49-50,83-88,95-100,107,183-186
+  s_8b4e3b5905b786::t_0442a9e538e54e 70-71
+  s_8b4e3b5905b786::t_bb68d8349cd7f2 1-26,33-48,51-69,72-82,89-94,101-106,108-182,187-202
+tests/src/core/BakedAnimationTexture.test.ts
+  s_8b4e3b5905b786::t_909533ba70360a 80-83,106-109
+  s_8b4e3b5905b786::t_b3a8fba0eef4bf 1-42,44-49,51-54,56-79,84,86-87,90-94,97-105,110-140,142,164
+  s_8b4e3b5905b786::t_f1f41fd3cf78e0 43,50,55,85,88-89,95-96,141,143-163
+packages/core/src/mesh/index.ts
+  s_8b4e3b5905b786::t_bb68d8349cd7f2 1-2
+packages/core/src/mesh/BakedSkinnedMeshRenderer.ts
+  s_8b4e3b5905b786::t_9aca4d32cb4755 1-198
+packages/shader/src/ShaderLibrary/Skin/Skin.glsl
+  s_8b4e3b5905b786::t_9aca4d32cb4755 6-25,27-39,58-60,62-64
+  s_8b4e3b5905b786::t_e54f1dd03ca9c2 26,61
+tests/src/core/BakedSkinnedMeshRenderer.test.ts
+  s_8b4e3b5905b786::t_efdf795fee4144 25-48,50-52,54-55,58-97,100-102,104,108-112,115-120,122-123,128-137,143-144,146-152,154-155,159,162-163,165-169,171-175,177-182,184-193,198-201,203-204
+  s_8b4e3b5905b786::t_909533ba70360a 138-142,158
+  s_8b4e3b5905b786::t_211efdcd23bf08 49,53,56-57,98-99,103,105-107,113-114,121,124-127,145,153,156-157,160-161,164,170,176,183,194-197,202,217,222-225,240,242-244,247
+  s_8b4e3b5905b786::t_bd823dd4ea0ea8 1-24,205-216,218-221,226-239,241,245-246,248-251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "379df331b6323ffb28a3bddddf1e083b6e815c5f",
+  "prompts": {},
+  "sessions": {
+    "s_8b4e3b5905b786": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2400b-d83f-7593-b960-34ffbfec1efc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_909533ba70360a": 1,
+    "t_9aca4d32cb4755": 1,
+    "t_b3a8fba0eef4bf": 1,
+    "t_bb68d8349cd7f2": 1,
+    "t_bd823dd4ea0ea8": 1,
+    "t_efdf795fee4144": 1
+  }
+}

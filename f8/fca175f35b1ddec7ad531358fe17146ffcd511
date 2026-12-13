@@ -1,0 +1,84 @@
+tests/src/core/fixtures/meshopt-fallback.gltf
+  s_7a74d1fb5855d2::t_937ec63928dfb4 1-27
+packages/loader/src/GLTFContentRestorer.ts
+  s_7a74d1fb5855d2::t_50857693e63367 62-63,85-86,151,165,182,194-196,204-206,209
+  s_7a74d1fb5855d2::t_beed4c951044c4 16
+  s_7a74d1fb5855d2::t_1daa6831a782f2 12,76-78,88-89,91-93,152-155,197,236-240
+  s_7a74d1fb5855d2::t_f90325496faef5 156
+  s_7a74d1fb5855d2::t_415394bc7732ee 198
+packages/loader/src/gltf/extensions/MeshoptDecoder.ts
+  s_7a74d1fb5855d2::t_3f0266b0c30ff6 66-67
+packages/core/src/mesh/ModelMesh.ts
+  s_7a74d1fb5855d2::t_f359d67daaeef8 883,890-891,893
+  s_7a74d1fb5855d2::t_5413c995ddb30f 661
+  s_7a74d1fb5855d2::t_3cee7641265464 662-663,669-671
+  s_7a74d1fb5855d2::t_2d64028edb416c 872-873,990,997-1000
+  s_7a74d1fb5855d2::t_ca26f8ca0a43d2 683-685,687-688,752-753
+  s_7a74d1fb5855d2::t_df2be74e7e1997 478,776,880,882,884,886-889,914,916
+  s_7a74d1fb5855d2::t_e8885e85f5b6e9 869,871,878-879,881,892,894-907,909,911-913,915,917-922
+  s_7a74d1fb5855d2::t_58ece033d273d2 874-877
+packages/loader/src/gltf/parser/GLTFParserContext.ts
+  s_7a74d1fb5855d2::t_fe314167ba5852 20-21,36
+  s_7a74d1fb5855d2::t_2b332414648bec 67-70
+tests/src/core/ContextRestoreAndMesh.test.ts
+  s_7a74d1fb5855d2::t_1068c597cc3099 3,235,242-246,249,257-260,263
+  s_7a74d1fb5855d2::t_76103d0e936a45 290,318-338
+  s_7a74d1fb5855d2::t_315fe6aa282905 21,230-234,236-241,247-248,250-256,261-262,264-286
+  s_7a74d1fb5855d2::t_9f9a119fb74485 292-317
+  s_7a74d1fb5855d2::t_34a050f3024d9d 184-194,196-197,199-207,209-211,214
+  s_7a74d1fb5855d2::t_4e72e1564e7adb 19,208,212-213,215-229
+  s_7a74d1fb5855d2::t_937ec63928dfb4 9-10,12-13,23-24,158-183,195,198,287-289
+  s_7a74d1fb5855d2::t_0b0a53d2c073c9 291
+packages/loader/src/gltf/GLTFUtils.ts
+  s_7a74d1fb5855d2::t_2b332414648bec 168,238-239
+  s_7a74d1fb5855d2::t_50857693e63367 240-241
+packages/loader/src/gltf/extensions/EXT_meshopt_compression.ts
+  s_7a74d1fb5855d2::t_fe314167ba5852 2,26-32
+  s_7a74d1fb5855d2::t_beed4c951044c4 13-25,35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f8fca175f35b1ddec7ad531358fe17146ffcd511",
+  "prompts": {},
+  "sessions": {
+    "s_7a74d1fb5855d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-533e-7613-913e-974bdc15adc6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1068c597cc3099": 99,
+    "t_1daa6831a782f2": 91,
+    "t_2b332414648bec": 95,
+    "t_2d64028edb416c": 99,
+    "t_315fe6aa282905": 99,
+    "t_34a050f3024d9d": 95,
+    "t_3cee7641265464": 95,
+    "t_3f0266b0c30ff6": 81,
+    "t_461eb33d041b47": 95,
+    "t_4e72e1564e7adb": 95,
+    "t_50857693e63367": 95,
+    "t_5413c995ddb30f": 95,
+    "t_58ece033d273d2": 99,
+    "t_64032120e77577": 95,
+    "t_76103d0e936a45": 95,
+    "t_937ec63928dfb4": 95,
+    "t_972e6322700993": 95,
+    "t_9f9a119fb74485": 99,
+    "t_abefd7d5ba1094": 94,
+    "t_beed4c951044c4": 91,
+    "t_ca26f8ca0a43d2": 95,
+    "t_cf7fc93f0bcec3": 102,
+    "t_df2be74e7e1997": 99,
+    "t_e8885e85f5b6e9": 99,
+    "t_f359d67daaeef8": 95,
+    "t_fcb4c37e40a2a6": 91,
+    "t_fcc956b2b75330": 95,
+    "t_fe314167ba5852": 95
+  }
+}

@@ -1,0 +1,20 @@
+packages/cloth/src/ClothColliderSync.ts
+  h_dd004f51a3e5ec 93-94,99-102,105,127-128,179-180
+packages/cloth/src/ClothFabric.ts
+  h_dd004f51a3e5ec 24,193
+packages/cloth/src/ClothFrame.ts
+  h_dd004f51a3e5ec 31-59
+packages/cloth/src/ClothSession.ts
+  h_dd004f51a3e5ec 410-417
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "214491d92de320fb69147207fbe2b8e1e59bec27",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

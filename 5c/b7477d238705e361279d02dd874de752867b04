@@ -1,0 +1,83 @@
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/seed-world-headless-fixture.ts
+  h_ddbf152d31b140 73-77,100,656,909-917,1013
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/static-audit.spec.ts
+  h_ddbf152d31b140 18
+world/demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts
+  h_ddbf152d31b140 1624-1629
+world/demos/seed-world/agent-adapter/SeedWorldAgentDefinition.ts
+  h_ddbf152d31b140 40-42,47-52,54
+world/demos/seed-world/agent-adapter/SeedWorldKnowledge.ts
+  h_ddbf152d31b140 46-89,94,99-100,179
+world/demos/seed-world/agent-adapter/contracts/generate-agent-contracts.ts
+  h_ddbf152d31b140 10,13-15,17,28,35-36,46-51,92-95,97-100,110-112,416-449,451-454,965-970
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  h_ddbf152d31b140 782-783,791-854,914-941,944,949-951,1168,1172,1175-1176,1210,1213-1214,1216,1225,1228-1229,1231,1240,1244,1247-1248,1257,1261,1264-1265,1286,1289-1290,1292,1301,1304,1306,1309-1311,1319,1323-1324,1332,1336,1339-1340
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/AppliedMutationResult.d.ts
+  h_ddbf152d31b140 1-15
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/AttributeFilter.d.ts
+  h_ddbf152d31b140 1-15
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/AuthoredTerrainRef.d.ts
+  h_ddbf152d31b140 1-16
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/AuthoredVegetationRef.d.ts
+  h_ddbf152d31b140 1-24
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/MutationResult.d.ts
+  h_ddbf152d31b140 4-6,10
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/MutationResultSummary.d.ts
+  h_ddbf152d31b140 1-35
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/PreviewMutationResult.d.ts
+  h_ddbf152d31b140 1-15
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/RelatedFilter.d.ts
+  h_ddbf152d31b140 1-34
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/Selector.d.ts
+  h_ddbf152d31b140 7-9,23,25,29
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/SpatialFilter.d.ts
+  h_ddbf152d31b140 1-36
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/UnchangedMutationResult.d.ts
+  h_ddbf152d31b140 1-15
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/UpdatableVegetationRef.d.ts
+  h_ddbf152d31b140 1-32
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/VegetationColorPatch.d.ts
+  h_ddbf152d31b140 1-9
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/terrain.create.d.ts
+  h_ddbf152d31b140 5-6,8,85,87-88
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/terrain.delete.d.ts
+  h_ddbf152d31b140 6,9-10,49,51,55
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/terrain.query.d.ts
+  h_ddbf152d31b140 6,9-10,29,31,35
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/terrain.update.d.ts
+  h_ddbf152d31b140 5-6,8,79,81-82
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.create.d.ts
+  h_ddbf152d31b140 5-6,8,58,60,71
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.delete.d.ts
+  h_ddbf152d31b140 6,9-10,49,51,55
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.query.d.ts
+  h_ddbf152d31b140 6,9-10,29,31,35
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.recolorArea.d.ts
+  h_ddbf152d31b140 7,43
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.update.d.ts
+  h_ddbf152d31b140 5,7,11-12,30,63,83,113,138,140,149
+world/demos/seed-world/agent-adapter/tools/spatial-tools.ts
+  h_ddbf152d31b140 18,59-67,71
+world/demos/seed-world/agent-adapter/tools/tool-contract.ts
+  h_ddbf152d31b140 117-120
+world/tests/seed-world/SeedWorldAgentApplication.spec.ts
+  h_ddbf152d31b140 573-592
+world/tests/seed-world/SeedWorldKnowledge.spec.ts
+  h_ddbf152d31b140 17,19,28-32,209-233
+world/tests/seed-world/SeedWorldToolCatalog.spec.ts
+  h_ddbf152d31b140 671
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5cb7477d238705e361279d02dd874de752867b04",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_66114f8e550536": 44
+  }
+}

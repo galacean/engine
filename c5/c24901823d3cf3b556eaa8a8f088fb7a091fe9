@@ -1,0 +1,20 @@
+packages/cloth/src/Cloth.ts
+  h_dd004f51a3e5ec 329-333,338-343
+packages/cloth/src/ClothAbi.ts
+  h_dd004f51a3e5ec 239-252
+packages/cloth/src/ClothCollider.ts
+  h_dd004f51a3e5ec 10,14-19,21,42-55,57-60,63,71-72,111-134,141-144,147,150,161-162,171-177,200-203
+packages/cloth/src/wasm.generated.ts
+  h_dd004f51a3e5ec 3,5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c5c24901823d3cf3b556eaa8a8f088fb7a091fe9",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

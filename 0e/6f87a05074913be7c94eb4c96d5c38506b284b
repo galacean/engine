@@ -1,0 +1,28 @@
+docs/en/physics/collider/characterController.mdx
+  h_dd004f51a3e5ec 70
+docs/en/physics/collider/rigidbody.mdx
+  h_dd004f51a3e5ec 63
+docs/en/physics/joint/hingeJoint.mdx
+  h_dd004f51a3e5ec 48
+docs/en/physics/manager.mdx
+  h_dd004f51a3e5ec 50
+docs/zh/physics/collider/characterController.mdx
+  h_dd004f51a3e5ec 66
+docs/zh/physics/collider/rigidbody.mdx
+  h_dd004f51a3e5ec 63
+docs/zh/physics/joint/hingeJoint.mdx
+  h_dd004f51a3e5ec 48
+docs/zh/physics/manager.mdx
+  h_dd004f51a3e5ec 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0e6f87a05074913be7c94eb4c96d5c38506b284b",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

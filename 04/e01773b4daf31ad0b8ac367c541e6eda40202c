@@ -1,0 +1,56 @@
+packages/cloth/scripts/sync-abi.mjs
+  h_dd004f51a3e5ec 1-87
+packages/cloth/src/Cloth.ts
+  h_dd004f51a3e5ec 13,57,292,296,300-301,325,387,391,396
+packages/cloth/src/ClothAbi.ts
+  h_dd004f51a3e5ec 1,4-5,15,37-39,42-43,45-46,49-50,52,56,63-70,107,117,119,134,138,141-142,148,154-155,167,174,176,178,195,204,206,243-246,248-250,257,264-276,278-281,283-294,311,319,322-323,326-327,331-333,338-341
+packages/cloth/src/ClothAbiLayout.ts
+  h_dd004f51a3e5ec 1,5,37-38,43,73-85
+packages/cloth/src/ClothBackend.ts
+  h_dd004f51a3e5ec 1-133
+packages/cloth/src/ClothBaking.ts
+  h_dd004f51a3e5ec 1-2,116,188
+packages/cloth/src/ClothCollider.ts
+  h_dd004f51a3e5ec 1,3,149
+packages/cloth/src/ClothColliderSync.ts
+  h_dd004f51a3e5ec 4,19-21,23,30-43,46,52,58-62,64-65,73-80,87-90,106-107,112-113,121,123,125,129,136,144-145,151-157,171,184
+packages/cloth/src/ClothFabric.ts
+  h_dd004f51a3e5ec 18,20-28,30,35,45,53,55-56,64,68-69,73,76,96-107,111-112,118-120,122,162,165,167,171,174,177,183-186,192,194-198,200,204-205,317,326,332,335,360,371,377
+packages/cloth/src/ClothFrame.ts
+  h_dd004f51a3e5ec 244-245,248-254
+packages/cloth/src/ClothRuntime.ts
+  h_dd004f51a3e5ec 1,3-4,36,39,41-45,47,49-51,53,55,58-59,61,68-77,79,81-84,86,98,101-103,107
+packages/cloth/src/ClothSession.ts
+  h_dd004f51a3e5ec 32-33,39,59,67,69,73,95,98-99,119-120,124,129,141,160,166,171,185,203-204,210,216,232,242,247,251-256,261-262,266,272,280,283,285,288-289,294,297,300-301,303-305,307-317,319,322,325-326,337-338,341-342,347-348,356,381,390,397-399,401,409-410,412-413,423-426,432-434
+packages/cloth/src/ClothSessionOps.ts
+  h_dd004f51a3e5ec 68,86,93-94,110-111,124,131,140,145-150,152-153,156,159,175,188
+packages/cloth/src/TopologyBaker.ts
+  h_dd004f51a3e5ec 34,38,60,62,71,81,89
+packages/cloth/src/WasmClothBackend.ts
+  h_dd004f51a3e5ec 1-379
+packages/cloth/src/index.ts
+  h_dd004f51a3e5ec 3-11,17,19,30-45,53
+tests/src/cloth/Cloth.test.ts
+  h_dd004f51a3e5ec 24,27,167-169,251
+tests/src/cloth/ClothCharacter.test.ts
+  h_dd004f51a3e5ec 27,87-91,95-96,625,734-737,855
+tests/src/cloth/ClothFabric.test.ts
+  h_dd004f51a3e5ec 1,5-6,32-40,42-43,75,77,106,116,121-123,125,130-140,172,174,194-196,199,202,208,214-216,268-269,371
+tests/src/cloth/ClothPhase6.test.ts
+  h_dd004f51a3e5ec 3-7,26,28-34,149-175,177-199,201-202,204-214,217,220,224,228-271,273-315,317-319,321-329,331-345,347-349,353,358-362,364-371,373-375,400,566
+tests/src/cloth/ClothPhase7.test.ts
+  h_dd004f51a3e5ec 12,313,343,347,355,494
+tests/src/cloth/ClothSolver.test.ts
+  h_dd004f51a3e5ec 2,12,17,19,22,45,59,92,365,381-382
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "04e01773b4daf31ad0b8ac367c541e6eda40202c",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

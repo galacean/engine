@@ -1,0 +1,218 @@
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_f0c3f218f38338::t_ba6464e1783d7b 8,113,123-125,139,179,186,194
+  s_f0c3f218f38338::t_ee4258c0ffa33c 63-64,90-92,94-98
+  s_f0c3f218f38338::t_1b545a7279edae 88,102
+  s_f0c3f218f38338::t_56d867ae5b0d3f 103-104
+  s_f0c3f218f38338::t_9a6e5c5851a5dd 195
+packages/core/src/postProcess/FinalPass.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 34,38-39
+packages/shader/src/ShaderLibrary/UI/MaskClip.glsl
+  s_f0c3f218f38338::t_68151190d9d25b 3,17,33
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 55-56,121-124
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 21,28,41-42
+  s_f0c3f218f38338::t_9666185fb7b3af 44-45
+tests/src/core/postProcess/PostProcessPass.test.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 9
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 115,129,222,422-428,538-541,552-554,556-557,564-565,649,670
+packages/core/src/Camera.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 522-534
+  s_f0c3f218f38338::t_3ec55816c8c1e2 906-907
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_f0c3f218f38338::t_7ce77aae183f0e 97,105,107-109,111,113
+  s_f0c3f218f38338::t_ba6464e1783d7b 3,7,18-44,62-64,77-78,81-90,92-96,98,100-102,112,114-120,123-126,129-133,136-139,142-144,148,166,193,202,208,236-238
+  s_f0c3f218f38338::t_5c68b97c74287e 2
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_f0c3f218f38338::t_d6a87c1a8d47c2 34
+  s_f0c3f218f38338::t_92b90e0244ec46 9,163,165-166,180-181,377-401
+  s_f0c3f218f38338::t_d286b406e89aa3 156
+  s_f0c3f218f38338::t_ba6464e1783d7b 309
+  s_f0c3f218f38338::t_f4550089caaaaa 479-481,484,504
+  s_f0c3f218f38338::t_f3a36962a9db7b 135,404-405,478
+packages/core/src/RenderPipeline/CullingResults.ts
+  s_f0c3f218f38338::t_d286b406e89aa3 15,24
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 156-158
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 24,29-30
+packages/core/src/RenderPipeline/RenderElement.ts
+  s_f0c3f218f38338::t_ba6464e1783d7b 9,13-14,16-19,21-25,54-57,86-88,96
+  s_f0c3f218f38338::t_994afd85b6a191 1-2,6
+packages/core/src/Engine.ts
+  s_f0c3f218f38338::t_eee1980f9cb0cd 609
+  s_1b94f93b32e5cb::t_684d237aff7509 100-101,140,386-387,507,715
+  s_f0c3f218f38338::t_f018b5a9a2efc7 98-99
+  s_f0c3f218f38338::t_bcc4b233a357bd 96
+  s_f0c3f218f38338::t_92b90e0244ec46 714
+  s_1b94f93b32e5cb::t_a8b378d92dd077 97
+packages/core/src/postProcess/PostProcessManager.ts
+  s_f0c3f218f38338::t_92b90e0244ec46 215,219-220,260,264-265
+packages/core/src/index.ts
+  s_f0c3f218f38338::t_eee1980f9cb0cd 13-14
+  s_f0c3f218f38338::t_f018b5a9a2efc7 20
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_f0c3f218f38338::t_bcc4b233a357bd 85,94-99
+  s_f0c3f218f38338::t_68151190d9d25b 28-29,100
+  s_1b94f93b32e5cb::t_684d237aff7509 86-90
+  s_f0c3f218f38338::t_92b90e0244ec46 2
+packages/core/src/BasicResources.ts
+  s_f0c3f218f38338::t_68151190d9d25b 234-235
+packages/core/src/RenderPipeline/index.ts
+  s_f0c3f218f38338::t_ba6464e1783d7b 6-7
+  s_f0c3f218f38338::t_f018b5a9a2efc7 11
+packages/core/src/RenderPipeline/VertexMergeBatcher.ts
+  s_f0c3f218f38338::t_232d02114af4da 1,16-21,23
+packages/core/src/shader/ShaderProgram.ts
+  s_f0c3f218f38338::t_54845d8c1992ad 43,115-117,125,131,141,148,161,172,184
+packages/core/src/shader/state/BlendState.ts
+  s_f0c3f218f38338::t_b8bca0432f80ce 174,176,182
+packages/core/src/shader/state/RenderState.ts
+  s_f0c3f218f38338::t_c307eaec4d9bf6 47
+tests/src/rhi-webgl/GLRenderTarget.test.ts
+  s_f0c3f218f38338::t_107116544ed90b 3,14-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c4e07c8b31b29b2088c7daf09af2b3849d79108f",
+  "prompts": {},
+  "sessions": {
+    "s_1b94f93b32e5cb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b73-d133-7882-b555-744e0c5f34a2",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_f0c3f218f38338": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2327b-203d-7d80-bccc-a11067bce212",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01223fe0fdda49": 2,
+    "t_058705dc45d26d": 128,
+    "t_0b9b3058322e69": 128,
+    "t_10e8063d65ac17": 133,
+    "t_113e9f828fbaea": 152,
+    "t_116edbbc6f41cb": 132,
+    "t_182a9cecbfa362": 206,
+    "t_18ec0b6615e3c9": 205,
+    "t_1b545a7279edae": 290,
+    "t_1bbe420548b60f": 132,
+    "t_1ff742b2915e31": 136,
+    "t_21c5651fc42a85": 225,
+    "t_225da2f3fe9c77": 152,
+    "t_2747da17d89a34": 270,
+    "t_2964a102ec51d6": 181,
+    "t_29dff2cca18e30": 289,
+    "t_2c4d5282c7e3af": 133,
+    "t_2d004e62a8d5c8": 224,
+    "t_306b26c4d9c849": 205,
+    "t_33325ce809b6bf": 255,
+    "t_35295bca91f46f": 238,
+    "t_398fd4a01ba9ad": 181,
+    "t_3b9b11d09b700b": 246,
+    "t_3ec55816c8c1e2": 256,
+    "t_3f03b3a1b11ab1": 250,
+    "t_3f930f0b7314ef": 124,
+    "t_41eca572c2d0b9": 128,
+    "t_45a9adf5d0228c": 219,
+    "t_45db9a022a8557": 270,
+    "t_4b89f3e4b3ba7d": 181,
+    "t_4c2f606118930d": 197,
+    "t_4e3f689880bb6a": 257,
+    "t_4ec6667ba1967b": 194,
+    "t_4ef2f3d070de2d": 2,
+    "t_4fdb52eb603360": 132,
+    "t_50d779d136ac0e": 128,
+    "t_5189d7887f3c3c": 238,
+    "t_518ff755e2d0e1": 194,
+    "t_5674e89b8a27cb": 224,
+    "t_5ba584a7db8f99": 274,
+    "t_600995e13ea588": 144,
+    "t_61534e375f0000": 132,
+    "t_634506e274bfe2": 2,
+    "t_68151190d9d25b": 289,
+    "t_684d237aff7509": 2,
+    "t_69dfbebdb3509a": 184,
+    "t_6ae6b4b6de19df": 289,
+    "t_6c16034d507a42": 128,
+    "t_6c7cc7eafd8081": 184,
+    "t_6c8aa660accd3c": 253,
+    "t_6cef0da2aa71ff": 122,
+    "t_72c1374df58c01": 124,
+    "t_780857b167377b": 206,
+    "t_7ce77aae183f0e": 289,
+    "t_7d132a80bd6127": 122,
+    "t_8045fb4905965e": 167,
+    "t_80650c6dc4d546": 252,
+    "t_83e8b4aeef3db7": 246,
+    "t_84da145e679a3a": 128,
+    "t_85fb73f60c47b3": 136,
+    "t_886fa6dc7af2ed": 2,
+    "t_8bda31c978565f": 2,
+    "t_8c54ac9d681391": 184,
+    "t_8f547c7a3837b2": 152,
+    "t_92b90e0244ec46": 136,
+    "t_98bfa632584825": 128,
+    "t_998ffa0dfd4d72": 132,
+    "t_99cf5289fba6cc": 152,
+    "t_9a04d8909174fc": 295,
+    "t_9b3e7e845d80df": 124,
+    "t_9bc11f411b1d1c": 181,
+    "t_a6557f66a47aed": 2,
+    "t_a683cdf08ba051": 194,
+    "t_a7b66a88fff72b": 128,
+    "t_acac1360500364": 289,
+    "t_ad02c00857a76c": 184,
+    "t_ad83bb36465b5c": 2,
+    "t_b4454c68dc3d50": 289,
+    "t_b4e83bf5dba019": 249,
+    "t_b54e249d5ef496": 206,
+    "t_b877d59cc4f0bd": 181,
+    "t_ba6464e1783d7b": 289,
+    "t_baa12840369774": 159,
+    "t_bcaefb809c18ee": 184,
+    "t_bcc4b233a357bd": 148,
+    "t_c043230bccf677": 168,
+    "t_c217ceab192dcc": 159,
+    "t_caf62b973a29a0": 205,
+    "t_d03a37264f3c92": 128,
+    "t_d286b406e89aa3": 227,
+    "t_d32679e54b5111": 152,
+    "t_d427b47f3318f4": 132,
+    "t_d4beedc7a9e6cc": 2,
+    "t_d6a87c1a8d47c2": 260,
+    "t_d77c6c4407f667": 2,
+    "t_d8c73bbda01436": 238,
+    "t_d9bb590d170936": 274,
+    "t_dc0ee755c274ad": 136,
+    "t_e1aaa659bbe403": 255,
+    "t_e45e10c224be49": 132,
+    "t_e797fa9404fd0c": 257,
+    "t_e7eb8566aabaca": 152,
+    "t_eb0b5489577072": 128,
+    "t_eb7e8b421b5ba6": 182,
+    "t_ee4258c0ffa33c": 291,
+    "t_ee96816c9448b1": 227,
+    "t_eea6ef5995ae31": 128,
+    "t_eee1980f9cb0cd": 251,
+    "t_f018b5a9a2efc7": 249,
+    "t_f1c9c238d9cd02": 124,
+    "t_f32028e5a7c8f5": 132,
+    "t_f4550089caaaaa": 253,
+    "t_f55b0bd748ca1d": 2,
+    "t_f76a2b2a4ad88d": 124,
+    "t_f8dba4ac7be945": 197,
+    "t_f9c6a23f693dec": 136,
+    "t_ff79c181eba7f1": 152
+  }
+}

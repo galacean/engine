@@ -1,0 +1,24 @@
+packages/loader/src/AnimationClipLoader.ts
+  s_ab985200ab0506::t_d16d5b2833734b 18
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_ab985200ab0506::t_ea2134a736152e 45,82-86,112,194-206
+  s_ab985200ab0506::t_1b1e3193705ca0 207
+tests/src/loader/AnimationClipDecoder.test.ts
+  s_ab985200ab0506::t_ea2134a736152e 326-330,338,359
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ca8af68761020b52c0092297213e0de76853ee52",
+  "prompts": {},
+  "sessions": {
+    "s_ab985200ab0506": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b1c-8583-7ff1-9d2f-d82ace160848",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

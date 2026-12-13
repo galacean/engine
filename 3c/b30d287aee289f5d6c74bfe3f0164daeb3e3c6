@@ -1,9 +1,11 @@
 packages/world-planning/src/semantic-study/WorldLandDomain.ts
-  s_c5192f23876072::t_7825ec4b8b2421 34-39,42-43,47,131,174-176,182,184-194,228-359
+  s_c5192f23876072::t_0d04ff9feab852 42-43,47,131,182,194,228-229,237-267,279-321,326-340,352-356
+  s_c5192f23876072::t_958ad3e33e9b33 34-39,174-176,184-193,230-236,268-278,322-325,341-351
+  s_c5192f23876072::t_77dad2ffb18962 357-359
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.4",
+  "git_ai_version": "1.7.7",
   "base_commit_sha": "3cb30d287aee289f5d6c74bfe3f0164daeb3e3c6",
   "prompts": {},
   "sessions": {

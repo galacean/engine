@@ -1,0 +1,25 @@
+packages/ai-chat/tests/context-compaction-loop.spec.ts
+  s_405ef6a06f0c03::t_75be2795fbc5b6 562-760
+packages/runtime-editor/src/skills/assets/use-model/SKILL.md
+  s_405ef6a06f0c03::t_33cf27b6955521 12
+packages/water/src/skills/water/SKILL.md
+  s_405ef6a06f0c03::t_5faeb2e7ac7d24 43
+world/demos/seed-world/agent-adapter/SeedWorldKnowledge.ts
+  s_405ef6a06f0c03::t_1683dbbf0242ca 58-61,108-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "49c453ea638f8b493971d9b417580659bb6bc4f7",
+  "prompts": {},
+  "sessions": {
+    "s_405ef6a06f0c03": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dd8-05a6-7310-8ced-1cb1eb4b430b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
