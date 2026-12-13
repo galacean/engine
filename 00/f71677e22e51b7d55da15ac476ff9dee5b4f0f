@@ -1,0 +1,24 @@
+packages/cloth/src/Cloth.ts
+  h_dd004f51a3e5ec 218-219,222-223,225-228,233-236,246,356-364,500,625-626,1070-1081,1089
+packages/cloth/src/ClothAbi.ts
+  h_dd004f51a3e5ec 81-87,456-466
+packages/cloth/src/TopologyBaker.ts
+  h_dd004f51a3e5ec 102-103,111,113,161-269
+packages/cloth/src/wasm.generated.ts
+  h_dd004f51a3e5ec 3,5
+tests/src/cloth/Cloth.test.ts
+  h_dd004f51a3e5ec 26,630-697
+tests/src/cloth/ClothBatch.test.ts
+  h_dd004f51a3e5ec 313-377
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "00f71677e22e51b7d55da15ac476ff9dee5b4f0f",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

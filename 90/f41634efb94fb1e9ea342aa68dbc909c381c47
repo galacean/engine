@@ -1,0 +1,22 @@
+packages/core/src/Transform.ts
+  s_a20fbf413cca3c::t_ccff12338d4750 918-931
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "90f41634efb94fb1e9ea342aa68dbc909c381c47",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b8519bec179c59": 123
+  }
+}

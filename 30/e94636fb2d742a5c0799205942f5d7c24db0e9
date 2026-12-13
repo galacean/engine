@@ -1,0 +1,24 @@
+tests/src/core/physics/MeshCollider.test.ts
+  s_9ba2250838ed4e::t_d63b543b1ec6f4 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "30e94636fb2d742a5c0799205942f5d7c24db0e9",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9c4b564989e7ee": 9,
+    "t_d7110f3b0dba94": 9,
+    "t_e348bcc820309d": 9
+  }
+}

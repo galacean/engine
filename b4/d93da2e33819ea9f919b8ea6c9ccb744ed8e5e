@@ -1,0 +1,42 @@
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/seed-world-headless-fixture.ts
+  h_ddbf152d31b140 777-778,781,793,807-822,864,867-871,896-958,966-967,973,1225,1309,1337,1366,1380-1383,1387-1399,1418-1419,1427,1433-1435,1439
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/water-sampling.spec.ts
+  h_ddbf152d31b140 71-151
+packages/ai-chat/src/ai-chat/agent-native-files.ts
+  h_ddbf152d31b140 41,100-109,125-127,130-131,338-340,469,472,530,557,576-904
+packages/ai-chat/src/ai-chat/agent-types.ts
+  h_ddbf152d31b140 232
+packages/ai-chat/tests/AIChatAgentProtocol.spec.ts
+  h_ddbf152d31b140 62
+packages/ai-chat/tests/agent-file-tools.spec.ts
+  h_ddbf152d31b140 58-59,759-878
+world/demos/seed-world/agent-adapter/SeedWorldAgentDefinition.ts
+  h_ddbf152d31b140 14,40-53,60-62,64-65
+world/demos/seed-world/agent-adapter/SeedWorldKnowledge.ts
+  h_ddbf152d31b140 46-47,49-53,55-77,79-91,94-98,103,109,188-189
+world/demos/seed-world/agent-adapter/contracts/generate-agent-contracts.ts
+  h_ddbf152d31b140 195,553-555,593-755,947-949,954-970,1011-1031
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  h_ddbf152d31b140 1278,1284
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.create.d.ts
+  h_ddbf152d31b140 8,10-75,85,87,89-103,105,107-112
+world/demos/seed-world/agent-adapter/tools/spatial-tools.ts
+  h_ddbf152d31b140 63
+world/tests/seed-world/AgentKnowledgeAudit.spec.ts
+  h_ddbf152d31b140 22-26,310-312,318-324
+world/tests/seed-world/SeedWorldKnowledge.spec.ts
+  h_ddbf152d31b140 210,212-219,226-231,234-242
+world/tests/seed-world/SeedWorldToolCatalog.spec.ts
+  h_ddbf152d31b140 671
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b4d93da2e33819ea9f919b8ea6c9ccb744ed8e5e",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

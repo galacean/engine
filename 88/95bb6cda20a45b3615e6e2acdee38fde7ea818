@@ -1,0 +1,27 @@
+tests/src/rhi-webgl/WebGLGraphicDevice.test.ts
+  h_dd004f51a3e5ec 1-151
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  h_dd004f51a3e5ec 98-100,102-106,108-109
+  h_dd004f51a3e5ec 101,107
+packages/rhi-webgl/src/GLBuffer.ts
+  h_dd004f51a3e5ec 97
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_dd004f51a3e5ec 304-306,308-323,325-335
+  h_dd004f51a3e5ec 307,324
+packages/core/src/shader/state/RenderState.ts
+  h_dd004f51a3e5ec 5-6,74-108
+packages/rhi-null/src/NullGraphicDevice.ts
+  h_dd004f51a3e5ec 101,103
+  h_dd004f51a3e5ec 100,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8895bb6cda20a45b3615e6e2acdee38fde7ea818",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

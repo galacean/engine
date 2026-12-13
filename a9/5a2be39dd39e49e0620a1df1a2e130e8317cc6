@@ -1,0 +1,27 @@
+docs/en/physics/overall.mdx
+  s_b521df7152a4cf::t_207953c63ca308 28,30,32,34,36,38,42
+docs/zh/physics/overall.mdx
+  s_b521df7152a4cf::t_c17197e1adc8c3 28,30,32,34,36,38,42
+packages/physics-physx/README.md
+  s_b521df7152a4cf::t_be2e490495f638 31
+rollup.config.js
+  s_b521df7152a4cf::t_aa6372641dbffd 52,265-273,275-304,308-326,329,331-333,335-337,339-351,353-375,383-384
+tests/src/core/physics/PhysXRuntime.test.ts
+  s_b521df7152a4cf::t_f7574ecbf40d60 21-39,106,111,176,206-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a95a2be39dd39e49e0620a1df1a2e130e8317cc6",
+  "prompts": {},
+  "sessions": {
+    "s_b521df7152a4cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ea6-3784-7931-a898-1aef133ededd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+packages/core/src/asset/ResourceManager.ts
+  s_89efb58982df03::t_9b2378a2761b13 216-217,410,415,718
+  s_89efb58982df03::t_90f76523d8322c 349-353,530-543
+packages/loader/src/MaterialLoader.ts
+  s_89efb58982df03::t_90f76523d8322c 20-22,25-27,29-47,50-60,65,69-94,98-102
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_89efb58982df03::t_4c817369e8221c 22,26,28-33,41-48,78,96,98-115,150,183,186-187,191-192,195-196,198,200,204,207,209-210,212-214,226,244-245,251,257-261,263,268,270,275-276,278-280,284-285,297,300,302,314,318-319,324-330
+  s_89efb58982df03::t_9b2378a2761b13 34-39,94-95,116-125,152-156,158-165,277,283
+  s_89efb58982df03::t_90f76523d8322c 184-185,304-313
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_89efb58982df03::t_4c817369e8221c 297-298,300,307
+tests/src/loader/PrefabResource.test.ts
+  s_89efb58982df03::t_ba9a15899f7d65 388-392,395,397-411,414-429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a092510c66654d75514c5b60a071e84e97ec50d8",
+  "prompts": {},
+  "sessions": {
+    "s_89efb58982df03": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e9a-4d17-7ad0-aa2c-d63c7115f4a6",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4c817369e8221c": 1,
+    "t_90f76523d8322c": 1,
+    "t_9b2378a2761b13": 1,
+    "t_ba9a15899f7d65": 1
+  }
+}

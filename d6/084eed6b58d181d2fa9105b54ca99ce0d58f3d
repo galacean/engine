@@ -1,0 +1,18 @@
+packages/core/src/Engine.ts
+  h_dd004f51a3e5ec 1
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 3,30,464-473,575-590
+tests/src/core/physics/PhysicsMaterialLifetime.test.ts
+  h_dd004f51a3e5ec 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d6084eed6b58d181d2fa9105b54ca99ce0d58f3d",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

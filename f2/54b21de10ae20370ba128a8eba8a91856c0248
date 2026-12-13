@@ -1,0 +1,25 @@
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_1ed1c5e2854986::t_cdab4ae04dae62 350-351,355
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_1ed1c5e2854986::t_cdab4ae04dae62 6,8-11,14-15,158-171
+  s_1ed1c5e2854986::t_18a02b09908479 172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f254b21de10ae20370ba128a8eba8a91856c0248",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cdab4ae04dae62": 231
+  }
+}

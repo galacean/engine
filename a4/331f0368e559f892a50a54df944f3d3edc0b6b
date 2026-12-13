@@ -1,0 +1,84 @@
+packages/core/src/physics/PhysicsUtils.ts
+  s_cf624b2ba89f93::t_7c209e5904522d 10-13,49-56,79
+  s_cf624b2ba89f93::t_1b431640b338a5 8-9,61,72-78
+  s_cf624b2ba89f93::t_a6d618d1d6ed94 57
+  s_cf624b2ba89f93::t_9adb1b7b9217ec 80
+packages/core/src/physics/PhysicsScene.ts
+  s_cf624b2ba89f93::t_54709ec29d067d 52-54,59-67,156,158,160-164,177-179,181,1031-1032,1034
+  s_cf624b2ba89f93::t_1b431640b338a5 722-723,726-730,798,800,802-806
+packages/core/src/physics/CharacterController.ts
+  s_cf624b2ba89f93::t_7c209e5904522d 195
+packages/core/src/physics/CapsuleCollider.ts
+  s_cf624b2ba89f93::t_573cabbd8d3d1f 102
+  s_cf624b2ba89f93::t_1b431640b338a5 103-104
+  s_cf624b2ba89f93::t_f975cf7e2cc743 105-111,113-115
+packages/core/src/physics/joint/HingeJoint.ts
+  s_cf624b2ba89f93::t_1b1e23425e0c33 164,194,199,202-206,214
+  s_cf624b2ba89f93::t_36e2e51d0c6d98 200,207-213,216
+packages/core/src/physics/Collider.ts
+  s_cf624b2ba89f93::t_7c209e5904522d 298,486,505,514
+packages/core/src/physics/PhysicsMaterial.ts
+  s_cf624b2ba89f93::t_0d3d9380da7a85 20-24,40-41,55,67,79,90,101,137-140
+  s_cf624b2ba89f93::t_d002175bca7117 19,25-26,136
+  s_cf624b2ba89f93::t_b53335a4852db0 141
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_cf624b2ba89f93::t_573cabbd8d3d1f 211-219,221,228-236,238
+  s_cf624b2ba89f93::t_105ecead21d8b3 252-267,269,282-291,293,308-322,324,336-347,349,356-357,370-380,382
+  s_cf624b2ba89f93::t_89ed7c2b7c3bf3 425,430-433,436,438-440
+packages/core/src/physics/joint/SpringJoint.ts
+  s_cf624b2ba89f93::t_d8d940f29999fb 16,94-97
+  s_cf624b2ba89f93::t_1281fabb32a2d8 9-15,17,34,45,56,68,80,98-105
+packages/core/src/physics/Rigidbody.ts
+  s_cf624b2ba89f93::t_c1056208e327e4 782,787-788,791-792,801,805,807,812-815,817-819,821-824,880,886
+  s_cf624b2ba89f93::t_7c209e5904522d 48,639
+  s_cf624b2ba89f93::t_85d755b482d615 878,882-885
+  s_cf624b2ba89f93::t_0d3d9380da7a85 182,191,195,207,217,221,781,783,786,789-790,803-804,806,810-811,816,820,876-877,881,889-890
+  s_cf624b2ba89f93::t_a7e1dc3de2c7bf 26-32,109,121,234,247,259,765-770
+  s_cf624b2ba89f93::t_e45cfef724eed0 771-772
+packages/core/src/physics/joint/Joint.ts
+  s_cf624b2ba89f93::t_d8d940f29999fb 122,136,147,158,292-304
+  s_cf624b2ba89f93::t_7c209e5904522d 339,388,397
+packages/core/src/physics/MeshCollider.ts
+  s_cf624b2ba89f93::t_f975cf7e2cc743 44-46,59-60,73-74,217-219
+  s_cf624b2ba89f93::t_54709ec29d067d 47,61,75,171-173
+  s_cf624b2ba89f93::t_34cd0674bd8482 174-175
+packages/physics-physx/src/PhysXDynamicActor.ts
+  s_cf624b2ba89f93::t_89ed7c2b7c3bf3 77,102,234-241
+  s_cf624b2ba89f93::t_813ba13d59e5f7 242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a4331f0368e559f892a50a54df944f3d3edc0b6b",
+  "prompts": {},
+  "sessions": {
+    "s_cf624b2ba89f93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a246fa-3590-73e2-aff8-0501149ad375",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d3d9380da7a85": 1,
+    "t_105ecead21d8b3": 1,
+    "t_1281fabb32a2d8": 1,
+    "t_1b1e23425e0c33": 1,
+    "t_1b431640b338a5": 1,
+    "t_36e2e51d0c6d98": 1,
+    "t_40384cf4940977": 1,
+    "t_54709ec29d067d": 1,
+    "t_573cabbd8d3d1f": 1,
+    "t_7c209e5904522d": 1,
+    "t_85d755b482d615": 1,
+    "t_89ed7c2b7c3bf3": 1,
+    "t_9227d76c86d9fb": 1,
+    "t_a7e1dc3de2c7bf": 1,
+    "t_c1056208e327e4": 1,
+    "t_d002175bca7117": 1,
+    "t_d8d940f29999fb": 1,
+    "t_f975cf7e2cc743": 1
+  }
+}

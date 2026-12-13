@@ -1,0 +1,86 @@
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 10,21,34-35,149,155
+packages/core/src/physics/collider/MeshCollider.ts
+  h_dd004f51a3e5ec 34,148-150,154-157,162
+  s_d2c65ec75a2f3e::t_2e36a82964a119 151-153
+tests/src/core/ModelMesh.test.ts
+  h_dd004f51a3e5ec 878-980
+tests/src/core/physics/MeshCollider.test.ts
+  s_a20fbf413cca3c::t_d14aa83f10614d 436-440
+  s_a20fbf413cca3c::t_27582d4772eb36 463-464,469,473,476
+  s_a20fbf413cca3c::t_b782a447d52afe 116
+  s_a20fbf413cca3c::t_a8612234395cdb 214
+  s_a20fbf413cca3c::t_34c5229eff3e32 390-392
+  s_2180d985f4e67c::t_7078f40042cdfd 25,111-112
+  s_a20fbf413cca3c::t_a42f8d8c25e661 122
+  h_dd004f51a3e5ec 127-136,144-208,222,307,332,378-386,389,397-431,445-457,484,489-501
+  s_a20fbf413cca3c::t_c17d04b28b7cac 218-219,223-225
+  s_a20fbf413cca3c::t_a34cd7ec8a4719 115,117-118,121,123,140,209,212-213,220-221,226,393,435,441,461-462,504-665,668-673,675-696,698-788
+  s_a20fbf413cca3c::t_b9d468aa0dc2fc 124-126,137-139
+  s_a20fbf413cca3c::t_3a2ec6218ca68f 141-143,215-217
+  s_a20fbf413cca3c::t_90ea472e205352 210-211
+  s_a20fbf413cca3c::t_922cc7f9a4856b 227
+  s_a20fbf413cca3c::t_70b003385a6f60 442-444,458-460
+  s_a20fbf413cca3c::t_6d3fba7548a0ab 119-120
+  s_a20fbf413cca3c::t_9c815aa8e49df3 394-396,432-434
+packages/design/src/physics/shape/index.ts
+  h_dd004f51a3e5ec 3
+packages/design/src/physics/shape/IMeshShape.ts
+  h_dd004f51a3e5ec 5-16,23,28
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 7,85,94
+tests/src/core/physics/PhysicsMaterial.test.ts
+  h_dd004f51a3e5ec 127
+  s_87cc7a3b1b4ffa::t_f0e0d0c5da8030 229,237-238
+packages/core/src/mesh/ModelMesh.ts
+  h_dd004f51a3e5ec 31-33,135,437,442,463,511-512,515-525,739-790,792-800,1375-1376
+  h_dd004f51a3e5ec 791
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  s_d2c65ec75a2f3e::t_15a386f21853ec 114
+  h_dd004f51a3e5ec 2,19,25-26,28-29,34,37-76,79,85,91-92,99,101-104,107-108,144,150,157,161-163,165-167,172,177-190,200-212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0332ca140d583309cd82eefc3c29716fbd010418",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_87cc7a3b1b4ffa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f72a317a-6fd5-4cfb-824b-a6a922a66a1d",
+        "model": "unknown"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_d2c65ec75a2f3e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f2c1-96c2-77f3-a2dd-e76c94ab0c6d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

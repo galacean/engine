@@ -1,0 +1,18 @@
+packages/core/src/RenderPipeline/RenderQueue.ts
+  h_ddbf152d31b140 2,32-33,88-94,113-115,117,193
+packages/ui/src/component/advanced/mask/UIShaderMaskHandler.ts
+  h_ddbf152d31b140 221
+packages/ui/src/component/advanced/mask/UIStencilMaskHandler.ts
+  h_ddbf152d31b140 90,151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8bc83129ea0aac3989265bbda0ef2948ecc4574a",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+docs/en/physics/collider/rigidbody.mdx
+  h_dd004f51a3e5ec 58,61,105
+docs/zh/physics/collider/rigidbody.mdx
+  h_dd004f51a3e5ec 58,61,105
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 33-38,61,135,150,172,187-188,211,220-221,226,235,346,359-360,369,488-490,494-496,513,535,549-550,610-611,658,706,708,763,778,783,796-797,829,833,837,839,842,849-851
+packages/core/src/physics/joint/Joint.ts
+  h_dd004f51a3e5ec 326,328,345
+packages/design/src/physics/IDynamicActor.ts
+  h_dd004f51a3e5ec 54,57,61,66
+packages/physics-physx/src/PhysXDynamicActor.ts
+  h_dd004f51a3e5ec 10-11,74,78-81,85,107-110
+tests/src/core/physics/PhysicsScene.test.ts
+  h_dd004f51a3e5ec 2973,2981
+tests/src/core/physics/Rigidbody.test.ts
+  h_dd004f51a3e5ec 178-179,279,2287-2290,2292-2331,2334-2354,2356-2361,2363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7447235a0b0cda2fe39f57a333397ff2527090db",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

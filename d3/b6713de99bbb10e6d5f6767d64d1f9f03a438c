@@ -1,0 +1,28 @@
+packages/core/src/Engine.ts
+  h_dd004f51a3e5ec 1,78-79,500-501
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 462-467
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 798,817,864-870,892,913,916
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 15
+packages/design/src/physics/IPhysicsScene.ts
+  h_dd004f51a3e5ec 230-234
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  h_dd004f51a3e5ec 6,409-410,419-420,427-437
+tests/src/core/physics/PhysicsMaterialLifetime.test.ts
+  h_dd004f51a3e5ec 16,20-21,23-24,26-33,35-38,40,46-53,56-58,60,64-65,67,77,83,87-88,92,94,133,135,141
+tests/src/core/physics/Rigidbody.test.ts
+  h_dd004f51a3e5ec 2192,2194,2201-2205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d3b6713de99bbb10e6d5f6767d64d1f9f03a438c",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

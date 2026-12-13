@@ -1,0 +1,68 @@
+packages/core/src/mesh/MeshRenderer.ts
+  s_187192caa4acbe::t_7226aefca4e2c1 74
+packages/rhi-webgl/src/GLBuffer.ts
+  h_dd004f51a3e5ec 97
+tests/src/rhi-webgl/GLBuffer.test.ts
+  h_dd004f51a3e5ec 1-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b1748254483d1e5d4a4a4fca4b45420027f9a819",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_187192caa4acbe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241e4-cfcd-78e2-b01a-a6c805ab57fb",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": null
+    },
+    "s_5317087e462368": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24548-8ea9-7040-965b-e02dbf849318",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_89da90524a7225": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24512-85fe-7821-b3ca-c15823aea61d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_a19f361c8de12a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24344-5b9d-74a3-a8cb-4237664e24e4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_c406c927274132": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24462-cc7e-7fd3-bfbf-933f66d39bd1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_e2208ffafafd91": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2433f-4c2b-7561-ab76-4f454038e4d0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

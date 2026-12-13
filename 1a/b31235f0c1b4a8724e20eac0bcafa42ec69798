@@ -1,0 +1,21 @@
+packages/ui/README.md
+  s_f0c3f218f38338::t_61534e375f0000 66,69,71-73,75,77-82,84-90
+  s_f0c3f218f38338::t_b877d59cc4f0bd 63,67-68,70,74,76,83,91
+  s_f0c3f218f38338::t_ab5e42ffc5c209 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1ab31235f0c1b4a8724e20eac0bcafa42ec69798",
+  "prompts": {},
+  "sessions": {
+    "s_f0c3f218f38338": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2327b-203d-7d80-bccc-a11067bce212",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
