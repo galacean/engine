@@ -1,0 +1,18 @@
+docs/en/physics/collider/overview.mdx
+  h_dd004f51a3e5ec 95-96
+docs/zh/physics/collider/overview.mdx
+  h_dd004f51a3e5ec 95-96
+packages/core/src/physics/collider/MeshCollider.ts
+  h_dd004f51a3e5ec 10-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f8c167f3cf418fd98b49126b7d980a6eb90c640",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
