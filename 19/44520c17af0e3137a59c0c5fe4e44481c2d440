@@ -1,0 +1,46 @@
+packages/ai-chat/src/ai-chat/AgentChecker.worker.ts
+  h_ddbf152d31b140 9,12-13
+packages/ai-chat/src/ai-chat/AgentScript.worker.ts
+  h_ddbf152d31b140 27
+packages/ai-chat/src/ai-chat/README.md
+  h_ddbf152d31b140 328,334
+packages/ai-chat/src/ai-chat/agent-edit-execution.ts
+  h_ddbf152d31b140 38,40-46,197
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  h_ddbf152d31b140 164-165,171
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  h_ddbf152d31b140 4,11-16,20-55,70,95-117,122-129,131-135,139,144,150-153,155-167,188,194,208-224,235-537,600,645-648,656-661,708,723-724,726-755,757-762,765-767,775,793,797,801
+packages/ai-chat/src/ai-chat/agent-script-runtime.ts
+  h_ddbf152d31b140 109,111,121,131
+packages/ai-chat/src/ai-chat/agent-types.ts
+  h_ddbf152d31b140 383-384
+packages/ai-chat/src/ai-chat/agent-worker-checker.ts
+  h_ddbf152d31b140 10-15,23-27,35,41,46-53,57-62,65,70,75,79,83,94-97,113
+packages/ai-chat/src/ai-chat/agent-worker-protocol.ts
+  h_ddbf152d31b140 16
+packages/ai-chat/src/ai-chat/agent-worker-runtime.ts
+  h_ddbf152d31b140 156
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  h_ddbf152d31b140 507-672
+packages/ai-chat/tests/agent-file-tools.spec.ts
+  h_ddbf152d31b140 695-725
+packages/ai-chat/tests/agent-worker-preflight.spec.ts
+  h_ddbf152d31b140 137-160
+world/scripts/acceptance/worker-api-audit/instrument.cjs
+  h_ddbf152d31b140 107,111,113,117-118,120-121,125
+world/tests/seed-world/component-query-declarations.spec.ts
+  h_ddbf152d31b140 27,81,83,112,127,145,171,179
+world/tests/seed-world/runtime-editor/agent-loop.integration.spec.ts
+  h_ddbf152d31b140 1347-1348,1364,1367-1368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1944520c17af0e3137a59c0c5fe4e44481c2d440",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

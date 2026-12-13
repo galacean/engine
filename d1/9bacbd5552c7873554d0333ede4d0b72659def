@@ -1,0 +1,21 @@
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  s_ee46a773c677b1::t_7b807fb4869aa5 165
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  s_ee46a773c677b1::t_7b807fb4869aa5 495,544,560-562,564-568,571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d19bacbd5552c7873554d0333ede4d0b72659def",
+  "prompts": {},
+  "sessions": {
+    "s_ee46a773c677b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22615-0075-72f3-a977-ac8cfb5aaeac",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

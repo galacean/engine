@@ -1,0 +1,31 @@
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_df82dc472ff2ef::t_9efc731f5b5750 459
+  s_1ce25a44e56cb6::t_72a11a8599d555 81,340-348,422,461,476-478,488-492,668,671,676-677,724,729,734-743,745-748,754,767-768
+tests/src/core/RenderPipeline/Blitter.test.ts
+  s_df82dc472ff2ef::t_9efc731f5b5750 230-234,242,245,247-256,259-260
+  s_1ce25a44e56cb6::t_c29ccba3452690 178,189,201,212,219-220,644,698-701
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b45ba41e1a850f60dcf115fa3b07df822240a3d6",
+  "prompts": {},
+  "sessions": {
+    "s_1ce25a44e56cb6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d1a-d6c3-7293-846a-bf6cb2b7798b",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "s_df82dc472ff2ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d1a-c126-7f43-bb64-5332d2e323a9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

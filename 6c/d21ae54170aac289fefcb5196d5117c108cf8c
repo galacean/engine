@@ -1,0 +1,23 @@
+packages/core/src/Entity.ts
+  s_e7e810516cbf09::t_fcdfeb1f569d7b 530-533,535-536,538-539
+packages/core/src/postProcess/PostProcessEffect.ts
+  s_e7e810516cbf09::t_552c2edef5eeaf 1,4,9,12-13,45-53,56
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  s_e7e810516cbf09::t_aadaaf4298589d 1,45-49,111,120-123,140-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6cd21ae54170aac289fefcb5196d5117c108cf8c",
+  "prompts": {},
+  "sessions": {
+    "s_e7e810516cbf09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21169-7e25-7310-b9de-dfea66a73988",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+packages/core/src/SceneManager.ts
+  h_ddbf152d31b140 96-102,104-107
+packages/core/src/asset/AssetPromise.ts
+  h_ddbf152d31b140 103,122,131-133,246-248,252-262
+packages/core/src/asset/ResourceManager.ts
+  h_ddbf152d31b140 45,163,228-234,245-247,366-370,372,377,383-386,391-393,397-398,401-402,411,445-449,451,453,455-461,463,465
+packages/loader/src/ProjectLoader.ts
+  h_ddbf152d31b140 16-25,27,29-32
+packages/loader/src/SceneLoader.ts
+  h_ddbf152d31b140 165-173,175-176,183-192,196-199
+tests/src/core/SceneManagerLoadScene.test.ts
+  h_ddbf152d31b140 2,126-307
+tests/src/core/resource/ResourceManager.test.ts
+  h_ddbf152d31b140 225,227-228,231-232,237-238,316-325,327-328,330,334,336-340,342,344,350,355-357,359-364,367-368,376,379,382-413,415-421,423-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "60cad4c3d04717fd0cb192b10b6fc757af586224",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

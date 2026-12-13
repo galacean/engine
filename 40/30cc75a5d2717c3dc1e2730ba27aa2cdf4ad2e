@@ -1,0 +1,29 @@
+e2e/case/postProcess-colorGrading.ts
+  s_c8cebd5c74180d::t_fafb8de0b53e8a 19-24
+  s_c8cebd5c74180d::t_d24d5ce523e196 41,44
+  s_c8cebd5c74180d::t_0f1a30e2d6f24c 1-18,25-39,42-43,45-51,53-58
+  s_c8cebd5c74180d::t_e13bdfb55604fd 40
+  s_c8cebd5c74180d::t_88d42b9b341c42 52
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_0f1a30e2d6f24c 78-101
+e2e/config.ts
+  s_c8cebd5c74180d::t_0f1a30e2d6f24c 540-545
+e2e/fixtures/originImage/PostProcess_postProcess-colorGrading.jpg
+  s_c8cebd5c74180d::t_0c5a5e1291bbe6 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4030cc75a5d2717c3dc1e2730ba27aa2cdf4ad2e",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

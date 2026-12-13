@@ -1,0 +1,42 @@
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  h_433b01aec45ff7 1061-1064,1069
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  h_433b01aec45ff7 32,46
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  h_433b01aec45ff7 378-380,435-437,440-443,448-450,470-480,483-485,562-565,570-588,590-594,596
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  h_433b01aec45ff7 858-913
+packages/ai-chat/tests/agent-file-tools.spec.ts
+  h_433b01aec45ff7 393,400,442-443,569,607,698
+packages/building/src/building/parts/architecture/BuildingCpu.ts
+  h_433b01aec45ff7 44-59
+packages/building/src/skills/building/references/planning.md
+  h_433b01aec45ff7 65,123-127
+packages/terrain/src/skills/terrain/SKILL.md
+  h_433b01aec45ff7 3,8
+packages/world-planning/src/semantic-study/WorldPlanningTerrain.ts
+  h_433b01aec45ff7 954-956,959-964,1043,1176
+packages/world-planning/tests/PlanningLocalLandscape.spec.ts
+  h_433b01aec45ff7 59-87
+world/demos/seed-world/agent-adapter/tools/plant-material-tools.ts
+  h_433b01aec45ff7 11
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalRuntime.ts
+  h_433b01aec45ff7 537-540,542-543,562-587,589-595,597-614,616-637,640-649,651-666,672-743,964-969,971-1010,1048-1053
+world/tests/seed-world/AnimalAuthoring.spec.ts
+  h_433b01aec45ff7 5,359-461
+world/tests/seed-world/BuildingInitialRecipe.spec.ts
+  h_433b01aec45ff7 24-34
+world/tests/seed-world/PlanningTreeAuthoring.spec.ts
+  h_433b01aec45ff7 31,241-273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "566a8590682a772f11746901d40414ecf3d44840",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

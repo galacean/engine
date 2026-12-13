@@ -1,0 +1,23 @@
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_efa23a7d23a13c::t_56229500dcc0db 74-81,85,92
+packages/core/src/postProcess/effects/BloomEffect.ts
+  s_efa23a7d23a13c::t_56229500dcc0db 69,71
+packages/core/src/postProcess/PostProcessEffect.ts
+  s_efa23a7d23a13c::t_56229500dcc0db 4,8,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "21888b08d09e452de8f2773a0007b450616a584f",
+  "prompts": {},
+  "sessions": {
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

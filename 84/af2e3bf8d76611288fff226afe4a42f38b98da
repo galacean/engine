@@ -1,0 +1,25 @@
+packages/design/src/physics/IPhysics.ts
+  s_2180d985f4e67c::t_5426f118b0f792 13
+tests/src/core/physics/PhysicsMaterial.test.ts
+  s_2180d985f4e67c::t_5426f118b0f792 43,51-55,121
+tests/src/core/physics/PhysicsMaterialLifetime.test.ts
+  s_2180d985f4e67c::t_5426f118b0f792 22,83-84,95,100
+packages/core/src/physics/Collider.ts
+  s_2180d985f4e67c::t_5426f118b0f792 482-486
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "84af2e3bf8d76611288fff226afe4a42f38b98da",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

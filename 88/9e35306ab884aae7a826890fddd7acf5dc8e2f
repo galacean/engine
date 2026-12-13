@@ -1,0 +1,23 @@
+.github/workflows/release-official-kit.yml
+  s_a20fbf413cca3c::t_3eae1d25493375 58
+.github/workflows/release-editor-kit.yml
+  s_a20fbf413cca3c::t_3eae1d25493375 68
+.github/workflows/release.yml
+  s_a20fbf413cca3c::t_3eae1d25493375 82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "889e35306ab884aae7a826890fddd7acf5dc8e2f",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+packages/core/src/asset/ResourceManager.ts
+  h_ddbf152d31b140 160,369,372-373,375,377-378,397-400,402,405,409,415,417,420,427-428
+packages/loader/src/ProjectLoader.ts
+  h_ddbf152d31b140 16,28,33
+packages/loader/src/SceneLoader.ts
+  h_ddbf152d31b140 170,174-175,183,191,193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f31f6c0bc0d80e02e1cc964ac00ac88af47745af",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

@@ -1,0 +1,45 @@
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_efa23a7d23a13c::t_8da9f81703bb79 16,21,38,157-209,508,817-847
+  s_efa23a7d23a13c::t_9f65a943209d15 131
+  s_efa23a7d23a13c::t_4e69bff288be15 848
+tests/src/loader/SceneFormatV2.test.ts
+  s_efa23a7d23a13c::t_770893f1e46190 3,22,552,559-581
+  s_efa23a7d23a13c::t_d4be5c74568a26 553-558
+  s_efa23a7d23a13c::t_c66ded66732f22 582-583
+packages/core/src/particle/ParticleGenerator.ts
+  s_efa23a7d23a13c::t_da8bedb791b33c 762-764,864-866,872-874,876,879
+packages/core/src/Camera.ts
+  s_efa23a7d23a13c::t_8ea9dcab5df062 615-617,644
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_efa23a7d23a13c::t_8ea9dcab5df062 70-72
+packages/core/src/postProcess/PostProcessEffect.ts
+  s_efa23a7d23a13c::t_9f65a943209d15 85-86,88,91,95
+packages/core/src/graphic/TransformFeedbackSimulator.ts
+  s_efa23a7d23a13c::t_17f6aaec1281cd 105
+packages/core/src/particle/ParticleSubEmitterSpawnState.ts
+  s_efa23a7d23a13c::t_17f6aaec1281cd 66,68,78,92,167,171-174,185
+packages/core/src/postProcess/FinalPass.ts
+  s_efa23a7d23a13c::t_da8bedb791b33c 25-28,62-63,65
+packages/core/src/graphic/TransformFeedbackPrimitive.ts
+  s_efa23a7d23a13c::t_17f6aaec1281cd 42,46,146
+packages/core/src/shadow/CascadedShadowCasterPass.ts
+  s_efa23a7d23a13c::t_30ee1b9eb193d7 10,73
+  s_efa23a7d23a13c::t_8ea9dcab5df062 58,72,75-76,90,260
+  s_efa23a7d23a13c::t_30b4243a0d1475 74,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2ff18fc4f014b2aec9eeb13360da376c28cba3ec",
+  "prompts": {},
+  "sessions": {
+    "s_efa23a7d23a13c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c53-701f-7062-877c-b0660a93771b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

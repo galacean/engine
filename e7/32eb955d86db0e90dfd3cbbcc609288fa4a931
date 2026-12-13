@@ -1,0 +1,23 @@
+scripts/build-official-preload.js
+  s_c453592f41a650::t_7435e153d82946 35
+tests/package-consumer/HeadlessEngine.test.ts
+  s_c453592f41a650::t_d71de426f9a0a7 672
+tests/src/core/physics/fixtures/physxModuleWorker.ts
+  s_c453592f41a650::t_593da7289080d3 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e732eb955d86db0e90dfd3cbbcc609288fa4a931",
+  "prompts": {},
+  "sessions": {
+    "s_c453592f41a650": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23aeb-3438-7ef2-ae83-d67fabaf87d9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

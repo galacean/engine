@@ -1,0 +1,54 @@
+packages/core/src/postProcess/WhiteBalance.ts
+  s_c8cebd5c74180d::t_287aa2dbcae1af 47
+  s_c8cebd5c74180d::t_733ec4d2ce6ae7 12
+  s_c8cebd5c74180d::t_05a1f7ec588376 1-11,13-46,48
+packages/core/src/postProcess/effects/index.ts
+  s_c8cebd5c74180d::t_b8871bbe24e28d 2
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_c8cebd5c74180d::t_b8871bbe24e28d 11,370
+tests/src/loader/SceneFormatV2.test.ts
+  s_c8cebd5c74180d::t_397f42d95b0bbf 718,727
+  s_c8cebd5c74180d::t_6af8591456d383 724-726,728-730
+  s_c8cebd5c74180d::t_bb438fe27105d0 7,719-723,731-747
+  s_c8cebd5c74180d::t_eb8ccc93c88fcc 748-749
+docs/zh/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_bb438fe27105d0 79-84
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_c746e75d47431d 7,12,19-23,53-54,101-102,130,135-136,145-149,153,156,260
+  s_c8cebd5c74180d::t_287aa2dbcae1af 139-142
+  s_c8cebd5c74180d::t_b8871bbe24e28d 9,17-18,55,66-67,78,80,123-124,131,134
+  s_c8cebd5c74180d::t_bb438fe27105d0 137-138
+packages/core/src/postProcess/effects/ColorGradingEffect.ts
+  s_c8cebd5c74180d::t_b8871bbe24e28d 7
+  s_c8cebd5c74180d::t_bb438fe27105d0 5
+packages/shader/src/ShaderLibrary/PostProcess/ColorGrading.glsl
+  s_c8cebd5c74180d::t_b8871bbe24e28d 1-68
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_b8871bbe24e28d 8-9,29-32,75,149,163-164,186,188-189,194,197-198,209-210,240,343-378,402-403,425-431,443
+packages/shader/src/ShaderLibrary/PostProcess/Bloom/BloomComposite.glsl
+  s_c8cebd5c74180d::t_4a2b5f80f4b12f 1-31
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_b8871bbe24e28d 8-9,25-26
+  s_c8cebd5c74180d::t_4a2b5f80f4b12f 6,19,21
+  s_c8cebd5c74180d::t_b371ebc36186a1 5,7,10
+docs/en/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_bb438fe27105d0 79-84
+packages/shader/src/ShaderLibrary/index.ts
+  s_c8cebd5c74180d::t_919a6a64e80ff4 43,47,106,110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d5b7261c680fc194b69dc8998d3f3086bdfb84fc",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

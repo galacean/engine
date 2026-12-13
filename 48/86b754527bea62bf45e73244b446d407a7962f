@@ -1,0 +1,21 @@
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_7bd9d7d02a56ca::t_5923122326f9b1 30
+tests/src/core/RenderPipeline/Blitter.test.ts
+  s_7bd9d7d02a56ca::t_9e0515e6b6c4d3 264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4886b754527bea62bf45e73244b446d407a7962f",
+  "prompts": {},
+  "sessions": {
+    "s_7bd9d7d02a56ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20822-347f-74c3-8fea-1bcdd39d7148",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

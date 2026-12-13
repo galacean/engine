@@ -1,0 +1,65 @@
+world/demos/tree-billboard/Benchmark.ts
+  s_95634ff3d50f3a::t_30a7ea667334af 13,81-83,87
+world/demos/tree-billboard/Billboard.ts
+  s_95634ff3d50f3a::t_30a7ea667334af 26,32,35-37,43-44,85-92,199-207,210
+world/tests/seed-world-browser/TreeCaptureCompression.test.ts
+  s_95634ff3d50f3a::t_83947a548c8ea8 4-9,18,29-32,35-36
+  s_95634ff3d50f3a::t_ab12f435e1c194 1-3,10-17,19-28,33-34,37-44
+world/demos/forest-benchmark/Forest.ts
+  s_95634ff3d50f3a::t_e7909b2299decc 44-49
+  s_95634ff3d50f3a::t_30a7ea667334af 255-256,309,345,399,431,441-442
+world/demos/forest-benchmark/index.html
+  s_95634ff3d50f3a::t_e7909b2299decc 83-84,91-93
+  s_95634ff3d50f3a::t_30a7ea667334af 85-90
+world/demos/tree-billboard/index.html
+  s_95634ff3d50f3a::t_30a7ea667334af 89-95
+  s_95634ff3d50f3a::t_e7909b2299decc 87-88
+world/demos/tree-billboard/CaptureCompression.worker.ts
+  s_95634ff3d50f3a::t_9356ad794f1723 1-19,23-68,71-73,82-99
+  s_95634ff3d50f3a::t_e7909b2299decc 20-22,69-70,74-81
+world/demos/tree-billboard/Octahedral.ts
+  s_95634ff3d50f3a::t_30a7ea667334af 28,138-139,150-151,174-181,301
+world/demos/tree-billboard/CaptureFormats.ts
+  s_95634ff3d50f3a::t_9356ad794f1723 1-9,13-26,31-35
+  s_95634ff3d50f3a::t_e7909b2299decc 10-12,27-30
+world/tests/seed-world/TreeTextureMemory.spec.ts
+  s_95634ff3d50f3a::t_ab12f435e1c194 1-8
+world/demos/forest-benchmark/BENCHMARK-HEMISPHERE.md
+  s_95634ff3d50f3a::t_7b26e107f7d645 62-63,68
+world/demos/tree-billboard/TextureMemory.ts
+  s_95634ff3d50f3a::t_e7909b2299decc 12-18
+  s_95634ff3d50f3a::t_9356ad794f1723 11,19-26
+world/demos/tree-billboard/TEXTURE-FORMATS.md
+  s_95634ff3d50f3a::t_8eb4f4d3d0c8ad 21-25
+  s_95634ff3d50f3a::t_7b26e107f7d645 1-20,26-31
+world/demos/tree-billboard/CaptureCompression.ts
+  s_95634ff3d50f3a::t_88f4ffdd9787c5 1,61
+  s_95634ff3d50f3a::t_83947a548c8ea8 69-73
+  s_95634ff3d50f3a::t_9356ad794f1723 2-4,10-60,62-68,80-102
+  s_95634ff3d50f3a::t_e7909b2299decc 5-9,74-79
+world/demos/forest-benchmark/main.ts
+  s_95634ff3d50f3a::t_ccb0cb59f37404 23,89,140,142-143,178-182,244
+world/demos/tree-billboard/main.ts
+  s_95634ff3d50f3a::t_c51e26466d84d4 20-21,41,83,156-162,215,234,287,346,348-349,353-354,366-368,377-379,429
+  s_95634ff3d50f3a::t_e7909b2299decc 355-361
+world/demos/tree-billboard/vendor/LICENSE.basis-universal
+  s_95634ff3d50f3a::t_ec0a0db9a72a01 1-201
+world/demos/tree-billboard/vendor/basis_encoder.js
+  s_95634ff3d50f3a::t_000afc13045e29 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cdb6c4216e635550af309459db21d15fab0b0861",
+  "prompts": {},
+  "sessions": {
+    "s_95634ff3d50f3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23068-d538-7f81-a720-5d1c88df370e",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    }
+  }
+}

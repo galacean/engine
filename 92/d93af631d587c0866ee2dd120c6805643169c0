@@ -1,0 +1,14 @@
+world/demos/seed-world/flash-app-cdn-manifest.json
+  h_ddbf152d31b140 357-362,435-440,693-698,819-824,951-956,1419-1424,1635-1640,2133-2138,2331-2336,2535-2540,2691-2696
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "92d93af631d587c0866ee2dd120c6805643169c0",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

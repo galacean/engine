@@ -1,0 +1,24 @@
+packages/building/src/building/application/CoreEuropean.ts
+  h_ddbf152d31b140 180-182,200-215,554,705
+packages/building/src/building/application/European.ts
+  h_ddbf152d31b140 14,59,61-62
+packages/building/src/building/render/CoreBuilding.ts
+  h_ddbf152d31b140 896-897,909,914-922
+packages/building/src/skills/building/SKILL.md
+  h_ddbf152d31b140 17
+packages/building/src/skills/building/references/planning.md
+  h_ddbf152d31b140 5,109-121
+packages/building/tests/core/CoreBuilding.spec.ts
+  h_ddbf152d31b140 325-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ec2b21f93edc868c58c745e91fd0435eab5e8edd",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
