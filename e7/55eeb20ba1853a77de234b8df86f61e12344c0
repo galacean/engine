@@ -1,0 +1,432 @@
+packages/building/package.json
+  h_171a11afaf879a 139-148
+packages/building/src/building/MIGRATION.md
+  h_171a11afaf879a 1-299
+packages/building/src/building/README.md
+  h_171a11afaf879a 4-8
+packages/building/src/building/application/CoreEuropean.ts
+  h_171a11afaf879a 1-8,10-11,13-18,20-113,115-149,151-294,296-312,314-329,331-332,334-346,349-353,355-395,397-437,439-446,448-699,701-709,711-790
+packages/building/src/building/application/European.ts
+  h_171a11afaf879a 1-7,9-46,50-52,55,57-62,64,72-241,243-276,279-303,305-306,308-326
+packages/building/src/building/assets/native/Prefabs/building-prefab--door-cottage-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--door-cottage-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--door-cottage-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--door-gothic-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--door-gothic-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--door-gothic-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-arrow-slit-half-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-arrow-slit-half-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-cottage-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-cottage-half-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-cottage-half-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-cottage-half-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-cottage-half-shutters-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-gothic-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-gothic-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-gothic-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-gothic-half-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-gothic-half-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--dormer-gothic-half-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--hatch-cottage-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--hatch-gothic-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--roof-lantern-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--wall-lantern.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-arrow-slit-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-arrow-slit-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-arrow-slit-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-cottage-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-cottage-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-cottage-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-cottage-corner-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-cottage-corner-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-cottage-corner-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-gothic-1.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-gothic-2.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Prefabs/building-prefab--window-gothic-3.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Shaders/brick.shaderc
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Shaders/brick_roof.shaderc
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Shaders/sdf-brick.shaderc
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Shaders/sdf-brick_clip.shaderc
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Shaders/sdf-brick_roof.shaderc
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/Shaders/sdf-brick_roof_clip.shaderc
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/building-kit.prefab
+  h_171a11afaf879a 1
+packages/building/src/building/assets/native/manifest.json
+  h_171a11afaf879a 1
+packages/building/src/building/assets/prefabs/circle-circle.prefab
+  h_171a11afaf879a 5,8,11-12,16-26,36-40,42-49,53-54,56,60-76,86-104,106,112-113,116-132,136-162,164-249,253,255-256,260,262,266,270-271,273-274,276,280,282-283,287,289-300,304,308-315,317-319,324-325,328,330,332-339,345,349-353,355-360,364-372,374-376,378-394,398,400,402-415,421-422,425-439,452-531,533-558,562,564-565,569,571,575-576,579-593,596,598-609,613-614,617-634,637,639-650
+packages/building/src/building/assets/prefabs/gable-junction.prefab
+  h_171a11afaf879a 5,8,11-12,16-26,36-40,42-56,60-61,63,67-79,89-93,95-130,136-137,140-156,160-166,168-273,277,279-280,284,286,290,294-295,297-298,300,304,306-307,311,313-324,328,332-339,341-343,348-349,352,354,356-363,369,373-377,379-384,388-396,398-400,402-418,422,424,426-439,445-446,449-466,479-515,517-586,590,592-593,597,599,603-604,607-622,625,627,631-632,635-650,653,655-761
+packages/building/src/building/assets/prefabs/round-gothic.prefab
+  h_171a11afaf879a 5,8,11-12,16-26,36-40,42-49,53-54,56,60-81,91-102,104-146,152-153,156-172,176-182,184-289,293,295-296,300,302-329,331-338,344,348-449,451-482,495-499,501-602,606,608-609,613,615,619,623-627,629-630,634,637-658,661-666,669,671,675,679-680,682-683,685-686,690,692-721,725,727,729-736,742,746-747,749-750,752-753,757,759-760,764,766-777,781-782,785-800,803,805-816,820-821,824-839,842,844-855
+packages/building/src/building/components/BuildingPlacement.ts
+  h_171a11afaf879a 3-4,23-24,27-31,35-44
+packages/building/src/building/components/BuildingPrefab.ts
+  h_171a11afaf879a 2-3,70-73,88,91,93-94
+packages/building/src/building/components/README.md
+  h_171a11afaf879a 7
+packages/building/src/building/core/README.md
+  h_171a11afaf879a 1-139
+packages/building/src/building/core/algorithms.ts
+  h_171a11afaf879a 1-17,19-27,29-35,37-46,48-109,111-116,118-124,126-130,132-146,148-181,183-206,208-220,222-231,233-263,265-310,312-329,331-405,407-427,429-454,456
+packages/building/src/building/core/builtins.ts
+  h_171a11afaf879a 1-26,28-91,93-134,136,138-170
+packages/building/src/building/core/connection.ts
+  h_171a11afaf879a 1-3,5-8,10-26,28,30-78,80-116
+packages/building/src/building/core/design.ts
+  h_171a11afaf879a 1,3-12,14-25,27-35,37-140,142-144,146-171,173-188,190-204,206-211,213-230,233-243,245-260,262,264-276,278-290,292-309,311-320,322-327,329-354,356-360,362,364-390,393-399,401-423,425-434,436-475,477-479,481-508,511-517,519-529,532-545,547-561,563-575,577-635,638-703
+packages/building/src/building/core/expansion.ts
+  h_171a11afaf879a 1-13,15-65,67-80,82-89,92-110
+packages/building/src/building/core/geometry.ts
+  h_171a11afaf879a 1-702
+packages/building/src/building/core/identity.ts
+  h_171a11afaf879a 1-28
+packages/building/src/building/core/index.ts
+  h_171a11afaf879a 1-11
+packages/building/src/building/core/math.ts
+  h_171a11afaf879a 1-15,20-37,40-83,87-98,101-146
+packages/building/src/building/core/random.ts
+  h_171a11afaf879a 1-50
+packages/building/src/building/core/registry.ts
+  h_171a11afaf879a 1,3-22
+packages/building/src/building/core/unit.ts
+  h_171a11afaf879a 2-14,16-52,54-56,58-64,66-102,104-135
+packages/building/src/building/partTypes/Arches.ts
+  h_171a11afaf879a 1-6,8-19,21-27,29-51,53-76,78-112,114-159,161-193,196-263,265-270,272-273,276-294
+packages/building/src/building/partTypes/DeckMounts.ts
+  h_171a11afaf879a 1-17,19-30,32-62,64-66,68-77,79-81,83-85,88-121,124-142
+packages/building/src/building/partTypes/Dormers.ts
+  h_171a11afaf879a 1-622
+packages/building/src/building/partTypes/EaveDormers.ts
+  h_171a11afaf879a 1-58,60-82,84,86,88-140,142-237,239-258,260-261,263-301,303-321,323,325-359,361-380
+packages/building/src/building/partTypes/Foundation.ts
+  h_171a11afaf879a 1-6,8-52,54-66,69-85,87-135,137-150,153-171,173-209,211-229,231-243,245-283,285-322,324-360,362-387,389-400,402-446,448-466,468-479,484-543
+packages/building/src/building/partTypes/House.ts
+  h_171a11afaf879a 1-1709
+packages/building/src/building/partTypes/Openings.ts
+  h_171a11afaf879a 1-6,8-25,27-34,36-48,50-53,55-61,63-70,72-144,146-153,155-173,175-281,283-296,298-307,309-310,312-393,395-408,410,412,414-430,432-437,439-462,464-487,489-501,505-550,552-567,569,571,574-613,615-686,688-758
+packages/building/src/building/partTypes/Roof.ts
+  h_171a11afaf879a 1-1083
+packages/building/src/building/partTypes/ShedDormers.ts
+  h_171a11afaf879a 1-9,11-38,40-69,71-85,87-98,100-153,155-201,203-294,296-300,302-362,364-392,394-402,404-407,409-421,423-426,428-462
+packages/building/src/building/partTypes/Strip.ts
+  h_171a11afaf879a 1-3,5-16,18-22,24-26,28-32,35-39,41-60,62-64,66-77,79-81,83-157
+packages/building/src/building/partTypes/Timber.ts
+  h_171a11afaf879a 1-14,16-32,34-47,49-51,53-73,75-137,139-156,158-180,182-203,206-272,274-276,278-296,298-333,335-344,346-400,402,404,406-408
+packages/building/src/building/partTypes/index.ts
+  h_171a11afaf879a 1-2,4-15,17-23,25-27,30-38,40-46,48-49,51-58,61-81,84-107,109
+packages/building/src/building/parts/BuildingLayout.ts
+  h_171a11afaf879a 1
+packages/building/src/building/parts/BuildingParts.ts
+  h_171a11afaf879a 1,3
+packages/building/src/building/parts/README.md
+  h_171a11afaf879a 5,25,27-29,31,33,35
+packages/building/src/building/parts/architecture/BuildingCpu.ts
+  h_171a11afaf879a 1-16,18,20-21,23-38,40-45,49-50,52-75,77-86,88,90-96,99-100,105,108-110,113-122,124-128
+packages/building/src/building/parts/architecture/BuildingCpuClient.ts
+  h_171a11afaf879a 1,46-47
+packages/building/src/building/parts/architecture/BuildingGroupComponent.ts
+  h_171a11afaf879a 5,8-9,12,15,18
+packages/building/src/building/parts/architecture/BuildingManager.ts
+  h_171a11afaf879a 4,10-12,22-23,96-103,207,227,257,261-263,267-273,275,277-287
+packages/building/src/building/parts/architecture/BuildingPartCollection.ts
+  h_171a11afaf879a 6-8,95,106-115,124-126,136,142-143,145,147,149-170,172-174,176-177,181,194-195
+packages/building/src/building/parts/architecture/BuildingPartComponent.ts
+  h_171a11afaf879a 4,7-8,31-34,36-37,40-43,45-46
+packages/building/src/building/parts/architecture/BuildingRemoval.ts
+  h_171a11afaf879a 4-7,11-12,14,18,44,51-53,60,63
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  h_171a11afaf879a 17,21,72-78,80-103,141,166,170,172,175,178-181,185,364,368,562,692,699-710,745,1009-1011,1114,1149,1158
+packages/building/src/building/parts/architecture/BuildingSource.ts
+  h_171a11afaf879a 2-3,19-20,56,110,121
+packages/building/src/building/parts/architecture/BuildingWorkerProtocol.ts
+  h_171a11afaf879a 1
+packages/building/src/building/parts/architecture/index.ts
+  h_171a11afaf879a 1-3,5-7,11
+packages/building/src/building/parts/index.ts
+  h_171a11afaf879a 2
+packages/building/src/building/render/CoreBuilding.ts
+  h_171a11afaf879a 1-2140
+packages/building/src/building/render/GridUnitKernel.ts
+  h_171a11afaf879a 1-41,43-60,62-73,75-114,116-122,124-131,133,135-146,148-175,177-183,185-188,190-215,217-231,233-238,240-296
+packages/building/src/building/resources/BuildingAssembly.ts
+  h_171a11afaf879a 2,18-57
+packages/building/src/building/resources/BuildingAssetContract.ts
+  h_171a11afaf879a 19
+packages/building/src/building/resources/BuildingAssetKit.ts
+  h_171a11afaf879a 12-18,90-146,174,206-213,269,284,310-311,451-541,562
+packages/building/src/building/resources/BuildingGeometry.ts
+  h_171a11afaf879a 7-12,14,50,105-106,134-176,233
+packages/building/src/building/resources/BuildingOccupancy.ts
+  h_171a11afaf879a 1-26,28-43,45-59,61-81,85-101
+packages/building/src/building/resources/BuiltinBuildingAssets.ts
+  h_171a11afaf879a 1
+packages/building/src/building/resources/PREFAB_AUTHORING.md
+  h_171a11afaf879a 45-56
+packages/building/src/building/runtime/BuildingDistanceView.ts
+  h_171a11afaf879a 65,78
+packages/building/src/building/runtime/BuildingRenderPackage.ts
+  h_171a11afaf879a 23-24,49,148
+packages/building/src/building/runtime/BuildingUnitAssets.ts
+  h_171a11afaf879a 6-7,12
+packages/building/src/building/runtime/ConstructionDecorationGeometry.ts
+  h_171a11afaf879a 1,7-21,36
+packages/building/src/building/runtime/ConstructionFoundation.ts
+  h_171a11afaf879a 1,5
+packages/building/src/building/runtime/ConstructionPlasterRender.ts
+  h_171a11afaf879a 4
+packages/building/src/building/runtime/ConstructionPlasterShader.ts
+  h_171a11afaf879a 10-11,47
+packages/building/src/building/runtime/ConstructionPreview.ts
+  h_171a11afaf879a 1-13,15,17-24,113-116,118-123,125-136
+packages/building/src/building/runtime/ConstructionStoneFloorRender.ts
+  h_171a11afaf879a 1
+packages/building/src/building/runtime/ConstructionSupportRender.ts
+  h_171a11afaf879a 1
+packages/building/src/building/runtime/ConstructionSurfaceQuery.ts
+  h_171a11afaf879a 9
+packages/building/src/building/runtime/DormerBins.ts
+  h_171a11afaf879a 16-17,20-21
+packages/building/src/building/runtime/MasonryDistanceVertexData.ts
+  h_171a11afaf879a 2
+packages/building/src/building/runtime/PlacementSupport.ts
+  h_171a11afaf879a 17-18,23-26
+packages/building/src/building/runtime/RecoveredWallConnectionHoles.ts
+  h_171a11afaf879a 4-5
+packages/building/src/building/runtime/RecoveredWoodArchCutouts.ts
+  h_171a11afaf879a 3-5
+packages/building/src/building/runtime/UnitPacking.d.ts
+  h_171a11afaf879a 1,3-20
+packages/building/src/building/runtime/UnitPacking.js
+  h_171a11afaf879a 169-170,197-204,214
+packages/building/src/building/runtime/UnitPlacement.ts
+  h_171a11afaf879a 1-3,8,10
+packages/building/src/skills/building/SKILL.md
+  h_171a11afaf879a 26,29-32,41-42
+packages/building/src/skills/building/references/connections.md
+  h_171a11afaf879a 3,5-8,10,12,14,20,22
+packages/building/src/skills/building/references/foundation.md
+  h_171a11afaf879a 7,9,11,18,22,35,48,57,59,69-70
+packages/building/src/skills/building/references/planning.md
+  h_171a11afaf879a 5,15,21,24-25,27
+packages/building/src/skills/building/references/roof.md
+  h_171a11afaf879a 5,7,11,13,15-23
+packages/building/src/skills/building/references/structure.md
+  h_171a11afaf879a 1,3,5,7-15
+packages/building/src/skills/building/references/wall.md
+  h_171a11afaf879a 3,5,7,9-11,13,15,17-18,20,22-24,26,28-29,31,33
+packages/building/tests/BuildingPartCollection.spec.ts
+  h_171a11afaf879a 11,19,22-32,50-55,72-82,98,104-107,109,114-115,118-124,126-127,129-131,134
+packages/building/tests/BuildingPlacement.spec.ts
+  h_171a11afaf879a 9-12,14-21,28,31,84-85,87-89,117
+packages/building/tests/BuildingSceneLifecycle.spec.ts
+  h_171a11afaf879a 154,157-160,178-179,186-187,206,256-265,269,293-296,308-313,324,362,380,391,424,429-438,440,468,473-494
+packages/building/tests/BuildingSource.spec.ts
+  h_171a11afaf879a 8-9,11,22,24,28-29,32-34,36-39,43-50,62-63,71-73,76,84-125,127,133,139-142,145-148,153-157,159,170-171,175,188
+packages/building/tests/BuildingWorkerCpu.spec.ts
+  h_171a11afaf879a 3,5-10,14,22-49,51-53,55,68,70-71,75,90-94,101,103-111
+packages/building/tests/ConstructionLodAppearance.spec.ts
+  h_171a11afaf879a 3
+packages/building/tests/DormerBins.spec.ts
+  h_171a11afaf879a 2,4-38
+packages/building/tests/appearance.test.mjs
+  h_171a11afaf879a 90-92,153-160,170-176,178
+packages/building/tests/core/CoreArch.spec.ts
+  h_171a11afaf879a 1,7-24,26-75,78-89,91-99,101-119,121-148,150-173
+packages/building/tests/core/CoreBuilding.spec.ts
+  h_171a11afaf879a 1-798
+packages/building/tests/core/CoreBuildingVillage.spec.ts
+  h_171a11afaf879a 6-114
+packages/building/tests/core/CoreConnections.spec.ts
+  h_171a11afaf879a 1-243
+packages/building/tests/core/CoreCornerWindow.spec.ts
+  h_171a11afaf879a 1-237
+packages/building/tests/core/CoreDeterminism.spec.ts
+  h_171a11afaf879a 1-2,4-11,13-15,17-34,37-41,43-116
+packages/building/tests/core/CoreDormer.spec.ts
+  h_171a11afaf879a 1-290
+packages/building/tests/core/CoreEaveDormer.spec.ts
+  h_171a11afaf879a 1-535
+packages/building/tests/core/CoreEuropeanInput.spec.ts
+  h_171a11afaf879a 1,7-11,13-16,18-48,50-55,57-60,63-80,82-83,86-94
+packages/building/tests/core/CoreFlatRoof.spec.ts
+  h_171a11afaf879a 1-420
+packages/building/tests/core/CoreFoundation.spec.ts
+  h_171a11afaf879a 1-2,8-23,25-73,76-79,81-96,98-105,108-121,123-133,135-139,141-148,151-155,157-162,164-168,170-174,178-248
+packages/building/tests/core/CoreGeometry.spec.ts
+  h_171a11afaf879a 2-24,26-28,30-102,104-109,111-112,114-124,126-135,137-143,145-168,170-182,185-315
+packages/building/tests/core/CoreHouse.spec.ts
+  h_171a11afaf879a 1-81
+packages/building/tests/core/CoreHouseConnections.spec.ts
+  h_171a11afaf879a 1-2,8-13,15-19,21-33,35-53,55,57-75,77,80-117
+packages/building/tests/core/CoreLayering.spec.ts
+  h_171a11afaf879a 2-4,6-26
+packages/building/tests/core/CoreLaying.spec.ts
+  h_171a11afaf879a 3-10,12-19,21-59,61-68,70-73,75-82,85-99,101-103,105-134,137-148,150-168,170-178
+packages/building/tests/core/CoreLayout.spec.ts
+  h_171a11afaf879a 3-11,13-32,34-36,38-42,44-62,64,66-100
+packages/building/tests/core/CoreMasonry.spec.ts
+  h_171a11afaf879a 6-7,9-23,25-31,33-50,52-68,70,73-96,99-103,105-112,115-123,126-129,131-136,138-151,153-154,156-176,178-188,190,193-198,200-210
+packages/building/tests/core/CoreOccupancy.spec.ts
+  h_171a11afaf879a 1,8-15,17-40,42-64,66-78,80-100,103,107-110,114-117,119-169,171-178,181-186,188-252
+packages/building/tests/core/CoreRoof.spec.ts
+  h_171a11afaf879a 6-20,22-27,29-32,34-77,79-105,107-148,150-218,220-234
+packages/building/tests/core/CoreSeam.spec.ts
+  h_171a11afaf879a 1-2,8-20,22-26,28-44,46-49,51-67,69-87,90-104,106-144,146-175,177-180,182-205,208-231
+packages/building/tests/core/CoreStoneFrames.spec.ts
+  h_171a11afaf879a 1,7-15,17-27,29-54,56-75,79-92,95-101,103,106-119
+packages/building/tests/core/CoreStrip.spec.ts
+  h_171a11afaf879a 1-2,8-14,16-32,34-53,55-58
+packages/building/tests/core/CoreThreshold.spec.ts
+  h_171a11afaf879a 1,7-10,12-25,27-55,57-61,63-74,76-80
+packages/building/tests/core/CoreTimber.spec.ts
+  h_171a11afaf879a 1-250
+packages/building/tests/core/CoreWallDepth.spec.ts
+  h_171a11afaf879a 1,7-19,21-49,51-52,54-81,84-100,102,104-147
+packages/building/tests/core/baseline.ts
+  h_171a11afaf879a 1-31
+packages/building/tests/core/baselines/CoreArch.json
+  h_171a11afaf879a 1-18
+packages/building/tests/core/baselines/CoreBuilding-finish.json
+  h_171a11afaf879a 1-56
+packages/building/tests/core/baselines/CoreBuilding-houses.json
+  h_171a11afaf879a 1
+packages/building/tests/core/baselines/CoreBuilding-prefabs.json
+  h_171a11afaf879a 1
+packages/building/tests/core/baselines/CoreBuilding-roofPrefabs.json
+  h_171a11afaf879a 1
+packages/building/tests/core/baselines/CoreBuildingVillage.json
+  h_171a11afaf879a 1-15
+packages/building/tests/core/baselines/CoreCornerWindow.json
+  h_171a11afaf879a 1-75,77-113,115-151,153
+packages/building/tests/core/baselines/CoreDecorationSizes.json
+  h_171a11afaf879a 1-211
+packages/building/tests/core/baselines/CoreEaveDormer.json
+  h_171a11afaf879a 1-181
+packages/building/tests/core/baselines/CoreFoundation.json
+  h_171a11afaf879a 1-98
+packages/building/tests/core/baselines/CoreHouse.json
+  h_171a11afaf879a 1-29
+packages/building/tests/core/baselines/CoreStoneFrames.json
+  h_171a11afaf879a 1-234
+packages/building/tests/core/baselines/CoreStrip.json
+  h_171a11afaf879a 1-72
+packages/building/tests/core/baselines/CoreTimber.json
+  h_171a11afaf879a 1-17
+packages/building/tests/core/baselines/CoreWallDepth.json
+  h_171a11afaf879a 1-174
+packages/building/tests/core/decorationSizes.ts
+  h_171a11afaf879a 1-12
+packages/building/tests/core/fixtures.ts
+  h_171a11afaf879a 1-15,17-43,45,47-86,88,90-116,118-123,125-158,160-171,174-199,202-221
+packages/building/tests/core/meshPrint.ts
+  h_171a11afaf879a 1-20,22-27
+packages/building/tests/fixtures/constructionAssets.ts
+  h_171a11afaf879a 6,41,44
+packages/world-planning/src/masonry/BuildingInitialDraft.ts
+  h_171a11afaf879a 3-7,9-12,25,42,80,89-92,99,168,170,185,188,191,198-202
+packages/world-planning/src/masonry/BuildingInitialSource.ts
+  h_171a11afaf879a 5-12,19-23,32,35-47,49,52-54,56,59-76,78-85,87
+packages/world-planning/src/masonry/NativeBuildingPanel.ts
+  h_171a11afaf879a 240,243
+packages/world-planning/tests/BuildingPanelIdentity.spec.ts
+  h_171a11afaf879a 46,87,96,98-100,166,228
+world/README.md
+  h_171a11afaf879a 90,96
+world/demos/building-components/parts-example.txt
+  h_171a11afaf879a 1-2,27-28,32-38
+world/demos/building-core-preview/draw.html
+  h_171a11afaf879a 1-38
+world/demos/building-core-preview/draw.ts
+  h_171a11afaf879a 1-17,21,24-47,49-65,67-124,126-137,139-220,222-237,239-244
+world/demos/building-core-preview/frame.html
+  h_171a11afaf879a 1-38
+world/demos/building-core-preview/frame.ts
+  h_171a11afaf879a 1-3,11,16,18-21,30-36,38-42,44-45,48,50,54-60,62-67,69-126,128-136,138-147,149-174,176,178-194,196,198-214,216-220,222-227,229-231,233-235,237-238
+world/demos/building-core-preview/gpu.html
+  h_171a11afaf879a 1-37
+world/demos/building-core-preview/gpu.ts
+  h_171a11afaf879a 1-6,8-11,13-61,63-105,108
+world/demos/building-core-preview/house.html
+  h_171a11afaf879a 1-128
+world/demos/building-core-preview/house.ts
+  h_171a11afaf879a 1-933
+world/demos/seed-world/SeedWorldProject.ts
+  h_171a11afaf879a 29
+world/demos/seed-world/agent-adapter/tools/building-tools.ts
+  h_171a11afaf879a 5,49,55
+world/demos/seed-world/systems/generate-runtime-declarations.cjs
+  h_171a11afaf879a 1-32,34-74
+world/demos/seed-world/systems/runtime-declarations.json
+  h_171a11afaf879a 1
+world/migration/files.json
+  h_171a11afaf879a 4091
+world/tests/seed-world/BuildingAgentGeneration.spec.ts
+  h_171a11afaf879a 8,116-128,136-139
+world/tests/seed-world/BuildingInitialRecipe.spec.ts
+  h_171a11afaf879a 3,10,12,17-21
+world/tests/seed-world/BuildingInitialSource.spec.ts
+  h_171a11afaf879a 11-17,19,21-32,34,50-52,56-57
+world/tests/seed-world/BuildingPartScript.spec.ts
+  h_171a11afaf879a 36,40,51
+world/tests/seed-world/BuildingSourcePersistence.spec.ts
+  h_171a11afaf879a 17-21,77,102-114,120-122,144-147,181-184,203
+world/tests/seed-world/MigrationAssets.spec.ts
+  h_171a11afaf879a 1-3,6,8-12
+world/tests/seed-world/PlanningPublishedFarmingGround.spec.ts
+  h_171a11afaf879a 177-185
+world/tests/seed-world/editor/seed-world-project.spec.ts
+  h_171a11afaf879a 145-147,156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e755eeb20ba1853a77de234b8df86f61e12344c0",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
