@@ -1,0 +1,22 @@
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_eb6dd6d1889001::t_e54b7484e24602 347-348,356
+  s_eb6dd6d1889001::t_419d178c173c50 138-142
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_eb6dd6d1889001::t_419d178c173c50 64,113,116,237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "275b1be602960db0b55bd60758a51658e231e7a0",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
