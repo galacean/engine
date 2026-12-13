@@ -1,0 +1,39 @@
+tests/src/ui/UIOverlayStencil.test.ts
+  s_eb6dd6d1889001::t_9c070b9b28c426 278-279
+packages/shader/src/Shaders/2D/UIMaskStencil.shader
+  s_eb6dd6d1889001::t_1a8ecef74a9227 57-78
+  s_eb6dd6d1889001::t_a3cf15e3428e0e 79
+packages/ui/src/rendering/UIOverlayPass.ts
+  s_eb6dd6d1889001::t_1a8ecef74a9227 9,143,166-167
+  s_eb6dd6d1889001::t_8caf44d58a1b0f 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e7d3f2227e72796b604d2574598a69415bfcb11",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1a8ecef74a9227": 40,
+    "t_419d178c173c50": 40,
+    "t_88b1dcd9164272": 40,
+    "t_8caf44d58a1b0f": 40,
+    "t_95929f8d878f1b": 1,
+    "t_9c070b9b28c426": 1,
+    "t_afa4f206fe7841": 40,
+    "t_c4b845308187af": 40,
+    "t_d48754a83d18d4": 1,
+    "t_db86858f8ed5d5": 40,
+    "t_e54b7484e24602": 40,
+    "t_f5bc600cd2200a": 1
+  }
+}
