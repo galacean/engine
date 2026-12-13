@@ -15,6 +15,9 @@ tests/src/rhi-webgl/RenderTargetAttachmentGuards.test.ts
   "humans": {
     "h_171a11afaf879a": {
       "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    },
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
     }
   }
 }
