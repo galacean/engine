@@ -1,0 +1,40 @@
+packages/core/src/Engine.ts
+  s_7a74d1fb5855d2::t_d668b8f8232454 676
+packages/core/src/shader/ShaderProgramMap.ts
+  s_7a74d1fb5855d2::t_18b64c324ee8aa 54-55
+  s_7a74d1fb5855d2::t_d668b8f8232454 60
+packages/core/src/shader/Shader.ts
+  s_7a74d1fb5855d2::t_18b64c324ee8aa 231
+tests/src/core/ContextRestoreAndMesh.test.ts
+  s_7a74d1fb5855d2::t_15e61921362f48 105,124,132,138,142-146
+  s_7a74d1fb5855d2::t_18b64c324ee8aa 128-129,139-141
+  s_7a74d1fb5855d2::t_f5373f7c866c84 133-135
+packages/core/src/graphic/Primitive.ts
+  s_7a74d1fb5855d2::t_d3701088afa662 163
+tests/src/core/particle/SubEmitter.test.ts
+  s_7a74d1fb5855d2::t_18b64c324ee8aa 1480
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9a9c13b3bd79781d6527eb2a749fdca8425aa47",
+  "prompts": {},
+  "sessions": {
+    "s_7a74d1fb5855d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-533e-7613-913e-974bdc15adc6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15e61921362f48": 63,
+    "t_18b64c324ee8aa": 61,
+    "t_40d25c847d341c": 61,
+    "t_d3701088afa662": 63,
+    "t_d668b8f8232454": 63,
+    "t_f5373f7c866c84": 61
+  }
+}
