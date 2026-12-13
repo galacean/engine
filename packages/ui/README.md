@@ -73,7 +73,7 @@ Built-in `Image` and `Text` passes use Shader clipping for up to three effective
 
 ScreenSpaceOverlay draws directly when the main framebuffer provides eight stencil bits. On single-sample screens without stencil, consecutive built-in draws that require Stencil share a transparent layer.
 
-On multisampled screens without stencil, Overlay receivers blend directly into the screen so overlapping edges retain their per-sample colors. For shared chains that request Stencil, the engine stores per-sample coverage in a texture covering the receivers. When two Sprite masks fully enclose all receivers, the shader can sample both alpha textures directly. If `OES_sample_variables` or a matching target with up to eight samples is unavailable, the engine clips in the fragment shader, as it does for a single receiver. Fragment clipping evaluates mask edges once per fragment. Both paths preserve the receiver's multisampled geometry edges.
+On multisampled screens without stencil, Overlay receivers blend directly into the screen. The number of receivers does not determine edge quality. With `OES_sample_variables` and up to eight samples, the engine can pack multiple mask chains into one coverage texture. Two inside Sprite masks can instead clip geometry directly with `WEBGL_clip_cull_distance` and eight clip distances. When both Sprite outlines enclose the receivers, only the texture alpha tests are needed. If per-sample clipping is unavailable, the fragment shader evaluates mask edges once per fragment. Receiver geometry still uses the screen's sample count.
 
 ### Custom shaders under UIMask
 

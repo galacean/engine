@@ -1,10 +1,8 @@
 #ifdef RENDERER_UI_SAMPLE_MASK
 sampler2D renderElement_UIMaskTexture;
-vec4 renderElement_UISampleRect;
 vec2 renderElement_UISampleOffset;
 void clipUI() {
-  vec2 pixel = gl_FragCoord.xy - renderElement_UISampleRect.xy;
-  vec2 bits = texelFetch(renderElement_UIMaskTexture, ivec2(pixel + renderElement_UISampleOffset), 0).rg;
+  vec2 bits = texelFetch(renderElement_UIMaskTexture, ivec2(gl_FragCoord.xy + renderElement_UISampleOffset), 0).rg;
   gl_SampleMask[0] = int(round(bits.x * 64.0)) | (int(round(bits.y * 64.0)) << 4);
 }
 #elif defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED) || defined(RENDERER_UI_ALPHA_PAIR)
@@ -32,7 +30,25 @@ sampler2D renderElement_UIMaskTexture;
 #endif
 
 #ifdef RENDERER_UI_ALPHA_PAIR
-// Neither outline intersects a receiver. Only the two alpha tests affect coverage.
+#if RENDERER_UI_ALPHA_PAIR == 2
+mat4 camera_ProjMat;
+// The overlay projection maps canvas pixels to clip space with w = 1.
+// Rasterize the intersection on the destination samples before testing alpha.
+void clipUIVertex(vec4 position) {
+  vec4 p = vec4((position.xy + 1.0) / vec2(camera_ProjMat[0].x, camera_ProjMat[1].y), 1.0, 0.0);
+  vec2 a = (renderElement_UIExtendedPlanes[0] * p).xy;
+  vec2 b = (renderElement_UIExtendedPlanes[1] * p).xy;
+  gl_ClipDistance[0] = a.x;
+  gl_ClipDistance[1] = a.y;
+  gl_ClipDistance[2] = 1.0 - a.x;
+  gl_ClipDistance[3] = 1.0 - a.y;
+  gl_ClipDistance[4] = b.x;
+  gl_ClipDistance[5] = b.y;
+  gl_ClipDistance[6] = 1.0 - b.x;
+  gl_ClipDistance[7] = 1.0 - b.y;
+}
+#endif
+// Outlines have already been clipped or fully enclose the receivers.
 bool insideUISprite(int i, sampler2D tex) {
   mat4 plane = renderElement_UIExtendedPlanes[i];
   vec2 unitXY = (plane * uiMaskSamplePoint()).xy;

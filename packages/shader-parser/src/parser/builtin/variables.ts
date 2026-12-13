@@ -35,6 +35,7 @@ export class BuiltinVariable {
 
 BuiltinVariable.createVariable("gl_VertexID", Keyword.INT, EShaderStage.VERTEX);
 BuiltinVariable.createVariable("gl_InstanceID", Keyword.INT, EShaderStage.VERTEX);
+BuiltinVariable.createVariable("gl_ClipDistance", Keyword.FLOAT_ARRAY, EShaderStage.VERTEX);
 BuiltinVariable.createVariable("gl_Position", Keyword.VEC4, EShaderStage.VERTEX, ShaderBuiltinSemantic.VertexPosition);
 BuiltinVariable.createVariable(
   "gl_PointSize",

@@ -4,6 +4,8 @@ import { ShaderMacroCollection } from "./ShaderMacroCollection";
  * Shader macro。
  */
 export class ShaderMacro {
+  /** @internal GLSL extension required by this vertex variant. */
+  _vertexExtension?: string;
   /** @internal GLSL extension required by this fragment variant. */
   _fragmentExtension?: string;
   /** @internal */

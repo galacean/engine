@@ -128,5 +128,6 @@ export enum Keyword {
    *  function_call_parameter_list under LALR(1)). The AST consumer parses the
    *  lexeme to recover the individual parameter names. */
   MACRO_DEFINE_PARAMS,
-  INT_ARRAY
+  INT_ARRAY,
+  FLOAT_ARRAY
 }

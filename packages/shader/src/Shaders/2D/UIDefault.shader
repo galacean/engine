@@ -45,6 +45,9 @@ Shader "2D/UIDefault" {
           Varyings v;
 
           gl_Position = renderer_MVPMat * vec4(attr.POSITION, 1.0);
+          #if RENDERER_UI_ALPHA_PAIR == 2
+              clipUIVertex(gl_Position);
+          #endif
           v.v_uv = attr.TEXCOORD_0;
           v.v_color = attr.COLOR_0;
           #if RENDERER_UI_SAMPLE_MASK == 2

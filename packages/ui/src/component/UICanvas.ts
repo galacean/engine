@@ -349,7 +349,8 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const renderElements = this._renderElements;
     renderElements.length = 0;
     const clipVersion = ++UICanvas._clipVersion;
-    if (this._realRenderMode === CanvasRenderMode.ScreenSpaceOverlay) {
+    const overlay = this._realRenderMode === CanvasRenderMode.ScreenSpaceOverlay;
+    if (overlay) {
       this._collectOverlay(context, clipVersion);
       if (this._needsBatchSort()) UIBatchSorter.sort(renderElements);
     } else {
@@ -358,6 +359,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
     (engine as any)._batcherManager.batch(renderElements, batchedRenderElements);
+    if (overlay) return;
     for (let i = 0, n = batchedRenderElements.length; i < n; i++) {
       batchedRenderElements[i].subDistancePriority = i;
     }
@@ -487,7 +489,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           );
         }
       }
-      if (chain.receiverCount > 1 && !chain.shaderData && context.targetSamples > 1 && !context.hasStencil) {
+      if (chain.depth && !chain.shaderData && context.targetSamples > 1 && !context.hasStencil) {
         const r = (chain.receiverBounds ??= new Vector4(Infinity, Infinity, -Infinity, -Infinity));
         r.set(Math.min(r.x, bounds.x), Math.min(r.y, bounds.y), Math.max(r.z, bounds.z), Math.max(r.w, bounds.w));
       }
@@ -759,7 +761,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           tempGroupAbleList[groupAbleCount++] = component;
         }
         component._maskChain = maskChain;
-        if (maskChain.depth) maskChain.receiverCount++;
       } else if (component instanceof UIInteractive) {
         component._isRootCanvasDirty && Utils.setRootCanvas(component, this);
         if (component._isGroupDirty) {
@@ -768,7 +769,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       } else if (component instanceof UIMask) {
         if (childMaskChain.depth < maxUIMaskDepth) {
           childMaskChain = component._getMaskChain(childMaskChain);
-          childMaskChain.receiverCount = 0;
         } else {
           this._hasMaskDepthOverflow = true;
         }

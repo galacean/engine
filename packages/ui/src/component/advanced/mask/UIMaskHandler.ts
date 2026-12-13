@@ -1,26 +1,21 @@
 import {
-  CameraClearFlags,
-  Color,
   CompareFunction,
   Engine,
-  GLCapabilityType,
   Logger,
   Matrix,
-  RenderBufferStoreAction,
   RenderStateElementKey as Key,
   ShaderData,
   ShaderDataGroup,
   ShaderMacro,
   ShaderMacroCollection,
+  ShaderProperty,
   StencilOperation,
   TextureFilterMode,
-  Vector2,
   Vector4,
   maskReadStates,
   maskWriteStates
 } from "@galacean/engine";
-import type { MaskDrawState, MaskHandler, ModelMesh, RenderElement } from "@galacean/engine";
-import type { UIRenderer } from "../../UIRenderer";
+import type { MaskDrawState, MaskHandler, ModelMesh, RenderElement, Texture } from "@galacean/engine";
 import { Image } from "../Image";
 import { cameraMaskEdgeTolerance, type ResolvedUIMask } from "./ResolvedUIMask";
 import type { UIMaskChain } from "./UIMaskChain";
@@ -32,12 +27,13 @@ const overlayMacro = ShaderMacro.getByName("CAMERA_UI_OVERLAY");
 const spriteMacro = ShaderMacro.getByName("UI_MASK_STENCIL_SPRITE");
 const pointMacro = ShaderMacro.getByName("UI_MASK_STENCIL_POINT");
 const samplesMacro = ShaderMacro.getByName("RENDERER_UI_SAMPLE_MASK", "1");
-const pairMacro = ShaderMacro.getByName("RENDERER_UI_ALPHA_PAIR");
+const extendedMacro = ShaderMacro.getByName("RENDERER_UI_MASK_EXTENDED");
+const pairMacro = ShaderMacro.getByName("RENDERER_UI_ALPHA_PAIR", "1");
+const clipMacro = ShaderMacro.getByName("RENDERER_UI_ALPHA_PAIR", "2");
+clipMacro._vertexExtension = "GL_ANGLE_clip_cull_distance";
 const edgeFillMacro = ShaderMacro.getByName("RENDERER_UI_SAMPLE_MASK", "2");
 samplesMacro._fragmentExtension = edgeFillMacro._fragmentExtension = "GL_OES_sample_variables";
-const viewport = new Vector4(0, 0, 1, 1);
-const clearColor = new Color(0, 0, 0, 0);
-const fragCoord = new Vector4();
+const fragCoordProperty = ShaderProperty.getByName("renderElement_UIFragCoordToNDC");
 const maskMVP = new Matrix();
 const overlayVP = new Matrix();
 const compileMacros = new ShaderMacroCollection();
@@ -63,8 +59,6 @@ export class UIMaskHandler implements MaskHandler {
   private _stencilUniforms?: ShaderData;
   private _extended?: UIMaskShaderData;
   private _warnedAttachment = false;
-  private readonly _sampleClips = new Set<UIMaskChain>();
-  private _pairData?: UIMaskShaderData;
   private _sampleDraw?: MaskDrawState;
 
   constructor(private readonly _engine: Engine) {}
@@ -85,7 +79,29 @@ export class UIMaskHandler implements MaskHandler {
     const mask = element._mask as UIMaskDraw | undefined;
     if (!mask) return;
     const mode = mask.passPlans?.[passIndex] ?? mask.forwardPlan;
-    let data = mask.clip.shaderData;
+    const { clip } = mask;
+    if (mode === UIMaskPassPlan.Shader) {
+      const data = clip.shaderData!;
+      this._setSampleCoordinates(context, data);
+      return data.draw;
+    }
+    if (mode === UIMaskPassPlan.Skip) return false;
+    if (mode === UIMaskPassPlan.None) return;
+    if (mode === UIMaskPassPlan.Coverage && this._sampleDraw) {
+      const draw = this._sampleDraw;
+      const texture = element.texture;
+      const solid =
+        texture?.width === 1 &&
+        texture.height === 1 &&
+        element.material.shader === Engine._builtinShaders.ui &&
+        element.component.constructor === Image;
+      draw.shaderMacro = solid ? edgeFillMacro : samplesMacro;
+      if (draw.scissor !== clip.sampleRect) {
+        draw.uniformKey = draw.scissor = clip.sampleRect;
+        draw.shaderData!.setVector2("renderElement_UISampleOffset", clip.sampleOffset!);
+      }
+      return draw;
+    }
     if (mode === UIMaskPassPlan.PreferStencil) {
       if (!context.hasStencil && !context.camera._globalShaderMacro.isEnable(overlayMacro)) {
         if (!this._warnedAttachment)
@@ -94,7 +110,7 @@ export class UIMaskHandler implements MaskHandler {
         return false;
       }
       // Assign successive ancestors to the lowest free physical bits.
-      const planes = mask.clip.planes;
+      const planes = clip.planes;
       let rest = available;
       let depth = 0;
       while (rest && depth < planes.length) {
@@ -108,52 +124,26 @@ export class UIMaskHandler implements MaskHandler {
         this._stencilDraw.stencilBits = bits;
         return this._stencilDraw;
       }
-      if (
-        !context.hasStencil &&
-        mask.clip.receiverCount > 1 &&
-        context.targetSamples > 1 &&
-        context.targetSamples <= 8 &&
-        this._engine._hardwareRenderer.canIUse(GLCapabilityType.sampleVariables)
-      ) {
-        const clip = mask.clip;
-        if (this._sampleClips.has(clip) || this._renderSampleMasks(context, element)) {
-          if (clip.alphaPair) {
-            const pair = (this._pairData ??= new UIMaskShaderData(true));
-            if (pair.draw.uniformKey !== clip) {
-              pair.draw.uniformKey = clip;
-              pair.draw.shaderMacro = pairMacro;
-              pair.extended(clip.planes);
-              this._setSampleCoordinates(context, pair);
-            }
-            return pair.draw;
-          }
-          const draw = this._sampleDraw!;
-          const texture = element.texture;
-          const solid =
-            texture?.width === 1 &&
-            texture.height === 1 &&
-            element.material.shader === Engine._builtinShaders.ui &&
-            element.component.constructor === Image;
-          draw.shaderMacro = solid ? edgeFillMacro : samplesMacro;
-          if (draw.scissor !== clip.sampleRect) {
-            draw.uniformKey = draw.scissor = clip.sampleRect;
-            draw.shaderData!.setVector4("renderElement_UISampleRect", clip.sampleRect!);
-            draw.shaderData!.setVector2("renderElement_UISampleOffset", clip.sampleOffset!);
-          }
-          return draw;
-        }
-      }
-      data = (this._extended ??= new UIMaskShaderData(true)).extended(planes);
-    } else if (mode !== UIMaskPassPlan.Shader) {
-      return mode === UIMaskPassPlan.Skip ? false : undefined;
     }
-
-    this._setSampleCoordinates(context, data!);
-    return data!.draw;
+    const data = (this._extended ??= new UIMaskShaderData(true));
+    if (data.draw.uniformKey !== clip) {
+      data.draw.uniformKey = clip;
+      data.draw.shaderMacro =
+        mode === UIMaskPassPlan.ClipPair ? clipMacro : mode === UIMaskPassPlan.AlphaPair ? pairMacro : extendedMacro;
+      data.extended(clip.planes);
+      this._setSampleCoordinates(context, data);
+    }
+    return data.draw;
   }
 
-  drawStencil(context: RenderContext, _stage: string, element: RenderElement, bits: number): void {
-    this._drawPlanes(context, (element._mask as UIMaskDraw).clip, bits);
+  /** Only the intersection of two Inside sprites can be expressed by eight clip distances. */
+  selectSamplePlan(clip: UIMaskChain, clipDistance: boolean, padX: number, padY: number): UIMaskPassPlan {
+    const { planes } = clip;
+    if (planes.length === 2 && planes[0].sprite && planes[1].sprite) {
+      if (clipDistance && !planes[0].outside && !planes[1].outside) return UIMaskPassPlan.ClipPair;
+      if (clip.containsReceiverBounds(padX, padY)) return UIMaskPassPlan.AlphaPair;
+    }
+    return UIMaskPassPlan.Coverage;
   }
 
   clearStencil(context: RenderContext): void {
@@ -166,13 +156,14 @@ export class UIMaskHandler implements MaskHandler {
   }
 
   endView(): void {
-    this._extended?.clearTextures();
-    if (this._pairData) {
-      this._pairData.clearTextures();
-      this._pairData.draw.uniformKey = undefined;
+    if (this._extended) {
+      this._extended.clearTextures();
+      this._extended.draw.uniformKey = undefined;
     }
-    this._sampleClips.clear();
-    this._sampleDraw?.shaderData!.setTexture("renderElement_UIMaskTexture", null);
+    if (this._sampleDraw) {
+      this._sampleDraw.shaderData!.setTexture("renderElement_UIMaskTexture", null);
+      this._sampleDraw.scissor = this._sampleDraw.uniformKey = undefined;
+    }
   }
 
   destroy(): void {
@@ -183,8 +174,8 @@ export class UIMaskHandler implements MaskHandler {
     }
   }
 
-  private _drawPlanes(context: RenderContext, clip: UIMaskChain, bits: number): void {
-    const { planes } = clip;
+  drawStencil(context: RenderContext, _stage: string, element: RenderElement, bits: number): void {
+    const { planes } = (element._mask as UIMaskDraw).clip;
     // Each bit stores one plane's coverage, independent of the other ancestors.
     let changed = this._activeBits & ~bits;
     let outside = 0;
@@ -210,84 +201,33 @@ export class UIMaskHandler implements MaskHandler {
     }
   }
 
-  /** Pack upcoming clips into a screen-sized budget. Resolve once and blend receivers on the original samples. */
-  private _renderSampleMasks(context: RenderContext, first: RenderElement): boolean {
-    const engine = this._engine;
-    const rhi = engine._hardwareRenderer;
-    const { z: width, w: height } = context.pixelViewport;
-    const sx = width / engine.canvas.width,
-      sy = height / engine.canvas.height;
-    const clips = this._sampleClips;
-    clips.clear();
-    // UICanvas stores the batch index in subDistancePriority. Look ahead without changing draw order.
-    const elements = (first.component as UIRenderer)._getRootCanvas()!._batchedRenderElements;
-    let x = 0,
-      y = 0,
-      usedWidth = 0,
-      usedHeight = 0;
-    for (let i = first.subDistancePriority; i < elements.length; i++) {
-      const mask = elements[i]._mask as UIMaskDraw | undefined;
-      if (mask?.forwardPlan !== UIMaskPassPlan.PreferStencil) continue;
-      const clip = mask.clip;
-      if (clip.receiverCount < 2 || clips.has(clip)) continue;
-      const b = clip.receiverBounds!;
-      // Leave a pixel beyond the rounded bounds so no mask edge can cut through an MSAA sample.
-      clip.alphaPair = clip.canSampleSpritePair(2 / sx, 2 / sy);
-      if (clip.alphaPair) {
-        clips.add(clip);
-        continue;
-      }
-      const left = Math.max(0, Math.floor(b.x * sx) - 1),
-        bottom = Math.max(0, Math.floor(b.y * sy) - 1);
-      const w = Math.max(1, Math.min(width, Math.ceil(b.z * sx) + 1) - left);
-      const h = Math.max(1, Math.min(height, Math.ceil(b.w * sy) + 1) - bottom);
-      if (x + w > width) {
-        x = 0;
-        y = usedHeight;
-      }
-      if (y + h > height) break;
-      (clip.sampleRect ??= new Vector4()).set(left, bottom, w, h);
-      (clip.sampleOffset ??= new Vector2()).set(x, y);
-      clips.add(clip);
-      x += w;
-      usedWidth = Math.max(usedWidth, x);
-      usedHeight = Math.max(usedHeight, y + h);
+  /** Each tile starts at zero. Test Inside bits for one and Outside bits for zero. */
+  drawCoverage(context: RenderContext, clip: UIMaskChain, samples: number): void {
+    let reference = 0;
+    let bit = 1;
+    for (const plane of clip.planes) {
+      this._drawBits(context, bit, bit, plane);
+      if (!plane.outside) reference |= bit;
+      bit <<= 1;
     }
-    if (!usedWidth) return true;
-    const samples = context.targetSamples;
-    const { target } = engine._uiOverlayPass!.getLayer(usedWidth, usedHeight, samples);
-    // A driver can round the requested sample count up for a particular color format.
-    if (target._platformRenderTarget.samples !== samples) {
-      clips.clear();
-      context.setRenderTarget(null, viewport);
-      return false;
+    this._drawBits(context, bit - 1, reference, undefined, samples);
+  }
+
+  bindCoverage(texture: Texture | null): void {
+    if (!texture) {
+      this._sampleDraw = undefined;
+      return;
     }
-    context.setRenderTarget(target, viewport);
-    rhi.clearRenderTarget(engine, CameraClearFlags.Color | CameraClearFlags.Stencil, clearColor);
-    for (const clip of clips) {
-      if (clip.alphaPair) continue;
-      // Integer translation retains the screen's projection and sample positions.
-      const r = clip.sampleRect!,
-        offset = clip.sampleOffset!;
-      context.pixelViewport.set(offset.x - r.x, offset.y - r.y, width, height);
-      rhi.viewport(offset.x - r.x, offset.y - r.y, width, height);
-      rhi.scissor(offset.x, offset.y, r.z, r.w);
-      const bits = (1 << clip.planes.length) - 1;
-      this._drawPlanes(context, clip, bits);
-      this._drawBits(context, bits, bits, undefined, samples);
-      this.resetStencil();
-    }
-    rhi.finishRenderTarget(target, RenderBufferStoreAction.Resolve, RenderBufferStoreAction.Discard);
-    context.setRenderTarget(null, viewport);
-    const draw = (this._sampleDraw ??= {
-      shaderData: new ShaderData(ShaderDataGroup.RenderElement)
-    });
-    draw.shaderData!.setTexture("renderElement_UIMaskTexture", target.getColorTexture(0));
-    return true;
+    const draw = (this._sampleDraw ??= { shaderData: new ShaderData(ShaderDataGroup.RenderElement) });
+    draw.shaderData!.setTexture("renderElement_UIMaskTexture", texture);
+    draw.scissor = undefined;
   }
 
   private _setSampleCoordinates(context: RenderContext, data: ShaderData): void {
     const vp = context.pixelViewport;
+    // Stencil tiles and cached receiver uniforms use different viewport origins.
+    let fragCoord = data.getVector4(fragCoordProperty);
+    if (!fragCoord) data.setVector4(fragCoordProperty, (fragCoord = new Vector4()));
     if (context.camera._globalShaderMacro.isEnable(overlayMacro)) {
       const { canvas } = this._engine;
       const sx = canvas.width / vp.z,
@@ -299,7 +239,6 @@ export class UIMaskHandler implements MaskHandler {
         sy = (2 * sign) / Math.max(1, vp.w);
       fragCoord.set(sx, sy, -1 - vp.x * sx, -sign - vp.y * sy);
     }
-    data.setVector4("renderElement_UIFragCoordToNDC", fragCoord);
   }
 
   private _drawBits(
@@ -319,7 +258,7 @@ export class UIMaskHandler implements MaskHandler {
       compileMacros.enable(samplesMacro);
       data.setFloat("renderElement_UISamples", samples);
       this._read[Key.StencilStateMask] = bits;
-      this._read[Key.StencilStateReferenceValue] = bits;
+      this._read[Key.StencilStateReferenceValue] = reference;
     }
     if (plane) {
       const overlay = context.camera._globalShaderMacro.isEnable(overlayMacro);

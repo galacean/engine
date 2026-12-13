@@ -17,13 +17,10 @@ export class UIMaskChain {
   private readonly _forwardDraws: UIMaskDraw[] = [];
 
   readonly insideBounds = new Vector4(-Infinity, -Infinity, Infinity, Infinity);
-  /** Renderers sharing this exact chain, counted when the canvas hierarchy is rebuilt. */
-  receiverCount = 0;
   /** Visible union in canvas pixels, used to size a multisample coverage texture. */
   receiverBounds?: Vector4;
   sampleRect?: Vector4;
   sampleOffset?: Vector2;
-  alphaPair = false;
   culledEnd = 0;
   /** Exclusive renderer index after this branch in the canvas traversal. */
   subtreeEnd = 0;
@@ -97,15 +94,13 @@ export class UIMaskChain {
   }
 
   /** A convex quad contains the whole receiver union if it contains all four corners of the union's box. */
-  canSampleSpritePair(padX: number, padY: number): boolean {
-    if (this.planes.length !== 2) return false;
+  containsReceiverBounds(padX: number, padY: number): boolean {
     const b = this.receiverBounds!;
     const left = b.x - padX,
       right = b.z + padX,
       bottom = b.y - padY,
       top = b.w + padY;
     for (const plane of this.planes) {
-      if (!plane.sprite) return false;
       if (
         !plane.contains(left, bottom, null) ||
         !plane.contains(right, bottom, null) ||

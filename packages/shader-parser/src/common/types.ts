@@ -146,6 +146,7 @@ export type GalaceanDataType =
   | Keyword.U_SAMPLER2D_ARRAY
   | Keyword.VEC4_ARRAY
   | Keyword.INT_ARRAY
+  | Keyword.FLOAT_ARRAY
   | typeof TypeAny
   | string;
 

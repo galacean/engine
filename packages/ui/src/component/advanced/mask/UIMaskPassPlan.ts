@@ -12,7 +12,11 @@ export enum UIMaskPassPlan {
   Skip,
   Shader,
   /** Built-in Forward pass. Use extended shader clipping if the attachment bits are already occupied. */
-  PreferStencil
+  PreferStencil,
+  /** Final modes for multisampled overlays without a stencil attachment. */
+  AlphaPair,
+  ClipPair,
+  Coverage
 }
 
 export enum UIClipSupport {
