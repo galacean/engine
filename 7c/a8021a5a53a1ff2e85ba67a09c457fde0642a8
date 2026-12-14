@@ -1,0 +1,28 @@
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 803-812,815-824
+packages/design/src/physics/IPhysicsScene.ts
+  h_dd004f51a3e5ec 251-256
+packages/physics-physx/libs/physx.release.js
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.mjs
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.simd.js
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  h_dd004f51a3e5ec 1
+packages/physics-physx/src/PhysXActor.ts
+  h_dd004f51a3e5ec 61-84
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  h_dd004f51a3e5ec 47-54,70-72,347,357,374-418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7ca8021a5a53a1ff2e85ba67a09c457fde0642a8",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
