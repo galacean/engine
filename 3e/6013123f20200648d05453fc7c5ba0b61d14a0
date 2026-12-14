@@ -1,0 +1,125 @@
+packages/core/src/postProcess/FinalPass.ts
+  s_382c0e14515947::t_d0fb397eba2809 26
+  s_bf8b81e4301a1d::t_42d2dcb9c05871 25,27-28,48-49,51,62-63,65,71-72,75-80
+packages/core/src/mesh/SkinnedMeshRenderer.ts
+  h_ddbf152d31b140 185-187,195-196,198
+  s_824aaacca9b3a9::t_43c1d7e7bce15a 197,203,205
+packages/core/src/2d/sprite/Sprite.ts
+  s_824aaacca9b3a9::t_8d705e5c1ae6dd 269
+packages/core/src/Camera.ts
+  s_bf8b81e4301a1d::t_88acd52f2e56d8 615-617,644
+packages/core/src/Component.ts
+  s_824aaacca9b3a9::t_f2828a5b59e86e 2,156-167,169-171
+packages/core/src/Entity.ts
+  s_824aaacca9b3a9::t_b8d1f0d485e3f4 127-131,136-137,463,477-490,493-507,509-516,518,521,529,550-551,553,560
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_bf8b81e4301a1d::t_39f6f8dce71b0e 74-83,124-125,143,194,196,202-210,300,306
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_824aaacca9b3a9::t_e2b6f8d92ad80f 18-20,23,47,51-52
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  s_bf8b81e4301a1d::t_a58429e17f4796 3,15-16,18-19,41-42,45-47
+packages/core/src/RenderPipeline/PipelinePass.ts
+  s_824aaacca9b3a9::t_c6732c312e3a5c 8,12,14,16
+packages/core/src/RenderPipeline/RenderTargetPool.ts
+  s_824aaacca9b3a9::t_f8e01445d37c0e 122,127
+packages/core/src/asset/ReferResource.ts
+  s_824aaacca9b3a9::t_889c574e27d4f9 87-89,91,120-124,132,134-135
+packages/core/src/audio/AudioSource.ts
+  s_824aaacca9b3a9::t_23372f88a319cf 45-46
+packages/core/src/clone/CloneUtil.ts
+  s_824aaacca9b3a9::t_a6664c84d32ac2 68-79,82,87-88,91
+packages/core/src/clone/ComponentCloner.ts
+  s_824aaacca9b3a9::t_841e9bc8eabe5e 16,25
+packages/core/src/graphic/Mesh.ts
+  s_824aaacca9b3a9::t_1c2ba8702fe2be 172
+packages/core/src/graphic/Primitive.ts
+  s_824aaacca9b3a9::t_e4fef111c6ecd6 131-138,162-167
+packages/core/src/lighting/AmbientLight.ts
+  s_824aaacca9b3a9::t_7189b8c5080caa 172-175,179
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_bf8b81e4301a1d::t_e88ac72efae65d 17,51,53-55,132,149,152,154-162
+packages/core/src/material/Material.ts
+  s_824aaacca9b3a9::t_97c7560b500197 77-81,85
+packages/core/src/particle/ParticleGenerator.ts
+  s_824aaacca9b3a9::t_133917cde26b19 200,503,663,691,725-726,754,759-760,764,766,778,785-786,858,864-866,868-869,873-880,882,1468
+packages/core/src/postProcess/PostProcess.ts
+  s_824aaacca9b3a9::t_0a1fdcf64deb08 2-4,12,24,97,114,137-146,153,156-162
+packages/core/src/postProcess/PostProcessEffect.ts
+  s_824aaacca9b3a9::t_5ea3ae11e106bc 1,3,8,10,12-13,42-46,51,53-69,72,74
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  s_824aaacca9b3a9::t_4ac363ed2b67fb 2-4,46-50,110-135,143-157
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_bf8b81e4301a1d::t_fdb67878429fda 82-83
+packages/core/src/postProcess/effects/BloomEffect.ts
+  s_824aaacca9b3a9::t_394b5bc232de61 69,71
+packages/core/src/shadow/CascadedShadowCasterPass.ts
+  s_824aaacca9b3a9::t_d2536ec7dc571a 10,58,72-76,82-95,259-260
+packages/core/src/trail/TrailRenderer.ts
+  s_824aaacca9b3a9::t_fd05ed20fef5cb 324-327,342,395,401
+packages/loader/src/prefab/PrefabParser.ts
+  s_824aaacca9b3a9::t_a08e602e377b28 2,32-39
+packages/loader/src/prefab/PrefabResource.ts
+  s_824aaacca9b3a9::t_6e7026b59d814f 32
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_824aaacca9b3a9::t_bed170e2641e1f 69-74,284
+tests/src/core/postProcess/PostProcess.test.ts
+  s_bf8b81e4301a1d::t_98475c23330501 223-225,237,240,243
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_bf8b81e4301a1d::t_ca4ac080492d82 1-822
+tests/src/loader/PrefabResource.test.ts
+  s_824aaacca9b3a9::t_a00f4091a3a6a7 3-15,188-260,304,318
+tests/src/loader/SceneFormatV2.test.ts
+  s_bf8b81e4301a1d::t_17e1130ab4aeff 3,22,552-583
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e6013123f20200648d05453fc7c5ba0b61d14a0",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    },
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "h_9efd4870dd8f9d": {
+      "author": "鸿岳 <owen.wjh@alipay.com>"
+    },
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "sessions": {
+    "s_382c0e14515947": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e41c-7633-7f93-beb7-61f6206cd355",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_824aaacca9b3a9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23088-f67b-70c3-ba5d-946f9bb5ac8b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_bf8b81e4301a1d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a08-5089-7652-8185-fb2d49615c6b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
