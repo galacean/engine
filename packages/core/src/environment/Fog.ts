@@ -1,11 +1,13 @@
 import { Color, MathUtil, Vector4 } from "@galacean/engine-math";
-import type { Camera } from "../Camera";
+import { Camera } from "../Camera";
 import type { Scene } from "../Scene";
 import { Logger } from "../base/Logger";
 import { CameraEnvironmentFlags } from "../enums/CameraEnvironmentFlags";
+import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { DiffuseMode } from "../lighting/enums/DiffuseMode";
 import { ShaderMacro } from "../shader/ShaderMacro";
 import { ShaderProperty } from "../shader/ShaderProperty";
+import { TextureFormat } from "../texture/enums/TextureFormat";
 import { FogColorMode } from "./enums/FogColorMode";
 import { FogMode } from "./enums/FogMode";
 import { FogVolumetricQuality } from "./enums/FogVolumetricQuality";
@@ -15,6 +17,7 @@ import { FogVolumetricQuality } from "./enums/FogVolumetricQuality";
  */
 export class Fog {
   private static _heightFogMacro = ShaderMacro.getByName("CAMERA_FOG_MODE", "1");
+  private static _volumetricFogMacro = ShaderMacro.getByName("CAMERA_FOG_MODE", "2");
   private static _skyFogColorMacro = ShaderMacro.getByName("CAMERA_FOG_COLOR_SKY");
 
   private static _fogColorProperty = ShaderProperty.getByName("camera_FogColor");
@@ -38,6 +41,7 @@ export class Fog {
 
   private _shaderParams: Vector4 | null = null;
   private _shaderColor: Vector4 | null = null;
+  private _volumetricParams: Vector4 | null = null;
   private _skyFallbackWarned: boolean = false;
 
   /**
@@ -224,30 +228,90 @@ export class Fog {
   /**
    * @internal
    */
+  _hasActiveVolumetricLight(): boolean {
+    const lightManager = this._scene._lightManager;
+    const sun = lightManager._sunlight;
+    if (sun && sun.volumetricScatteringIntensity > 0) {
+      return true;
+    }
+    const pointLights = lightManager._pointLights;
+    for (let i = 0, n = pointLights.length; i < n; i++) {
+      if (pointLights.get(i).volumetricScatteringIntensity > 0) {
+        return true;
+      }
+    }
+    const spotLights = lightManager._spotLights;
+    for (let i = 0, n = spotLights.length; i < n; i++) {
+      if (spotLights.get(i).volumetricScatteringIntensity > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * @internal
+   */
+  _is3DVolumetricGlobalActive(camera: Camera, depthPassEnabled: boolean): boolean {
+    if (
+      this._mode !== FogMode.Volumetric ||
+      this._volumetricQuality === FogVolumetricQuality.Low ||
+      !depthPassEnabled ||
+      (camera.environmentFlags & CameraEnvironmentFlags.Fog) === 0 ||
+      this._density <= 0 ||
+      this._volumetricMaxDistance <= 0
+    ) {
+      return false;
+    }
+    if (this._maxOpacity <= 0 && !this._hasActiveVolumetricLight()) {
+      return false;
+    }
+    return camera.engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat);
+  }
+
+  /**
+   * @internal
+   */
   _updateCameraShaderData(camera: Camera): void {
-    const fogActive = this._mode !== FogMode.None && (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0;
-    const isSkyColor = this._colorMode === FogColorMode.Sky;
-    const targetState = fogActive ? (isSkyColor ? 2 : 1) : 0;
+    const fogFlag = (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0;
+    const globalEnabled = this._mode !== FogMode.None && fogFlag;
+    const depthPassEnabled =
+      camera.depthTextureMode === DepthTextureMode.PrePass || this._scene.ambientOcclusion._isValid();
+    const hasFloatRT =
+      depthPassEnabled &&
+      fogFlag &&
+      camera.engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat);
+
+    const global3DActive = hasFloatRT && this._is3DVolumetricGlobalActive(camera, depthPassEnabled);
+    const fogModeValue = global3DActive ? 2 : globalEnabled ? 1 : 0;
+    const isSkyColor = globalEnabled && this._colorMode === FogColorMode.Sky;
+    const targetState = fogModeValue === 0 ? 0 : fogModeValue * 2 + (isSkyColor ? 1 : 0);
     const cameraShaderData = camera.shaderData;
 
     if (camera._appliedFogState !== targetState) {
       camera._appliedFogState = targetState;
-      if (fogActive) {
+      if (fogModeValue === 1) {
         cameraShaderData.enableMacro(Fog._heightFogMacro);
-        if (isSkyColor) {
-          cameraShaderData.enableMacro(Fog._skyFogColorMacro);
-        } else {
-          cameraShaderData.disableMacro(Fog._skyFogColorMacro);
-        }
+      } else if (fogModeValue === 2) {
+        cameraShaderData.enableMacro(Fog._volumetricFogMacro);
       } else {
         cameraShaderData.disableMacro(Fog._heightFogMacro);
+      }
+
+      if (isSkyColor) {
+        cameraShaderData.enableMacro(Fog._skyFogColorMacro);
+      } else {
         cameraShaderData.disableMacro(Fog._skyFogColorMacro);
+      }
+
+      if (fogModeValue === 0) {
         cameraShaderData.setVector4(Fog._fogParamsProperty, null!);
         cameraShaderData.setVector4(Fog._fogColorProperty, null!);
+        cameraShaderData.setVector4(Camera._cameraVolumetricParamsProperty, null!);
       }
     }
 
-    if (!fogActive) {
+    if (fogModeValue === 0) {
       return;
     }
 
@@ -271,6 +335,12 @@ export class Fog {
     shaderColor.set(this._color.r, this._color.g, this._color.b, this._maxOpacity);
     cameraShaderData.setVector4(Fog._fogParamsProperty, shaderParams);
     cameraShaderData.setVector4(Fog._fogColorProperty, shaderColor);
+
+    if (fogModeValue === 2) {
+      const volParams = (this._volumetricParams ??= new Vector4());
+      volParams.set(this._volumetricMaxDistance, camera.nearClipPlane, camera.farClipPlane, 1);
+      cameraShaderData.setVector4(Camera._cameraVolumetricParamsProperty, volParams);
+    }
   }
 
   /**
@@ -279,6 +349,7 @@ export class Fog {
   _destroy(): void {
     this._shaderParams = null;
     this._shaderColor = null;
+    this._volumetricParams = null;
     this._scene = null!;
   }
 }

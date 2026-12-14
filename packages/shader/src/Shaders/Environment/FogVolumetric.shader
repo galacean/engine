@@ -17,7 +17,7 @@ Shader "Environment/FogVolumetric" {
       #ifdef FOG_VL_USE_DEPTH
         highp sampler2D camera_DepthTexture;
       #endif
-      // xy: sun screen UV, z: viewport aspect (width/height), w: radial disk falloff
+      // xy: sun screen UV, z: viewport aspect (width/height), w: unused
       vec4 material_SunScreenPos;
 
       void frag(Varyings v) {
@@ -137,7 +137,7 @@ Shader "Environment/FogVolumetric" {
       }
     }
 
-    // Pass 3: 3D physical raymarch (Medium 16-step / High 32-step CSM + analytic Spot/Point lights)
+    // Pass 3: Unified Global 3D Volumetric Fog & Light Raymarch -> RGBA16F(inScatter.rgb, transmittance)
     Pass "Raymarch" {
       DepthState = {
         Enabled = false;
@@ -155,14 +155,65 @@ Shader "Environment/FogVolumetric" {
       vec3 camera_Forward;
       // x: density, y: baseHeight, z: heightFalloff, w: startDistance
       vec4 camera_FogParams;
+      // rgb: constant color or sky tint, a: maxOpacity
+      vec4 camera_FogColor;
+
+      struct EnvMapLight {
+        vec3 diffuse;
+        float mipMapLevel;
+        float diffuseIntensity;
+        float specularIntensity;
+      };
+      EnvMapLight scene_EnvMapLight;
+      #ifdef SCENE_USE_SH
+        vec3 scene_EnvSH[9];
+      #endif
+      #ifdef SCENE_USE_SPECULAR_ENV
+        samplerCube scene_EnvSpecularSampler;
+      #endif
 
       mat4 material_InvViewProjMat;
-      // x: volumetricMaxDistance, y: anisotropy g, z: unused, w: unused
+      // x: volumetricMaxDistance, y: anisotropy g, z: globalScatteringIntensity, w: unused
       vec4 material_VolumetricParams;
       // xyz: direction toward sun (-light.direction), w: anisotropy g
       vec4 material_SunDirG;
       // rgb: sunColor * scatteringAlbedo * scatteringIntensity * sunVolumetricIntensity
       vec4 material_SunScatterColor;
+
+      vec3 evalSceneSkyRadiance(vec3 rayDir) {
+        #ifdef SCENE_USE_SPECULAR_ENV
+          return textureLod(
+            scene_EnvSpecularSampler,
+            rayDir,
+            scene_EnvMapLight.mipMapLevel * 0.75
+          ).rgb * scene_EnvMapLight.specularIntensity;
+        #elif defined(SCENE_USE_SH)
+          vec3 l0 = scene_EnvSH[0] * 0.31830989;
+          vec3 l1 = (
+            scene_EnvSH[1] * rayDir.y +
+            scene_EnvSH[2] * rayDir.z +
+            scene_EnvSH[3] * rayDir.x
+          ) * 0.47746483;
+          vec3 l2 = (
+            scene_EnvSH[4] * (rayDir.y * rayDir.x) +
+            scene_EnvSH[5] * (rayDir.y * rayDir.z) +
+            scene_EnvSH[6] * (3.0 * rayDir.z * rayDir.z - 1.0) +
+            scene_EnvSH[7] * (rayDir.z * rayDir.x) +
+            scene_EnvSH[8] * (rayDir.x * rayDir.x - rayDir.y * rayDir.y)
+          ) * 1.27323954;
+          return max(l0 + l1 + l2, vec3(0.0)) * scene_EnvMapLight.diffuseIntensity;
+        #else
+          return scene_EnvMapLight.diffuse * scene_EnvMapLight.diffuseIntensity;
+        #endif
+      }
+
+      vec3 evalGlobalFogAmbientColor(vec3 rayDir) {
+        #ifdef CAMERA_FOG_COLOR_SKY
+          return evalSceneSkyRadiance(rayDir) * camera_FogColor.rgb;
+        #else
+          return camera_FogColor.rgb;
+        #endif
+      }
 
       #ifdef FOG_VL_DIRECT_LIGHT
         #ifdef FOG_VL_DIRECT_SHADOW
@@ -196,7 +247,6 @@ Shader "Environment/FogVolumetric" {
             return 1.0;
           }
         #endif
-
         #ifdef SCENE_CLOUD_SHADOW
           sampler2D scene_CloudDirectionCache;
           vec4 scene_CloudShadowOrigin;
@@ -283,104 +333,135 @@ Shader "Environment/FogVolumetric" {
         float baseHeight = camera_FogParams.y;
         float heightFalloff = camera_FogParams.z;
         float startDistance = camera_FogParams.w;
+        float maxOpacity = camera_FogColor.a;
         float maxDist = material_VolumetricParams.x;
-        float g = material_VolumetricParams.y;
 
+        float g = material_VolumetricParams.y;
         float tStart = startDistance;
         float tEnd = min(sceneDist, maxDist);
 
-        if (density <= 0.0 || tEnd <= tStart) {
-          #ifdef FOG_VL_LOCAL_LIGHTS
-            gl_FragColor = vec4(0.0, 0.0, 0.0, linear01Depth);
-          #else
-            gl_FragColor = vec4(0.0, linear01Depth, 0.0, 1.0);
-          #endif
+        if (tEnd <= tStart) {
+          gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
           return;
         }
 
         float jitter = interleavedGradientNoise(gl_FragCoord.xy);
         float fadeStart = maxDist * 0.85;
-        float dirScatter = 0.0;
 
-        #ifdef FOG_VL_DIRECT_LIGHT
+        vec3 totalScatter = vec3(0.0);
+        float minGlobalTrans = 1.0 - maxOpacity;
+        float transGlobal = 1.0;
+        float transShaft = 1.0;
+
+        vec3 globalAmbientColor = evalGlobalFogAmbientColor(rayDir);
+
+        // Primary raymarch: global 3D fog extinction + ambient/sky + directional CSM & cloud shafts
+        {
           float span = tEnd - tStart;
           float dt = span / float(VL_DIR_STEPS);
-          float phase = cornetteShanksPhase(dot(rayDir, material_SunDirG.xyz), g);
-          float transmittance = 1.0;
-
           vec3 stepVec = rayDir * dt;
           float t = tStart + jitter * dt;
           vec3 posWS = rayOrigin + rayDir * t;
 
-          #ifdef FOG_VL_DIRECT_SHADOW
-            #if SCENE_SHADOW_CASCADED_COUNT == 1
-              vec3 scPos = (scene_ShadowMatrices[0] * vec4(posWS, 1.0)).xyz;
-              vec3 scStep = (scene_ShadowMatrices[0] * vec4(stepVec, 0.0)).xyz;
-            #else
-              int prevCascade = -1;
-              vec3 scPos = vec3(0.0);
-              vec3 scStep = vec3(0.0);
+          #ifdef FOG_VL_DIRECT_LIGHT
+            float sunCos = dot(rayDir, material_SunDirG.xyz);
+            float globalSunPhase = cornetteShanksPhase(sunCos, g);
+            #ifdef FOG_VL_DIRECT_SHADOW
+              #if SCENE_SHADOW_CASCADED_COUNT == 1
+                vec3 scPos = (scene_ShadowMatrices[0] * vec4(posWS, 1.0)).xyz;
+                vec3 scStep = (scene_ShadowMatrices[0] * vec4(stepVec, 0.0)).xyz;
+              #else
+                int prevCascade = -1;
+                vec3 scPos = vec3(0.0);
+                vec3 scStep = vec3(0.0);
+              #endif
             #endif
           #endif
 
-          bool uniformHeight = heightFalloff <= 1e-6;
+          bool hasGlobalDensity = density > 0.0;
+          bool uniformGlobalHeight = heightFalloff <= 1e-6;
           float hArg0 = heightFalloff * (posWS.y - baseHeight);
           float hArg1 = heightFalloff * (posWS.y + stepVec.y * float(VL_DIR_STEPS - 1) - baseHeight);
-          bool useGeometricHeight = !uniformHeight && min(hArg0, hArg1) > -35.0 && max(hArg0, hArg1) < 70.0;
-          float heightDecayStep = useGeometricHeight ? exp(-heightFalloff * stepVec.y) : 1.0;
-          float sigma = uniformHeight ? density : (useGeometricHeight ? density * exp(-hArg0) : 0.0);
-          float uniformStepExt = uniformHeight ? exp(-density * dt) : 1.0;
+          bool useGeomHeight = hasGlobalDensity && !uniformGlobalHeight && min(hArg0, hArg1) > -35.0 && max(hArg0, hArg1) < 70.0;
+          float heightDecayStep = useGeomHeight ? exp(-heightFalloff * stepVec.y) : 1.0;
+          float sigmaGCur = hasGlobalDensity ? (uniformGlobalHeight ? density : (useGeomHeight ? density * exp(-hArg0) : 0.0)) : 0.0;
+          float uniformStepExtG = (hasGlobalDensity && uniformGlobalHeight) ? exp(-density * dt) : 1.0;
 
           for (int i = 0; i < VL_DIR_STEPS; i++) {
-            if (!uniformHeight && !useGeometricHeight) {
-              sigma = evalHeightFogDensity(posWS.y, density, baseHeight, heightFalloff);
-            }
-            float stepExt = uniformHeight ? uniformStepExt : exp(-sigma * dt);
+            float sigmaG = hasGlobalDensity
+              ? ((uniformGlobalHeight || useGeomHeight) ? sigmaGCur : evalHeightFogDensity(posWS.y, density, baseHeight, heightFalloff))
+              : 0.0;
 
-            if (sigma > 1e-6) {
+            if (sigmaG > 1e-6) {
               float shadow = 1.0;
-              #ifdef FOG_VL_DIRECT_SHADOW
-                #if SCENE_SHADOW_CASCADED_COUNT > 1
-                  int cascade = computeVolumetricCascade(posWS);
-                  if (cascade != prevCascade) {
-                    prevCascade = cascade;
-                    mat4 shadowMat = scene_ShadowMatrices[cascade];
-                    scPos = (shadowMat * vec4(posWS, 1.0)).xyz;
-                    scStep = (shadowMat * vec4(stepVec, 0.0)).xyz;
-                  }
+              #ifdef FOG_VL_DIRECT_LIGHT
+                #if defined(FOG_VL_DIRECT_SHADOW) || defined(SCENE_CLOUD_SHADOW)
+                  #ifdef FOG_VL_DIRECT_SHADOW
+                    #if SCENE_SHADOW_CASCADED_COUNT > 1
+                      int cascade = computeVolumetricCascade(posWS);
+                      if (cascade != prevCascade) {
+                        prevCascade = cascade;
+                        mat4 shadowMat = scene_ShadowMatrices[cascade];
+                        scPos = (shadowMat * vec4(posWS, 1.0)).xyz;
+                        scStep = (shadowMat * vec4(stepVec, 0.0)).xyz;
+                      }
+                    #endif
+                    shadow = sampleVolumetricShadow(posWS, scPos);
+                  #endif
+                  #ifdef SCENE_CLOUD_SHADOW
+                    shadow *= sampleVolumetricCloudShadow(posWS);
+                  #endif
                 #endif
-                shadow = sampleVolumetricShadow(posWS, scPos);
               #endif
-              #ifdef SCENE_CLOUD_SHADOW
-                shadow *= sampleVolumetricCloudShadow(posWS);
-              #endif
-              float farFade = 1.0 - smoothstep(fadeStart, maxDist, t);
-              dirScatter += transmittance * shadow * phase * farFade * (1.0 - stepExt);
-              transmittance *= stepExt;
-              if (transmittance < 0.004) {
-                break;
+
+              float stepExtG = uniformGlobalHeight ? uniformStepExtG : exp(-sigmaG * dt);
+              float prevG = max(transGlobal, minGlobalTrans);
+              float nextRawG = transGlobal * stepExtG;
+              float nextG = max(nextRawG, minGlobalTrans);
+              float deltaG = prevG - nextG;
+
+              // Global 3D ambient / sky fog in-scattering (exact match to A1 maxOpacity cap)
+              if (deltaG > 0.0) {
+                totalScatter += globalAmbientColor * deltaG;
               }
+
+              // Directional sun volumetric shafts in global medium (CSM shadows and/or volumetric cloud shadows)
+              #ifdef FOG_VL_DIRECT_LIGHT
+                #if defined(FOG_VL_DIRECT_SHADOW) || defined(SCENE_CLOUD_SHADOW)
+                  float farFade = 1.0 - smoothstep(fadeStart, maxDist, t);
+                  totalScatter += material_SunScatterColor.rgb * (transShaft * shadow * globalSunPhase * farFade * (1.0 - stepExtG));
+                #endif
+              #endif
+
+              transGlobal = nextRawG;
+              transShaft *= stepExtG;
+            }
+
+            if (transShaft < 0.004 && max(transGlobal, minGlobalTrans) < 0.004) {
+              break;
             }
 
             t += dt;
             posWS += stepVec;
-            if (useGeometricHeight) {
-              sigma *= heightDecayStep;
+            if (useGeomHeight) {
+              sigmaGCur *= heightDecayStep;
             }
-            #ifdef FOG_VL_DIRECT_SHADOW
-              #if SCENE_SHADOW_CASCADED_COUNT == 1
-                scPos += scStep;
-              #else
-                if (prevCascade >= 0) {
+            #ifdef FOG_VL_DIRECT_LIGHT
+              #ifdef FOG_VL_DIRECT_SHADOW
+                #if SCENE_SHADOW_CASCADED_COUNT == 1
                   scPos += scStep;
-                }
+                #else
+                  if (prevCascade >= 0) {
+                    scPos += scStep;
+                  }
+                #endif
               #endif
             #endif
           }
-        #endif
+        }
 
+        // Analytic local PointLights & SpotLights with Kulla & Fajardo (2012) equi-angular importance sampling
         #ifdef FOG_VL_LOCAL_LIGHTS
-          vec3 totalScatter = dirScatter * material_SunScatterColor.rgb;
           int pointCount = int(material_VLLightCounts.x + 0.5);
           int spotCount = int(material_VLLightCounts.y + 0.5);
           float yStart = rayOrigin.y + rayDir.y * tStart;
@@ -396,31 +477,42 @@ Shader "Environment/FogVolumetric" {
               continue;
             }
 
-            float segLen = segEnd - segStart;
-            float ldt = segLen / float(VL_LOCAL_STEPS);
             float ySeg0 = rayOrigin.y + rayDir.y * segStart;
             float trans = exp(-evalHeightOpticalDepth(yStart, ySeg0, segStart - tStart, density, baseHeight, heightFalloff));
             vec3 lightColor = material_VLPointColor[li].rgb;
 
-            float lt = segStart + jitter * ldt;
-            vec3 lp = rayOrigin + rayDir * lt;
-            vec3 lStep = rayDir * ldt;
+            float tClosest;
+            float perpDist;
+            float theta0;
+            float dTheta;
+            setupEquiAngularSpan(rayOrigin, rayDir, lightPos, segStart, segEnd, tClosest, perpDist, theta0, dTheta, float(VL_LOCAL_STEPS));
+            float eqBase = dTheta / perpDist;
+            float tPrev = segStart;
 
             for (int s = 0; s < VL_LOCAL_STEPS; s++) {
-              float sigma = evalHeightFogDensity(lp.y, density, baseHeight, heightFalloff);
-              float stepExt = exp(-sigma * ldt);
-              if (sigma > 1e-6) {
+              float thetaNext = theta0 + float(s + 1) * dTheta;
+              float tNext = (s == VL_LOCAL_STEPS - 1) ? segEnd : clamp(tClosest + perpDist * tan(thetaNext), tPrev, segEnd);
+              float ldt = max(tNext - tPrev, 0.0);
+              float thetaS = theta0 + (float(s) + jitter) * dTheta;
+              float lt = clamp(tClosest + perpDist * tan(thetaS), tPrev, tNext);
+              vec3 lp = rayOrigin + rayDir * lt;
+
+              float sigmaG = density > 0.0 ? evalHeightFogDensity(lp.y, density, baseHeight, heightFalloff) : 0.0;
+              if (sigmaG > 1e-6 && ldt > 0.0) {
+                float stepExt = exp(-sigmaG * ldt);
+                float opticalStep = sigmaG * ldt;
+                float avgTrans = opticalStep > 1e-3 ? (1.0 - stepExt) / opticalStep : (1.0 - opticalStep * (0.5 - opticalStep * 0.16666667));
                 vec3 toLight = lightPos - lp;
                 float distSq = dot(toLight, toLight);
-                float atten = evalVolumetricLightAttenuation(distSq, range);
+                float rangeWindow = evalVolumetricRangeWindow(distSq, range);
                 vec3 dirToLight = toLight * inversesqrt(max(distSq, 1e-6));
-                float lPhase = cornetteShanksPhase(dot(rayDir, dirToLight), g);
+                float cosL = dot(rayDir, dirToLight);
                 float farFade = 1.0 - smoothstep(fadeStart, maxDist, lt);
-                totalScatter += lightColor * (trans * atten * lPhase * farFade * (1.0 - stepExt));
+
+                totalScatter += lightColor * (cornetteShanksPhase(cosL, g) * farFade * trans * sigmaG * eqBase * rangeWindow * avgTrans);
                 trans *= stepExt;
               }
-              lt += ldt;
-              lp += lStep;
+              tPrev = tNext;
             }
           }
 
@@ -444,45 +536,55 @@ Shader "Environment/FogVolumetric" {
             float penumbraCos = colorPen.w;
             vec3 lightColor = colorPen.rgb;
 
-            float segLen = segEnd - segStart;
-            float ldt = segLen / float(VL_LOCAL_STEPS);
             float ySeg0 = rayOrigin.y + rayDir.y * segStart;
             float trans = exp(-evalHeightOpticalDepth(yStart, ySeg0, segStart - tStart, density, baseHeight, heightFalloff));
 
-            float lt = segStart + jitter * ldt;
-            vec3 lp = rayOrigin + rayDir * lt;
-            vec3 lStep = rayDir * ldt;
+            float tClosest;
+            float perpDist;
+            float theta0;
+            float dTheta;
+            setupEquiAngularSpan(rayOrigin, rayDir, lightPos, segStart, segEnd, tClosest, perpDist, theta0, dTheta, float(VL_LOCAL_STEPS));
+            float eqBase = dTheta / perpDist;
+            float tPrev = segStart;
 
             for (int s = 0; s < VL_LOCAL_STEPS; s++) {
-              float sigma = evalHeightFogDensity(lp.y, density, baseHeight, heightFalloff);
-              float stepExt = exp(-sigma * ldt);
-              if (sigma > 1e-6) {
+              float thetaNext = theta0 + float(s + 1) * dTheta;
+              float tNext = (s == VL_LOCAL_STEPS - 1) ? segEnd : clamp(tClosest + perpDist * tan(thetaNext), tPrev, segEnd);
+              float ldt = max(tNext - tPrev, 0.0);
+              float thetaS = theta0 + (float(s) + jitter) * dTheta;
+              float lt = clamp(tClosest + perpDist * tan(thetaS), tPrev, tNext);
+              vec3 lp = rayOrigin + rayDir * lt;
+
+              float sigmaG = density > 0.0 ? evalHeightFogDensity(lp.y, density, baseHeight, heightFalloff) : 0.0;
+              if (sigmaG > 1e-6 && ldt > 0.0) {
+                float stepExt = exp(-sigmaG * ldt);
                 vec3 toLight = lightPos - lp;
                 float distSq = dot(toLight, toLight);
                 vec3 dirToLight = toLight * inversesqrt(max(distSq, 1e-6));
                 float spotCos = dot(-dirToLight, lightDir);
                 float spotAtten = smoothstep(penumbraCos, max(angleCos, penumbraCos + 1e-4), spotCos);
                 if (spotAtten > 0.0) {
-                  float atten = evalVolumetricLightAttenuation(distSq, range) * spotAtten;
-                  float lPhase = cornetteShanksPhase(dot(rayDir, dirToLight), g);
+                  float opticalStep = sigmaG * ldt;
+                  float avgTrans = opticalStep > 1e-3 ? (1.0 - stepExt) / opticalStep : (1.0 - opticalStep * (0.5 - opticalStep * 0.16666667));
+                  float rangeWindow = evalVolumetricRangeWindow(distSq, range) * spotAtten;
+                  float cosL = dot(rayDir, dirToLight);
                   float farFade = 1.0 - smoothstep(fadeStart, maxDist, lt);
-                  totalScatter += lightColor * (trans * atten * lPhase * farFade * (1.0 - stepExt));
+
+                  totalScatter += lightColor * (cornetteShanksPhase(cosL, g) * farFade * trans * sigmaG * eqBase * rangeWindow * avgTrans);
                 }
                 trans *= stepExt;
               }
-              lt += ldt;
-              lp += lStep;
+              tPrev = tNext;
             }
           }
-
-          gl_FragColor = vec4(totalScatter, linear01Depth);
-        #else
-          gl_FragColor = vec4(dirScatter, linear01Depth, 0.0, 1.0);
         #endif
+
+        float finalTransmittance = max(transGlobal, minGlobalTrans);
+        gl_FragColor = vec4(totalScatter, finalTransmittance);
       }
     }
 
-    // Pass 4: Separable relative-depth Cauchy bilateral blur (5-tap Medium / 7-tap High)
+    // Pass 4: Unified separable relative-depth Cauchy bilateral blur for RGBA16F(inScatter.rgb, transmittance)
     Pass "BilateralBlur" {
       DepthState = {
         Enabled = false;
@@ -496,25 +598,19 @@ Shader "Environment/FogVolumetric" {
       #include "ShaderLibrary/Environment/FogVolumetricCommon.glsl"
 
       sampler2D renderer_BlitTexture;
+      highp sampler2D camera_DepthTexture;
       // zw: single-texel blur direction offset (dx, 0) or (0, dy)
       vec4 renderer_SourceScaleOffset;
 
       void frag(Varyings v) {
         vec2 uv = v.v_uv;
         vec2 stepUV = renderer_SourceScaleOffset.zw;
+        float centerDepth = evalLinear01Depth(texture2D(camera_DepthTexture, uv).r);
         vec4 center = texture2D(renderer_BlitTexture, uv);
-
-        #ifdef FOG_VL_LOCAL_LIGHTS
-          float centerDepth = center.a;
-          vec3 sum = center.rgb;
-        #else
-          float centerDepth = center.g;
-          float sum = center.r;
-        #endif
 
         #ifdef FOG_VL_QUALITY_HIGH
           float w0 = 0.20;
-          sum *= w0;
+          vec4 sum = center * w0;
           float totalWeight = w0;
           float weights[3];
           weights[0] = 0.18;
@@ -525,53 +621,40 @@ Shader "Environment/FogVolumetric" {
             vec2 offset = stepUV * float(i);
             float spatialW = weights[i - 1];
 
-            vec4 sp = texture2D(renderer_BlitTexture, uv + offset);
-            vec4 sn = texture2D(renderer_BlitTexture, uv - offset);
+            vec2 uvp = uv + offset;
+            vec2 uvn = uv - offset;
+            float dp = evalLinear01Depth(texture2D(camera_DepthTexture, uvp).r);
+            float dn = evalLinear01Depth(texture2D(camera_DepthTexture, uvn).r);
+            float wp = spatialW * evalBilateralDepthWeight(centerDepth, dp);
+            float wn = spatialW * evalBilateralDepthWeight(centerDepth, dn);
 
-            #ifdef FOG_VL_LOCAL_LIGHTS
-              float wp = spatialW * evalBilateralDepthWeight(centerDepth, sp.a);
-              float wn = spatialW * evalBilateralDepthWeight(centerDepth, sn.a);
-              sum += sp.rgb * wp + sn.rgb * wn;
-            #else
-              float wp = spatialW * evalBilateralDepthWeight(centerDepth, sp.g);
-              float wn = spatialW * evalBilateralDepthWeight(centerDepth, sn.g);
-              sum += sp.r * wp + sn.r * wn;
-            #endif
+            sum += texture2D(renderer_BlitTexture, uvp) * wp + texture2D(renderer_BlitTexture, uvn) * wn;
             totalWeight += wp + wn;
           }
         #else
           // Single-pass 13-tap radius-2 Cauchy bilateral diamond for Medium tier (5x5 IGN footprint in 1 FBO pass)
           float w0 = 0.12;
-          sum *= w0;
+          vec4 sum = center * w0;
           float totalWeight = w0;
           for (int oy = -2; oy <= 2; oy++) {
             for (int ox = -2; ox <= 2; ox++) {
               int manhattan = (ox < 0 ? -ox : ox) + (oy < 0 ? -oy : oy);
               if (manhattan == 0 || manhattan > 2) continue;
               float spatialW = manhattan == 1 ? 0.10 : ((ox == 0 || oy == 0) ? 0.04 : 0.08);
-              vec4 sp = texture2D(renderer_BlitTexture, uv + vec2(float(ox), float(oy)) * stepUV);
-              #ifdef FOG_VL_LOCAL_LIGHTS
-                float w = spatialW * evalBilateralDepthWeight(centerDepth, sp.a);
-                sum += sp.rgb * w;
-              #else
-                float w = spatialW * evalBilateralDepthWeight(centerDepth, sp.g);
-                sum += sp.r * w;
-              #endif
+              vec2 uvS = uv + vec2(float(ox), float(oy)) * stepUV;
+              float dS = evalLinear01Depth(texture2D(camera_DepthTexture, uvS).r);
+              float w = spatialW * evalBilateralDepthWeight(centerDepth, dS);
+              sum += texture2D(renderer_BlitTexture, uvS) * w;
               totalWeight += w;
             }
           }
         #endif
 
-        float invW = 1.0 / max(totalWeight, 1e-5);
-        #ifdef FOG_VL_LOCAL_LIGHTS
-          gl_FragColor = vec4(sum * invW, centerDepth);
-        #else
-          gl_FragColor = vec4(sum * invW, centerDepth, 0.0, 1.0);
-        #endif
+        gl_FragColor = sum / max(totalWeight, 1e-5);
       }
     }
 
-    // Pass 5: 4-tap depth-aware bilateral upsample & additive composite onto colorTarget
+    // Pass 5: Unified 4-tap depth-aware bilateral upsample & premultiplied-transmittance composite (Out = scatter + T * Dst)
     Pass "Composite3D" {
       DepthState = {
         Enabled = false;
@@ -581,7 +664,7 @@ Shader "Environment/FogVolumetric" {
       BlendState = {
         Enabled = true;
         SourceColorBlendFactor = BlendFactor.One;
-        DestinationColorBlendFactor = BlendFactor.One;
+        DestinationColorBlendFactor = BlendFactor.SourceAlpha;
         ColorBlendOperation = BlendOperation.Add;
         SourceAlphaBlendFactor = BlendFactor.Zero;
         DestinationAlphaBlendFactor = BlendFactor.One;
@@ -597,11 +680,9 @@ Shader "Environment/FogVolumetric" {
       sampler2D renderer_BlitTexture;
       vec4 renderer_texelSize;
       highp sampler2D camera_DepthTexture;
-      vec4 material_SunScatterColor;
 
       void frag(Varyings v) {
-        float rawDepth = texture2D(camera_DepthTexture, v.v_uv).r;
-        float fullDepth = saturate(remapDepthBufferEyeDepth(rawDepth) / max(camera_ProjectionParams.z, 1e-4));
+        float fullDepth = evalLinear01Depth(texture2D(camera_DepthTexture, v.v_uv).r);
 
         vec2 lowSize = renderer_texelSize.zw;
         vec2 lowTexel = renderer_texelSize.xy;
@@ -609,33 +690,26 @@ Shader "Environment/FogVolumetric" {
         vec2 base = floor(f);
         vec2 frac = f - base;
         vec2 uv00 = (base + 0.5) * lowTexel;
+        vec2 uv10 = uv00 + vec2(lowTexel.x, 0.0);
+        vec2 uv01 = uv00 + vec2(0.0, lowTexel.y);
+        vec2 uv11 = uv00 + lowTexel;
 
         vec4 s00 = texture2D(renderer_BlitTexture, uv00);
-        vec4 s10 = texture2D(renderer_BlitTexture, uv00 + vec2(lowTexel.x, 0.0));
-        vec4 s01 = texture2D(renderer_BlitTexture, uv00 + vec2(0.0, lowTexel.y));
-        vec4 s11 = texture2D(renderer_BlitTexture, uv00 + lowTexel);
+        vec4 s10 = texture2D(renderer_BlitTexture, uv10);
+        vec4 s01 = texture2D(renderer_BlitTexture, uv01);
+        vec4 s11 = texture2D(renderer_BlitTexture, uv11);
 
-        float b00 = (1.0 - frac.x) * (1.0 - frac.y);
-        float b10 = frac.x * (1.0 - frac.y);
-        float b01 = (1.0 - frac.x) * frac.y;
-        float b11 = frac.x * frac.y;
+        float d00 = evalLinear01Depth(texture2D(camera_DepthTexture, uv00).r);
+        float d10 = evalLinear01Depth(texture2D(camera_DepthTexture, uv10).r);
+        float d01 = evalLinear01Depth(texture2D(camera_DepthTexture, uv01).r);
+        float d11 = evalLinear01Depth(texture2D(camera_DepthTexture, uv11).r);
 
-        #ifdef FOG_VL_LOCAL_LIGHTS
-          float w00 = b00 * evalBilateralDepthWeight(fullDepth, s00.a) + 1e-5;
-          float w10 = b10 * evalBilateralDepthWeight(fullDepth, s10.a) + 1e-5;
-          float w01 = b01 * evalBilateralDepthWeight(fullDepth, s01.a) + 1e-5;
-          float w11 = b11 * evalBilateralDepthWeight(fullDepth, s11.a) + 1e-5;
-          vec3 scatter = (s00.rgb * w00 + s10.rgb * w10 + s01.rgb * w01 + s11.rgb * w11) / (w00 + w10 + w01 + w11);
-        #else
-          float w00 = b00 * evalBilateralDepthWeight(fullDepth, s00.g) + 1e-5;
-          float w10 = b10 * evalBilateralDepthWeight(fullDepth, s10.g) + 1e-5;
-          float w01 = b01 * evalBilateralDepthWeight(fullDepth, s01.g) + 1e-5;
-          float w11 = b11 * evalBilateralDepthWeight(fullDepth, s11.g) + 1e-5;
-          float scalar = (s00.r * w00 + s10.r * w10 + s01.r * w01 + s11.r * w11) / (w00 + w10 + w01 + w11);
-          vec3 scatter = scalar * material_SunScatterColor.rgb;
-        #endif
+        float w00 = (1.0 - frac.x) * (1.0 - frac.y) * evalBilateralDepthWeight(fullDepth, d00) + 1e-5;
+        float w10 = frac.x * (1.0 - frac.y) * evalBilateralDepthWeight(fullDepth, d10) + 1e-5;
+        float w01 = (1.0 - frac.x) * frac.y * evalBilateralDepthWeight(fullDepth, d01) + 1e-5;
+        float w11 = frac.x * frac.y * evalBilateralDepthWeight(fullDepth, d11) + 1e-5;
 
-        gl_FragColor = vec4(scatter, 0.0);
+        gl_FragColor = (s00 * w00 + s10 * w10 + s01 * w01 + s11 * w11) / (w00 + w10 + w01 + w11);
       }
     }
   }
