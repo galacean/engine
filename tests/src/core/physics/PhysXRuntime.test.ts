@@ -96,6 +96,39 @@ it("allows destroying uninitialized or already destroyed PhysX runtimes and rest
   }
 });
 
+it("rejects an incompatible loader and retries with the matching runtime", async () => {
+  const { default: create } = await import(/* @vite-ignore */ standardModuleUrl);
+  const load = vi
+    .fn<PhysXRuntimeLoader>()
+    .mockResolvedValueOnce({})
+    .mockResolvedValueOnce({ _pxInitV1: () => 1 })
+    .mockImplementation(() => create());
+  const physics = new PhysXPhysics(PhysXRuntimeMode.Auto, load);
+  await expect(physics.initialize()).rejects.toThrow(/Incompatible PhysX runtime/);
+  await expect(physics.initialize()).rejects.toThrow(/Incompatible PhysX runtime/);
+  await physics.initialize();
+  physics.destroy();
+});
+
+it("keeps the live runtime usable if a second backend receives the same module", async () => {
+  const { default: create } = await import(/* @vite-ignore */ standardModuleUrl);
+  const runtime = await create();
+  const first = new PhysXPhysics(PhysXRuntimeMode.Auto, async () => runtime);
+  const second = new PhysXPhysics(PhysXRuntimeMode.Auto, async () => runtime);
+  await first.initialize();
+  try {
+    await expect(second.initialize()).rejects.toThrow(/Failed to initialize/);
+    second.destroy();
+    const scene = first.createPhysicsScene();
+    expect(scene.getColliderLayerCollision(0, 31)).toBe(true);
+    scene.destroy();
+  } finally {
+    first.destroy();
+  }
+  await second.initialize();
+  second.destroy();
+});
+
 it("loads standard PhysX via PhysXRuntimeLoader in Auto mode without SIMD detection or script injection", async () => {
   const { default: createPhysX } = await import(/* @vite-ignore */ standardModuleUrl);
   const detectSIMDSpy = vi.spyOn(SystemInfo, "_detectSIMDSupported");

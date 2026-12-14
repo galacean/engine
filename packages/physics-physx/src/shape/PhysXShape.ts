@@ -1,85 +1,52 @@
+import type { PhysXApi, PxShapeHandle } from "../PhysXApi";
 import { Quaternion, Vector3 } from "@galacean/engine";
 import { IBoxShape, ICapsuleShape, ISphereShape } from "@galacean/engine-design";
-import { PhysXPhysics } from "../PhysXPhysics";
+
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 
 /**
  * Native PhysX shape wrapper.
  */
 export class PhysXShape implements IBoxShape, ISphereShape, ICapsuleShape {
-  private static readonly _yAxis = new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2);
-  private static readonly _tempRotation = new Quaternion();
-
-  /** @internal */
-  readonly _pxShape: any;
-  /** @internal */
-  readonly _id: number;
-
-  protected _pxGeometry: any;
-
-  private readonly _physX: any;
-  private readonly _useYAxis: boolean;
-
-  constructor(physXPhysics: PhysXPhysics, geometry: any, material: PhysXPhysicsMaterial, id: number, useYAxis = false) {
-    const shape = physXPhysics._pxPhysics.createExclusiveShape(geometry, material._pxMaterial);
-    this._pxGeometry = geometry;
-    this._physX = physXPhysics._physX;
-    this._id = id;
-    this._pxShape = shape;
-    this._useYAxis = useYAxis;
-    shape.setUUID(id);
-    if (useYAxis) {
-      const axis = PhysXShape._yAxis;
-      shape.setLocalPose(0, 0, 0, axis.x, axis.y, axis.z, axis.w);
-    }
+  constructor(
+    protected readonly _physX: PhysXApi,
+    /** @internal */ readonly _pxShape: PxShapeHandle,
+    /** @internal */ readonly _id: number
+  ) {}
+  setLocalPose(p: Vector3, q: Quaternion): void {
+    this._physX._pxShapeSetLocalPose(this._pxShape, p.x, p.y, p.z, q.x, q.y, q.z, q.w);
   }
 
-  setLocalPose(position: Vector3, rotation: Quaternion): void {
-    if (this._useYAxis) {
-      const composed = PhysXShape._tempRotation;
-      Quaternion.multiply(rotation, PhysXShape._yAxis, composed);
-      rotation = composed;
-    }
-    this._pxShape.setLocalPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
-  }
-
-  setContactOffset(offset: number): void {
-    this._pxShape.setContactOffset(offset);
+  setContactOffset(value: number): void {
+    this._physX._pxShapeSetContactOffset(this._pxShape, value);
   }
 
   setMaterial(value: PhysXPhysicsMaterial): void {
-    this._pxShape.setMaterial(value._pxMaterial);
+    this._physX._pxShapeSetMaterial(this._pxShape, value._pxMaterial);
   }
 
   setCollisionLayer(layer: number): void {
-    this._pxShape.setGroup(layer);
+    this._physX._pxShapeSetLayer(this._pxShape, layer);
   }
 
   setIsTrigger(value: boolean): void {
-    this._pxShape.setIsTrigger(value);
+    this._physX._pxShapeSetTrigger(this._pxShape, value ? 1 : 0);
   }
 
-  setHalfExtents(halfExtents: Vector3): void {
-    const geometry = this._pxGeometry;
-    geometry.halfExtents = halfExtents;
-    this._pxShape.setGeometry(geometry);
+  setHalfExtents(v: Vector3): void {
+    this._physX._pxShapeSetBox(this._pxShape, v.x, v.y, v.z);
   }
 
   setRadius(radius: number): void {
-    const geometry = this._pxGeometry;
-    geometry.radius = radius;
-    this._pxShape.setGeometry(geometry);
+    this._physX._pxShapeSetSphere(this._pxShape, radius);
   }
 
   setDimensions(radius: number, halfHeight: number): void {
-    const geometry = this._pxGeometry;
-    geometry.radius = radius;
-    geometry.halfHeight = halfHeight;
-    this._pxShape.setGeometry(geometry);
+    this._physX._pxShapeSetCapsule(this._pxShape, radius, halfHeight);
   }
 
   pointDistance(point: Vector3, out?: Vector3): number {
-    const address = this._pxShape.pointDistance(point.x, point.y, point.z);
+    const address = this._physX._pxShapePointDistance(this._pxShape, point.x, point.y, point.z);
     if (!address) return -1;
     const heap: Float32Array = this._physX.HEAPF32;
     const offset = address >>> 2;
@@ -93,7 +60,6 @@ export class PhysXShape implements IBoxShape, ISphereShape, ICapsuleShape {
   }
 
   destroy(): void {
-    this._pxShape.release();
-    this._pxGeometry.delete();
+    this._physX._pxShapeRelease(this._pxShape);
   }
 }

@@ -181,9 +181,9 @@ describe("Rigidbody", function () {
 
   it("rejects non-finite initial velocities and submits valid velocities on a detached clone", () => {
     useFixedTimeStep();
-    const pxActor = backend._physX.PxRigidDynamic.prototype;
-    const linearWrites = vi.spyOn(pxActor, "setLinearVelocity");
-    const angularWrites = vi.spyOn(pxActor, "setAngularVelocity");
+    const api = backend._physX;
+    const linearWrites = vi.spyOn(api, "_pxBodySetLinearVelocity");
+    const angularWrites = vi.spyOn(api, "_pxBodySetAngularVelocity");
     const entity = new Entity(engine);
     const body = entity.addComponent(Rigidbody);
     body.useGravity = false;
@@ -2228,7 +2228,7 @@ describe("Rigidbody", function () {
     physics._update(physics.fixedTimeStep);
 
     const nativeScene = physics._nativePhysicsScene as any;
-    const setActor = vi.spyOn(nativeScene._pxBodyPoses, "setActor");
+    const setActor = vi.spyOn(backend._physX, "_pxSceneSetBody");
 
     staticCollider.enabled = false;
     physics._update(physics.fixedTimeStep);
@@ -2237,8 +2237,8 @@ describe("Rigidbody", function () {
     const movedActor = bodies[2]._getNativeActor() as any;
     bodies[0].destroy();
     physics._update(physics.fixedTimeStep);
-    expect(setActor).toHaveBeenNthCalledWith(1, 0, movedActor._pxActor);
-    expect(setActor).toHaveBeenNthCalledWith(2, 2, null);
+    expect(setActor).toHaveBeenNthCalledWith(1, nativeScene._pxScene, 0, movedActor._pxActor);
+    expect(setActor).toHaveBeenNthCalledWith(2, nativeScene._pxScene, 2, 0);
     expect(setActor).toHaveBeenCalledTimes(2);
 
     engine.resourceManager.gc();
@@ -2250,7 +2250,7 @@ describe("Rigidbody", function () {
     bodies[1].destroy();
     bodies[2].destroy();
     engine.resourceManager.gc();
-    expect(nativeScene._pxBodyPoses).toBeNull();
+    expect(nativeScene._readBodyPoses(0).offset).toBe(0);
   });
 
   it("reads slot-0 offsets from _readBodyPoses when skipping leading settled kinematic bodies (first > 0, offset != 0)", () => {

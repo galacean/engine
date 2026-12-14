@@ -244,7 +244,7 @@ describe("Collider", () => {
     const hit = new HitResult();
     const ray = new Ray(new Vector3(2.75, 4, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray, hit) && hit.collider === box).toBe(true);
-    const geometryWrites = vi.spyOn(box["_native"]["_pxShape"], "setGeometry");
+    const geometryWrites = vi.spyOn(box["_native"]["_physX"], "_pxShapeSetBox");
 
     const bodyEntity = root.createChild();
     bodyEntity.transform.setPosition(10, 0, 0);
@@ -269,7 +269,7 @@ describe("Collider", () => {
     expect(physics.raycast(ray, 5)).toBe(true);
     const inertia = body.inertiaTensor.x;
     const shape = box["_native"]!;
-    const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
+    const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
     const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
 
     for (let degrees = 1; degrees <= 20; degrees++) {
@@ -358,7 +358,7 @@ describe("Collider", () => {
     box.size = new Vector3(2, 4, 6);
     expect(box.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(4);
     expectPoint(closest, 1, 0, 0);
-    const geometryWrites = vi.spyOn(box["_native"]["_pxShape"], "setGeometry");
+    const geometryWrites = vi.spyOn(box["_native"]["_physX"], "_pxShapeSetBox");
     root.transform.setScale(2, 1, 1);
     box.size.set(4, 2, 2);
     expect(box.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(1);
@@ -371,7 +371,7 @@ describe("Collider", () => {
     const closest = new Vector3();
     sphere.radius = 0.5;
     expect(sphere.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(4.5);
-    const geometryWrites = vi.spyOn(sphere["_native"]["_pxShape"], "setGeometry");
+    const geometryWrites = vi.spyOn(sphere["_native"]["_physX"], "_pxShapeSetSphere");
     root.transform.setScale(2, 1, 1);
     sphere.radius = 2;
     expect(sphere.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(1);
@@ -1226,8 +1226,8 @@ describe("Collider", () => {
       const hit = new HitResult();
 
       expect(physics.raycast(ray, hit)).toBe(true);
-      const pxShape = (capsule["_native"] as any)._pxShape;
-      const setGeometrySpy = vi.spyOn(pxShape, "setGeometry");
+      const api = (capsule["_native"] as any)._physX;
+      const setGeometrySpy = vi.spyOn(api, "_pxShapeSetCapsule");
 
       // Same-frame transition: (X, scale=(1,1,1)) -> (Y, scale=(0,1,1)) stays valid
       entity.transform.setScale(0, 1, 1);
@@ -1359,7 +1359,7 @@ describe("Collider", () => {
       expect(physics.raycast(downwardRay(0), hit) && hit.collider === box).toBe(true);
       const inertia = body.inertiaTensor.x;
       const shape = box["_native"]!;
-      const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
+      const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
       const massSpy = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
       for (let i = 1; i <= 90; i++) {
         bodyEntity.transform.setRotation(0, i * 3.7, 0);
@@ -1597,7 +1597,10 @@ describe("Collider", () => {
 
         const inertia = body.inertiaTensor.x;
         const shape = collider["_native"]!;
-        const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
+        const geometryWrites = vi.spyOn(
+          shape["_physX"],
+          setup === "child-mesh" ? "_pxShapeSetConvexMesh" : "_pxShapeSetBox"
+        );
         const poseWrites = vi.spyOn(shape, "setLocalPose");
         const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
         for (let step = 1; step <= 90; step++) {
@@ -1632,7 +1635,7 @@ describe("Collider", () => {
 
         const inertia = body.inertiaTensor.x;
         const shape = box["_native"]!;
-        const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
+        const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
         const poseWrites = vi.spyOn(shape, "setLocalPose");
         const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
         for (let step = 1; step <= 90; step++) {

@@ -109,7 +109,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
   }
 
   function watchCooking(convex: boolean) {
-    return vi.spyOn(backend._pxCooking, convex ? "createConvexMesh" : "createTriMesh");
+    return vi.spyOn(backend._physX, convex ? "_pxCookConvex" : "_pxCookTriangle");
   }
 
   it("keeps a pending mesh queryable after an onDisable callback reparents it", () => {
@@ -153,7 +153,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expectHit();
     const inertia = body.inertiaTensor.x;
     const shape = mesh["_native"]!;
-    const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
+    const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetConvexMesh");
     for (const angle of [11.1, 0]) {
       child.transform.setRotation(0, angle, 0);
       expectHit();
@@ -421,7 +421,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(hit.collider).toBe(collider);
     expect(cook).toHaveBeenCalledOnce();
     expect(physics.raycast(rayAt(8), hit)).toBe(false);
-    const geometryWrites = vi.spyOn(collider["_native"]["_pxShape"], "setGeometry");
+    const geometryWrites = vi.spyOn(backend._physX, convex ? "_pxShapeSetConvexMesh" : "_pxShapeSetTriangleMesh");
     collider.entity.transform.setScale(3, 1, 1);
     collider.mesh = createCubeMesh(engine, 2);
     expect(physics.raycast(rayAt(8), hit)).toBe(true);
@@ -467,7 +467,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       return;
     }
 
-    const physX = (collider["_native"] as any)._physXPhysics._physX;
+    const physX = backend._physX;
     const malloc = physX._malloc;
     let allocations = 0;
     const previousBuffer = physX.HEAPF32.buffer;
@@ -705,7 +705,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       const positions = mesh.getPositions().map((point) => point.clone());
       const indices = mesh.getIndices();
       expect(physics.raycast(rayAt(0))).toBe(true);
-      const release = vi.spyOn(cook.mock.results[0].value, "release");
+      const release = vi.spyOn(backend._physX, "_pxMeshRelease");
       mesh.setPositions([new Vector3()]);
       mesh.setIndices(new Uint16Array([0, 0, 0]));
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -713,7 +713,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       collider.mesh = mesh;
       expect(collider.mesh).toBe(mesh);
       expect(physics.raycast(rayAt(0))).toBe(false);
-      expect(release).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledExactlyOnceWith(cook.mock.results[0].value);
       expect(errors).toHaveBeenCalled();
       mesh.setPositions(positions);
       mesh.setIndices(indices);
@@ -851,7 +851,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       const collider = addMesh();
       const original = collider.mesh!;
       expect(physics.raycast(rayAt(0))).toBe(true);
-      const releaseSpy = vi.spyOn(cook.mock.results[0].value, "release");
+      const releaseSpy = vi.spyOn(backend._physX, "_pxMeshRelease");
 
       if (order === "disable-then-null") {
         collider.enabled = false;
@@ -862,7 +862,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       }
 
       expect(original.refCount).toBe(0);
-      expect(releaseSpy).toHaveBeenCalledOnce();
+      expect(releaseSpy).toHaveBeenCalledExactlyOnceWith(cook.mock.results[0].value);
       expect(collider["_native"]).toBeNull();
 
       collider.enabled = true;
@@ -881,7 +881,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       const original = collider.mesh!;
       const replacement = createCubeMesh(engine, 2);
       expect(physics.raycast(rayAt(0))).toBe(true);
-      const releaseSpy = vi.spyOn(cook.mock.results[0].value, "release");
+      const releaseSpy = vi.spyOn(backend._physX, "_pxMeshRelease");
 
       if (order === "disable-then-replace") {
         collider.enabled = false;
@@ -892,7 +892,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       }
 
       expect(original.refCount).toBe(0);
-      expect(releaseSpy).toHaveBeenCalledOnce();
+      expect(releaseSpy).toHaveBeenCalledExactlyOnceWith(cook.mock.results[0].value);
       expect(collider["_native"]).toBeNull();
       engine.resourceManager.gc();
       expect(original.destroyed).toBe(true);
@@ -1187,14 +1187,14 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       const original = collider.mesh!;
       const entity = collider.entity;
       expect(physics.raycast(rayAt(0))).toBe(true);
-      const release = vi.spyOn(cook.mock.results[0].value, "release");
+      const release = vi.spyOn(backend._physX, "_pxMeshRelease");
 
       collider.mesh = createCubeMesh(engine);
       if (reason === "zero scale") entity.transform.setScale(0, 1, 1);
       else if (reason === "triangle trigger") collider.isTrigger = true;
       else entity.addComponent(Rigidbody);
       expect(physics.raycast(rayAt(0))).toBe(false);
-      expect(release).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledExactlyOnceWith(cook.mock.results[0].value);
 
       original.setPositions(original.getPositions()!.map((p) => new Vector3(p.x + 6, p.y, p.z)));
       collider.mesh = original;
@@ -1271,7 +1271,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(physics.raycast(rayAt(0, 8), hit) && hit.collider === collider).toBe(true);
     const inertia = body.inertiaTensor.x;
     const shape = collider["_native"]!;
-    const geometryWrites = vi.spyOn(shape["_pxShape"], "setGeometry");
+    const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetConvexMesh");
     const massSpy = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
     for (let i = 1; i <= 90; i++) {
       bodyEntity.transform.setRotation(0, i * 3.7, 0);

@@ -1,36 +1,34 @@
+import type { PhysXApi, PxSpringJointHandle } from "../PhysXApi";
 import { ISpringJoint } from "@galacean/engine-design";
 import { PhysXActor } from "../PhysXActor";
-import { PhysXPhysics } from "../PhysXPhysics";
+
 import { PhysXJoint } from "./PhysXJoint";
 
 /**
  * PhysX distance joint with a spring response.
  */
-export class PhysXSpringJoint extends PhysXJoint implements ISpringJoint {
-  constructor(physXPhysics: PhysXPhysics, actor: PhysXActor, connectedActor: PhysXActor | null) {
-    super(physXPhysics, actor, connectedActor, "createDistanceJoint");
-    this._pxJoint.setDistanceJointFlag(2, true); // eMAX_DISTANCE_ENABLED
-    this._pxJoint.setDistanceJointFlag(4, true); // eMIN_DISTANCE_ENABLED
-    this._pxJoint.setDistanceJointFlag(8, true); // eSPRING_ENABLED
+export class PhysXSpringJoint extends PhysXJoint<PxSpringJointHandle> implements ISpringJoint {
+  constructor(api: PhysXApi, actor: PhysXActor, connectedActor: PhysXActor | null) {
+    super(api, api._pxCreateDistanceJoint(actor._pxActor, connectedActor?._pxActor ?? 0));
   }
 
   setMinDistance(distance: number): void {
-    this._pxJoint.setMinDistance(distance);
+    this._physX._pxSpringSetMinDistance(this._pxJoint, distance);
   }
 
   setMaxDistance(distance: number): void {
-    this._pxJoint.setMaxDistance(Math.min(distance, PhysXJoint._maxFloat32));
+    this._physX._pxSpringSetMaxDistance(this._pxJoint, Math.min(distance, PhysXJoint._maxFloat32));
   }
 
   setTolerance(tolerance: number): void {
-    this._pxJoint.setTolerance(tolerance);
+    this._physX._pxSpringSetTolerance(this._pxJoint, tolerance);
   }
 
   setStiffness(stiffness: number): void {
-    this._pxJoint.setStiffness(stiffness);
+    this._physX._pxSpringSetStiffness(this._pxJoint, stiffness);
   }
 
   setDamping(damping: number): void {
-    this._pxJoint.setDamping(damping);
+    this._physX._pxSpringSetDamping(this._pxJoint, damping);
   }
 }

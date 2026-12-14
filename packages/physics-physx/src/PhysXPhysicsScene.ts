@@ -1,3 +1,5 @@
+import type { PhysXApi, PxSceneHandle } from "./PhysXApi";
+import type { PhysXDynamicActor } from "./PhysXDynamicActor";
 import { Vector3, Quaternion } from "@galacean/engine";
 import {
   CharacterControllerOptions,
@@ -25,25 +27,11 @@ import { PhysXPhysics } from "./PhysXPhysics";
  * Simulates actors and runs scene queries through PhysX.
  */
 export class PhysXPhysicsScene implements IPhysicsScene {
-  private _pxControllerManager: any;
-
-  private _physXPhysics: PhysXPhysics;
-  private _pxScene: any;
-  private _pxSceneQueries: any;
-  private _pxBodyPoses: {
-    setActor(index: number, actor: unknown): void;
-    read(first: number): number;
-    delete(): void;
-  } | null;
+  private readonly _physX: PhysXApi;
+  private readonly _pxScene: PxSceneHandle;
   private readonly _bodyPoses: PhysicsBodyPoses;
   private readonly _castResult: QueryBuffer<Float64Array>;
   private readonly _overlapResult: QueryBuffer<Uint32Array>;
-  private readonly _pxSceneEvents: {
-    step(scene: any, elapsedTime: number): number;
-    releaseMemory(): void;
-    delete(): void;
-  };
-
   private _activeTriggers: TriggerEvent[] = [];
   private readonly _physicsEvents = {
     contactEvents: [] as ContactEvent[],
@@ -56,9 +44,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private _triggerPairs: Record<number, TriggerPairs> = Object.create(null);
 
   constructor(physXPhysics: PhysXPhysics) {
-    this._physXPhysics = physXPhysics;
-
     const physX = physXPhysics._physX;
+    this._physX = physX;
     // Resolve HEAP* views through getters so WASM memory growth never leaves stale detached views.
     this._castResult = {
       get values(): Float64Array {
@@ -81,58 +68,51 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       offset: 0
     };
 
-    const pxPhysics = physXPhysics._pxPhysics;
-    this._pxSceneEvents = new physX.PxSceneEvents();
-    const tolerances = pxPhysics.getTolerancesScale();
-    const sceneDesc = physX.getDefaultSceneDesc(tolerances, this._pxSceneEvents);
-    this._pxScene = pxPhysics.createScene(sceneDesc);
-    sceneDesc.delete();
-    tolerances.delete();
-
-    this._pxSceneQueries = new physX.PxSceneQueries(this._pxScene);
+    const handle = physX._pxSceneCreate();
+    if (!handle) throw new Error("Failed to create the PhysX scene.");
+    this._pxScene = handle;
   }
 
   setGravity(value: Vector3): void {
-    this._pxScene.setGravity(value);
+    this._physX._pxSceneSetGravity(this._pxScene, value.x, value.y, value.z);
   }
 
   addActor(actor: PhysXActor): void {
     actor._scene = this;
-    this._pxScene.addActor(actor._pxActor, null);
+    this._physX._pxSceneAddActor(this._pxScene, actor._pxActor);
   }
 
   removeActor(actor: PhysXActor): void {
     actor._scene = null;
-    this._pxScene.removeActor(actor._pxActor, true);
+    this._physX._pxSceneRemoveActor(this._pxScene, actor._pxActor);
     const ids = actor._shapeIds;
     for (let i = 0, n = ids.length; i < n; i++) this._removeShape(ids[i]);
   }
 
   createCharacterController(options: CharacterControllerOptions): PhysXCharacterController | null {
-    const manager = (this._pxControllerManager ??= this._pxScene.createControllerManager());
-    return PhysXCharacterController._create(this, this._physXPhysics._physX, manager, options);
+    return PhysXCharacterController._create(this, this._physX, this._pxScene, options);
   }
 
   createFixedJoint(actor: PhysXActor, connectedActor: PhysXActor | null): IJoint {
-    return new PhysXJoint(this._physXPhysics, actor, connectedActor, "createFixedJoint");
+    return new PhysXJoint(this._physX, this._physX._pxCreateFixedJoint(actor._pxActor, connectedActor?._pxActor ?? 0));
   }
 
   createHingeJoint(actor: PhysXActor, connectedActor: PhysXActor | null): IHingeJoint {
-    return new PhysXHingeJoint(this._physXPhysics, actor, connectedActor);
+    return new PhysXHingeJoint(this._physX, actor, connectedActor);
   }
 
   createSpringJoint(actor: PhysXActor, connectedActor: PhysXActor | null): ISpringJoint {
-    return new PhysXSpringJoint(this._physXPhysics, actor, connectedActor);
+    return new PhysXSpringJoint(this._physX, actor, connectedActor);
   }
 
   update(elapsedTime: number): void {
     this._physicsEvents.contactEventCount = 0;
-    const header = this._pxSceneEvents.step(this._pxScene, elapsedTime) >>> 2;
+    const header = this._physX._pxSceneStep(this._pxScene, elapsedTime) >>> 2;
     if (header) this._readEvents(header);
   }
 
   setContactEventEnabled(enabled: boolean): void {
-    this._pxScene.setContactEventEnabled(enabled);
+    this._physX._pxSceneSetContactEventEnabled(this._pxScene, enabled ? 1 : 0);
   }
 
   updateEvents(): IPhysicsEvents {
@@ -155,16 +135,17 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 
   getColliderLayerCollision(layer1: number, layer2: number): boolean {
-    return this._pxScene.getGroupCollisionFlag(layer1, layer2);
+    return this._physX._pxSceneGetGroupCollisionFlag(this._pxScene, layer1, layer2) !== 0;
   }
 
   setColliderLayerCollision(layer1: number, layer2: number, isCollide: boolean): void {
-    this._pxScene.setGroupCollisionFlag(layer1, layer2, isCollide);
+    this._physX._pxSceneSetGroupCollisionFlag(this._pxScene, layer1, layer2, isCollide ? 1 : 0);
   }
 
   raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
     return this._readQuery(
-      this._pxSceneQueries.raycast(
+      this._physX._pxSceneRaycast(
+        this._pxScene,
         origin.x,
         origin.y,
         origin.z,
@@ -180,7 +161,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
 
   raycastAll(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
     return this._readQuery(
-      this._pxSceneQueries.raycastAll(
+      this._physX._pxSceneRaycastAll(
+        this._pxScene,
         origin.x,
         origin.y,
         origin.z,
@@ -203,7 +185,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     layerMask: number
   ): PhysicsQueryResult | undefined {
     return this._readQuery(
-      this._pxSceneQueries.boxCast(
+      this._physX._pxSceneBoxCast(
+        this._pxScene,
         center.x,
         center.y,
         center.z,
@@ -232,7 +215,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     layerMask: number
   ): PhysicsQueryResult | undefined {
     return this._readQuery(
-      this._pxSceneQueries.sphereCast(
+      this._physX._pxSceneSphereCast(
+        this._pxScene,
         center.x,
         center.y,
         center.z,
@@ -257,7 +241,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     layerMask: number
   ): PhysicsQueryResult | undefined {
     return this._readQuery(
-      this._pxSceneQueries.capsuleCast(
+      this._physX._pxSceneCapsuleCast(
+        this._pxScene,
         center.x,
         center.y,
         center.z,
@@ -284,7 +269,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     layerMask: number
   ): PhysicsQueryResult<Uint32Array> | undefined {
     return this._readQuery(
-      this._pxSceneQueries.overlapBox(
+      this._physX._pxSceneOverlapBox(
+        this._pxScene,
         center.x,
         center.y,
         center.z,
@@ -303,7 +289,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
 
   overlapSphereAll(center: Vector3, radius: number, layerMask: number): PhysicsQueryResult<Uint32Array> | undefined {
     return this._readQuery(
-      this._pxSceneQueries.overlapSphere(center.x, center.y, center.z, radius, layerMask),
+      this._physX._pxSceneOverlapSphere(this._pxScene, center.x, center.y, center.z, radius, layerMask),
       this._overlapResult
     );
   }
@@ -316,7 +302,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     layerMask: number
   ): PhysicsQueryResult<Uint32Array> | undefined {
     return this._readQuery(
-      this._pxSceneQueries.overlapCapsule(
+      this._physX._pxSceneOverlapCapsule(
+        this._pxScene,
         center.x,
         center.y,
         center.z,
@@ -336,34 +323,22 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._triggerEventPool.length = 0;
     const events = this._physicsEvents;
     events.contactEvents.length = events.triggerEvents.length = events.contactEventCount = 0;
-    this._pxBodyPoses?.delete();
-    this._pxBodyPoses = null;
-    this._pxSceneEvents.releaseMemory();
+    this._physX._pxSceneGc(this._pxScene);
   }
 
   destroy(): void {
-    this._pxSceneQueries.delete();
-    this._pxBodyPoses?.delete();
-    // The controller manager releases its controllers through the scene.
-    this._pxControllerManager?.release();
-    this._pxScene.release();
-    this._pxSceneEvents.delete();
+    this._physX._pxSceneDestroy(this._pxScene);
   }
 
-  /**
-   * @internal
-   */
+  /** @internal */
   _setBodyPoseActor(index: number, actor: IDynamicActor | null): void {
-    const poses = (this._pxBodyPoses ??= new this._physXPhysics._physX.SceneBodyPoses());
-    poses.setActor(index, (actor as PhysXActor | null)?._pxActor ?? null);
+    this._physX._pxSceneSetBody(this._pxScene, index, (actor as PhysXDynamicActor | null)?._pxActor ?? 0);
   }
 
-  /**
-   * @internal
-   */
+  /** @internal */
   _readBodyPoses(first: number): Readonly<PhysicsBodyPoses> {
     const poses = this._bodyPoses;
-    poses.offset = this._pxBodyPoses!.read(first) >>> 2;
+    poses.offset = this._physX._pxSceneReadBodies(this._pxScene, first) >>> 2;
     return poses;
   }
 
@@ -398,7 +373,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     result: QueryBuffer<T>
   ): PhysicsQueryResult<T> | undefined {
     if (!header) return;
-    const heap: Uint32Array = this._physXPhysics._physX.HEAPU32;
+    const heap: Uint32Array = this._physX.HEAPU32;
     const index = header >>> 2;
     result.offset = heap[index];
     result.length = heap[index + 1];
@@ -406,7 +381,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 
   private _readEvents(header: number): void {
-    const heap: Uint32Array = this._physXPhysics._physX.HEAPU32;
+    const heap: Uint32Array = this._physX.HEAPU32;
     const start = heap[header];
     const end = start + heap[header + 1];
     const contacts = heap[header + 2];
@@ -466,7 +441,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   ): void {
     const events = this._physicsEvents;
     const index = events.contactEventCount++;
-    const event = (events.contactEvents[index] ||= new ContactEvent(this._physXPhysics._physX));
+    const event = (events.contactEvents[index] ||= new ContactEvent(this._physX));
     event.shape0Id = shape0ID;
     event.shape1Id = shape1ID;
     event.state = state;
@@ -489,7 +464,7 @@ class ContactEvent implements IContactEvent {
   contactCount = 0;
   _floatOffset = 0;
 
-  constructor(private readonly _physX: any) {}
+  constructor(private readonly _physX: PhysXApi) {}
 
   getContact(index: number, out: IContactPoint): void {
     const data: Float32Array = this._physX.HEAPF32;

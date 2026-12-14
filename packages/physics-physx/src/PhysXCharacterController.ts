@@ -1,3 +1,4 @@
+import type { PhysXApi, PxControllerHandle, PxSceneHandle } from "./PhysXApi";
 import {
   ControllerCollisionFlag,
   ControllerNonWalkableMode,
@@ -17,38 +18,46 @@ export class PhysXCharacterController implements ICharacterController {
    */
   static _create(
     scene: PhysXPhysicsScene,
-    physX: any,
-    manager: any,
+    physX: PhysXApi,
+    handle: PxSceneHandle,
     options: CharacterControllerOptions
   ): PhysXCharacterController | null {
     const radius = Math.fround(options.radius);
     const height = PhysXCharacterController._getNativeHeight(radius, options.halfHeight);
     const stepOffset = PhysXCharacterController._getNativeStepOffset(radius, height, options.stepOffset);
-    const desc = new physX.PxCapsuleControllerDesc();
-    desc.radius = radius;
-    desc.height = height;
-    desc.climbingMode = physX.PxCapsuleClimbingMode.eCONSTRAINED;
-    desc.position = options.position;
-    desc.upDirection = options.upDirection;
-    desc.setMaterial((options.material as PhysXPhysicsMaterial)._pxMaterial);
-    desc.contactOffset = options.contactOffset;
-    desc.stepOffset = stepOffset;
-    desc.slopeLimit = Math.cos((options.slopeLimit * Math.PI) / 180);
-    desc.setNonWalkableMode(options.nonWalkableMode);
-    const pxController = manager.createController(desc);
-    desc.delete();
-
+    const {
+      position: p,
+      upDirection: up,
+      uniqueID: id,
+      material,
+      contactOffset,
+      slopeLimit,
+      nonWalkableMode,
+      collisionLayer
+    } = options;
+    const pxController = physX._pxCreateController(
+      handle,
+      id,
+      (material as PhysXPhysicsMaterial)._pxMaterial,
+      radius,
+      height,
+      p.x,
+      p.y,
+      p.z,
+      up.x,
+      up.y,
+      up.z,
+      contactOffset,
+      stepOffset,
+      Math.cos((slopeLimit * Math.PI) / 180),
+      nonWalkableMode,
+      collisionLayer
+    );
     if (!pxController) {
       console.error("CharacterController: failed to create the controller, check its geometry and stepOffset.");
       return null;
     }
-    const id = options.uniqueID;
-    pxController.setUUID(id);
-    const actor = pxController.getActor();
-    actor.setRigidBodyFlag(physX.PxRigidBodyFlag.eUSE_KINEMATIC_TARGET_FOR_SCENE_QUERIES, true);
-    if (options.collisionLayer !== 0) physX.setGroup(actor, options.collisionLayer);
-    actor.delete();
-    return new PhysXCharacterController(scene, physX, pxController, id, radius, height);
+    return new PhysXCharacterController(scene, physX, pxController, id);
   }
 
   private static _getNativeHeight(radius: number, halfHeight: number): number {
@@ -63,41 +72,33 @@ export class PhysXCharacterController implements ICharacterController {
 
   private constructor(
     private readonly _scene: PhysXPhysicsScene,
-    private readonly _physX: any,
-    private readonly _pxController: any,
-    private readonly _id: number,
-    private _radius: number,
-    private _height: number
+    private readonly _physX: PhysXApi,
+    private readonly _pxController: PxControllerHandle,
+    private readonly _id: number
   ) {}
 
   setCapsule(radius: number, halfHeight: number, stepOffset: number): void {
     radius = Math.fround(radius);
     const height = PhysXCharacterController._getNativeHeight(radius, halfHeight);
     stepOffset = PhysXCharacterController._getNativeStepOffset(radius, height, stepOffset);
-    const controller = this._pxController;
-    radius !== this._radius && controller.setRadius(radius);
-    height !== this._height && controller.setHeight(height);
-    controller.setStepOffset(stepOffset);
-    this._radius = radius;
-    this._height = height;
+    this._physX._pxControllerSetCapsule(this._pxController, radius, height, stepOffset);
   }
 
   setContactOffset(offset: number): void {
-    this._pxController.setContactOffset(offset);
+    this._physX._pxControllerSetContactOffset(this._pxController, offset);
   }
 
   setMaterial(material: PhysXPhysicsMaterial): void {
-    this._pxController.setMaterial(material._pxMaterial);
+    this._physX._pxControllerSetMaterial(this._pxController, material._pxMaterial);
   }
 
   setCollisionLayer(layer: number): void {
-    const actor = this._pxController.getActor();
-    this._physX.setGroup(actor, layer);
-    actor.delete();
+    this._physX._pxControllerSetLayer(this._pxController, layer);
   }
 
   move(disp: Vector3, minDist: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag {
-    const offset = this._pxController.move(disp.x, disp.y, disp.z, minDist, elapsedTime) >>> 3;
+    const offset =
+      this._physX._pxControllerMove(this._pxController, disp.x, disp.y, disp.z, minDist, elapsedTime) >>> 3;
     const heap: Float64Array = this._physX.HEAPF64;
     const flags = heap[offset];
     outPosition.set(heap[offset + 1], heap[offset + 2], heap[offset + 3]);
@@ -105,31 +106,23 @@ export class PhysXCharacterController implements ICharacterController {
   }
 
   setPosition(position: Vector3): void {
-    const controller = this._pxController;
-    if (!controller.setPosition(position)) return;
-    // Sync the actor pose with the kinematic target so teleporting does not impart kinematic velocity on the next step.
-    const actor = controller.getActor();
-    actor.setGlobalPose(actor.getKinematicTarget(), true);
-    actor.delete();
+    this._physX._pxControllerSetPosition(this._pxController, position.x, position.y, position.z);
   }
 
   setNonWalkableMode(flag: ControllerNonWalkableMode): void {
-    this._pxController.setNonWalkableMode(flag);
+    this._physX._pxControllerSetNonWalkableMode(this._pxController, flag);
   }
 
   setUpDirection(up: Vector3): void {
-    const controller = this._pxController;
-    controller.setUpDirection(up);
-    // Changing the up direction leaves the query proxy at its prior orientation.
-    this.setPosition(controller.getPosition());
+    this._physX._pxControllerSetUpDirection(this._pxController, up.x, up.y, up.z);
   }
 
   setSlopeLimit(slopeLimit: number): void {
-    this._pxController.setSlopeLimit(Math.cos((slopeLimit * Math.PI) / 180));
+    this._physX._pxControllerSetSlopeLimit(this._pxController, Math.cos((slopeLimit * Math.PI) / 180));
   }
 
   destroy(): void {
     this._scene._removeShape(this._id);
-    this._pxController.release();
+    this._physX._pxControllerRelease(this._pxController);
   }
 }

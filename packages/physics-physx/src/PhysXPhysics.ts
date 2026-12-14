@@ -1,3 +1,4 @@
+import type { PhysXApi } from "./PhysXApi";
 import { Quaternion, SystemInfo, Vector3 } from "@galacean/engine";
 import {
   IBoxShape,
@@ -25,16 +26,11 @@ import { PhysXShape } from "./shape/PhysXShape";
  */
 export class PhysXPhysics implements IPhysics {
   /** @internal */
-  _physX: any;
-  /** @internal */
-  _pxPhysics: any;
-  /** @internal */
-  _pxCooking: any;
+  _physX!: PhysXApi;
 
   private readonly _runtimeMode: PhysXRuntimeMode;
   private readonly _runtimeSource?: PhysXRuntimeUrls | PhysXRuntimeLoader;
   private _initializePromise: Promise<void> | null;
-  private _runtime: { delete(): void } | null;
 
   /**
    * Creates a PhysX backend.
@@ -64,11 +60,8 @@ export class PhysXPhysics implements IPhysics {
    * Releases the runtime after its scenes and objects have been destroyed. Call initialize() to start it again.
    */
   destroy(): void {
-    this._runtime?.delete();
-    this._runtime = null;
-    this._pxCooking = null;
-    this._pxPhysics = null;
-    this._physX = null;
+    this._physX?._pxDestroy();
+    this._physX = null!;
     this._initializePromise = null;
   }
 
@@ -83,14 +76,20 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createStaticActor }
    */
   createStaticActor(position: Vector3, rotation: Quaternion): IPhysicsActor {
-    return new PhysXActor(this, position, rotation, "createRigidStatic");
+    return new PhysXActor(
+      this._physX,
+      this._physX._pxCreateStatic(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w)
+    );
   }
 
   /**
    * {@inheritDoc IPhysics.createDynamicActor }
    */
   createDynamicActor(position: Vector3, rotation: Quaternion): IDynamicActor {
-    return new PhysXDynamicActor(this, position, rotation);
+    return new PhysXDynamicActor(
+      this._physX,
+      this._physX._pxCreateDynamic(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w)
+    );
   }
 
   /**
@@ -105,9 +104,8 @@ export class PhysXPhysics implements IPhysics {
    */
   createBoxShape(uniqueID: number, halfExtents: Vector3, material: PhysXPhysicsMaterial): IBoxShape {
     return new PhysXShape(
-      this,
-      new this._physX.PxBoxGeometry(halfExtents.x, halfExtents.y, halfExtents.z),
-      material,
+      this._physX,
+      this._physX._pxCreateBox(uniqueID, material._pxMaterial, halfExtents.x, halfExtents.y, halfExtents.z),
       uniqueID
     );
   }
@@ -116,14 +114,14 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createSphereShape }
    */
   createSphereShape(uniqueID: number, radius: number, material: PhysXPhysicsMaterial): ISphereShape {
-    return new PhysXShape(this, new this._physX.PxSphereGeometry(radius), material, uniqueID);
+    return new PhysXShape(this._physX, this._physX._pxCreateSphere(uniqueID, material._pxMaterial, radius), uniqueID);
   }
 
   /**
    * {@inheritDoc IPhysics.createPlaneShape }
    */
   createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPhysicsShape {
-    return new PhysXShape(this, new this._physX.PxPlaneGeometry(), material, uniqueID, true);
+    return new PhysXShape(this._physX, this._physX._pxCreatePlane(uniqueID, material._pxMaterial), uniqueID);
   }
 
   /**
@@ -135,7 +133,11 @@ export class PhysXPhysics implements IPhysics {
     halfHeight: number,
     material: PhysXPhysicsMaterial
   ): ICapsuleShape {
-    return new PhysXShape(this, new this._physX.PxCapsuleGeometry(radius, halfHeight), material, uniqueID, true);
+    return new PhysXShape(
+      this._physX,
+      this._physX._pxCreateCapsule(uniqueID, material._pxMaterial, radius, halfHeight),
+      uniqueID
+    );
   }
 
   /**
@@ -155,7 +157,7 @@ export class PhysXPhysics implements IPhysics {
 
   private async _initialize(): Promise<void> {
     const source = this._runtimeSource;
-    let physX: any;
+    let physX: PhysXApi;
     if (typeof source === "function") {
       physX = await source();
     } else {
@@ -165,15 +167,14 @@ export class PhysXPhysics implements IPhysics {
         (mode === PhysXRuntimeMode.Auto && SystemInfo._detectSIMDSupported());
       physX = await this._loadRuntime(simd);
     }
-    const runtime = physX.createPhysicsRuntime();
-    if (!runtime) throw new Error("Failed to initialize the PhysX runtime.");
-    this._runtime = runtime;
+    if (typeof physX?._pxInitV1 !== "function") throw new Error("Incompatible PhysX runtime.");
+    const result = physX._pxInitV1();
+    if (!result) throw new Error("Failed to initialize the PhysX runtime.");
+    if (result !== 0x50580001) throw new Error("Incompatible PhysX runtime.");
     this._physX = physX;
-    this._pxPhysics = runtime.getPhysics();
-    this._pxCooking = runtime.getCooking();
   }
 
-  private async _loadRuntime(simd: boolean): Promise<any> {
+  private async _loadRuntime(simd: boolean): Promise<PhysXApi> {
     const source = this._runtimeSource as PhysXRuntimeUrls | undefined;
     const host = globalThis as typeof globalThis & {
       PHYSX: PhysXFactory;
@@ -247,7 +248,7 @@ function getPackagedRuntimeUrls(simd: boolean, useModule = false): [script: stri
       ];
 }
 
-type PhysXFactory = (options?: { locateFile: (file: string) => string }) => Promise<any>;
+type PhysXFactory = (options?: { locateFile: (file: string) => string }) => Promise<PhysXApi>;
 
 /**
  * Custom loader returning a Promise that resolves to an instantiated PhysX module.

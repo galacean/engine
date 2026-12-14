@@ -532,8 +532,8 @@ describe("Physics Test", () => {
       const entity1 = root.createChild("dynamic-1");
       const entity2 = root.createChild("dynamic-2");
       const script = entity1.addComponent(CollisionConsumerScript);
-      const nativeEvents = (physicsScene as any)._nativePhysicsScene._pxSceneEvents;
-      const stepEvents = vi.spyOn(nativeEvents, "step");
+      const api = physicsBackend._physX;
+      const stepEvents = vi.spyOn(api, "_pxSceneStep");
       const gravity = physicsScene.gravity.clone();
 
       try {
@@ -1168,18 +1168,16 @@ describe("Physics Test", () => {
 
     it("retains usable native joint factories for Engine joint types", () => {
       const backend = physicsBackend;
-      const physics = backend._pxPhysics;
-      const position = new Vector3();
-      const rotation = new Quaternion();
-      const actor = physics.createRigidDynamic(0, 0, 0, 0, 0, 0, 1);
+      const api = backend._physX;
+      const actor = api._pxCreateDynamic(0, 0, 0, 0, 0, 0, 1);
       try {
-        for (const name of ["createFixedJoint", "createRevoluteJoint", "createDistanceJoint"]) {
-          const joint = physics[name](actor, position, rotation, null, position, rotation);
-          expect(joint).not.toBeNull();
-          joint.release();
+        for (const create of [api._pxCreateFixedJoint, api._pxCreateRevoluteJoint, api._pxCreateDistanceJoint]) {
+          const joint = create(actor, 0);
+          expect(joint).not.toBe(0);
+          api._pxJointRelease(joint);
         }
       } finally {
-        actor.release();
+        api._pxActorRelease(actor);
       }
     });
 
