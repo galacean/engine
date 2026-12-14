@@ -1,6 +1,6 @@
 import { Camera } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { Image, UICanvas } from "@galacean/engine-ui";
+import { Button, Image, UICanvas, UIGroup } from "@galacean/engine-ui";
 import { describe, expect, it } from "vitest";
 
 describe("UICanvasEdge", async () => {
@@ -36,7 +36,7 @@ describe("UICanvasEdge", async () => {
     aEntity.destroy();
   });
 
-  it("disabling the outer root promotes the inner canvas back and re-homes elements", () => {
+  it("destroying the disabled outer root promotes the inner canvas back and re-homes elements", () => {
     const outerEntity = root.createChild("outer");
     const innerEntity = outerEntity.createChild("inner");
     const innerCanvas = innerEntity.addComponent(UICanvas);
@@ -53,8 +53,9 @@ describe("UICanvasEdge", async () => {
     // @ts-ignore
     expect(innerCanvas._isRootCanvas).to.be.false;
 
-    // Demote the outer root — the inner canvas must reclaim root status
     outerCanvas.enabled = false;
+    expect(image._getRootCanvas()).to.eq(outerCanvas);
+    outerCanvas.destroy();
     // @ts-ignore
     expect(outerCanvas._isRootCanvas).to.be.false;
     // @ts-ignore
@@ -78,7 +79,7 @@ describe("UICanvasEdge", async () => {
 
     outerCanvas.enabled = false;
     // @ts-ignore
-    expect(innerCanvas._isRootCanvas).to.be.true;
+    expect(innerCanvas._isRootCanvas).to.be.false;
 
     outerCanvas.enabled = true;
     // @ts-ignore
@@ -109,22 +110,11 @@ describe("UICanvasEdge", async () => {
     // @ts-ignore
     expect(innerCanvas._isRootCanvas).to.be.false;
 
-    // Disable outerCanvas: only midCanvas should become root, innerCanvas must re-root to midCanvas.
     outerCanvas.enabled = false;
-    // @ts-ignore
-    expect(outerCanvas._isRootCanvas).to.be.false;
-    // @ts-ignore
-    expect(midCanvas._isRootCanvas).to.be.true;
-    // @ts-ignore
-    expect(midCanvas._getRootCanvas()).to.be.null;
-    // @ts-ignore
-    expect(innerCanvas._isRootCanvas).to.be.false;
-    // @ts-ignore
-    expect(innerCanvas._getRootCanvas()).to.eq(midCanvas);
-    // @ts-ignore
-    midCanvas._getRenderers();
-    // @ts-ignore
-    expect(image._getRootCanvas()).to.eq(midCanvas);
+    expect(outerCanvas._isRootCanvas).to.be.true;
+    expect(midCanvas._getRootCanvas()).to.eq(outerCanvas);
+    expect(innerCanvas._getRootCanvas()).to.eq(outerCanvas);
+    expect(image._getRootCanvas()).to.eq(outerCanvas);
 
     // Round-trip re-enable then destroy outerCanvas.
     outerCanvas.enabled = true;
@@ -146,7 +136,7 @@ describe("UICanvasEdge", async () => {
     outerEntity.destroy();
   });
 
-  it("disabling outer root after swap-remove reorders _disorderedElements keeps single root", () => {
+  it("destroying outer root after swap-remove reorders _disorderedElements keeps single root", () => {
     const outerEntity = root.createChild("outer");
     const outerCanvas = outerEntity.addComponent(UICanvas);
     const spacerEntity = outerEntity.createChild("spacer");
@@ -162,7 +152,7 @@ describe("UICanvasEdge", async () => {
 
     // Disabling spacer swaps the last element (innerCanvas) into index 0 before midCanvas.
     spacer.enabled = false;
-    outerCanvas.enabled = false;
+    outerCanvas.destroy();
 
     // @ts-ignore
     expect(midCanvas._isRootCanvas).to.be.true;
@@ -172,6 +162,47 @@ describe("UICanvasEdge", async () => {
     expect(innerCanvas._getRootCanvas()).to.eq(midCanvas);
 
     outerEntity.destroy();
+  });
+
+  it("releases descendants when a canvas is destroyed before its first enable", () => {
+    const outer = root.createChild("outer");
+    outer.isActive = false;
+    const canvas = outer.addComponent(UICanvas);
+    canvas.enabled = false;
+    const nested = outer.createChild("inner").addComponent(UICanvas);
+    outer.isActive = true;
+    expect(nested._getRootCanvas()).to.eq(canvas);
+    expect(nested._canvasIndex).to.eq(-1);
+    canvas.destroy();
+    expect(nested._isRootCanvas).to.be.true;
+    expect(nested._canvasIndex).to.be.greaterThan(-1);
+    outer.destroy();
+  });
+
+  it("tracks new and moved elements under a disabled root", () => {
+    const outer = root.createChild("outer");
+    const canvas = outer.addComponent(UICanvas);
+    const group = outer.addComponent(UIGroup);
+    canvas.enabled = false;
+    const inner = outer.createChild("inner");
+    const nested = inner.addComponent(UICanvas);
+    const node = root.createChild("button");
+    const image = node.addComponent(Image);
+    const button = node.addComponent(Button);
+    expect(image._getRootCanvas()).to.be.null;
+    node.parent = inner;
+    expect(nested._getRootCanvas()).to.eq(canvas);
+    expect(image._getRootCanvas()).to.eq(canvas);
+    expect(button._getRootCanvas()).to.eq(canvas);
+    expect(button._getGroup()).to.eq(group);
+
+    inner.parent = root;
+    expect(nested._isRootCanvas).to.be.true;
+    expect(image._getRootCanvas()).to.eq(nested);
+    expect(button._getRootCanvas()).to.eq(nested);
+    expect(button._getGroup()).to.be.null;
+    inner.destroy();
+    outer.destroy();
   });
 
   it("reparenting a nested-canvas subtree out of a root canvas promotes only the highest canvas", () => {
@@ -210,11 +241,11 @@ describe("UICanvasEdge", async () => {
     const imageEntity = midEntity.createChild("image");
     const image = imageEntity.addComponent(Image);
 
-    // While midCanvas is root, it listens on [outer, root].
+    // While midCanvas is root, it listens on [mid, outer, root].
     // @ts-ignore
     expect(root._modifyFlagManager._listeners).to.include(midCanvas._rootCanvasListener);
 
-    // Enabling outerCanvas shrinks midCanvas's listening chain to [outer], dropping root.
+    // Enabling outerCanvas shrinks midCanvas's listening chain to [mid, outer], dropping root.
     const outerCanvas = outerEntity.addComponent(UICanvas);
     // @ts-ignore
     expect(root._modifyFlagManager._listeners).to.not.include(midCanvas._rootCanvasListener);
@@ -227,8 +258,8 @@ describe("UICanvasEdge", async () => {
     // @ts-ignore
     expect(outerEntity._modifyFlagManager._listeners).to.include(image._groupListener);
 
-    // Disabling outerCanvas and re-homing image to midCanvas shrinks its chain to [image, mid], dropping outer.
-    outerCanvas.enabled = false;
+    // Destroying outerCanvas and re-homing image to midCanvas shrinks its chain to [image, mid], dropping outer.
+    outerCanvas.destroy();
     // @ts-ignore
     midCanvas._getRenderers();
     // @ts-ignore
