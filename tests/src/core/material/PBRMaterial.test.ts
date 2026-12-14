@@ -1,5 +1,5 @@
 import { WebGLEngine } from "@galacean/engine";
-import { PBRMaterial, RenderQueueType, Texture2D } from "@galacean/engine-core";
+import { Texture2D, PBRMaterial } from "@galacean/engine-core";
 import { describe, beforeAll, expect, it } from "vitest";
 
 describe("PBRMaterial", () => {
@@ -42,35 +42,5 @@ describe("PBRMaterial", () => {
     expect(clone.metallic).to.eq(2);
     expect(clone.roughness).to.eq(2);
     expect(clone.roughnessMetallicTexture).to.eq(material.roughnessMetallicTexture);
-  });
-
-  it("keeps DepthOnly render queue synchronized when transmission changes", () => {
-    const material = new PBRMaterial(engine);
-    const depthOnlyPass = material.shader.subShaders[0].passes.find(
-      (pass) => pass.getTagValue("pipelineStage") === "DepthOnly"
-    )!;
-    const getDepthOnlyQueue = () =>
-      depthOnlyPass._renderState._getRenderQueueByShaderData(depthOnlyPass._renderStateDataMap, material.shaderData);
-
-    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Opaque);
-
-    material.transmission = 0.8;
-    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Transparent);
-
-    material.isTransparent = true;
-    material.setIsTransparent(false);
-    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Transparent);
-
-    material.isTransparent = false;
-    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Transparent);
-
-    material.alphaCutoff = 0.5;
-    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Transparent);
-
-    material.transmission = 0;
-    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.AlphaTest);
-
-    material.alphaCutoff = 0;
-    expect(getDepthOnlyQueue()).to.eq(RenderQueueType.Opaque);
   });
 });

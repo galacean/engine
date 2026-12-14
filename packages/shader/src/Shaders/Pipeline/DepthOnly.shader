@@ -4,13 +4,14 @@ Shader "Pipeline/DepthOnly" {
       Tags { pipelineStage = "DepthOnly" }
 
       RenderQueueType renderQueueType;
+
+      RenderQueueType = renderQueueType;
+
       CullMode rasterStateCullMode;
 
       RasterState = {
         CullMode = rasterStateCullMode;
       }
-
-      RenderQueueType = renderQueueType;
 
       VertexShader = depthOnlyVertex;
       FragmentShader = depthOnlyFragment;
