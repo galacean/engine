@@ -1,5 +1,5 @@
 import { BoundingSphere, Matrix, Vector3, Vector4 } from "@galacean/engine-math";
-import type { Camera } from "../Camera";
+import { Camera } from "../Camera";
 import type { Engine } from "../Engine";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
@@ -14,6 +14,7 @@ import { ShaderProperty } from "../shader/ShaderProperty";
 import { ShadowType } from "../shadow/enum/ShadowType";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import type { Fog } from "./Fog";
+import { FogMode } from "./enums/FogMode";
 import { FogVolumetricQuality } from "./enums/FogVolumetricQuality";
 
 const MAX_LOCAL_LIGHTS = 4;
@@ -23,7 +24,8 @@ const RADIAL_COARSE_DECAY = Math.pow(RADIAL_FINE_DECAY, 8);
 
 /**
  * @internal
- * Physical volumetric light scattering pass (Stage 5: after Opaque/Sky, before Transparent/PostProcess).
+ * Physical 3D volumetric fog & light scattering render pass
+ * (Stage 5: after Opaque/Sky, before OpaqueTexture, Transparent, and PostProcess).
  */
 export class FogVolumetricPass {
   private static _qualityHighMacro = ShaderMacro.getByName("FOG_VL_QUALITY_HIGH");
@@ -63,6 +65,8 @@ export class FogVolumetricPass {
   private _radialParams = new Vector4();
   private _blurOffset = new Vector4();
   private _lightCounts = new Vector4();
+  private _cameraScreenParams = new Vector4();
+  private _cameraVolParams = new Vector4();
 
   private _tempVec3 = new Vector3();
   private _tempVec4 = new Vector4();
@@ -95,32 +99,45 @@ export class FogVolumetricPass {
   }
 
   /**
-   * Executes the volumetric scattering pass if active and preconditions are met.
+   * Executes the global 3D volumetric fog & light scattering pass when active and preconditions are met.
    * @returns `true` if the pass drew into `colorTarget` (caller should restore render target state).
    */
   onRender(
     context: RenderContext,
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
-    depthPassEnabled: boolean
+    depthPassEnabled: boolean,
+    flipProjection: boolean
   ): boolean {
     const camera = context.camera;
     const scene = camera.scene!;
     const fog = scene.environment.fog;
+    const sunlight = scene._lightManager._sunlight;
 
-    if (fog.density <= 0 || fog.scatteringIntensity <= 0 || fog.volumetricMaxDistance <= 0) {
-      this.release();
+    this._clearTransparentBindings(camera);
+
+    const isGlobalVolumetric = fog.mode === FogMode.Volumetric && fog.density > 0 && fog.volumetricMaxDistance > 0;
+    if (!isGlobalVolumetric) {
+      this.release(camera);
       return false;
     }
 
-    const sunlight = scene._lightManager._sunlight;
     if (fog.volumetricQuality === FogVolumetricQuality.Low) {
-      return this._renderLow(context, colorTarget, colorViewport, depthPassEnabled, sunlight);
+      const drew =
+        fog.scatteringIntensity > 0 && this._renderLow(context, colorTarget, colorViewport, depthPassEnabled, sunlight);
+      if (!drew) {
+        this.release(camera);
+      }
+      return drew;
     }
-    return this._render3D(context, colorTarget, colorViewport, depthPassEnabled, sunlight);
+
+    return this._render3D(context, colorTarget, colorViewport, depthPassEnabled, flipProjection, sunlight);
   }
 
-  release(): void {
+  release(camera?: Camera): void {
+    if (camera) {
+      this._clearTransparentBindings(camera);
+    }
     const pool = this._engine._renderTargetPool;
     pool.freeRenderTarget(this._rtA);
     pool.freeRenderTarget(this._rtB);
@@ -128,9 +145,15 @@ export class FogVolumetricPass {
     this._rtB = null;
   }
 
-  destroy(): void {
-    this.release();
+  destroy(camera?: Camera): void {
+    this.release(camera);
     this._material.destroy(true);
+  }
+
+  private _clearTransparentBindings(camera: Camera): void {
+    const shaderData = camera.shaderData;
+    shaderData.setTexture(Camera._cameraVolumetricFogTextureProperty, null);
+    shaderData.setVector4(Camera._cameraVolumetricScreenParamsProperty, this._cameraScreenParams.set(0, 0, 0, 0));
   }
 
   private _renderLow(
@@ -141,13 +164,11 @@ export class FogVolumetricPass {
     sunlight: DirectLight | null
   ): boolean {
     if (!sunlight || sunlight.volumetricScatteringIntensity <= 0) {
-      this.release();
       return false;
     }
 
     const colorTexture = colorTarget?.getColorTexture(0);
     if (!(colorTexture instanceof Texture2D)) {
-      this.release();
       return false;
     }
 
@@ -160,13 +181,11 @@ export class FogVolumetricPass {
     const camForward = camera.entity.transform.worldForward;
     const forwardDot = Vector3.dot(toSun, camForward);
     if (forwardDot <= 0) {
-      this.release();
       return false;
     }
     const forwardT = Math.min(forwardDot / 0.25, 1);
     const forwardFade = forwardT * forwardT * (3 - 2 * forwardT);
 
-    // Unflipped VP projects world points to NDC where y=+1 is top (v_uv.y = 0)
     const viewProj = this._viewProjMat;
     Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, viewProj);
     Matrix.invert(viewProj, this._invViewProjMat);
@@ -175,7 +194,6 @@ export class FogVolumetricPass {
     const clip = this._tempVec4.set(camPos.x + toSun.x * 1000, camPos.y + toSun.y * 1000, camPos.z + toSun.z * 1000, 1);
     Vector4.transform(clip, viewProj, clip);
     if (clip.w <= 1e-4) {
-      this.release();
       return false;
     }
     const sunU = (clip.x / clip.w) * 0.5 + 0.5;
@@ -196,7 +214,6 @@ export class FogVolumetricPass {
       : TextureFormat.R8G8B8A8_UNorm;
     this._ensurePingPongTargets(lowW, lowH, format, TextureFilterMode.Bilinear);
 
-    // Resolve MSAA color while preserving MSAA buffers for additive composite and transparent pass
     rhi.finishRenderTarget(
       colorTarget,
       RenderBufferStoreAction.StoreAndResolve,
@@ -234,7 +251,6 @@ export class FogVolumetricPass {
     const rtB = this._rtB!;
     const material = this._material;
 
-    // Pass 0: Extract bright / sky occluder mask
     Blitter._blitTexture(
       engine,
       colorTexture,
@@ -247,7 +263,6 @@ export class FogVolumetricPass {
       RenderBufferLoadAction.DontCare
     );
 
-    // Pass 1a: Coarse 8-tap radial blur (step = 1/8)
     shaderData.setVector4(
       FogVolumetricPass._radialParamsProp,
       this._radialParams.set(1 / 8, RADIAL_COARSE_DECAY, 0.85, 0)
@@ -264,7 +279,6 @@ export class FogVolumetricPass {
       RenderBufferLoadAction.DontCare
     );
 
-    // Pass 1b: Fine 8-tap radial blur (step = 1/64 => 64 effective radial samples)
     shaderData.setVector4(
       FogVolumetricPass._radialParamsProp,
       this._radialParams.set(1 / 64, RADIAL_FINE_DECAY, 0.85, 0)
@@ -281,7 +295,6 @@ export class FogVolumetricPass {
       RenderBufferLoadAction.DontCare
     );
 
-    // Pass 2: Additive composite onto colorTarget
     Blitter._blitTexture(
       engine,
       <Texture2D>rtA.getColorTexture(0),
@@ -302,6 +315,7 @@ export class FogVolumetricPass {
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
     depthPassEnabled: boolean,
+    flipProjection: boolean,
     sunlight: DirectLight | null
   ): boolean {
     const camera = context.camera;
@@ -314,9 +328,12 @@ export class FogVolumetricPass {
     const spotCount = this._spotCount;
     const hasLocalLights = pointCount > 0 || spotCount > 0;
 
+    const wantGlobalExtinction = fog.maxOpacity > 0;
+    const wantGlobalScatter = fog.scatteringIntensity > 0 && (wantDirect || hasLocalLights);
+
     // Legal empty combination: silently skip with zero cost and zero warnings
-    if (!wantDirect && !hasLocalLights) {
-      this.release();
+    if (!wantGlobalExtinction && !wantGlobalScatter) {
+      this.release(camera);
       return false;
     }
 
@@ -324,19 +341,20 @@ export class FogVolumetricPass {
       if (!this._depthWarned) {
         this._depthWarned = true;
         Logger.warn(
-          "FogMode.Volumetric (Medium/High) requires camera.depthTextureMode = DepthTextureMode.PrePass; skipping volumetric light pass."
+          "FogMode.Volumetric (Medium/High) requires camera.depthTextureMode = DepthTextureMode.PrePass; skipping volumetric fog pass."
         );
       }
-      this.release();
+      this.release(camera);
       return false;
     }
     this._depthWarned = false;
 
     const hasShadows = scene.castShadows && !!sunlight && sunlight.shadowType !== ShadowType.None;
     const hasCloudShadow = camera.shaderData._macroCollection.isEnable(FogVolumetricPass._cloudShadowMacro);
-    let useDirect = false;
     let useDirectShadow = false;
-    if (wantDirect) {
+    let useDirect = false;
+
+    if (wantDirect && fog.scatteringIntensity > 0) {
       if (hasShadows || hasCloudShadow) {
         useDirect = true;
         useDirectShadow = hasShadows;
@@ -351,20 +369,21 @@ export class FogVolumetricPass {
       this._shadowWarned = false;
     }
 
-    if (!useDirect && !hasLocalLights) {
-      this.release();
+    const activeGlobal = wantGlobalExtinction || (fog.scatteringIntensity > 0 && (useDirect || hasLocalLights));
+    if (!activeGlobal) {
+      this.release(camera);
       return false;
     }
 
     const engine = this._engine;
     const rhi = engine._hardwareRenderer;
+    const needTransmittance = fog.maxOpacity > 0;
     let format: TextureFormat | null = null;
-    if (!hasLocalLights && rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16_SFloat)) {
-      format = TextureFormat.R16G16_SFloat;
+    if (!needTransmittance && rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)) {
+      format = TextureFormat.R11G11B10_UFloat;
     } else if (rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
       format = TextureFormat.R16G16B16A16_SFloat;
     }
-
     if (format === null) {
       if (!this._formatWarned) {
         this._formatWarned = true;
@@ -372,7 +391,7 @@ export class FogVolumetricPass {
           "FogMode.Volumetric (Medium/High) requires half-float render target support; skipping volumetric pass."
         );
       }
-      this.release();
+      this.release(camera);
       return false;
     }
     this._formatWarned = false;
@@ -384,7 +403,6 @@ export class FogVolumetricPass {
     const lowH = Math.max(16, Math.round(vpH * scaleFactor));
     this._ensurePingPongTargets(lowW, lowH, format, TextureFilterMode.Point);
 
-    // Unflipped VP inverse for exact world ray reconstruction from v_uv + camera_DepthTexture
     Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, this._viewProjMat);
     Matrix.invert(this._viewProjMat, this._invViewProjMat);
 
@@ -397,7 +415,7 @@ export class FogVolumetricPass {
     shaderData.setMatrix(FogVolumetricPass._invViewProjMatProp, this._invViewProjMat);
     shaderData.setVector4(
       FogVolumetricPass._volumetricParamsProp,
-      this._volumetricParams.set(fog.volumetricMaxDistance, fog.scatteringAnisotropy, 0, 0)
+      this._volumetricParams.set(fog.volumetricMaxDistance, fog.scatteringAnisotropy, fog.scatteringIntensity, 0)
     );
 
     if (useDirect && sunlight) {
@@ -405,7 +423,7 @@ export class FogVolumetricPass {
       const toSun = this._tempVec3.set(-sunDir.x, -sunDir.y, -sunDir.z).normalize();
       const { color: sunColor } = sunlight;
       const { scatteringAlbedo: albedo } = fog;
-      const scale = fog.scatteringIntensity * sunlight.volumetricScatteringIntensity;
+      const globalScale = fog.scatteringIntensity * sunlight.volumetricScatteringIntensity;
       shaderData.setVector4(
         FogVolumetricPass._sunDirGProp,
         this._sunDirG.set(toSun.x, toSun.y, toSun.z, fog.scatteringAnisotropy)
@@ -413,9 +431,9 @@ export class FogVolumetricPass {
       shaderData.setVector4(
         FogVolumetricPass._sunScatterColorProp,
         this._sunScatterColor.set(
-          sunColor.r * albedo.r * scale,
-          sunColor.g * albedo.g * scale,
-          sunColor.b * albedo.b * scale,
+          sunColor.r * albedo.r * globalScale,
+          sunColor.g * albedo.g * globalScale,
+          sunColor.b * albedo.b * globalScale,
           1
         )
       );
@@ -435,9 +453,15 @@ export class FogVolumetricPass {
 
     const rtA = this._rtA!;
     const rtB = this._rtB!;
+    const rtATex = <Texture2D>rtA.getColorTexture(0);
+    const rtBTex = <Texture2D>rtB.getColorTexture(0);
     const material = this._material;
 
-    // Pass 3: 3D raymarch into low-res RT
+    // Enforce Point sampling during bilateral passes to prevent cross-depth halo bleeding
+    rtATex.filterMode = TextureFilterMode.Point;
+    rtBTex.filterMode = TextureFilterMode.Point;
+
+    // Pass 3: Unified 3D raymarch -> RGBA16F(inScatter.rgb, transmittance) or R11G11B10F(inScatter.rgb)
     Blitter._blitTexture(
       engine,
       engine._basicResources.whiteTexture2D,
@@ -450,12 +474,12 @@ export class FogVolumetricPass {
       RenderBufferLoadAction.DontCare
     );
 
-    let filteredTarget: RenderTarget;
+    let filteredTex: Texture2D;
     if (isHigh) {
       // High: two-pass separable 7-tap Cauchy bilateral blur (rtA -> rtB -> rtA)
       Blitter._blitTexture(
         engine,
-        <Texture2D>rtA.getColorTexture(0),
+        rtATex,
         rtB,
         0,
         PipelineUtils.defaultViewport,
@@ -466,7 +490,7 @@ export class FogVolumetricPass {
       );
       Blitter._blitTexture(
         engine,
-        <Texture2D>rtB.getColorTexture(0),
+        rtBTex,
         rtA,
         0,
         PipelineUtils.defaultViewport,
@@ -475,12 +499,12 @@ export class FogVolumetricPass {
         this._blurOffset.set(1, 1, 0, 1 / lowH),
         RenderBufferLoadAction.DontCare
       );
-      filteredTarget = rtA;
+      filteredTex = rtATex;
     } else {
-      // Medium (TBDR mobile default): single-pass 3x3 Cauchy bilateral blur (rtA -> rtB), saving 1 full FBO pass
+      // Medium (TBDR mobile default): single-pass 13-tap radius-2 Cauchy bilateral diamond (rtA -> rtB)
       Blitter._blitTexture(
         engine,
-        <Texture2D>rtA.getColorTexture(0),
+        rtATex,
         rtB,
         0,
         PipelineUtils.defaultViewport,
@@ -489,13 +513,13 @@ export class FogVolumetricPass {
         this._blurOffset.set(1, 1, 1 / lowW, 1 / lowH),
         RenderBufferLoadAction.DontCare
       );
-      filteredTarget = rtB;
+      filteredTex = rtBTex;
     }
 
-    // Pass 5: 4-tap depth-aware bilateral upsample & additive composite onto colorTarget
+    // Pass 5: 4-tap depth-aware bilateral upsample & premultiplied-transmittance composite onto colorTarget
     Blitter._blitTexture(
       engine,
-      <Texture2D>filteredTarget.getColorTexture(0),
+      filteredTex,
       colorTarget,
       0,
       colorViewport,
@@ -503,6 +527,33 @@ export class FogVolumetricPass {
       5,
       undefined,
       RenderBufferLoadAction.Load
+    );
+
+    // Switch published volumetric texture to Bilinear for smooth Stage 6 transparent sampling
+    filteredTex.filterMode = TextureFilterMode.Bilinear;
+
+    // Publish volumetric buffer on camera.shaderData for Stage 6 transparent pass
+    const targetW = colorTarget ? colorTarget.width : engine.canvas.width;
+    const targetH = colorTarget ? colorTarget.height : engine.canvas.height;
+    const rectW = Math.max(colorViewport.z * targetW, 1);
+    const rectH = Math.max(colorViewport.w * targetH, 1);
+    const rectX = colorViewport.x * targetW;
+    const rectY = colorViewport.y * targetH;
+
+    const camShaderData = camera.shaderData;
+    camShaderData.setTexture(Camera._cameraVolumetricFogTextureProperty, filteredTex);
+    camShaderData.setVector4(
+      Camera._cameraVolumetricScreenParamsProperty,
+      this._cameraScreenParams.set(1 / rectW, 1 / rectH, -rectX / rectW, -rectY / rectH)
+    );
+    camShaderData.setVector4(
+      Camera._cameraVolumetricParamsProperty,
+      this._cameraVolParams.set(
+        fog.volumetricMaxDistance,
+        camera.nearClipPlane,
+        camera.farClipPlane,
+        flipProjection ? 1 : -1
+      )
     );
 
     return true;
@@ -559,7 +610,6 @@ export class FogVolumetricPass {
       const isFiniteRange = Number.isFinite(dist);
       const outerAngle = Math.min(Math.max(light.angle + light.penumbra, 0), Math.PI);
 
-      // Compute tight minimal bounding sphere enclosing the spotlight cone
       let boundX = pos.x;
       let boundY = pos.y;
       let boundZ = pos.z;

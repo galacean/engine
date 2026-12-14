@@ -31,22 +31,47 @@ float evalHeightOpticalDepth(float y0, float y1, float dist, float density, floa
     return density * dist * exp(-minExp) * phi;
 }
 
-// Windowed inverse-square distance attenuation matching Light.glsl, with soft core guard for mid-air sampling.
-float evalVolumetricLightAttenuation(float distSq, float cutoffDistance) {
-    float atten = 1.0 / max(distSq, 0.04);
-    if (cutoffDistance > 0.0) {
-        float invDist = 1.0 / cutoffDistance;
-        float factor = min((distSq * invDist) * invDist, 1.0);
-        float smoothFactor = 1.0 - factor * factor;
-        atten *= smoothFactor * smoothFactor;
+// Smooth range cutoff window matching Light.glsl (used with equi-angular sampling where 1/distSq cancels analytically).
+float evalVolumetricRangeWindow(float distSq, float cutoffDistance) {
+    if (cutoffDistance <= 0.0) {
+        return 1.0;
     }
-    return atten;
+    float invDist = 1.0 / cutoffDistance;
+    float factor = min((distSq * invDist) * invDist, 1.0);
+    float smoothFactor = 1.0 - factor * factor;
+    return smoothFactor * smoothFactor;
+}
+
+// Kulla & Fajardo (2012) equi-angular sampling setup for PointLight / SpotLight ray segments.
+void setupEquiAngularSpan(
+    vec3 rayOrigin,
+    vec3 rayDir,
+    vec3 lightPos,
+    float segStart,
+    float segEnd,
+    out float tClosest,
+    out float perpDist,
+    out float theta0,
+    out float dTheta,
+    float stepCount
+) {
+    tClosest = dot(lightPos - rayOrigin, rayDir);
+    vec3 closestOffset = (rayOrigin + rayDir * tClosest) - lightPos;
+    perpDist = sqrt(max(dot(closestOffset, closestOffset), 0.04));
+    theta0 = atan(segStart - tClosest, perpDist);
+    float theta1 = atan(segEnd - tClosest, perpDist);
+    dTheta = (theta1 - theta0) / stepCount;
 }
 
 // Cauchy relative-depth bilateral weight (s = 12 => s^2 = 144).
 float evalBilateralDepthWeight(float centerDepth, float sampleDepth) {
     float relDiff = abs(sampleDepth - centerDepth) / max(centerDepth, 1e-4);
     return 1.0 / (1.0 + 144.0 * relDiff * relDiff);
+}
+
+// Converts a raw hardware depth sample to linear [0, 1] depth in camera space.
+float evalLinear01Depth(float rawDepth) {
+    return saturate(remapDepthBufferEyeDepth(rawDepth) / max(camera_ProjectionParams.z, 1e-4));
 }
 
 // Clamps a ray segment [tStart, tEnd] to a bounding sphere; radius <= 0 leaves span unchanged.

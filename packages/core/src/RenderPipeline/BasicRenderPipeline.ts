@@ -85,7 +85,7 @@ export class BasicRenderPipeline {
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     this._depthOnlyPass.release();
     this._saoPass.destroy(this._camera);
-    this._fogVolumetricPass?.destroy();
+    this._fogVolumetricPass?.destroy(this._camera);
     this._fogVolumetricPass = null;
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
@@ -322,12 +322,12 @@ export class BasicRenderPipeline {
         engine,
         Engine._builtinShaders.fogVolumetric
       ));
-      if (volumetricPass.onRender(context, colorTarget, colorViewport, depthPassEnabled)) {
+      if (volumetricPass.onRender(context, colorTarget, colorViewport, depthPassEnabled, !!needFlipProjection)) {
         context.flipProjection = needFlipProjection;
         context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
       }
     } else {
-      this._fogVolumetricPass?.release();
+      this._fogVolumetricPass?.release(camera);
     }
 
     // Copy opaque texture
