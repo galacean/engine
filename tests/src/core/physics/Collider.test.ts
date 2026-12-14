@@ -672,6 +672,75 @@ describe("Collider", () => {
     expect(hit.distance).toBeCloseTo(11.7);
   });
 
+  it("reattaches a plane after moving from a rejected body back to a kinematic body", () => {
+    const owner = root.createChild();
+    owner.addComponent(Rigidbody).isKinematic = true;
+    const other = root.createChild();
+    other.addComponent(Rigidbody);
+    const plane = owner.createChild();
+    plane.addComponent(PlaneCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    other.addChild(plane);
+    expect(physics.raycast(ray)).toBe(false);
+    expect(error).toHaveBeenCalledOnce();
+    owner.addChild(plane);
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it.each([1, 3])("keeps %i ancestor subscriptions across scale and rotation changes", (depth) => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    root.transform.setScale(2, 1, 1);
+    let parent = root;
+    const ancestors: Entity[] = [];
+    for (let i = 0; i < depth; i++) {
+      parent = parent.createChild();
+      ancestors.push(parent);
+    }
+    const child = parent.createChild();
+    child.transform.position.x = 2;
+    child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(4, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const changes = ancestors.flatMap((node) => [
+      vi.spyOn(node._updateFlagManager, "addListener"),
+      vi.spyOn(node._updateFlagManager, "removeListener")
+    ]);
+    const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
+    root.transform.rotation.y = 180;
+    ray.origin.x = -4;
+    expect(physics.raycast(ray)).toBe(true);
+    root.transform.scale.x = 4;
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.x = -8;
+    expect(physics.raycast(ray)).toBe(true);
+    for (const change of changes) expect(change).not.toHaveBeenCalled();
+    expect(matrix).not.toHaveBeenCalled();
+  });
+
+  it("rebinds when only the upper part of the path changes under the same body", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const old = root.createChild();
+    const inner = old.createChild();
+    const box = inner.createChild().addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const replacement = root.createChild();
+    replacement.addChild(inner);
+    expect(physics.raycast(ray)).toBe(true);
+    const pose = vi.spyOn(box as any, "_syncShapePose");
+    old.transform.position.x = 3;
+    expect(physics.raycast(ray)).toBe(true);
+    expect(pose).not.toHaveBeenCalled();
+    replacement.transform.position.x = 4;
+    expect(physics.raycast(ray)).toBe(false);
+    root.addChild(inner);
+    expect(physics.raycast(ray)).toBe(true);
+    inner.transform.position.x = 2;
+    expect(physics.raycast(ray)).toBe(false);
+  });
+
   it("switches watched ancestors on the same body and recovers after an invalid ancestor pose", () => {
     root.addComponent(Rigidbody).isKinematic = true;
     const old = root.createChild();
