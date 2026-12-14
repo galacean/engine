@@ -1,0 +1,88 @@
+packages/core/src/Camera.ts
+  s_2e4e1916a9b3f4::t_f22d7bd70a3eaa 89-90,92,95,97,935,937
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_2e4e1916a9b3f4::t_652c4b6c3481d6 13-14,55-56,91-94,137-173,342
+packages/core/src/Scene.ts
+  s_2e4e1916a9b3f4::t_e695d81efa633b 407-408
+packages/core/src/environment/Atmosphere.ts
+  s_2e4e1916a9b3f4::t_ed0df3a1018c2f 1-173
+packages/core/src/environment/AtmospherePass.ts
+  s_2e4e1916a9b3f4::t_339cd611eab180 1-562
+packages/core/src/environment/Environment.ts
+  s_2e4e1916a9b3f4::t_9216e0f0afc6a2 2-6,8-9,12-13,16-18,27-36,38,88,91-203,207-212
+packages/core/src/environment/SkyIBLPass.ts
+  s_2e4e1916a9b3f4::t_452ec8c9b2bbed 1-333
+packages/core/src/environment/VolumetricCloud.ts
+  s_2e4e1916a9b3f4::t_0517adc0bdb61c 1-144
+packages/core/src/environment/VolumetricCloudPass.ts
+  s_2e4e1916a9b3f4::t_2438add3592f8b 1-394
+packages/core/src/environment/VolumetricCloudResources.ts
+  s_2e4e1916a9b3f4::t_2975d32fb8cc18 1-293
+packages/core/src/environment/enums/EnvironmentQuality.ts
+  s_2e4e1916a9b3f4::t_f5884852a1cfab 1-11
+packages/core/src/environment/index.ts
+  s_2e4e1916a9b3f4::t_c048294e0d8dfd 8-10
+packages/core/src/index.ts
+  s_2e4e1916a9b3f4::t_c5962f8f2aa668 59
+packages/core/src/lighting/AmbientLight.ts
+  s_2e4e1916a9b3f4::t_358cfc8e62fcd9 1,8-10,18,23-24,40-41,45-76,86,159,210-211,215-247,266-267
+packages/core/src/lighting/DirectLight.ts
+  s_2e4e1916a9b3f4::t_2f356a473f0765 1,30-40,44-55
+packages/core/src/lighting/enums/AmbientLightSource.ts
+  s_2e4e1916a9b3f4::t_5a8c1433aa5ad4 1-9
+packages/core/src/lighting/index.ts
+  s_2e4e1916a9b3f4::t_e279d3a6409d53 2
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  s_2e4e1916a9b3f4::t_4d2a6cf9dada4c 6-11,171-173,191-194
+packages/shader/src/ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl
+  s_2e4e1916a9b3f4::t_e056e4f8e78ddc 52-56,83-91
+packages/shader/src/ShaderLibrary/Environment/AtmosphereCommon.glsl
+  s_2e4e1916a9b3f4::t_14bd99a323a9b3 1-234
+packages/shader/src/ShaderLibrary/Environment/CloudShadow.glsl
+  s_2e4e1916a9b3f4::t_15521ac47c6985 1-61
+packages/shader/src/ShaderLibrary/Lighting/Light.glsl
+  s_2e4e1916a9b3f4::t_1eddf0d786b0b3 129-162
+packages/shader/src/ShaderLibrary/PBR/ForwardPassPBR.glsl
+  s_2e4e1916a9b3f4::t_5fd73ffb01342d 21-26,127-129
+packages/shader/src/ShaderLibrary/PBR/LightDirectPBR.glsl
+  s_2e4e1916a9b3f4::t_e9457b4b128703 99-108
+packages/shader/src/ShaderLibrary/PBR/LightIndirectPBR.glsl
+  s_2e4e1916a9b3f4::t_13b4262db4c2b5 42-44
+packages/shader/src/ShaderLibrary/index.ts
+  s_2e4e1916a9b3f4::t_0ec876c7ac2358 13-14,77-78
+packages/shader/src/Shaders/Environment/Atmosphere.shader
+  s_2e4e1916a9b3f4::t_8fa3a88a91d524 1-264
+packages/shader/src/Shaders/Environment/SkyIBL.shader
+  s_2e4e1916a9b3f4::t_b3cb40cca51716 1-229
+packages/shader/src/Shaders/Environment/VolumetricCloud.shader
+  s_2e4e1916a9b3f4::t_379e079bcd51bc 1-339
+packages/shader/src/Shaders/Sky/SkyProcedural.shader
+  s_2e4e1916a9b3f4::t_0cf4cd050cae18 41-101,352
+packages/shader/src/Shaders/Unlit.shader
+  s_2e4e1916a9b3f4::t_d59e6833e3d29f 66-68,83,86-88,130,135-138,161-164
+tests/src/core/EnvironmentAtmosphere.test.ts
+  s_2e4e1916a9b3f4::t_6bc2f68a53af0d 1-574
+tests/src/core/EnvironmentSkyIBL.test.ts
+  s_2e4e1916a9b3f4::t_5941e02816b29b 1-421
+tests/src/core/EnvironmentVolumetricCloud.test.ts
+  s_2e4e1916a9b3f4::t_8d3b7c46cd244d 1-336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d463e9cbf676c945a79612b2e4f4e9f5a7f0fa04",
+  "prompts": {},
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c59b4e32cc62cc": 15
+  }
+}

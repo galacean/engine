@@ -1,0 +1,24 @@
+docs/en/physics/overall.mdx
+  h_dd004f51a3e5ec 40-41
+docs/zh/physics/overall.mdx
+  h_dd004f51a3e5ec 40-41
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 40,46-51,53,55,159-162,164-203,249-261
+packages/physics-physx/src/index.ts
+  h_dd004f51a3e5ec 2
+tests/package-consumer/HeadlessEngine.test.ts
+  h_dd004f51a3e5ec 708-709
+tests/src/core/physics/PhysXRuntime.test.ts
+  h_dd004f51a3e5ec 1-10,13-17,98-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d22ee13b79e2b5614180748fe3a6766e5d52a723",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,39 @@
+docs/en/physics/collider/characterController.mdx
+  s_a20fbf413cca3c::t_229f77ea84f76d 15,23-24,36-37,45,47,55,57,64,66,75,78,84-89,94,103-104,109,113,123,133,139-140,145-146,151-152,156-157,164,174,243
+docs/en/physics/collider/event.mdx
+  s_a20fbf413cca3c::t_2fa9420457e184 13,17,22-57,62,67-68,78-86,91-96,100-104
+docs/zh/physics/collider/characterController.mdx
+  s_a20fbf413cca3c::t_a8845ce8dc0fa3 14-20,23,34,41-46,51,53,60,62,71,74,80-85,90,98-99,104,108,118,128,134-135,140-141,146-147,151-152,159,169,237
+docs/zh/physics/collider/event.mdx
+  s_a20fbf413cca3c::t_c52ec13afde65a 13,17,22-56,60-61,63,66-67,77-84,89-91,93-94,97-102
+packages/core/src/physics/CharacterController.ts
+  s_a20fbf413cca3c::t_799a0b77324c94 143-144
+packages/core/src/physics/PhysicsScene.ts
+  s_a20fbf413cca3c::t_441f7b1c2913dc 929-930,938-940,943-945
+packages/galacean/skills/engine-knowledge/references/physics-setup.md
+  s_a20fbf413cca3c::t_f9b6ebb9b6a0d3 13,17
+packages/physics-physx/src/PhysXCharacterController.ts
+  s_a20fbf413cca3c::t_fe9b2d8f99d025 45-49,126
+tests/src/core/physics/CharacterController.test.ts
+  s_a20fbf413cca3c::t_1c49948355818d 940-941,947-949,1225-1265
+tests/src/core/physics/Collider.test.ts
+  s_a20fbf413cca3c::t_9411e7b3f8176e 884-930
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a20fbf413cca3c::t_d13e0bc0e0831a 3089-3160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "bb808dc51a6e6243cd8ccf520c0607a915a7c4c0",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

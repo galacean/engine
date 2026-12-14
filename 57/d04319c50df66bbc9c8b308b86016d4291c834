@@ -1,0 +1,24 @@
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  h_dd004f51a3e5ec 37,80,83
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  h_dd004f51a3e5ec 16-22,25-26
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  h_dd004f51a3e5ec 173-176,302
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  h_dd004f51a3e5ec 86
+tests/src/core/AnimationCurve.test.ts
+  h_dd004f51a3e5ec 392,454-456,459,472,474
+tests/src/core/Animator.test.ts
+  h_dd004f51a3e5ec 2,166-278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "57d04319c50df66bbc9c8b308b86016d4291c834",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

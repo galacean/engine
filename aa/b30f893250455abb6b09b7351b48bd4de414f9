@@ -1,0 +1,19 @@
+packages/cloth/src/wasm.generated.ts
+  s_5317087e462368::t_063bc6d77131bc 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aab30f893250455abb6b09b7351b48bd4de414f9",
+  "prompts": {},
+  "sessions": {
+    "s_5317087e462368": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24548-8ea9-7040-965b-e02dbf849318",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

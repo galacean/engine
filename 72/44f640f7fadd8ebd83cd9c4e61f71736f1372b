@@ -1,0 +1,30 @@
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  h_dd004f51a3e5ec 64-69
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  h_dd004f51a3e5ec 48
+packages/core/src/animation/animationCurve/AnimationVector4Curve.ts
+  h_dd004f51a3e5ec 48-53
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  h_dd004f51a3e5ec 47,142-151,173-181,183-193,195-207,209
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  h_dd004f51a3e5ec 191,194,203,206,209,226,240,243,245-248,252,254,260,263-265
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  h_dd004f51a3e5ec 4,15-18,20-27,29,32-35,37,39,42,46,48,53,55-66,69-70,73-80,96,98-99,105,111-115,117-123,128,130,135-137,139-145,150,155,160,165,168-175,177,190-198
+tests/src/core/Animator.test.ts
+  h_dd004f51a3e5ec 3,7,9,29,1692,1701,1722,1724-1785,1813,1855-1907
+tests/src/loader/PrefabResource.test.ts
+  h_dd004f51a3e5ec 88-95,107-109,112-114,585,589-590,606,613,621
+tests/src/loader/SceneFormatV2.test.ts
+  h_dd004f51a3e5ec 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7244f640f7fadd8ebd83cd9c4e61f71736f1372b",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

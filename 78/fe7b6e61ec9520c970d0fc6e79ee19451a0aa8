@@ -1,0 +1,32 @@
+world/scripts/acceptance/shared-world-storage.mjs
+  s_abfcd4d5d6ae3d::t_1b7222368f7baf 90,127-128,221-222,255-262
+world/tests/seed-world/PlanningStartupTemplate.spec.ts
+  s_abfcd4d5d6ae3d::t_1b7222368f7baf 20-29
+world/demos/seed-world/README.md
+  s_abfcd4d5d6ae3d::t_dc16c42c40f257 125
+world/demos/seed-world/src/planning/spatial/PlanningStartupSeed.ts
+  s_abfcd4d5d6ae3d::t_968145b3e6e2b9 1-2,7-8,11
+world/demos/seed-world/main.ts
+  s_abfcd4d5d6ae3d::t_968145b3e6e2b9 152-154,161,164,166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "78fe7b6e61ec9520c970d0fc6e79ee19451a0aa8",
+  "prompts": {},
+  "sessions": {
+    "s_abfcd4d5d6ae3d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2563c-428c-7fc2-9657-cb63d57e4828",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1b7222368f7baf": 1,
+    "t_968145b3e6e2b9": 1,
+    "t_dc16c42c40f257": 2
+  }
+}

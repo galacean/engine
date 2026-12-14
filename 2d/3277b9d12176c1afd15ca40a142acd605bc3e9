@@ -1,0 +1,20 @@
+packages/core/src/asset/ResourceManager.ts
+  h_dd004f51a3e5ec 579
+packages/loader/src/MaterialLoader.ts
+  h_dd004f51a3e5ec 4,21-27,30-43,45-50,53-54,58,69,73-75,101-102,106-107
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  h_dd004f51a3e5ec 28-50,71-73,75-90,92-99,101-102,104-106,108,144,150,155,173-175,178-179,181,187-190,196,213,217,278,284
+tests/src/loader/LoaderSecurity.test.ts
+  h_dd004f51a3e5ec 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2d3277b9d12176c1afd15ca40a142acd605bc3e9",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

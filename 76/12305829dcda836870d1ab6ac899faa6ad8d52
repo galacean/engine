@@ -1,0 +1,52 @@
+packages/core/src/mesh/BakedSkinnedMeshRenderer.ts
+  s_8b4e3b5905b786::t_9aca4d32cb4755 1-170
+tests/src/core/BakedSkinnedMeshRenderer.test.ts
+  s_8b4e3b5905b786::t_bd823dd4ea0ea8 1-27,208-219,221-224,229-242,244,248-249,251-255,257-272,274-278,280-287,289,291-304,306-336
+  s_8b4e3b5905b786::t_efdf795fee4144 28-51,53-55,57-58,61-100,103-105,107,111-115,118-123,125-126,131-140,146-147,149-155,157-158,162,165-166,168-172,174-178,180-185,187-196,201-204,206-207
+  s_8b4e3b5905b786::t_909533ba70360a 141-145,161
+  s_8b4e3b5905b786::t_cc0cc7243453f3 256
+  s_8b4e3b5905b786::t_211efdcd23bf08 52,56,59-60,101-102,106,108-110,116-117,124,127-130,148,156,159-160,163-164,167,173,179,186,197-200,205,220,225-228,243,245-247,250,273,279,288,290,305
+packages/shader/src/ShaderLibrary/Skin/Skin.glsl
+  s_8b4e3b5905b786::t_9aca4d32cb4755 6-27,29-39,58-60,62-64
+  s_8b4e3b5905b786::t_e54f1dd03ca9c2 28,61
+tests/src/core/BakedAnimationTexture.test.ts
+  s_8b4e3b5905b786::t_b3a8fba0eef4bf 1-42,44-49,51-54,56-79,84,86-87,90-94,97-105,110-140,142,164
+  s_8b4e3b5905b786::t_909533ba70360a 80-83,106-109
+  s_8b4e3b5905b786::t_f1f41fd3cf78e0 43,50,55,85,88-89,95-96,141,143-163
+packages/core/src/mesh/index.ts
+  s_8b4e3b5905b786::t_bb68d8349cd7f2 1-2
+packages/core/src/mesh/BakedAnimationTexture.ts
+  s_8b4e3b5905b786::t_bb68d8349cd7f2 1-40,47-62,65-83,86-96,103-108,115-120,122-169,174-189
+  s_8b4e3b5905b786::t_9aca4d32cb4755 41-46,63-64,97-102,109-114,121,170-173
+  s_8b4e3b5905b786::t_0442a9e538e54e 84-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7612305829dcda836870d1ab6ac899faa6ad8d52",
+  "prompts": {},
+  "sessions": {
+    "s_8b4e3b5905b786": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2400b-d83f-7593-b960-34ffbfec1efc",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_05dbc1b06f427f": 1,
+    "t_4ee8b5c75eb29f": 1,
+    "t_8a77bf0ab658c0": 1,
+    "t_909533ba70360a": 1,
+    "t_9aca4d32cb4755": 1,
+    "t_aea3e13ba40f2a": 1,
+    "t_b3a8fba0eef4bf": 1,
+    "t_bb68d8349cd7f2": 1,
+    "t_bd823dd4ea0ea8": 1,
+    "t_c7cb7b618ed706": 1,
+    "t_cc0cc7243453f3": 1,
+    "t_efdf795fee4144": 1
+  }
+}

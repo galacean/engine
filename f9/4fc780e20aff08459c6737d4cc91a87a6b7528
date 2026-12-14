@@ -1,0 +1,34 @@
+packages/core/src/physics/PhysicsScene.ts
+  s_a20fbf413cca3c::t_506f86c2fd2289 926
+packages/core/src/physics/Rigidbody.ts
+  s_a20fbf413cca3c::t_506f86c2fd2289 574
+packages/design/src/physics/joints/IJoint.ts
+  s_a20fbf413cca3c::t_506f86c2fd2289 5
+packages/design/src/physics/joints/ISpringJoint.ts
+  s_a20fbf413cca3c::t_506f86c2fd2289 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f94fc780e20aff08459c6737d4cc91a87a6b7528",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15933a45aff190": 125,
+    "t_506f86c2fd2289": 125,
+    "t_69dd0f9d96d8ce": 125,
+    "t_85e774f023a831": 125,
+    "t_99dc6377451c27": 125,
+    "t_d8cdb5776757d0": 125,
+    "t_ec69de0a74b32f": 125
+  }
+}

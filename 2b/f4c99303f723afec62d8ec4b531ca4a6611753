@@ -1,0 +1,14 @@
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 313-318,362-364,493-502,549-558,677-686
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2bf4c99303f723afec62d8ec4b531ca4a6611753",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

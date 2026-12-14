@@ -1,0 +1,38 @@
+docs/en/physics/overall.mdx
+  h_dd004f51a3e5ec 28,30,32,34,36,38,42
+docs/zh/physics/overall.mdx
+  h_dd004f51a3e5ec 28,30,32,34,36,38,42
+e2e/case/physx-customUrl.ts
+  h_dd004f51a3e5ec 61-62
+packages/physics-physx/README.md
+  h_dd004f51a3e5ec 31
+packages/physics-physx/package.json
+  h_dd004f51a3e5ec 14,20-37
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 36-38,44-74,94-98,126,266,276-278,314,316,319,321-322,325-337,342-343,348,351,353
+packages/physics-physx/src/index.ts
+  h_dd004f51a3e5ec 2
+packages/physics-physx/src/node.ts
+  h_dd004f51a3e5ec 1-19
+packages/physics-physx/src/wasmLoader.ts
+  h_dd004f51a3e5ec 1-40
+rollup.config.js
+  h_dd004f51a3e5ec 52-53,92,129,266-359,362-373,377,382-383,387,391-392,397-438,442-443,448,454,459
+tests/package-consumer/HeadlessEngine.test.ts
+  h_dd004f51a3e5ec 661-669,677,683-686,706-707
+tests/src/core/physics/PhysXRuntime.test.ts
+  h_dd004f51a3e5ec 19,41-89,92-96,140,148-149,159,189-190
+tests/src/utils/physics.ts
+  h_dd004f51a3e5ec 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "382d70eaf1aefbd45baf294c6acbd72cf70c8052",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

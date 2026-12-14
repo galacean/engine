@@ -1,0 +1,52 @@
+packages/vegetation/src/asset-assembly/ProceduralPlantAsset.ts
+  h_171a11afaf879a 151-240
+packages/vegetation/src/world/SeedWorldGrassColorField.ts
+  h_171a11afaf879a 102
+packages/world-planning/src/integrations/terrain/debug/HdrColorControl.ts
+  h_171a11afaf879a 1-98
+packages/world-planning/src/spatial/PlanningDocument.ts
+  h_171a11afaf879a 444-453
+packages/world-planning/src/spatial/WorldTemplateArtDirection.ts
+  h_171a11afaf879a 16-29,52-54,173-219,227,233,237,255,257,259,343,350,354-372,399-432,435-437,439-479,481-498,500-507,509-517
+packages/world-planning/src/spatial/WorldTemplateAuthoring.ts
+  h_171a11afaf879a 227,229
+packages/world-planning/src/spatial/WorldTemplateGeometry.ts
+  h_171a11afaf879a 17-46,101,145,152,162-164
+packages/world-planning/src/spatial/WorldTemplateView.ts
+  h_171a11afaf879a 50,53-55,62-63
+packages/world-planning/src/spatial/runtime/PlanningNaturalVegetationRuntime.ts
+  h_171a11afaf879a 23,122,142-147,159-160,216-293,724-733,767,805,808,836,885-895
+packages/world-planning/src/spatial/runtime/TemplateFirefly.shader
+  h_171a11afaf879a 1-61
+packages/world-planning/src/spatial/runtime/TemplateTranslucent.shader
+  h_171a11afaf879a 1-78
+packages/world-planning/src/spatial/runtime/WorldTemplateRuntime.ts
+  h_171a11afaf879a 3,6-8,10-17,19-20,23-26,30,34-36,38-40,60-65,103,110,126-142,151-153,188-189,195-361,370-372,375,423-448,454-478,492-496
+world/demos/seed-world/SeedWorldDemo.ts
+  h_171a11afaf879a 1257-1263
+world/demos/seed-world/src/planning/spatial/runtime/PlanningSeedRuntimeDebug.ts
+  h_171a11afaf879a 31-32,35,71-75,78,135-136,301-314,323-324,330-331
+world/demos/seed-world/src/planning/spatial/runtime/PlanningTreeAuthoring.ts
+  h_171a11afaf879a 1-676
+world/demos/seed-world/src/planning/spatial/runtime/PlanningTreePanel.ts
+  h_171a11afaf879a 1-357
+world/tests/seed-world/HdrColorControl.spec.ts
+  h_171a11afaf879a 1-105
+world/tests/seed-world/PlanningTreeAuthoring.spec.ts
+  h_171a11afaf879a 1-293
+world/tests/seed-world/PlanningTreePreview.spec.ts
+  h_171a11afaf879a 1-179
+world/tests/seed-world/WorldTemplates.spec.ts
+  h_171a11afaf879a 9-10,55-58,63-117,166,233-237,247,257-258,306-308,564-569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0c5689d2663d864da36d99059b22ffed7a1a7083",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

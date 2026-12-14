@@ -1,0 +1,31 @@
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  s_5d95f4b46de395::t_2d8e21d433edde 198-213
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_5d95f4b46de395::t_358fb0d5d9f815 42-47,118-122,175-176,180-188,191,196-201
+tests/src/loader/GLTFLoader.test.ts
+  s_183a15f0af1ecc::t_7d8ce202d7a329 886,940-943,973-1033
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "711bed51c97d0ef051822e35e0456f4db301c02f",
+  "prompts": {},
+  "sessions": {
+    "s_183a15f0af1ecc": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a23ccb-5fbd-7596-adf7-d75e17c497a4",
+        "model": "swe-2-1"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_5d95f4b46de395": {
+      "agent_id": {
+        "tool": "github-copilot-cli",
+        "id": "90226999-e37a-4342-a8ab-ce15054c7493",
+        "model": "customendpoint/magpie/codex/gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

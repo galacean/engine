@@ -1,0 +1,59 @@
+packages/world-planning/src/semantic-study/PlanningOceanSource.ts
+  s_264879b097ba94::t_5ac8adb7debc28 121,124
+world/demos/seed-world/src/planning/spatial/farming/PlanningFarmingRuntime.ts
+  s_264879b097ba94::t_5ac8adb7debc28 307,328,354,444,469
+packages/world-planning/src/semantic-study/PlanningHeightmap.ts
+  s_264879b097ba94::t_5ac8adb7debc28 339-347
+world/tests/seed-world/PlanningPublishedFarmingGround.spec.ts
+  s_264879b097ba94::t_43ad46c0a30ba1 375-420
+packages/world-planning/src/world/SeedWorldShaderVariantCoverage.ts
+  s_264879b097ba94::t_43ad46c0a30ba1 217-221,227-235
+packages/world-planning/src/spatial/runtime/PlanningWaterPublication.ts
+  s_264879b097ba94::t_5ac8adb7debc28 331,334,346,348,350-351
+packages/world-planning/tests/PlanningRasterClient.spec.ts
+  s_264879b097ba94::t_a6f54358cad878 5-6,42,45,57-61,63-67,158-162,164-181,183-193
+  s_264879b097ba94::t_4c9b2f746fb7d4 163,182,194
+world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
+  s_264879b097ba94::t_a6f54358cad878 20-21,289-292,392-395,449-455,783-792,794-800,818,852-866
+  s_264879b097ba94::t_9175b24c90c7db 1001,1026,1033,1079-1080,1977-1981
+packages/world-planning/tests/PlanningLocalLandscape.spec.ts
+  s_264879b097ba94::t_43ad46c0a30ba1 88-106
+packages/runtime-editor/src/project/runtime-project-history.ts
+  s_264879b097ba94::t_9c9b39b30120cb 140,149-152,190,195
+  s_264879b097ba94::t_5ac8adb7debc28 182-188,191,214-220,223-232,239-240,424,430
+world/demos/seed-world/src/SeedWorldStartupShaderWarmup.ts
+  s_264879b097ba94::t_43ad46c0a30ba1 718,729
+packages/runtime-editor/tests/RuntimeProjectHistory.test.ts
+  s_264879b097ba94::t_43ad46c0a30ba1 5,37-53,57-60,62
+  s_264879b097ba94::t_9c9b39b30120cb 63-68
+  s_264879b097ba94::t_1fd5ee93922a0f 54-56,61
+packages/building/src/building/parts/architecture/BuildingManager.ts
+  s_264879b097ba94::t_e905fb9b934786 14,99,141-142
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  s_264879b097ba94::t_cff71b07bc4fd0 505-508,513-514
+packages/building/tests/BuildingSceneLifecycle.spec.ts
+  s_264879b097ba94::t_7badc9a49e54a4 509-511
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9674b8940df8e3fd34e93686ba9703c9ec89f171",
+  "prompts": {},
+  "sessions": {
+    "s_264879b097ba94": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e65-6339-7ec3-bdac-b80c89f89c8a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_43ad46c0a30ba1": 9,
+    "t_5ac8adb7debc28": 9,
+    "t_9175b24c90c7db": 9,
+    "t_9c9b39b30120cb": 9,
+    "t_a6f54358cad878": 9
+  }
+}
