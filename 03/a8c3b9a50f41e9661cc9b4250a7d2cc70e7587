@@ -12,6 +12,10 @@ packages/world-planning/src/world/SeedWorldShaderWarmup.ts
   h_ddbf152d31b140 478-502
 world/tests/seed-world/SeedWorldRendererWarmup.spec.ts
   h_ddbf152d31b140 1-2,146-180
+packages/modify/src/native/core/src/particle/ParticleGenerator.ts
+  h_79b10db07e6052 2,127,135,137,375,382,388-389,454,488,532,775-777,788-789,875,881,887,909,1162,1208,1243,1244,1245-1246,1271-1272
+packages/modify/src/native/shader/src/Shaders/Effect/ParticleFeedback.shader
+  h_79b10db07e6052 90
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -19,6 +23,9 @@ world/tests/seed-world/SeedWorldRendererWarmup.spec.ts
   "base_commit_sha": "03a8c3b9a50f41e9661cc9b4250a7d2cc70e7587",
   "prompts": {},
   "humans": {
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
     "h_ddbf152d31b140": {
       "author": "詹应威 <njktsmshh@163.com>"
     }

@@ -1,0 +1,95 @@
+packages/shader/src/ShaderLibrary/index.ts
+  s_2e4e1916a9b3f4::t_872eaa84a915a0 14,78
+packages/core/src/environment/AtmospherePass.ts
+  s_2e4e1916a9b3f4::t_fdc8ac680e0183 172-173,276-279,284
+packages/core/src/environment/Environment.ts
+  s_2e4e1916a9b3f4::t_fdc8ac680e0183 33,173,189-193,203
+packages/shader/src/Shaders/index.ts
+  s_2e4e1916a9b3f4::t_872eaa84a915a0 15,51
+tests/src/core/EnvironmentBay.test.ts
+  s_2e4e1916a9b3f4::t_8ce0e58edc3564 1-115
+packages/shader/src/Shaders/Environment/VolumetricCloud.shader
+  s_2e4e1916a9b3f4::t_b68b23a60b7775 245-248
+packages/core/src/environment/VolumetricCloudPass.ts
+  s_2e4e1916a9b3f4::t_b68b23a60b7775 115-116,138
+  s_2e4e1916a9b3f4::t_fdc8ac680e0183 96-97,151-153,201-203,278-280,362
+packages/core/src/environment/VolumetricCloud.ts
+  s_2e4e1916a9b3f4::t_b68b23a60b7775 19-20
+  s_2e4e1916a9b3f4::t_fdc8ac680e0183 44-46
+packages/core/src/environment/SkyIBLPass.ts
+  s_2e4e1916a9b3f4::t_fdc8ac680e0183 177-179,186-187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5f3660ea0401833a0119f8dbda86d8eec6172eb2",
+  "prompts": {},
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00e9098f91eda0": 1,
+    "t_01636fcfb1f42e": 1,
+    "t_05ebc9d13cfb37": 1,
+    "t_06ee23de1d5a21": 10,
+    "t_08052b50cb70f0": 1,
+    "t_0a7069aa2e90c3": 10,
+    "t_0b4290c2fdb6bd": 1,
+    "t_116d5f3c959362": 1,
+    "t_16d08321e6d01c": 1,
+    "t_1b3badc5538b26": 1,
+    "t_298a803ad98bc5": 1,
+    "t_2b9b9177620b2e": 1,
+    "t_2d29055510829b": 10,
+    "t_32c3717c626ba0": 1,
+    "t_39680905a397a7": 10,
+    "t_3c0ad32ab20386": 1,
+    "t_43767b8ea283a5": 10,
+    "t_4553dfd6e86eed": 10,
+    "t_45e9e5db3a3a00": 1,
+    "t_4caa5f2f90eef1": 10,
+    "t_54840226a2f6f0": 10,
+    "t_5526fe92f48e78": 1,
+    "t_563e1aa6bdc004": 10,
+    "t_6268cce85234ae": 10,
+    "t_698c0d8aea73bd": 1,
+    "t_70abacced1f8fd": 1,
+    "t_72c1a476e42ab8": 1,
+    "t_7546846c394218": 1,
+    "t_7fa83ea5b60f43": 10,
+    "t_872eaa84a915a0": 1,
+    "t_8b14475ccd8ed8": 10,
+    "t_8ce0e58edc3564": 10,
+    "t_8e0d2efc5a1d9d": 10,
+    "t_96613dd94a8ace": 10,
+    "t_a942130956aa45": 1,
+    "t_b2df4ae477a82e": 1,
+    "t_b68b23a60b7775": 10,
+    "t_b6f437dc280be3": 1,
+    "t_b9989e8c6df3c7": 1,
+    "t_c27e8be7ded518": 10,
+    "t_c5bab19a4fa1bf": 10,
+    "t_d19781c285feb0": 10,
+    "t_d5699a53d52881": 10,
+    "t_d8bf5946cc8df0": 1,
+    "t_da4cc58d63a8a7": 10,
+    "t_ddbaa0289d3eb6": 1,
+    "t_def7df2672c217": 1,
+    "t_e30f03014235ee": 1,
+    "t_e6c6504d75e488": 1,
+    "t_ea329794c2655f": 10,
+    "t_ed74ffd106e982": 1,
+    "t_ef8d4f335f98bf": 1,
+    "t_f35bda2945689d": 1,
+    "t_fbc9860f58949d": 1,
+    "t_fdc8ac680e0183": 10,
+    "t_fe5454f98e9b64": 1
+  }
+}
