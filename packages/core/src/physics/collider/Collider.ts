@@ -261,25 +261,22 @@ export class Collider extends Component {
       targetBody = this._findRigidbody();
     }
 
-    const syncGeometry = needsFullSync || this._geometryDirty;
-    if (syncGeometry && targetBody && !targetBody.isKinematic && !this._supportsDynamicBody()) {
+    // Read scale before rejection so reparenting can trigger another ownership check.
+    const worldScale = needsFullSync || this._geometryDirty ? transform.lossyWorldScale : null;
+    if (worldScale && targetBody && !targetBody.isKinematic && !this._supportsDynamicBody()) {
       if (this._rejectedBodyId !== targetBody.instanceId) {
         this._rejectedBodyId = targetBody.instanceId;
         console.error(
           `${this.constructor.name}: this geometry cannot belong to a non-kinematic Rigidbody, it is excluded from simulation until the Rigidbody is kinematic.`
         );
       }
-      // Rejection skips the world scale read that normally re-arms reparenting notifications.
-      void transform.worldMatrix;
       return this._detach();
     }
     this._rejectedBodyId = 0;
 
     if (this._attachedActor && this._attachedBody !== targetBody) this._detach();
     const previousShape = this._native;
-    const shape = syncGeometry
-      ? this._syncNativeShape(Collider._getAbsoluteScale(transform.lossyWorldScale))
-      : previousShape;
+    const shape = worldScale ? this._syncNativeShape(Collider._getAbsoluteScale(worldScale)) : previousShape;
     if (!shape) return this._detach();
 
     const replaced = shape !== previousShape;
@@ -289,9 +286,8 @@ export class Collider extends Component {
     else if (needsFullSync || flags & ColliderDirtyFlags.ActorPose) targetActor = this._syncStaticActor(transform);
     if (needsFullSync) this._clearStaleAncestors(targetBody?.entity);
     if (!targetActor || (syncPose && !this._syncShapePose(shape, targetBody))) {
-      // After detaching, world changes must notify us when the invalid pose recovers.
-      void transform.worldMatrix;
-      this._detach();
+      // Keep ancestor listeners so a local pose correction can reattach the shape.
+      this._detachActor();
     } else if (!this._attachedActor) {
       targetActor.addShape(shape);
       if (targetBody) targetBody._attachCollider(this);
@@ -315,15 +311,7 @@ export class Collider extends Component {
    */
   _detach(): void {
     this._clearStaleAncestors();
-    const actor = this._attachedActor;
-    if (actor) {
-      actor.removeShape(this._native!);
-      const body = this._attachedBody;
-      if (body) body._detachCollider(this);
-      else this._registeredScene!.physics._nativePhysicsScene.removeActor(actor);
-      this._attachedActor = null;
-      this._attachedBody = null;
-    }
+    this._detachActor();
   }
 
   /**
@@ -472,6 +460,18 @@ export class Collider extends Component {
     this._staticActor = null;
     this._material && this._addResourceReferCount(this._material, -1);
     this._material = null;
+  }
+
+  private _detachActor(): void {
+    const actor = this._attachedActor;
+    if (actor) {
+      actor.removeShape(this._native!);
+      const body = this._attachedBody;
+      if (body) body._detachCollider(this);
+      else this._registeredScene!.physics._nativePhysicsScene.removeActor(actor);
+      this._attachedActor = null;
+      this._attachedBody = null;
+    }
   }
 
   private _syncStaticActor(transform: Transform): IPhysicsActor | null {

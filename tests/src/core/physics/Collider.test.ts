@@ -682,9 +682,11 @@ describe("Collider", () => {
     const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray)).toBe(true);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const matrix = vi.spyOn(plane.transform, "worldMatrix", "get");
     other.addChild(plane);
     expect(physics.raycast(ray)).toBe(false);
     expect(error).toHaveBeenCalledOnce();
+    expect(matrix).not.toHaveBeenCalled();
     owner.addChild(plane);
     expect(physics.raycast(ray)).toBe(true);
   });
@@ -775,6 +777,30 @@ describe("Collider", () => {
     outer.transform.setScale(2, 1, 1);
     ray.origin.x = -3.8;
     expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("keeps listening for local pose repairs until the collider is disabled", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const bracket = root.createChild();
+    const child = bracket.createChild();
+    const box = child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+
+    const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
+    const remove = vi.spyOn(bracket._updateFlagManager, "removeListener");
+    bracket.transform.position.x = NaN;
+    expect(physics.raycast(ray)).toBe(false);
+    expect(matrix).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+
+    bracket.transform.position.x = 2;
+    ray.origin.x = 2;
+    expect(physics.raycast(ray)).toBe(true);
+    bracket.transform.position.x = NaN;
+    expect(physics.raycast(ray)).toBe(false);
+    box.enabled = false;
+    expect(remove).toHaveBeenCalledOnce();
   });
 
   it("recovers a plain child after its replaced UI ancestor realigns", () => {
