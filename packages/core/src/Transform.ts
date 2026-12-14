@@ -696,7 +696,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   protected _onPositionChanged(): void {
-    this._updateWorldPositionFlag(TransformModifyFlags.LocalMatrix);
+    this._updateWorldPositionOrScaleFlag(TransformModifyFlags.WmWp);
   }
 
   @ignoreClone
@@ -710,20 +710,6 @@ export class Transform extends Component implements ICloneHook<Transform> {
       this._position.copyFrom(worldPosition);
     }
     this._setDirtyFlagFalse(TransformModifyFlags.WorldPosition);
-  }
-
-  /**
-   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
-   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
-   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
-   */
-  private _updateWorldPositionFlag(localFlag = 0): void {
-    if (this._worldAssociatedChange(TransformModifyFlags.WmWp | localFlag) & TransformModifyFlags.WmWp) {
-      const children = this._entity._children;
-      for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionFlag();
-      }
-    }
   }
 
   /**
@@ -777,35 +763,13 @@ export class Transform extends Component implements ICloneHook<Transform> {
     }
   }
 
-  /**
-   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
-   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
-   * Get worldScale: Will trigger the scaling update of itself and all parent entities.
-   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix) to be false.
-   * @param flags - Dirty flag
-   */
-  private _updateWorldScaleFlag(flags: TransformModifyFlags): void {
+  private _updateWorldPositionOrScaleFlag(flags: TransformModifyFlags): void {
     if (this._worldAssociatedChange(flags | TransformModifyFlags.LocalMatrix) & flags) {
+      // Scaling also moves descendants. Only the edited node gets LocalMatrix.
       flags |= TransformModifyFlags.WorldPosition;
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionAndScaleFlag(flags);
-      }
-    }
-  }
-
-  /**
-   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
-   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
-   * Get worldScale: Will trigger the scaling update of itself and all parent entities.
-   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix) to be false.
-   * @param flags - Dirty flag
-   */
-  private _updateWorldPositionAndScaleFlag(flags: TransformModifyFlags): void {
-    if (this._worldAssociatedChange(flags)) {
-      const children = this._entity._children;
-      for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionAndScaleFlag(flags);
+        children[i].transform?._updateAllWorldFlag(flags);
       }
     }
   }
@@ -915,9 +879,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
     const localUniformScaling = x == y && y == z;
     if (this._localUniformScaling !== localUniformScaling) {
       this._localUniformScaling = localUniformScaling;
-      this._updateWorldScaleFlag(TransformModifyFlags.WmWsWus);
+      this._updateWorldPositionOrScaleFlag(TransformModifyFlags.WmWsWus);
     } else {
-      this._updateWorldScaleFlag(TransformModifyFlags.WmWs);
+      this._updateWorldPositionOrScaleFlag(TransformModifyFlags.WmWs);
     }
   }
 

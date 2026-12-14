@@ -294,8 +294,10 @@ describe("Transform test", function () {
     void leaf.transform.worldMatrix;
     const changes: number[] = [];
     bracket._updateFlagManager.addListener((flags) => changes.push(flags!));
+    const visit = vi.spyOn(leaf, "transform", "get");
     root.transform.position.x = 1;
-    const visit = vi.spyOn(leaf.transform as any, "_updateWorldPositionFlag");
+    expect(visit).toHaveBeenCalledOnce();
+    visit.mockClear();
     bracket.transform.position.x = 2;
     expect(changes).toEqual([TransformModifyFlags.WorldMatrix, TransformModifyFlags.LocalMatrix]);
     expect(visit).not.toHaveBeenCalled();
