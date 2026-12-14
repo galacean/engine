@@ -1,0 +1,28 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_83aaf911fd5df8::t_817df002bd7f82 1,321-322,340-345
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_83aaf911fd5df8::t_0ddda55c82253a 202-214,332-336
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_83aaf911fd5df8::t_9daf623f349ed7 476,534-549
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39d11b78c263ea7ee1772ecd9e35a3d120432f96",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_83aaf911fd5df8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27455-864a-7992-819f-699851b4c9c2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
