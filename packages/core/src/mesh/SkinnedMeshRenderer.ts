@@ -182,9 +182,9 @@ export class SkinnedMeshRenderer extends MeshRenderer {
         );
 
         if (boneCount > remainUniformJointCount) {
-          if (boneCountChange) {
-            this._jointTexture?.destroy();
-            this._jointTexture = new Texture2D(
+          const lastJointTexture = this._jointTexture;
+          if (boneCountChange || !lastJointTexture) {
+            const jointTexture = new Texture2D(
               this.engine,
               4,
               boneCount,
@@ -192,14 +192,17 @@ export class SkinnedMeshRenderer extends MeshRenderer {
               false,
               false
             );
-            this._jointTexture.filterMode = TextureFilterMode.Point;
-            this._jointTexture.isGCIgnored = true;
+            jointTexture.filterMode = TextureFilterMode.Point;
+            this._jointTexture = jointTexture;
+            shaderData.setTexture(SkinnedMeshRenderer._jointSamplerProperty, jointTexture);
+            lastJointTexture?.destroy();
           }
           shaderData.disableMacro("RENDERER_JOINTS_NUM");
           shaderData.enableMacro("RENDERER_USE_JOINT_TEXTURE");
-          shaderData.setTexture(SkinnedMeshRenderer._jointSamplerProperty, this._jointTexture);
         } else {
+          shaderData.setTexture(SkinnedMeshRenderer._jointSamplerProperty, null);
           this._jointTexture?.destroy();
+          this._jointTexture = null!;
           shaderData.disableMacro("RENDERER_USE_JOINT_TEXTURE");
           shaderData.enableMacro("RENDERER_JOINTS_NUM", remainUniformJointCount.toString());
           shaderData.setFloatArray(SkinnedMeshRenderer._jointMatrixProperty, skin._skinMatrices);

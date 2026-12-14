@@ -7,6 +7,7 @@ import {
   ColorGradingEffect,
   Engine,
   Layer,
+  LensFlareEffect,
   Matrix,
   MeshRenderer,
   MSAASamples,
@@ -19,6 +20,8 @@ import {
   PrimitiveMesh,
   RenderTarget,
   Scene,
+  SphereColliderShape,
+  StaticCollider,
   Texture2D,
   TextureFormat,
   TonemappingEffect,
@@ -27,7 +30,8 @@ import {
   Vector3,
   WebGLEngine
 } from "@galacean/engine";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { createPhysics } from "../../utils/physics";
 
 const SIZE = 64;
 const MAX_B10 = (2 - 2 ** -5) * 2 ** 15;
@@ -49,6 +53,8 @@ function whiteBalance(r: number, g: number, b: number, temperature: number, tint
 }
 
 describe("ColorGradingEffect", () => {
+  const physics = createPhysics();
+
   it.each([
     ["temperature", -1, 0, 1],
     ["tint", -1, 0, 1],
@@ -102,6 +108,68 @@ describe("ColorGradingEffect", () => {
     ColorGradingEffect._computeWhiteBalanceMatrix(0, 0, matrix);
     expect(matrix.elements).toEqual(identity.elements);
   });
+
+  async function createLocalVolume() {
+    const engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics });
+    onTestFinished(() => engine.destroy());
+    const scene = engine.sceneManager.scenes[0];
+    const camera = scene.createRootEntity("Camera").addComponent(Camera);
+    camera.enablePostProcess = true;
+    camera.enableHDR = true;
+    const output = new Texture2D(engine, 1, 1, TextureFormat.R32G32B32A32_SFloat, false, false);
+    camera.renderTarget = new RenderTarget(engine, 1, 1, output);
+    const entity = scene.createRootEntity("Local volume");
+    const sphere = new SphereColliderShape();
+    sphere.radius = 1;
+    entity.addComponent(StaticCollider).addShape(sphere);
+    const volume = entity.addComponent(PostProcess);
+    volume.isGlobal = false;
+    volume.priority = 1;
+    volume.blendDistance = 2;
+    const grading = volume.addEffect(ColorGradingEffect)!;
+    const pixel = new Float32Array(4);
+    const sample = (distance: number) => {
+      camera.entity.transform.setPosition(sphere.radius + distance, 0, 0);
+      engine.update();
+      output.getPixelBuffer(pixel);
+      return Array.from(pixel);
+    };
+    return { scene, volume, grading, sample };
+  }
+
+  it("fades a local volume continuously through its outer boundary", async () => {
+    const { scene, volume, grading, sample } = await createLocalVolume();
+    scene.background.solidColor.set(1, 0, 0, 1);
+    grading.saturation.value = 0;
+    for (const distance of [0, 1, 1.98, 2 - 1 / 512, 2, 2 + 1 / 512, 1]) {
+      const weight = Math.max(0, 1 - distance / volume.blendDistance);
+      const gray = 0.2126729 * weight;
+      expectChannels(sample(distance), [1 - weight + gray, gray, gray, 1], 4);
+      expect(scene.postProcessManager.getBlendEffect(ColorGradingEffect).isValid()).toBe(weight > 0);
+    }
+  });
+
+  it.each(["temperature", "tint"] as const)(
+    "keeps HDR highlights continuous as blended %s crosses zero",
+    async (key) => {
+      const { scene, volume, grading, sample } = await createLocalVolume();
+      scene.background.solidColor.set(0, 64, 0, 1);
+      const global = scene.createRootEntity().addComponent(PostProcess).addEffect(ColorGradingEffect)!;
+      global[key].value = -1;
+      grading[key].value = 1;
+      global.contrast.value = 0.9;
+      grading.contrast.enabled = false;
+      const midpoint = volume.blendDistance / 2;
+      const neutral = sample(midpoint);
+      const blend = scene.postProcessManager.getBlendEffect(ColorGradingEffect);
+      expect(blend[key].value).toBe(0);
+      expect(neutral[1]).toBeGreaterThan(1);
+      for (const offset of [-1e-6, 1e-6]) {
+        expectChannels(sample(midpoint + offset), neutral);
+        expect(Math.sign(blend[key].value)).toBe(-Math.sign(offset));
+      }
+    }
+  );
 
   it("adapts the selected white point to neutral RGB at each white-balance extreme", () => {
     // CIE daylight x at a source temperature of 4 kilokelvins.
@@ -316,10 +384,26 @@ describe("Uber color grading", () => {
     grading.contrast.value = 0.5;
     const highlight = sample(0, MAX_B10, 0.25);
     expect(highlight[1]).toBeGreaterThan(1);
-    expectChannels(sample(0, 1e20, 0.25), highlight);
+    for (const finite of [65536, 1e20, (2 - 2 ** -23) * 2 ** 127]) {
+      expectChannels(sample(0, finite, 0.25), highlight);
+    }
   });
 
-  it("keeps healthy channels when Bloom dirt contributes an invalid channel", () => {
+  it.each([
+    [49152, 0.5], // Only the scene plus Bloom exceeds FP16.
+    [32768, 2] // The scaled Bloom alone exceeds FP16.
+  ])("saturates finite HDR highlights before grading (scene %i, Bloom ×%f)", (sceneGreen, intensity) => {
+    setOutput(camera);
+    scene.background.solidColor.set(0, sceneGreen, 0, 1);
+    grading.contrast.value = 0.5;
+    expect(render()[1]).toBeCloseTo(contrastAt(sceneGreen, 0.5), 2);
+    const bloom = addBloom(0);
+    bloom.maxIterations.value = 1;
+    bloom.intensity.value = intensity;
+    expect(render()[1]).toBeCloseTo(contrastAt(MAX_B10, 0.5), 2);
+  });
+
+  it.each([false, true])("rejects invalid Bloom dirt channels before grading (Lens Flare = %s)", (withFlare) => {
     setOutput(camera);
     scene.background.solidColor.set(0.25, 0.5, 0.125, 1);
     grading.contrast.value = 1.5;
@@ -328,7 +412,16 @@ describe("Uber color grading", () => {
     bloom.dirtTexture.value = dirt;
     bloom.dirtIntensity.value = 1;
     dirt.setPixelBuffer(new Float32Array([0, 0, 0, 1]));
-    const [red, green, blue, alpha] = render();
+    let clean = render();
+    if (withFlare) {
+      const flare = post.addEffect(LensFlareEffect)!;
+      flare.threshold.value = 0;
+      flare.intensity.value = 1;
+      const withoutFlare = clean;
+      clean = render();
+      expect(clean[0]).toBeGreaterThan(withoutFlare[0]);
+    }
+    const [red, green, blue, alpha] = clean;
     expect(Math.min(red, green, blue)).toBeGreaterThan(0);
     for (const invalid of [NaN, Infinity]) {
       dirt.setPixelBuffer(new Float32Array([invalid, 0, 0, 1]));
@@ -397,6 +490,53 @@ describe("Uber color grading", () => {
     expectChannels(readCenter(), expected(-0.25, 0.6));
   });
 
+  it("renders the cloned volume with independent grading parameters", () => {
+    setOutput(camera);
+    const rgb = [0.5, 0.25, 0.125] as const;
+    scene.background.solidColor.set(...rgb, 1);
+    grading.saturation.value = 0;
+    const clone = post.entity.clone();
+    scene.addRootEntity(clone);
+    const volume = clone.getComponent(PostProcess)!;
+    volume.layer = Layer.Layer1;
+    const clonedEffect = volume.getEffect(ColorGradingEffect)!;
+    expect(clonedEffect.saturation.value).toBe(0);
+    clonedEffect.saturation.value = 2;
+    expect(grading.saturation.value).toBe(0);
+
+    const gray = 0.2126729 * rgb[0] + 0.7151522 * rgb[1] + 0.072175 * rgb[2];
+    camera.postProcessMask = Layer.Layer1;
+    expectChannels(render(), [...rgb.map((v) => Math.max(0, 2 * v - gray)), 1]);
+    camera.postProcessMask = Layer.Layer0;
+    expectChannels(render(), [gray, gray, gray, 1]);
+  });
+
+  it.each(["disabled", "neutral"])("reclaims grading-only targets when %s and renders again", (state) => {
+    setOutput(camera);
+    scene.background.solidColor.set(0.5, 0.25, 0.125, 1);
+    const ungraded = render();
+    const pool = engine._renderTargetPool;
+    const targets = () => engine.resourceManager.findResourcesByType(RenderTarget);
+    pool.gc();
+    const baseline = targets().map((rt) => rt.instanceId);
+    grading.saturation.value = 0;
+    const graded = render();
+    expect(graded[0]).not.toBeCloseTo(ungraded[0], 3);
+    const transient = targets().filter((rt) => !baseline.includes(rt.instanceId));
+    expect(transient.length).toBeGreaterThan(0);
+    const attachments = transient.map((rt) => rt.getColorTexture(0)!);
+
+    if (state === "disabled") grading.enabled = false;
+    else grading.saturation.value = 1;
+    expectChannels(render(), ungraded);
+    pool.gc();
+    expect(targets().map((rt) => rt.instanceId)).toEqual(baseline);
+    expect(attachments.every((texture) => texture.destroyed)).toBe(true);
+    grading.saturation.value = 0;
+    grading.enabled = true;
+    expectChannels(render(), graded);
+  });
+
   it("grades an opaque 4x MSAA frame without replaying scene draws or Bloom", () => {
     addParticle();
     addScreen();
@@ -407,7 +547,7 @@ describe("Uber color grading", () => {
     scene.background.solidColor.set(0, 0, 0, 1);
     engine.update();
     const draw = vi.spyOn(engine._hardwareRenderer, "drawPrimitive");
-    const blit = vi.spyOn(Blitter, "blitTexture");
+    const blit = vi.spyOn(Blitter, "_blitTexture");
     const allocate = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
     const frame = () => {
       vi.clearAllMocks();

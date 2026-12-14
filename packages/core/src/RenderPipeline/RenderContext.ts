@@ -3,6 +3,7 @@ import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { VirtualCamera } from "../VirtualCamera";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
+import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Shader, ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
 import { RenderTarget, TextureCubeFace } from "../texture";
@@ -65,10 +66,16 @@ export class RenderContext {
     shaderData.setVector4(RenderContext._cameraProjectionProperty, projectionParams);
   }
 
-  setRenderTarget(destination: RenderTarget | null, viewport: Vector4, mipLevel?: number, faceIndex?: TextureCubeFace) {
+  setRenderTarget(
+    destination: RenderTarget | null,
+    viewport: Vector4,
+    mipLevel?: number,
+    faceIndex?: TextureCubeFace,
+    colorLoadAction?: RenderBufferLoadAction
+  ) {
     const engine = this.camera.engine;
     const rhi = engine._hardwareRenderer;
-    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex);
+    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);

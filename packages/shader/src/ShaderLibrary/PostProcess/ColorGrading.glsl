@@ -7,8 +7,6 @@ mat4 material_WhiteBalanceMatrix;
 vec4 material_ColorGradingContrast; // Exponent, scale, log offset, and black level.
 float material_ColorGradingSaturation;
 
-const float COLOR_GRADING_MAX = 64512.0; // Largest finite B10 value, (2 - 2^-5) * 2^15.
-
 vec3 gradeRGB(vec3 rgb) {
 	vec3 graded = max(mat3(material_WhiteBalanceMatrix) * rgb, vec3(0.0));
 	float contrast = material_ColorGradingContrast.x;
@@ -22,12 +20,12 @@ vec3 gradeRGB(vec3 rgb) {
 }
 
 vec3 applyColorGrading(vec3 rgb, float alpha) {
-	// Clean the composite before white balance can spread an invalid channel into the others.
-	rgb = mix(rgb, vec3(0.0), isinf(rgb));
-	rgb = mix(vec3(0.0), min(rgb, vec3(COLOR_GRADING_MAX)), greaterThan(rgb, vec3(0.0)));
+	// Nonnegative finite floats have unsigned bits below the IEEE 754 encoding of +infinity.
+	rgb = mix(vec3(0.0), rgb, lessThan(floatBitsToUint(rgb), uvec3(0x7f800000u)));
+	rgb = min(rgb, vec3(HDR_SAFE_MAX));
 	float uncovered = 1.0 - clamp(alpha, 0.0, 1.0);
 	vec3 graded = gradeRGB(rgb) - uncovered * material_ColorGradingContrast.w;
-	return clamp(graded, 0.0, COLOR_GRADING_MAX);
+	return clamp(graded, 0.0, HDR_SAFE_MAX);
 }
 
 #endif

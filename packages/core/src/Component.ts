@@ -1,4 +1,5 @@
 import { IReferable } from "./asset/IReferable";
+import type { ReferResource } from "./asset/ReferResource";
 import { EngineObject } from "./base";
 import { CloneMode, ignoreClone, registerDefaultCloneMode } from "./clone/CloneDecorators";
 import { Entity } from "./Entity";
@@ -152,8 +153,22 @@ export class Component extends EngineObject {
     }
   }
 
+  /**
+   * @internal
+   */
+  _retainOwnedResource(resource: ReferResource): void {
+    const owner = this._entity._templateOwner;
+    if (owner) {
+      resource._associationSuperResource(owner);
+    } else {
+      resource._addReferCount(1);
+    }
+  }
+
   protected _addResourceReferCount(resource: IReferable, count: number): void {
-    this._entity._isTemplate || resource._addReferCount(count);
+    if (!this._entity._templateOwner) {
+      resource._addReferCount(count);
+    }
   }
 
   /**

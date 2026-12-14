@@ -80,7 +80,7 @@ The Bloom effect adds a halo-like quality to images.
 
 [API](/apis/core/#ColorGradingEffect)
 
-Color grading runs after Bloom composition and before Tonemapping. The camera blends the active global and local volumes, then the Uber pass applies their settings. It skips grading when all blended values equal their defaults.
+Color grading runs after the Uber pass composites Bloom and Lens Flare with the scene and before Tonemapping. The camera blends the active global and local volumes. The Uber pass skips grading when all blended values equal their defaults.
 
 Enable `camera.enableHDR` to retain scene highlights above 1 before grading. Add a `TonemappingEffect` to map those highlights to the display range.
 

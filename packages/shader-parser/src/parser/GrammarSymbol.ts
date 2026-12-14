@@ -9,6 +9,9 @@ export enum NoneTerminal {
 
   // glsl
   global_declaration,
+  qualifier_declaration,
+  qualifier_targets,
+  variable_declarator,
   variable_declaration,
   variable_declaration_list,
   variable_declaration_statement,
@@ -46,8 +49,6 @@ export enum NoneTerminal {
   assignment_expression,
   assignment_operator,
   expression,
-  integer_constant_expression,
-  integer_constant_expression_operator,
   declaration,
   function_prototype,
   function_declarator,

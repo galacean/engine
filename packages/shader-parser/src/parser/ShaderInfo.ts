@@ -46,6 +46,9 @@ export class ShaderData {
 
   globalPrecisions: ASTNode.PrecisionSpecifier[] = [];
 
+  /** Standalone global qualifier declarations, including conditional declarations. @internal */
+  globalQualifierDeclarations: ASTNode.QualifierDeclaration[] = [];
+
   globalMacroDeclarations: ASTNode.GlobalDeclaration[] = [];
 
   /**

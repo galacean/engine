@@ -21,34 +21,54 @@
 	vec4 material_BloomDirtTilingOffset;
 	vec4 material_BloomIntensityParams;
 #endif
+#ifdef ENABLE_EFFECT_LENS_FLARE
+	mediump sampler2D material_LensFlareTexture;
+	float material_LensFlareIntensity;
+#endif
 
 void frag(Varyings v) {
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
+		// Keep finite intensity products above FP16 range until grading sanitizes the composite.
 		vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+		vec3 bloom, dirt, flare;
 	#else
 		mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+		mediump vec3 bloom, dirt, flare;
+	#endif
+
+	#ifdef ENABLE_EFFECT_LENS_FLARE
+		flare = texture2D(material_LensFlareTexture, v.v_uv).rgb * material_LensFlareIntensity;
 	#endif
 
 	#ifdef ENABLE_EFFECT_BLOOM
     	#ifdef BLOOM_HQ
-    	  mediump vec3 bloom = sampleTexture2DBicubic(material_BloomTexture, v.v_uv, material_BloomTexelSize).rgb;
+		  bloom = sampleTexture2DBicubic(material_BloomTexture, v.v_uv, material_BloomTexelSize).rgb;
     	#else
-    	  mediump vec3 bloom = texture2D(material_BloomTexture, v.v_uv).rgb;
+		  bloom = texture2D(material_BloomTexture, v.v_uv).rgb;
     	#endif
 
     	bloom *= material_BloomIntensityParams.x;
     	color.rgb += bloom * material_BloomTint.rgb;
 
     	#ifdef BLOOM_DIRT
-    	  mediump vec3 dirt = texture2D(material_BloomDirtTexture, v.v_uv * material_BloomDirtTilingOffset.xy + material_BloomDirtTilingOffset.zw).rgb;
+		  dirt = texture2D(material_BloomDirtTexture, v.v_uv * material_BloomDirtTilingOffset.xy + material_BloomDirtTilingOffset.zw).rgb;
     	  dirt *= material_BloomIntensityParams.y;
     	  // Additive bloom (artist friendly)
-    	  color.rgb += dirt * bloom;
+		  #ifdef ENABLE_EFFECT_LENS_FLARE
+		    color.rgb += dirt * min(bloom + flare, vec3(HDR_SAFE_MAX));
+		  #else
+		    color.rgb += dirt * bloom;
+		  #endif
     	#endif
 	#endif
 
 	#ifdef ENABLE_EFFECT_COLOR_GRADING
+		#ifdef ENABLE_EFFECT_LENS_FLARE
+			color.rgb += flare;
+		#endif
 		color.rgb = applyColorGrading(color.rgb, color.a);
+	#elif defined(ENABLE_EFFECT_LENS_FLARE)
+		color.rgb = min(color.rgb + flare, vec3(HDR_SAFE_MAX));
 	#endif
 
 	#ifdef ENABLE_EFFECT_TONEMAPPING

@@ -84,7 +84,11 @@ export abstract class ReferResource extends EngineObject implements IReferable {
    * @internal
    */
   _addReferCount(value: number): void {
+    if (this._destroyed) {
+      return;
+    }
     this._refCount += value;
+    this._onAddReferCount(value);
   }
 
   /**
@@ -116,13 +120,19 @@ export abstract class ReferResource extends EngineObject implements IReferable {
   /**
    * @internal
    */
+  protected _onAddReferCount(value: number): void {}
+
+  /**
+   * @internal
+   */
   protected override _onDestroy(): void {
     super._onDestroy();
     this._isLoading = false;
     this._engine.resourceManager._deleteReferResource(this);
-    const refCount = this._getReferCount();
+    const refCount = this._refCount;
     if (refCount > 0) {
-      this._addReferCount(-refCount);
+      this._refCount = 0;
+      this._onAddReferCount(-refCount);
     }
     this._subResources?.forEach((sub) => sub._superResources?.delete(this));
     this._subResources = null;

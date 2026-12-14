@@ -1,4 +1,7 @@
 import { Logger } from "../base";
+import { ignoreClone } from "../clone/CloneDecorators";
+import { CloneUtil } from "../clone/CloneUtil";
+import type { ICloneHook } from "../clone/ICloneHook";
 import { Component } from "../Component";
 import { Layer } from "../Layer";
 import { PostProcessEffect } from "./PostProcessEffect";
@@ -6,7 +9,7 @@ import { PostProcessEffect } from "./PostProcessEffect";
 /**
  * Post Process component can be used for global or local post-processing.
  */
-export class PostProcess extends Component {
+export class PostProcess extends Component implements ICloneHook<PostProcess> {
   /**
    * The layer to which the PostProcess belongs.
    */
@@ -18,6 +21,7 @@ export class PostProcess extends Component {
   blendDistance = 0;
 
   /** @internal */
+  @ignoreClone
   _effects: PostProcessEffect[] = [];
 
   private _priority = 0;
@@ -90,6 +94,7 @@ export class PostProcess extends Component {
     }
 
     const effect = new type() as InstanceType<T>;
+    this._addResourceReferCount(effect, 1);
     this._effects.push(effect);
     return effect;
   }
@@ -106,6 +111,7 @@ export class PostProcess extends Component {
     for (let i = 0; i < length; i++) {
       const effect = effects[i] as InstanceType<T>;
       if (effect instanceof type) {
+        this._addResourceReferCount(effect, -1);
         effects.splice(i, 1);
         return effect;
       }
@@ -130,10 +136,28 @@ export class PostProcess extends Component {
 
   /**
    * @internal
+   */
+  _onClone(target: PostProcess, cloneMap: Map<object, object>): void {
+    const effects = CloneUtil._cloneFieldValue(this._effects, undefined, cloneMap);
+    target._addEffectReferCounts(-1);
+    target._effects = effects;
+    target._addEffectReferCounts(1);
+  }
+
+  /**
+   * @internal
    * @inheritdoc
    */
   override _onDestroy(): void {
     super._onDestroy();
+    this._addEffectReferCounts(-1);
     this._effects.length = 0;
+  }
+
+  private _addEffectReferCounts(count: number): void {
+    const effects = this._effects;
+    for (let i = 0, n = effects.length; i < n; i++) {
+      this._addResourceReferCount(effects[i], count);
+    }
   }
 }

@@ -1,22 +1,37 @@
-import { Matrix, Vector4 } from "@galacean/engine-math";
+import { Matrix, Matrix3x3, Vector4 } from "@galacean/engine-math";
 import { ShaderMacro, ShaderProperty } from "../../shader";
 import { PostProcessEffect } from "../PostProcessEffect";
 import { PostProcessEffectFloatParameter } from "../PostProcessEffectParameter";
 
-// Row-major transforms between linear RGB and LMS cone responses.
-const LINEAR_TO_LMS = [0.390405, 0.549941, 0.00892632, 0.0708416, 0.963172, 0.00135775, 0.0231082, 0.128021, 0.936245];
-const LMS_TO_LINEAR = [2.85847, -1.62879, -0.024891, -0.210182, 1.1582, 0.000324281, -0.041812, -0.118169, 1.06867];
+const LINEAR_TO_LMS = new Matrix3x3(
+  0.390405,
+  0.0708416,
+  0.0231082,
+  0.549941,
+  0.963172,
+  0.128021,
+  0.00892632,
+  0.00135775,
+  0.936245
+);
+const LMS_TO_LINEAR = LINEAR_TO_LMS.clone().invert();
 const D65_X = 0.31271;
+const D65_Y = daylightY(D65_X);
+const D65_UNIT_X = D65_X / D65_Y;
+const D65_UNIT_Z = (1 - D65_X - D65_Y) / D65_Y;
 const DAYLIGHT_4000K_X_OFFSET = 0.382343625 - D65_X;
-// Cone responses to linear RGB white (1, 1, 1).
-const D65_LMS = [
-  LINEAR_TO_LMS[0] + LINEAR_TO_LMS[1] + LINEAR_TO_LMS[2],
-  LINEAR_TO_LMS[3] + LINEAR_TO_LMS[4] + LINEAR_TO_LMS[5],
-  LINEAR_TO_LMS[6] + LINEAR_TO_LMS[7] + LINEAR_TO_LMS[8]
-];
+
+function daylightY(x: number): number {
+  return 2.87 * x - 3 * x * x - 0.27509507;
+}
+
+// Compare both white points in the same cone response at unit luminance (Y = 1).
+function coneGainDelta(X: number, Z: number, a: number, b: number, c: number): number {
+  return (a * D65_UNIT_X + b + c * D65_UNIT_Z) / (a * X + b + c * Z) - 1;
+}
 
 /**
- * Applies white balance, contrast, and saturation after bloom and before tonemapping.
+ * Applies white balance, contrast, and saturation after Bloom and Lens Flare composition and before Tonemapping.
  * @remarks Grading operates on the resolved scene RGB and preserves alpha.
  */
 export class ColorGradingEffect extends PostProcessEffect {
@@ -45,22 +60,24 @@ export class ColorGradingEffect extends PostProcessEffect {
     if (temperature === 0 && tint === 0) return out;
 
     const x = D65_X - temperature * (temperature < 0 ? DAYLIGHT_4000K_X_OFFSET : 0.066);
-    const y = 2.87 * x - 3 * x * x - 0.27509507 + tint * 0.066;
-    // Convert the selected white point to XYZ with unit luminance, then adapt its LMS responses to D65.
+    const y = daylightY(x) + tint * 0.066;
     const X = x / y;
     const Z = (1 - x - y) / y;
-    const gainL = D65_LMS[0] / (0.7328 * X + 0.4296 - 0.1624 * Z);
-    const gainM = D65_LMS[1] / (-0.7036 * X + 1.6975 + 0.0061 * Z);
-    const gainS = D65_LMS[2] / (0.003 * X + 0.0136 + 0.9834 * Z);
+    const deltaL = coneGainDelta(X, Z, 0.7328, 0.4296, -0.1624);
+    const deltaM = coneGainDelta(X, Z, -0.7036, 1.6975, 0.0061);
+    const deltaS = coneGainDelta(X, Z, 0.003, 0.0136, 0.9834);
+    // Add only the change in cone gains to identity so neutral white balance is exact.
+    const toLMS = LINEAR_TO_LMS.elements;
+    const toRGB = LMS_TO_LINEAR.elements;
     const elements = out.elements;
     for (let col = 0; col < 3; col++) {
-      const l = LINEAR_TO_LMS[col] * gainL;
-      const m = LINEAR_TO_LMS[3 + col] * gainM;
-      const s = LINEAR_TO_LMS[6 + col] * gainS;
+      const l = toLMS[col * 3] * deltaL;
+      const m = toLMS[col * 3 + 1] * deltaM;
+      const s = toLMS[col * 3 + 2] * deltaS;
       const offset = col * 4;
-      elements[offset] = LMS_TO_LINEAR[0] * l + LMS_TO_LINEAR[1] * m + LMS_TO_LINEAR[2] * s;
-      elements[offset + 1] = LMS_TO_LINEAR[3] * l + LMS_TO_LINEAR[4] * m + LMS_TO_LINEAR[5] * s;
-      elements[offset + 2] = LMS_TO_LINEAR[6] * l + LMS_TO_LINEAR[7] * m + LMS_TO_LINEAR[8] * s;
+      elements[offset] += toRGB[0] * l + toRGB[3] * m + toRGB[6] * s;
+      elements[offset + 1] += toRGB[1] * l + toRGB[4] * m + toRGB[7] * s;
+      elements[offset + 2] += toRGB[2] * l + toRGB[5] * m + toRGB[8] * s;
     }
     return out;
   }

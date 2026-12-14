@@ -15,19 +15,21 @@ graph TD;
 
     subgraph Effect
         B1[Bloom Effect]
-        B2[Color Grading Effect]
-        B3[Tonemapping Effect]
-        B4[Custom Effect]
+        B2[Lens Flare Effect]
+        B3[Color Grading Effect]
+        B4[Tonemapping Effect]
+        B5[Custom Effect]
     end
 
     A1 --> A2 --> A3
     B1 --> A2
     B2 --> A2
     B3 --> A2
-    B4 --> A3
+    B4 --> A2
+    B5 --> A3
 ```
 
-The built-in [PostProcessUberPass](/apis/core/#PostProcessUberPass) composites [BloomEffect](/apis/core/#BloomEffect), applies [ColorGradingEffect](/apis/core/#ColorGradingEffect), and then runs [TonemappingEffect](/apis/core/#TonemappingEffect). Register a custom pass at `BeforeUber` to edit the input to these effects, or at `AfterUber` to edit their combined output. Add a custom Effect when the pass needs settings from global or local volumes.
+The built-in [PostProcessUberPass](/apis/core/#PostProcessUberPass) composites [BloomEffect](/apis/core/#BloomEffect) and [LensFlareEffect](/apis/core/#LensFlareEffect) with the scene, then applies [ColorGradingEffect](/apis/core/#ColorGradingEffect) before [TonemappingEffect](/apis/core/#TonemappingEffect). Register a custom pass at `BeforeUber` to edit the input to these effects, or at `AfterUber` to edit their combined output. Add a custom Effect when the pass needs settings from global or local volumes.
 
 ## A Demo
 
@@ -52,7 +54,7 @@ We refer to [Adding post-processing methods](/en/docs/graphics/postProcess/postP
 
 ### 2. Shader Writing
 
-The grayscale shader reads the previous pass from `renderer_BlitTexture`. This example runs after Uber, so its input includes any active Bloom, Color Grading, and Tonemapping.
+The grayscale shader reads the previous pass from `renderer_BlitTexture`. This example runs after Uber, so its input includes any active Bloom, Lens Flare, Color Grading, and Tonemapping.
 
 ```glsl showLineNumbers filename="GrayScale.shader"
 Shader "Custom/GrayScale" {

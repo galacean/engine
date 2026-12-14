@@ -9,7 +9,7 @@ import {
 } from "@galacean/engine";
 import "@galacean/engine-loader";
 import { WebGLEngine } from "@galacean/engine";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 describe("ResourceManager", () => {
   let engine: WebGLEngine;
@@ -77,6 +77,59 @@ describe("ResourceManager", () => {
     });
   });
 
+  describe("request reuse and scene ownership", () => {
+    function setupRetry(first: AssetPromise<unknown>) {
+      const manager = new ResourceManager(engine);
+      const asset = {};
+      const loader = vi.spyOn(ResourceManager._loaders[AssetType.JSON], "load");
+      onTestFinished(() => loader.mockRestore());
+      loader.mockReturnValueOnce(first).mockReturnValueOnce(AssetPromise.resolve(asset));
+      return { asset, loader, load: () => manager.load("retry.json") };
+    }
+
+    it("retries in the same call stack after the loader executor throws", async () => {
+      const error = new Error("invalid data");
+      const first = new AssetPromise(() => {
+        throw error;
+      });
+      const { asset, loader, load } = setupRetry(first);
+      const failed = load();
+      const retry = load();
+      await expect(failed).rejects.toBe(error);
+      await expect(retry).resolves.toBe(asset);
+      expect(loader).toHaveBeenCalledTimes(2);
+    });
+
+    it("retries an adopted rejection from a handler registered before the manager's", async () => {
+      const error = new Error("invalid data");
+      const first = new AssetPromise((resolve) => resolve(Promise.reject(error)));
+      const { asset, loader, load } = setupRetry(first);
+      const retry = first.catch(load);
+      await expect(load()).rejects.toBe(error);
+      await expect(retry).resolves.toBe(asset);
+      expect(loader).toHaveBeenCalledTimes(2);
+    });
+
+    it("shares a synchronously fulfilled main request before it reaches the cache", async () => {
+      const manager = new ResourceManager(engine);
+      const url = "synchronous.json";
+      const value = { identity: Symbol() };
+      const load = vi
+        .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
+        .mockReturnValue(AssetPromise.resolve(value));
+      try {
+        const first = manager.load(url);
+        const second = manager.load(url);
+        expect(load).toHaveBeenCalledOnce();
+        expect(await first).toBe(value);
+        expect(await second).toBe(value);
+        expect(manager.getFromCache(url)).toBe(value);
+      } finally {
+        load.mockRestore();
+      }
+    });
+  });
+
   describe("findResourcesByType", () => {
     it("findResourcesByType", () => {
       const textures = engine.resourceManager.findResourcesByType(Texture2D);
@@ -110,22 +163,340 @@ describe("ResourceManager", () => {
   });
 
   describe("load subAsset", () => {
-    it("no repeat network query", () => {
-      // @ts-ignore
-      const glTFLoader = ResourceManager._loaders["GLTF"];
+    it("shares one loader call across main and sub-asset requests", async () => {
+      const resourceManager = new ResourceManager(engine);
+      const url = "shared-request.glb";
+      const material = { name: "material" };
+      const asset = { materials: [material] };
+      const load = vi
+        .spyOn(ResourceManager._loaders[AssetType.GLTF], "load")
+        .mockReturnValue(AssetPromise.resolve(asset));
 
-      const loaderSpy = vi.spyOn(glTFLoader, "load");
-
-      engine.resourceManager.load("https://gw.alipayobjects.com/os/bmw-prod/5e3c1e4e-496e-45f8-8e05-f89f2bd5e4a4.glb");
-      engine.resourceManager.load("https://gw.alipayobjects.com/os/bmw-prod/5e3c1e4e-496e-45f8-8e05-f89f2bd5e4a4.glb");
-      engine.resourceManager.load(
-        "https://gw.alipayobjects.com/os/bmw-prod/5e3c1e4e-496e-45f8-8e05-f89f2bd5e4a4.glb?q=materials[0]"
-      );
-      expect(loaderSpy).toHaveBeenCalled();
+      try {
+        const results = await Promise.all([
+          resourceManager.load(url),
+          resourceManager.load(url),
+          resourceManager.load(`${url}?q=materials[0]`)
+        ]);
+        expect(results).toEqual([asset, asset, material]);
+        expect(load).toHaveBeenCalledOnce();
+      } finally {
+        load.mockRestore();
+      }
     });
   });
 
   describe("load asset", () => {
+    it("loads concurrent uncached requests independently", async () => {
+      const resourceManager = engine.resourceManager;
+      const url = "Assets/concurrent.scene";
+      const resolves: ((value?: any) => void)[] = [];
+      const cachePool = (resourceManager as any)._assetUrlPool;
+      cachePool[url] = { instanceId: 987654329 };
+      const loaderSpy = vi
+        .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
+        .mockImplementation(() => new AssetPromise((resolve) => resolves.push(resolve)) as any);
+
+      try {
+        const firstPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
+        const secondPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
+
+        expect(loaderSpy).toHaveBeenCalledTimes(2);
+
+        const firstResource = { instanceId: 987654326 };
+        const secondResource = { instanceId: 987654327 };
+        resolves[0](firstResource);
+        resolves[1](secondResource);
+
+        await expect(firstPromise).resolves.toBe(firstResource);
+        await expect(secondPromise).resolves.toBe(secondResource);
+      } finally {
+        delete cachePool[url];
+        resourceManager.cancelNotLoaded(url);
+        loaderSpy.mockRestore();
+      }
+    });
+
+    it("cancels every pending uncached request for a URL", async () => {
+      const resourceManager = engine.resourceManager;
+      const url = "Assets/cancel.scene";
+      const resolves: ((value?: any) => void)[] = [];
+      const cancelSpies = [vi.fn(), vi.fn(), vi.fn()];
+      let loadIndex = 0;
+      const loaderSpy = vi.spyOn(ResourceManager._loaders[AssetType.Scene], "load").mockImplementation(
+        () =>
+          new AssetPromise((resolve, _reject, _setComplete, _setDetail, onCancel) => {
+            resolves.push(resolve);
+            onCancel(cancelSpies[loadIndex++]);
+          }) as any
+      );
+
+      try {
+        const firstPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
+        const secondPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
+        resolves[0]({ instanceId: 987654328 });
+        await expect(firstPromise).resolves.toEqual({ instanceId: 987654328 });
+
+        const thirdPromise = resourceManager.load<any>({ type: AssetType.Scene, url });
+        resourceManager.cancelNotLoaded(url);
+
+        expect(cancelSpies[0]).not.toHaveBeenCalled();
+        expect(cancelSpies[1]).toHaveBeenCalledOnce();
+        expect(cancelSpies[2]).toHaveBeenCalledOnce();
+        await expect(secondPromise).rejects.toBe("canceled");
+        await expect(thirdPromise).rejects.toBe("canceled");
+      } finally {
+        resourceManager.cancelNotLoaded(url);
+        loaderSpy.mockRestore();
+      }
+    });
+
+    describe("uncached requests waiting for a mini-game subpackage", () => {
+      const url = "Scenes/level.scene";
+      const remote = "levels/level.scene";
+
+      function setup() {
+        const manager = new ResourceManager(engine);
+        manager.registerVirtualResources([
+          { virtualPath: url, path: remote, type: AssetType.Scene, subpackageName: "levels" }
+        ]);
+        const ready: (() => void)[] = [];
+        manager["_loadSubpackage"] = (_name, onReady) => ready.push(onReady);
+        return { manager, ready };
+      }
+
+      it.each(["url", "all"])("cancels both waits before the asset starts (%s)", async (mode) => {
+        const { manager, ready } = setup();
+        const load = vi
+          .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
+          .mockReturnValue(AssetPromise.resolve({}));
+        try {
+          const results = Promise.allSettled([manager.load(url), manager.load(url)]);
+          expect(ready).toHaveLength(2);
+          if (mode === "url") manager.cancelNotLoaded(url);
+          else manager.cancelNotLoaded();
+          ready.forEach((resume) => resume());
+          expect(await results).toEqual(Array(2).fill({ status: "rejected", reason: "canceled" }));
+          expect(load).not.toHaveBeenCalled();
+        } finally {
+          load.mockRestore();
+        }
+      });
+
+      it("loads concurrent uncached subpackage waits independently", async () => {
+        const { manager, ready } = setup();
+        const firstScene = { instanceId: 101 };
+        const secondScene = { instanceId: 102 };
+        const loadScene = vi
+          .spyOn(ResourceManager._loaders[AssetType.Scene], "load")
+          .mockReturnValueOnce(AssetPromise.resolve(firstScene))
+          .mockReturnValueOnce(AssetPromise.resolve(secondScene));
+        try {
+          const wait = manager.load(url);
+          const secondWait = manager.load(url);
+          ready.forEach((resume) => resume());
+          expect(await wait).toBe(firstScene);
+          expect(await secondWait).toBe(secondScene);
+          expect(loadScene).toHaveBeenCalledTimes(2);
+        } finally {
+          loadScene.mockRestore();
+        }
+      });
+    });
+
+    it.each([true, false])(
+      "forwards progress and cancellation after a subpackage becomes ready (synchronous: %s)",
+      async (sync) => {
+        const manager = new ResourceManager(engine);
+        const url = "textures/level.png";
+        manager.registerVirtualResources([
+          { virtualPath: url, path: url, type: AssetType.Texture, subpackageName: "levels" }
+        ]);
+        let ready: () => void;
+        manager["_loadSubpackage"] = (_name, onReady) => {
+          ready = onReady;
+          if (sync) ready();
+        };
+        let progress: (loaded: number, total: number) => void;
+        const cancel = vi.fn();
+        const fresh = { instanceId: 107 };
+        const loader = vi
+          .spyOn(ResourceManager._loaders[AssetType.Texture], "load")
+          .mockReturnValueOnce(
+            new AssetPromise((_resolve, _reject, complete, _detail, onCancel) => {
+              progress = complete;
+              onCancel(cancel);
+            })
+          )
+          .mockReturnValueOnce(AssetPromise.resolve(fresh));
+        try {
+          const observed = vi.fn();
+          const first = manager.load(url).onProgress(observed);
+          if (!sync) ready();
+          await Promise.resolve();
+          progress(1, 2);
+          expect(observed).toHaveBeenCalledWith(1, 2);
+          const retry = first.catch(() => {
+            const next = manager.load(url);
+            if (!sync) ready();
+            return next;
+          });
+          first.cancel();
+          expect(cancel).toHaveBeenCalledOnce();
+          expect(await retry).toBe(fresh);
+          expect(await manager.load(url)).toBe(fresh);
+          expect(loader).toHaveBeenCalledTimes(2);
+        } finally {
+          loader.mockRestore();
+        }
+      }
+    );
+
+    it.each([true, false])(
+      "rejects and cleans up tracking when a loader throws synchronously after subpackage ready (synchronous: %s)",
+      async (sync) => {
+        const manager = new ResourceManager(engine);
+        const url = "textures/sync-throw.png";
+        manager.registerVirtualResources([
+          { virtualPath: url, path: url, type: AssetType.Texture, subpackageName: "levels" }
+        ]);
+        let ready: () => void;
+        manager["_loadSubpackage"] = (_name, onReady) => {
+          ready = onReady;
+          if (sync) ready();
+        };
+        const error = new Error("invalid subpackage item");
+        const loader = vi.spyOn(ResourceManager._loaders[AssetType.Texture], "load").mockImplementation(() => {
+          throw error;
+        });
+        try {
+          const pending = manager.load(url);
+          if (!sync) ready();
+          await expect(pending).rejects.toBe(error);
+          expect((manager as any)._loadingPromises.size).toBe(0);
+        } finally {
+          loader.mockRestore();
+        }
+      }
+    );
+
+    it("loads virtual subpackage assets immediately through the default Web _loadSubpackage hook", async () => {
+      const manager = new ResourceManager(engine);
+      const url = "textures/web-subpackage.png";
+      manager.registerVirtualResources([
+        { virtualPath: url, path: "remote/web-subpackage.png", type: AssetType.Texture, subpackageName: "levels" }
+      ]);
+      const asset = { instanceId: 108 };
+      const loader = vi
+        .spyOn(ResourceManager._loaders[AssetType.Texture], "load")
+        .mockReturnValue(AssetPromise.resolve(asset));
+      try {
+        await expect(manager.load(url)).resolves.toBe(asset);
+        expect(loader).toHaveBeenCalledOnce();
+      } finally {
+        loader.mockRestore();
+      }
+    });
+
+    it("cancels all concurrent uncached requests for a URL and all pending requests globally", async () => {
+      const resourceManager = new ResourceManager(engine);
+      const sceneUrl = "Assets/cancel-concurrent.scene";
+      const cachedUrl = "Assets/cancel-cached.json";
+      const sceneCancels = [vi.fn(), vi.fn()];
+      const cachedCancel = vi.fn();
+      let sceneIndex = 0;
+      const uncachedSpy = vi.spyOn(ResourceManager._loaders[AssetType.Scene], "load").mockImplementation(
+        () =>
+          new AssetPromise((_resolve, _reject, _setComplete, _setDetail, onCancel) => {
+            onCancel(sceneCancels[sceneIndex++]);
+          }) as any
+      );
+      const cachedSpy = vi.spyOn(ResourceManager._loaders[AssetType.JSON], "load").mockImplementation(
+        () =>
+          new AssetPromise((_resolve, _reject, _setComplete, _setDetail, onCancel) => {
+            onCancel(cachedCancel);
+          }) as any
+      );
+
+      try {
+        const firstScene = resourceManager.load<any>({ type: AssetType.Scene, url: sceneUrl });
+        const secondScene = resourceManager.load<any>({ type: AssetType.Scene, url: sceneUrl });
+        const cached = resourceManager.load<any>({ type: AssetType.JSON, url: cachedUrl });
+
+        resourceManager.cancelNotLoaded(sceneUrl);
+        expect(sceneCancels[0]).toHaveBeenCalledOnce();
+        expect(sceneCancels[1]).toHaveBeenCalledOnce();
+        expect(cachedCancel).not.toHaveBeenCalled();
+        await expect(firstScene).rejects.toBe("canceled");
+        await expect(secondScene).rejects.toBe("canceled");
+
+        resourceManager.cancelNotLoaded();
+        expect(cachedCancel).toHaveBeenCalledOnce();
+        await expect(cached).rejects.toBe("canceled");
+      } finally {
+        resourceManager.cancelNotLoaded();
+        uncachedSpy.mockRestore();
+        cachedSpy.mockRestore();
+      }
+    });
+
+    it.each([
+      [AssetType.Scene, "Assets/sub-uncached.scene"],
+      [AssetType.Project, "Assets/sub-uncached.project"]
+    ])("rejects sub-asset queries for %s without invoking the loader", async (type, url) => {
+      const loaderSpy = vi.spyOn(ResourceManager._loaders[type], "load");
+      try {
+        await expect(engine.resourceManager.load(`${url}?q=rootEntities[0]`)).rejects.toThrow(
+          `Sub-asset query is not supported for uncached asset type: ${type}`
+        );
+        expect(loaderSpy).not.toHaveBeenCalled();
+      } finally {
+        loaderSpy.mockRestore();
+      }
+    });
+
+    it("starts a fresh cached load on synchronous retry after cancelNotLoaded and inside onCancel", async () => {
+      const resourceManager = new ResourceManager(engine);
+      const url = "Assets/sync-retry-cached.json";
+      const asset = { instanceId: 987654341 };
+      const retryCancel = vi.fn();
+      let retryFromOnCancel: AssetPromise<any>;
+      let finishRetry: (value: any) => void;
+      const loaderSpy = vi
+        .spyOn(ResourceManager._loaders[AssetType.JSON], "load")
+        .mockReturnValueOnce(new AssetPromise(() => {}))
+        .mockReturnValueOnce(
+          new AssetPromise((_resolve, _reject, _complete, _detail, onCancel) => {
+            onCancel(() => (retryFromOnCancel = resourceManager.load(url)));
+          })
+        )
+        .mockReturnValueOnce(
+          new AssetPromise((resolve, _reject, _complete, _detail, onCancel) => {
+            finishRetry = resolve;
+            onCancel(retryCancel);
+          })
+        );
+
+      try {
+        const first = resourceManager.load(url);
+        resourceManager.cancelNotLoaded(url);
+        const second = resourceManager.load(url);
+        await expect(first).rejects.toBe("canceled");
+        expect(loaderSpy).toHaveBeenCalledTimes(2);
+
+        resourceManager.cancelNotLoaded();
+        await expect(second).rejects.toBe("canceled");
+        expect(loaderSpy).toHaveBeenCalledTimes(3);
+        expect(retryCancel).not.toHaveBeenCalled();
+        finishRetry(asset);
+        await expect(retryFromOnCancel).resolves.toBe(asset);
+        expect(resourceManager.getFromCache(url)).toBe(asset);
+      } finally {
+        resourceManager.cancelNotLoaded();
+        loaderSpy.mockRestore();
+      }
+    });
+
     it("resolves a relative baseUrl once at the request boundary", async () => {
       const resourceManager = engine.resourceManager;
       const requestSpy = vi
