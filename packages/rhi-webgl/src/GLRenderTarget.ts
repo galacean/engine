@@ -148,10 +148,15 @@ export class GLRenderTarget implements IPlatformRenderTarget {
         }
       } else {
         if (mipChanged && this._depthRenderBuffer) {
+          const mipWidth = Math.max(1, target.width >> mipLevel);
+          const mipHeight = Math.max(1, target.height >> mipLevel);
           // @ts-ignore
           const { internalFormat } = GLTexture._getRenderBufferDepthFormatDetail(target._depth, gl);
           gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
-          gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, target.width >> mipLevel, target.height >> mipLevel);
+          gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, mipWidth, mipHeight);
+          if (this._antiAliasing > 1) {
+            target._setResolveDepthSize(mipWidth, mipHeight);
+          }
         }
       }
 
@@ -203,13 +208,17 @@ export class GLRenderTarget implements IPlatformRenderTarget {
    * @internal
    */
   _ensureDepthRenderBuffer(): void {
-    const depth = this._target._depth;
+    const target = this._target;
+    const depth = target._depth;
     if (this._depthRenderBuffer || depth === null || depth instanceof Texture) return;
     const { _gl: gl, _rhi: rhi } = this;
+    const width = Math.max(1, target.width >> this._curMipLevel);
+    const height = Math.max(1, target.height >> this._curMipLevel);
     const { internalFormat, attachment } = GLTexture._getRenderBufferDepthFormatDetail(depth, gl);
     rhi._bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
-    this._depthRenderBuffer = this._createRenderBuffer(internalFormat, attachment!, 1);
+    this._depthRenderBuffer = this._createRenderBuffer(internalFormat, attachment!, 1, width, height);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    target._setResolveDepthSize(width, height);
   }
 
   /**
@@ -332,10 +341,11 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   private _createRenderBuffer(
     internalFormat: GLenum,
     attachment: GLenum,
-    antiAliasing = this._antiAliasing
+    antiAliasing = this._antiAliasing,
+    width = this._target.width,
+    height = this._target.height
   ): WebGLRenderbuffer | null {
     const gl = this._gl;
-    const { width, height } = this._target;
     const renderBuffer = gl.createRenderbuffer();
 
     gl.bindRenderbuffer(gl.RENDERBUFFER, renderBuffer);

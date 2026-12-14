@@ -4,6 +4,7 @@ import {
   CameraClearFlags,
   DepthTextureMode,
   Engine,
+  Layer,
   Logger,
   Material,
   MeshRenderer,
@@ -807,37 +808,49 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
     attachedDepth.filterMode = TextureFilterMode.Point;
     const sharedRT = new RenderTarget(engine, 64, 64, colorA, attachedDepth, 4);
 
-    // Camera 1 draws near red quad at z = 1 (depth 0.375) with HDR intensity 2.5 across full RT
+    // Camera 1 draws near red quad (Layer0) at z = 1 (depth 0.375) with HDR intensity 2.5 across full RT
     const cam1 = createCamera(engine);
+    cam1.cullingMask = Layer.Layer0;
     cam1.renderTarget = sharedRT;
     const redMat = new UnlitMaterial(engine);
     redMat.baseColor.set(2.5, 0, 0, 1);
-    addQuad(cam1, "nearRed", redMat, 0, 0, 1, 4, 4);
+    const nearRed = addQuad(cam1, "nearRed", redMat, 0, 0, 1, 4, 4);
+    nearRed.entity.layer = Layer.Layer0;
     cam1.render();
 
-    // Camera 2 renders into offset sub-viewport with clearFlags = None & CopyAfterOpaque:
-    // far blue quad at z = -1 (depth 0.625) MUST stay occluded by cam1's near red quad, and HDR 2.5 MUST stay unclamped!
+    // Camera 2 only renders Layer1 (far blue quad at z = -1, depth 0.625) into offset sub-viewport with clearFlags = None:
+    // nearRed is excluded by cullingMask, so farBlue can ONLY stay occluded if cam1's depth was preserved!
     const cam2 = createCamera(engine);
+    cam2.cullingMask = Layer.Layer1;
     cam2.renderTarget = sharedRT;
     cam2.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
     cam2.clearFlags = CameraClearFlags.None;
     cam2.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
     const blueMat = new UnlitMaterial(engine);
     blueMat.baseColor.set(0, 0, 1, 1);
-    addQuad(cam2, "farBlue", blueMat, 0, 0, -1, 4, 4);
+    const farBlue = addQuad(cam2, "farBlue", blueMat, 0, 0, -1, 4, 4);
+    farBlue.entity.layer = Layer.Layer1;
     cam2.render();
 
     const stackedPixel = readFloatPixel(colorA, 48, 32);
     expect(stackedPixel[0]).toBeCloseTo(2.5, 2); // unclamped HDR red from cam1
     expect(stackedPixel[2]).toBeLessThan(0.05); // far blue occluded by cam1 depth
 
+    // Falsifiability guard: clearing depth on cam2 MUST allow Layer1's farBlue to overwrite Layer0's nearRed
+    cam2.clearFlags = CameraClearFlags.Depth;
+    cam2.render();
+    const overwrittenPixel = readFloatPixel(colorA, 48, 32);
+    expect(overwrittenPixel[2]).toBeGreaterThan(0.95);
+
     // 2. Verify external attached Depth24 texture actually receives new writes (not bypassed by internalColorTarget)
     const cam3 = createCamera(engine);
+    cam3.cullingMask = Layer.Layer2;
     cam3.renderTarget = sharedRT;
     cam3.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
     cam3.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
     // Clear and draw closer quad at z = 2 (depth = 0.25)
-    addQuad(cam3, "closerQuad", new UnlitMaterial(engine), 0, 0, 2, 4, 4);
+    const closerQuad = addQuad(cam3, "closerQuad", new UnlitMaterial(engine), 0, 0, 2, 4, 4);
+    closerQuad.entity.layer = Layer.Layer2;
     cam3.render();
 
     // Read external attachedDepth texture using a fullscreen Blit to verify it updated to 0.25 (not stuck at 0.375)
@@ -1043,5 +1056,207 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
       cubeColor.destroy();
       camera.entity.destroy();
     }
+  });
+
+  it("allocates lazy single-sample depth RBO at current mip dimensions on first non-zero mip offset MSAA render", () => {
+    const camera = createCamera(engine);
+    const mipColor = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, true, false);
+    const mipRT = new RenderTarget(engine, 64, 64, mipColor, TextureFormat.Depth24, 4);
+    mipRT.autoGenerateMipmaps = false;
+    camera.renderTarget = mipRT;
+    camera.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+
+    addQuad(camera, "firstMip1Opaque", new UnlitMaterial(engine), 0, 0, 1, 4, 4); // depth 0.375
+    addQuad(
+      camera,
+      "firstMip1Reader",
+      new Material(engine, createDepthSampleShader("Test/FirstMip1OffsetMSAA", RenderQueueType.Transparent)),
+      0,
+      0,
+      3,
+      4,
+      4
+    );
+
+    // First-ever render targets mip 1 (32x32) directly before mip 0 was ever rendered
+    camera.render(undefined, 1);
+    const pxMip1 = new Float32Array(4);
+    mipColor.getPixelBuffer(24, 16, 1, 1, 1, pxMip1);
+    expect(pxMip1[0]).toBeCloseTo(0.375, 3);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    // Switching back to mip 0 (64x64) resizes the lazy RBO cleanly without GL error
+    camera.render(undefined, 0);
+    const pxMip0 = new Float32Array(4);
+    mipColor.getPixelBuffer(48, 32, 1, 1, 0, pxMip0);
+    expect(pxMip0[0]).toBeCloseTo(0.375, 3);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    mipRT.destroy();
+    mipColor.destroy();
+  });
+
+  it("only resolves the active sub-viewport on offset MSAA blits so outside regions of a shared Depth24 texture stay intact", () => {
+    const sharedDepth = new Texture2D(engine, 64, 64, TextureFormat.Depth24, false, false);
+    sharedDepth.filterMode = TextureFilterMode.Point;
+    const color1x = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+    const rt1x = new RenderTarget(engine, 64, 64, color1x, sharedDepth, 1);
+    const color4x = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+    const rt4x = new RenderTarget(engine, 64, 64, color4x, sharedDepth, 4);
+
+    // Step 1: 1x RT populates full-screen sharedDepth with depth 0.625 (z = -1)
+    const cam1x = createCamera(engine);
+    cam1x.cullingMask = Layer.Layer0;
+    cam1x.renderTarget = rt1x;
+    const farQuad = addQuad(cam1x, "sharedDepthBg", new UnlitMaterial(engine), 0, 0, -1, 4, 4);
+    farQuad.entity.layer = Layer.Layer0;
+    cam1x.render();
+
+    // Step 2: 4x MSAA RT renders only offset sub-viewport (0.5, 0.25, 0.5, 0.5) with depth 0.375 (z = 1) and CopyAfterOpaque
+    const cam4x = createCamera(engine);
+    cam4x.cullingMask = Layer.Layer1;
+    cam4x.renderTarget = rt4x;
+    cam4x.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+    cam4x.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    const nearQuad = addQuad(cam4x, "sharedDepthFg", new UnlitMaterial(engine), 0, 0, 1, 4, 4);
+    nearQuad.entity.layer = Layer.Layer1;
+    const readerQuad = addQuad(
+      cam4x,
+      "sharedDepthReader",
+      new Material(engine, createDepthSampleShader("Test/SharedDepthSubRectReader", RenderQueueType.Transparent)),
+      0,
+      0,
+      3,
+      4,
+      4
+    );
+    readerQuad.entity.layer = Layer.Layer1;
+    cam4x.render();
+
+    // Inside offset sub-viewport reads 0.375
+    expect(readFloatPixel(color4x, 48, 32)[0]).toBeCloseTo(0.375, 3);
+
+    // Verify sharedDepth outside the offset sub-viewport (e.g. x=16, y=16) was NOT clobbered to 1.0 by a full-RT resolve
+    const verifyColor = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+    const verifyRT = new RenderTarget(engine, 64, 64, verifyColor, null, 1);
+    const readDepthShader = Shader.create(`Shader "Test/ReadSharedDepthOutside" {
+      SubShader "Default" {
+        Pass "Forward" {
+          Tags { pipelineStage = "Forward" }
+          DepthState = { Enabled = false; WriteEnabled = false; }
+          VertexShader = vert;
+          FragmentShader = frag;
+          highp sampler2D renderer_BlitTexture;
+          struct Attributes { vec4 POSITION_UV; };
+          struct Varyings { vec2 v_uv; };
+          Varyings vert(Attributes attr) {
+            Varyings v;
+            gl_Position = vec4(attr.POSITION_UV.xy, 0.0, 1.0);
+            v.v_uv = attr.POSITION_UV.zw;
+            return v;
+          }
+          void frag(Varyings v) {
+            float d = texture2D(renderer_BlitTexture, v.v_uv).r;
+            gl_FragColor = vec4(d, 0.0, 0.0, 1.0);
+          }
+        }
+      }
+    }`);
+    const verifyCam = createCamera(engine);
+    engine._renderContext.camera = verifyCam;
+    Blitter.blitTexture(engine, sharedDepth, verifyRT, 0, undefined, new Material(engine, readDepthShader));
+    expect(readFloatPixel(verifyColor, 16, 16)[0]).toBeCloseTo(0.625, 3);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    verifyRT.destroy();
+    verifyColor.destroy();
+    rt4x.destroy();
+    color4x.destroy();
+    rt1x.destroy();
+    color1x.destroy();
+    sharedDepth.destroy();
+  });
+
+  it("aligns odd-sized TextureCube sub-viewport rows without off-by-one row drift (1x and 4x MSAA)", () => {
+    for (const msaa of [1, 4]) {
+      const camera = createCamera(engine);
+      const cubeColor = new TextureCube(engine, 67, TextureFormat.R32G32B32A32_SFloat, false, false);
+      const cubeTarget = new RenderTarget(engine, 67, 67, cubeColor, TextureFormat.Depth24, msaa);
+      camera.renderTarget = cubeTarget;
+      camera.viewport = new Vector4(0, 0, 0.5, 0.5); // 67 - 0 - 33.5 = 33.5 -> y=[33..66), height=33
+      camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+
+      addQuad(camera, `oddCubeOpaque_${msaa}`, new UnlitMaterial(engine), 0, 0, 1, 4, 4); // depth 0.375
+      addQuad(
+        camera,
+        `oddCubeReader_${msaa}`,
+        new Material(engine, createDepthSampleShader(`Test/OddCubeReader_${msaa}`, RenderQueueType.Transparent)),
+        0,
+        0,
+        3,
+        4,
+        4
+      );
+      camera.render(TextureCubeFace.PositiveX, 0);
+
+      const firstRow = new Float32Array(4);
+      const lastRow = new Float32Array(4);
+      cubeColor.getPixelBuffer(TextureCubeFace.PositiveX, 16, 33, 1, 1, 0, firstRow);
+      cubeColor.getPixelBuffer(TextureCubeFace.PositiveX, 16, 65, 1, 1, 0, lastRow);
+      expect(firstRow[0]).toBeCloseTo(0.375, 3);
+      expect(lastRow[0]).toBeCloseTo(0.375, 3);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+
+      cubeTarget.destroy();
+      cubeColor.destroy();
+      camera.entity.destroy();
+    }
+  });
+
+  it("accounts for lazy single-sample resolve depth RBO memory across allocation, mip resize, destroy, and rebuild", () => {
+    const baseMem = engine.renderingStatistics.textureMemory;
+    const color = new Texture2D(engine, 64, 64, TextureFormat.R8G8B8A8, true, false);
+    const rt = new RenderTarget(engine, 64, 64, color, TextureFormat.Depth24Stencil8, 4);
+    rt.autoGenerateMipmaps = false;
+    const memAfterCreate = engine.renderingStatistics.textureMemory;
+
+    const camera = createCamera(engine);
+    camera.renderTarget = rt;
+    camera.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    addQuad(camera, "memQuad", new UnlitMaterial(engine), 0, 0, 1, 4, 4);
+
+    // Mip 0 offset blit allocates lazy 64x64 D24S8 RBO (+16 KiB) and 32x32 D24S8 copy RT (+4 KiB)
+    camera.render(undefined, 0);
+    camera.depthTextureMode = DepthTextureMode.None;
+    camera.render(undefined, 0);
+    engine._renderTargetPool.gc();
+    // Only the lazy 64x64 D24S8 RBO (+16384 B) remains on rt after pool GC
+    expect(engine.renderingStatistics.textureMemory - memAfterCreate).toBe(64 * 64 * 4);
+
+    // Switching to mip 1 resizes the lazy RBO from 64x64 (16 KiB) to 32x32 (4 KiB)
+    camera.render(undefined, 1);
+    expect(engine.renderingStatistics.textureMemory - memAfterCreate).toBe(32 * 32 * 4);
+
+    // Simulate device restore rebuild: lazy RBO is gone so memory returns to base RT size
+    engine._renderingStatistics._reset();
+    rt._rebuild();
+    const expectedBaseRTMem = memAfterCreate - baseMem - (color as any)._memorySize;
+    expect(engine.renderingStatistics.textureMemory).toBe(expectedBaseRTMem);
+
+    // Re-trigger lazy RBO on mip 0 after rebuild, then destroy RT -> memory returns cleanly to 0
+    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    camera.render(undefined, 0);
+    camera.depthTextureMode = DepthTextureMode.None;
+    camera.render(undefined, 0);
+    engine._renderTargetPool.gc();
+    expect(engine.renderingStatistics.textureMemory).toBe(expectedBaseRTMem + 64 * 64 * 4);
+
+    camera.renderTarget = null;
+    rt.destroy();
+    expect(engine.renderingStatistics.textureMemory).toBe(0);
+    // Restore color texture stats cleanly before afterEach
+    color.destroy();
   });
 });

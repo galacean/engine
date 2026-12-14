@@ -527,7 +527,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const yStart = needFlipY
       ? Math.trunc(srcHeight - viewport.y * srcHeight)
       : isSrcCube
-        ? Math.trunc(srcHeight - viewport.y * srcHeight - blitHeight)
+        ? Math.trunc(srcHeight - viewport.y * srcHeight - viewport.w * srcHeight)
         : Math.trunc(viewport.y * srcHeight);
     const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
 
@@ -541,7 +541,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       }
       this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
       this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, srcPlatformRT._frameBuffer);
-      gl.blitFramebuffer(0, 0, srcWidth, srcHeight, 0, 0, srcWidth, srcHeight, blitMask, gl.NEAREST);
+      gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, xStart, yStart, xEnd, yEnd, blitMask, gl.NEAREST);
       srcFrameBuffer = srcPlatformRT._frameBuffer;
     }
 

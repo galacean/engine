@@ -27,6 +27,7 @@ export class RenderTarget extends GraphicsResource {
   private _colorTextures: Texture[];
   private _depthTexture: Texture | null = null;
   private _memorySize: number = 0;
+  private _resolveDepthMemorySize: number = 0;
 
   /**
    * Whether to automatically generate multi-level textures.
@@ -247,6 +248,7 @@ export class RenderTarget extends GraphicsResource {
    */
   protected override _onDestroy(): void {
     super._onDestroy();
+    this._setResolveDepthSize(0, 0);
     if (!this._engine._isDeviceLost) {
       this._engine._renderingStatistics._textureMemory -= this._memorySize;
     }
@@ -271,7 +273,20 @@ export class RenderTarget extends GraphicsResource {
   /**
    * @internal
    */
+  _setResolveDepthSize(width: number, height: number): void {
+    const bytes = width > 0 && height > 0 ? TextureUtils.getMipLevelByteCount(this._depthFormat!, width, height) : 0;
+    const delta = bytes - this._resolveDepthMemorySize;
+    this._resolveDepthMemorySize = bytes;
+    if (delta !== 0 && !this._engine._isDeviceLost) {
+      this._engine._renderingStatistics._textureMemory += delta;
+    }
+  }
+
+  /**
+   * @internal
+   */
   override _rebuild(): void {
+    this._resolveDepthMemorySize = 0;
     this._platformRenderTarget = this._engine._hardwareRenderer.createPlatformRenderTarget(this);
     this._engine._renderingStatistics._textureMemory += this._memorySize;
   }
