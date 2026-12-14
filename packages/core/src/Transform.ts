@@ -696,7 +696,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   protected _onPositionChanged(): void {
-    this._updateWorldPositionOrScaleFlag(TransformModifyFlags.WmWp);
+    this._updateLocalTransformFlag(TransformModifyFlags.WmWp);
   }
 
   @ignoreClone
@@ -712,14 +712,6 @@ export class Transform extends Component implements ICloneHook<Transform> {
     this._setDirtyFlagFalse(TransformModifyFlags.WorldPosition);
   }
 
-  /**
-   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
-   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
-   * Get worldRotationQuaternion: Will trigger the world rotation (in quaternion) update of itself and all parent entities.
-   * Get worldRotation: Will trigger the world rotation(in euler and quaternion) update of itself and world rotation(in quaternion) update of all parent entities.
-   * Get worldScale: Will trigger the scaling update of itself and all parent entities.
-   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
-   */
   private _updateWorldRotationFlag() {
     const parent = this._getParentTransform();
     // A rigid turn preserves descendant scales unless it occurs below non-uniform scale or replaces shear.
@@ -732,40 +724,12 @@ export class Transform extends Component implements ICloneHook<Transform> {
     ) {
       this._setDirtyFlagFalse(DECOMPOSED_LOCAL_ROTATION);
     }
-    const flags = scaleMayChange ? TransformModifyFlags.WmWeWqWs : TransformModifyFlags.WmWeWq;
-    if (this._worldAssociatedChange(flags | TransformModifyFlags.LocalMatrix) & flags) {
-      const childFlags = scaleMayChange ? TransformModifyFlags.WmWpWeWqWs : TransformModifyFlags.WmWpWeWq;
-      const children = this._entity._children;
-      for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionAndRotationFlag(childFlags);
-      }
-    }
+    this._updateLocalTransformFlag(scaleMayChange ? TransformModifyFlags.WmWeWqWs : TransformModifyFlags.WmWeWq);
   }
 
-  /**
-   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
-   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
-   * Get worldRotationQuaternion: Will trigger the world rotation (in quaternion) update of itself and all parent entities.
-   * Get worldRotation: Will trigger the world rotation(in euler and quaternion) update of itself and world rotation(in quaternion) update of all parent entities.
-   * Get worldScale: Will trigger the scaling update of itself and all parent entities.
-   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
-   * @param flags - Dirty flag
-   */
-  private _updateWorldPositionAndRotationFlag(flags: TransformModifyFlags): void {
-    if (this._isContainDirtyFlag(DECOMPOSED_LOCAL_ROTATION) && !this._rotationQuaternion.normalized) {
-      flags |= TransformModifyFlags.WorldScale;
-    }
-    if (this._worldAssociatedChange(flags)) {
-      const children = this._entity._children;
-      for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionAndRotationFlag(flags);
-      }
-    }
-  }
-
-  private _updateWorldPositionOrScaleFlag(flags: TransformModifyFlags): void {
+  private _updateLocalTransformFlag(flags: TransformModifyFlags): void {
     if (this._worldAssociatedChange(flags | TransformModifyFlags.LocalMatrix) & flags) {
-      // Scaling also moves descendants. Only the edited node gets LocalMatrix.
+      // Only the edited node gets LocalMatrix. Rotation and scale also move descendants.
       flags |= TransformModifyFlags.WorldPosition;
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
@@ -779,6 +743,14 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * @param flags - Dirty flag
    */
   _updateAllWorldFlag(flags: TransformModifyFlags): void {
+    // An inherited rotation can also affect scale if a sheared matrix yielded a non-unit quaternion.
+    if (
+      flags === TransformModifyFlags.WmWpWeWq &&
+      this._isContainDirtyFlag(DECOMPOSED_LOCAL_ROTATION) &&
+      !this._rotationQuaternion.normalized
+    ) {
+      flags |= TransformModifyFlags.WorldScale;
+    }
     if (this._worldAssociatedChange(flags)) {
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
@@ -879,9 +851,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
     const localUniformScaling = x == y && y == z;
     if (this._localUniformScaling !== localUniformScaling) {
       this._localUniformScaling = localUniformScaling;
-      this._updateWorldPositionOrScaleFlag(TransformModifyFlags.WmWsWus);
+      this._updateLocalTransformFlag(TransformModifyFlags.WmWsWus);
     } else {
-      this._updateWorldPositionOrScaleFlag(TransformModifyFlags.WmWs);
+      this._updateLocalTransformFlag(TransformModifyFlags.WmWs);
     }
   }
 
