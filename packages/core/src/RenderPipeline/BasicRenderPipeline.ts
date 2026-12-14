@@ -10,6 +10,8 @@ import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { FogMode } from "../environment/enums/FogMode";
 import { FogVolumetricPass } from "../environment/FogVolumetricPass";
+import { AtmospherePass } from "../environment/AtmospherePass";
+import { VolumetricCloudPass } from "../environment/VolumetricCloudPass";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
 import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
@@ -53,6 +55,8 @@ export class BasicRenderPipeline {
   private _depthOnlyPass: DepthOnlyPass;
   private _saoPass: ScalableAmbientObscurancePass;
   private _fogVolumetricPass: FogVolumetricPass | null = null;
+  private _atmospherePass: AtmospherePass | null = null;
+  private _volumetricCloudPass: VolumetricCloudPass | null = null;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
@@ -87,6 +91,10 @@ export class BasicRenderPipeline {
     this._saoPass.destroy(this._camera);
     this._fogVolumetricPass?.destroy(this._camera);
     this._fogVolumetricPass = null;
+    this._atmospherePass?.release(this._camera);
+    this._atmospherePass = null;
+    this._volumetricCloudPass?.release(this._camera);
+    this._volumetricCloudPass = null;
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
 
@@ -128,6 +136,43 @@ export class BasicRenderPipeline {
       independentCanvasEnabled &&
       !(finalClearFlags & CameraClearFlags.Color) &&
       (msaaSamples !== 1 || isSRGBBackground);
+
+    // Stage 1: Environment Pre-Pass (shared LUTs + per-camera SkyView/AP + VolumetricCloud + progressive Sky IBL)
+    const atmosphereShared = scene.environment._updateAtmosphereShared(context);
+    let skyViewTexture: Texture2D | null = null;
+    let skyViewRevision = -1;
+    if (atmosphereShared && (camera.environmentFlags & CameraEnvironmentFlags.Atmosphere) !== 0) {
+      const atmospherePass = (this._atmospherePass ||= new AtmospherePass());
+      atmospherePass.onRender(context, atmosphereShared, scene.environment.atmosphere);
+      skyViewTexture = atmospherePass.skyViewTexture;
+      skyViewRevision = atmospherePass.skyViewRevision;
+    } else if (this._atmospherePass) {
+      this._atmospherePass.release(camera);
+    }
+
+    let cloudCacheTexture: Texture2D | null = null;
+    let cloudRevision = -1;
+    const activeCloud =
+      (camera.environmentFlags & CameraEnvironmentFlags.Clouds) !== 0
+        ? scene.environment._getActiveVolumetricCloud(camera)
+        : null;
+    if (activeCloud) {
+      const cloudPass = (this._volumetricCloudPass ||= new VolumetricCloudPass());
+      cloudPass.onRender(context, activeCloud);
+      cloudCacheTexture = cloudPass.cacheTexture;
+      cloudRevision = cloudPass.revision;
+    } else if (this._volumetricCloudPass) {
+      this._volumetricCloudPass.release(camera);
+    }
+
+    scene.environment._updateSkyIBL(context, skyViewTexture, skyViewRevision, cloudCacheTexture, cloudRevision);
+
+    // Refresh unioned scene + camera macros so forward & sky shaders see Stage 1 macro changes on the same frame
+    ShaderMacroCollection.unionCollection(
+      scene.shaderData._macroCollection,
+      camera.shaderData._macroCollection,
+      camera._globalShaderMacro
+    );
 
     if (scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       this._cascadedShadowCasterPass.onRender(context);
@@ -310,6 +355,7 @@ export class BasicRenderPipeline {
       ) {
         this._drawBackgroundSolidFog(context, background);
       }
+      this._volumetricCloudPass?.composite(context);
     }
 
     // Volumetric fog, light scattering & LocalFogVolumes (Stage 5: after Opaque/Sky, before OpaqueTexture & Transparent)

@@ -18,6 +18,12 @@
 
 #include "ShaderLibrary/Common/Common.glsl"
 #include "ShaderLibrary/Common/Fog.glsl"
+#if defined(CAMERA_ATMOSPHERE) || defined(CAMERA_AERIAL_PERSPECTIVE)
+    #include "ShaderLibrary/Environment/AtmosphereCommon.glsl"
+#endif
+#ifdef SCENE_CLOUD_SHADOW
+    #include "ShaderLibrary/Environment/CloudShadow.glsl"
+#endif
 #include "ShaderLibrary/Common/Transform.glsl"
 #include "ShaderLibrary/Common/Attributes.glsl"
 #include "ShaderLibrary/Skin/Skin.glsl"
@@ -118,6 +124,9 @@ void PBRFragment(Varyings varyings) {
   // Emissive
   color.rgb += surfaceData.emissiveColor;
 
+  #ifdef CAMERA_AERIAL_PERSPECTIVE
+      color = applyAerialPerspective(color, varyings.positionWS, varyings.positionCS, camera_Position);
+  #endif
 
   #if CAMERA_FOG_MODE != 0
       color = applyHeightFog(color, varyings.positionWS, camera_Position, camera_Forward);

@@ -5,3 +5,6 @@ export { FogColorMode } from "./enums/FogColorMode";
 export { FogMode } from "./enums/FogMode";
 export { FogVolumetricQuality } from "./enums/FogVolumetricQuality";
 export { LocalFogVolumeShape } from "./enums/LocalFogVolumeShape";
+export { Atmosphere } from "./Atmosphere";
+export { VolumetricCloud } from "./VolumetricCloud";
+export { EnvironmentQuality } from "./enums/EnvironmentQuality";

@@ -96,6 +96,16 @@ void evaluateDirectRadiance(Varyings varyings, SurfaceData surfaceData, BSDFData
             if(!isRendererCulledByLight(renderer_Layer.xy, scene_DirectLightCullingMask[i])){
                     DirectLight directionalLight = getDirectLight(i);
                 
+                #ifdef CAMERA_ATMOSPHERE
+                    directionalLight.color = applyAtmosphereLightTransmittance(i, surfaceData.position, directionalLight.direction, directionalLight.color);
+                #endif
+
+                #ifdef SCENE_CLOUD_SHADOW
+                    if (i == 0) {
+                        directionalLight.color *= sampleSceneCloudShadow(surfaceData.position);
+                    }
+                #endif
+
                 #ifdef NEED_CALCULATE_SHADOWS
                     if (i == 0) { // Sun light index is always 0
                         directionalLight.color *= shadowAttenuation;

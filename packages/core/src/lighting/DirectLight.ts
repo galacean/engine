@@ -1,4 +1,4 @@
-import { Vector3 } from "@galacean/engine-math";
+import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { ShaderData } from "../shader";
 import { ShaderProperty } from "../shader/ShaderProperty";
@@ -27,8 +27,31 @@ export class DirectLight extends Light {
    */
   shadowNearPlaneOffset = 0.1;
 
+  /**
+   * Whether this directional light explicitly participates in planetary atmosphere scattering as a celestial body (e.g. Sun or Moon).
+   * @remarks
+   * Up to two directional lights with `atmosphereScattering = true` can simultaneously illuminate the atmosphere.
+   * When no directional light enables this flag, the scene's primary sunlight is used automatically.
+   * @defaultValue `false`
+   */
+  atmosphereScattering = false;
+
+  private _angularDiameter = 0.545;
+
   @ignoreClone
   private _reverseDirection: Vector3 = new Vector3();
+
+  /**
+   * Angular diameter of the celestial disk in degrees (`0` hides the disk while keeping atmospheric scattering).
+   * @defaultValue `0.545`
+   */
+  get angularDiameter(): number {
+    return this._angularDiameter;
+  }
+
+  set angularDiameter(value: number) {
+    this._angularDiameter = MathUtil.clamp(value, 0.0, 90.0);
+  }
 
   /**
    * Get direction.

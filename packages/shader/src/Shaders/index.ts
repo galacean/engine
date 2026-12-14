@@ -11,7 +11,10 @@ import Blit_BlitScreen from "./Blit/BlitScreen.shader";
 import Effect_Particle from "./Effect/Particle.shader";
 import Effect_ParticleFeedback from "./Effect/ParticleFeedback.shader";
 import Effect_Trail from "./Effect/Trail.shader";
+import Environment_Atmosphere from "./Environment/Atmosphere.shader";
 import Environment_FogVolumetric from "./Environment/FogVolumetric.shader";
+import Environment_SkyIBL from "./Environment/SkyIBL.shader";
+import Environment_VolumetricCloud from "./Environment/VolumetricCloud.shader";
 import Lighting_ScalableAmbientOcclusion from "./Lighting/ScalableAmbientOcclusion.shader";
 import PBR from "./PBR.shader";
 import Pipeline_DepthOnly from "./Pipeline/DepthOnly.shader";
@@ -44,7 +47,10 @@ export const shaders: IShaderSource[] = [
   { source: Effect_Particle, path: "Shaders/Effect/Particle.shader" },
   { source: Effect_ParticleFeedback, path: "Shaders/Effect/ParticleFeedback.shader" },
   { source: Effect_Trail, path: "Shaders/Effect/Trail.shader" },
+  { source: Environment_Atmosphere, path: "Shaders/Environment/Atmosphere.shader" },
   { source: Environment_FogVolumetric, path: "Shaders/Environment/FogVolumetric.shader" },
+  { source: Environment_SkyIBL, path: "Shaders/Environment/SkyIBL.shader" },
+  { source: Environment_VolumetricCloud, path: "Shaders/Environment/VolumetricCloud.shader" },
   { source: Lighting_ScalableAmbientOcclusion, path: "Shaders/Lighting/ScalableAmbientOcclusion.shader" },
   { source: PBR, path: "Shaders/PBR.shader" },
   { source: Pipeline_DepthOnly, path: "Shaders/Pipeline/DepthOnly.shader" },

@@ -86,16 +86,15 @@ export class Camera extends Component {
   cullingMask: Layer = Layer.Everything;
 
   /**
-   * Determines which PostProcess to use.
-   */
-  postProcessMask: Layer = Layer.Everything;
-
-  /**
-   * Determines which environment effects this camera renders.
-   * @remarks Supports bit manipulation, corresponding to `CameraEnvironmentFlags`.
+   * Bitmask controlling which scene environment features (atmosphere, clouds, fog) are rendered by this camera.
    * @defaultValue `CameraEnvironmentFlags.All`
    */
   environmentFlags: CameraEnvironmentFlags = CameraEnvironmentFlags.All;
+
+  /**
+   * Determines which PostProcess to use.
+   */
+  postProcessMask: Layer = Layer.Everything;
 
   /**
    * Depth texture mode.
@@ -933,8 +932,9 @@ export class Camera extends Component {
 
   /**
    * The inverse matrix of view projection matrix.
+   * @internal
    */
-  private _getInvViewProjMat(): Matrix {
+  _getInvViewProjMat(): Matrix {
     if (this._isInvViewProjDirty.flag) {
       this._isInvViewProjDirty.flag = false;
       const matrix = this._invViewProjMat;

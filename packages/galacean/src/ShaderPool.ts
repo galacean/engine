@@ -25,7 +25,10 @@ import {
   FinalAntiAliasingSource,
   BloomSource,
   ScalableAmbientOcclusionSource,
-  FogVolumetricSource
+  FogVolumetricSource,
+  AtmosphereSource,
+  VolumetricCloudSource,
+  SkyIBLSource
 } from "@galacean/engine-shader";
 
 /**
@@ -67,7 +70,10 @@ export class ShaderPool {
       finalAntiAliasing: Shader._createFromPrecompiled(FinalAntiAliasingSource),
       bloom: Shader._createFromPrecompiled(BloomSource),
       scalableAmbientOcclusion: Shader._createFromPrecompiled(ScalableAmbientOcclusionSource),
-      fogVolumetric: Shader._createFromPrecompiled(FogVolumetricSource)
+      fogVolumetric: Shader._createFromPrecompiled(FogVolumetricSource),
+      atmosphere: Shader._createFromPrecompiled(AtmosphereSource),
+      volumetricCloud: Shader._createFromPrecompiled(VolumetricCloudSource),
+      skyIBL: Shader._createFromPrecompiled(SkyIBLSource)
     };
   }
 }

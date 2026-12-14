@@ -39,7 +39,9 @@ vec3 getLightProbeIrradiance(vec3 sh[9], vec3 normal){
 
 
 void evaluateDiffuseIBL(Varyings varyings, SurfaceData surfaceData, BSDFData bsdfData, inout vec3 diffuseColor){
-    #ifdef SCENE_USE_SH
+    #ifdef SCENE_USE_SH_TEXTURE
+        vec3 irradiance = evaluateEnvSHTexture(surfaceData.normal) * (scene_EnvMapLight.diffuseIntensity * PI);
+    #elif defined(SCENE_USE_SH)
         vec3 irradiance = getLightProbeIrradiance(scene_EnvSH, surfaceData.normal);
         irradiance *= scene_EnvMapLight.diffuseIntensity;
     #else

@@ -49,7 +49,11 @@ void initBlinnPhongMaterial(vec2 uv, out vec4 ambient, out vec4 emission, out ve
         specular *= texture2D(material_SpecularTexture, uv);
     #endif
 
-    ambient = vec4(scene_EnvMapLight.diffuse * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
+    #ifdef SCENE_USE_SH_TEXTURE
+        ambient = vec4(evaluateEnvSHTexture(vec3(0.0, 1.0, 0.0)) * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
+    #else
+        ambient = vec4(scene_EnvMapLight.diffuse * scene_EnvMapLight.diffuseIntensity, 1.0) * diffuse;
+    #endif
 }
 
 void accumulateBlinnPhongLight(
@@ -76,12 +80,20 @@ void calculateBlinnPhongLighting(
         for (int i = 0; i < SCENE_DIRECT_LIGHT_COUNT; i++) {
             if (!isRendererCulledByLight(renderer_Layer.xy, scene_DirectLightCullingMask[i])) {
                 directionalLight.color = scene_DirectLightColor[i];
+                directionalLight.direction = scene_DirectLightDirection[i];
+                #ifdef CAMERA_ATMOSPHERE
+                    directionalLight.color = applyAtmosphereLightTransmittance(i, worldPos, directionalLight.direction, directionalLight.color);
+                #endif
+                #ifdef SCENE_CLOUD_SHADOW
+                    if (i == 0) {
+                        directionalLight.color *= sampleSceneCloudShadow(worldPos);
+                    }
+                #endif
                 #ifdef NEED_CALCULATE_SHADOWS
                     if (i == 0) {
                         directionalLight.color *= shadowAttenuation;
                     }
                 #endif
-                directionalLight.direction = scene_DirectLightDirection[i];
 
                 float d = max(dot(N, -directionalLight.direction), 0.0);
                 lightDiffuse += directionalLight.color * d;

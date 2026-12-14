@@ -392,7 +392,6 @@ export class Scene extends EngineObject {
     const lightManager = this._lightManager;
 
     engine.time._updateSceneShaderData(shaderData);
-    lightManager._updateShaderData(this.shaderData);
 
     const sunlight = (this._lightManager._sunlight = this._getSunlight());
 
@@ -404,6 +403,8 @@ export class Scene extends EngineObject {
       // @ts-ignore
       shaderData.setVector3(LightManager._sunlightDirectionProperty, Vector3._zero);
     }
+
+    lightManager._updateShaderData(this.shaderData);
 
     if (this.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       shaderData.enableMacro("SCENE_SHADOW_TYPE", sunlight.shadowType.toString());
