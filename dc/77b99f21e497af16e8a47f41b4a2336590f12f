@@ -1,0 +1,25 @@
+tests/src/core/ContextRestoreAndMesh.test.ts
+  s_7a74d1fb5855d2::t_c2270b83215966 266,272
+packages/core/src/mesh/ModelMesh.ts
+  s_7a74d1fb5855d2::t_a8d78d9c677f52 724
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dc77b99f21e497af16e8a47f41b4a2336590f12f",
+  "prompts": {},
+  "sessions": {
+    "s_7a74d1fb5855d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-533e-7613-913e-974bdc15adc6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a8d78d9c677f52": 165,
+    "t_c2270b83215966": 165
+  }
+}

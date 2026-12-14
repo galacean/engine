@@ -9,6 +9,8 @@ world/vite.config.mjs
 world/scripts/tests/mesh-brotli.test.mjs
   s_147482a53e9f64::t_82790f6f79a25b 1-29,31-97
   s_147482a53e9f64::t_bc246c73429fd6 30
+packages/modify/src/rendering/LiquidGlassPostProcessPass.ts
+  s_db9caa93d2dc26::t_40e3d4b9e639f1 34,40
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -23,6 +25,14 @@ world/scripts/tests/mesh-brotli.test.mjs
         "model": "gpt-6.2-astra"
       },
       "human_author": "鸿岳 <owen.wjh@alipay.com>"
+    },
+    "s_db9caa93d2dc26": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20784-8643-7f40-ac89-2c82c24c5369",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
     }
   }
 }

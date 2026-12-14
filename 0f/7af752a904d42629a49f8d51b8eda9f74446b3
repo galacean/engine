@@ -10,5 +10,23 @@ world/demos/seed-world/src/SeedWorldCameraButton.ts
     "h_9efd4870dd8f9d": {
       "author": "鸿岳 <owen.wjh@alipay.com>"
     }
+  },
+  "sessions": {
+    "s_1b90965562f41c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cba-6204-74e1-9219-25b2d450ff94",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
   }
 }

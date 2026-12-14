@@ -1,0 +1,36 @@
+packages/world-planning/src/spatial/PlanningWeather.ts
+  h_79b10db07e6052 90-92,100-106
+packages/world-planning/src/spatial/WorldTemplateArtDirection.ts
+  h_79b10db07e6052 7,153-154,518,590-594,604,606-610,688,690-691,693,695-696,698-702,718,720-746,797-810,812-883,890-891,893-959,961-990,1036-1042
+packages/world-planning/src/spatial/WorldTemplateCatalog.ts
+  h_79b10db07e6052 63-64
+packages/world-planning/src/spatial/runtime/PlanningWaterRuntime.ts
+  h_79b10db07e6052 873-874,881,884,888-890,892,897
+packages/world-planning/src/spatial/runtime/TemplateProceduralPlants.ts
+  h_79b10db07e6052 52-57,67-71,75-76,80-84,87,90-91,111,113,120-122,138-203,207-211,214,217,224-226,228,234,236-237,262,264,273-274,283,285-286,289-290,302,321,429,439-441,501-502,518-520,551-552,554-555,642-645,647,655,658
+packages/world-planning/src/spatial/runtime/WorldTemplateRuntime.ts
+  h_79b10db07e6052 49,91,101-102,155-165,175-176,181,271-277,284-285,300-307,309-332
+packages/world-planning/src/spatial/world-templates/OasisFloodplain.ts
+  h_79b10db07e6052 1-102
+world/demos/seed-world/SeedWorldDemo.ts
+  h_79b10db07e6052 1717,1720-1721
+world/demos/seed-world/src/planning/spatial/runtime/PlanningProjectSource.ts
+  h_79b10db07e6052 314-317,319-325,327,329-334,339-343,346
+world/demos/seed-world/src/planning/spatial/runtime/PlanningProjectStorage.ts
+  h_79b10db07e6052 6,94-103,113,125-129,173-186
+world/tests/seed-world/PlanningStorage.spec.ts
+  h_79b10db07e6052 1,3,5,234-255
+world/tests/seed-world/WorldTemplates.spec.ts
+  h_79b10db07e6052 220-222,1059
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "48dd4962f97683323aa889281ff3fdd9e744520a",
+  "prompts": {},
+  "humans": {
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
