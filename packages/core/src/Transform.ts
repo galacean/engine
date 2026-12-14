@@ -291,13 +291,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
     rotationQuaternion._onValueChanged = this._onRotationQuaternionChanged;
     // @ts-ignore
     scale._onValueChanged = this._onScaleChanged;
-    const localUniformScaling = scale.x === scale.y && scale.y === scale.z;
-    if (this._localUniformScaling !== localUniformScaling) {
-      this._localUniformScaling = localUniformScaling;
-      this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus);
-    } else {
-      this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWs);
-    }
+    this._updateAllWorldFlag(
+      this._updateLocalUniformScaling() ? TransformModifyFlags.WmWpWeWqWsWus : TransformModifyFlags.WmWpWeWqWs
+    );
   }
 
   /**
@@ -847,25 +843,23 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   private _onScaleChanged(): void {
+    this._updateLocalTransformFlag(
+      this._updateLocalUniformScaling() ? TransformModifyFlags.WmWsWus : TransformModifyFlags.WmWs
+    );
+  }
+
+  private _updateLocalUniformScaling(): boolean {
     const { x, y, z } = this._scale;
-    const localUniformScaling = x == y && y == z;
-    if (this._localUniformScaling !== localUniformScaling) {
-      this._localUniformScaling = localUniformScaling;
-      this._updateLocalTransformFlag(TransformModifyFlags.WmWsWus);
-    } else {
-      this._updateLocalTransformFlag(TransformModifyFlags.WmWs);
-    }
+    const uniform = x === y && y === z;
+    if (this._localUniformScaling === uniform) return false;
+    this._localUniformScaling = uniform;
+    return true;
   }
 
   private _getWorldUniformScaling(): boolean {
     if (this._isContainDirtyFlag(TransformModifyFlags.IsWorldUniformScaling)) {
-      const localUniformScaling = this._localUniformScaling;
-      if (localUniformScaling) {
-        const parent = this._getParentTransform();
-        this._worldUniformScaling = localUniformScaling && (parent ? parent._getWorldUniformScaling() : true);
-      } else {
-        this._worldUniformScaling = false;
-      }
+      const parent = this._localUniformScaling ? this._getParentTransform() : null;
+      this._worldUniformScaling = this._localUniformScaling && (!parent || parent._getWorldUniformScaling());
       this._setDirtyFlagFalse(TransformModifyFlags.IsWorldUniformScaling);
     }
     return this._worldUniformScaling;
