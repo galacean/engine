@@ -1,0 +1,17 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "269bb642ee41cb8b7a72e45ad4859a7c05763eda",
+  "prompts": {},
+  "sessions": {
+    "s_8194e95e35d740": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210f4-352f-72f0-ae11-dfbf8d7333db",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}
