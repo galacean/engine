@@ -4,10 +4,9 @@
 export enum DepthTextureMode {
   /** No depth texture. */
   None = 0,
-  /** @deprecated Use `DepthOnly` instead. */
+  /** Generate depth texture (`camera_DepthTexture`) by pre-pass rendering. */
   PrePass = 1,
-  /** Generate only the depth texture (`camera_DepthTexture`). */
-  DepthOnly = PrePass,
-  /** Generate depth (`camera_DepthTexture`) and world-space normal (`camera_DepthNormalsTexture`) textures. Decode normals via `unpackDepthNormals` in `ShaderLibrary/Pipeline/DepthNormalsCommon.glsl`. */
-  DepthNormals = 2
+  // Value 2 is reserved for CopyAfterOpaque.
+  /** Generate depth and world-space normals by pre-pass rendering. Decode `camera_DepthNormalsTexture` via `unpackDepthNormals`. */
+  DepthNormals = 3
 }

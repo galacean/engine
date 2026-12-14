@@ -107,12 +107,9 @@ export class BasicRenderPipeline {
     const depthPrepass = this._depthPrepass;
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
-    // Ambient occlusion and explicit depth modes reuse the shared full-resolution depth prepass.
-    const depthTextureMode =
-      camera.depthTextureMode === DepthTextureMode.None && ambientOcclusionEnabled
-        ? DepthTextureMode.DepthOnly
-        : camera.depthTextureMode;
-    const depthPassEnabled = depthTextureMode !== DepthTextureMode.None;
+    const needNormals = camera.depthTextureMode === DepthTextureMode.DepthNormals;
+    const depthPassEnabled =
+      needNormals || camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -144,7 +141,7 @@ export class BasicRenderPipeline {
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
-      depthPrepass.onRender(context, cullingResults, depthTextureMode);
+      depthPrepass.onRender(context, cullingResults, needNormals);
     } else {
       depthPrepass.release(camera);
     }
@@ -382,6 +379,10 @@ export class BasicRenderPipeline {
   pushRenderElement(context: RenderContext, renderElement: RenderElement): void {
     const { material } = renderElement;
     const materialSubShader = material.shader.subShaders[0];
+    // Shadow cascades share this submission path but discard their queues before the camera prepass.
+    const collectDepthFallback =
+      context.camera.depthTextureMode === DepthTextureMode.DepthNormals &&
+      context.virtualCamera === context.camera._virtualCamera;
     const replacementShader = context.replacementShader;
     if (replacementShader) {
       const replacementSubShaders = replacementShader.subShaders;
@@ -391,7 +392,7 @@ export class BasicRenderPipeline {
         for (let j = 0, m = replacementSubShaders.length; j < m; j++) {
           const subShader = replacementSubShaders[j];
           if (subShader.getTagValue(replacementTag) === materialSubShader.getTagValue(replacementTag)) {
-            this._pushRenderElementByType(renderElement, subShader);
+            this._pushRenderElementByType(renderElement, subShader, collectDepthFallback);
             replacementSuccess = true;
           }
         }
@@ -400,21 +401,27 @@ export class BasicRenderPipeline {
           !replacementSuccess &&
           context.replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader
         ) {
-          this._pushRenderElementByType(renderElement, materialSubShader);
+          this._pushRenderElementByType(renderElement, materialSubShader, collectDepthFallback);
         }
       } else {
-        this._pushRenderElementByType(renderElement, replacementSubShaders[0]);
+        this._pushRenderElementByType(renderElement, replacementSubShaders[0], collectDepthFallback);
       }
     } else {
-      this._pushRenderElementByType(renderElement, materialSubShader);
+      this._pushRenderElementByType(renderElement, materialSubShader, collectDepthFallback);
     }
   }
 
-  private _pushRenderElementByType(renderElement: RenderElement, subShader: SubShader): void {
+  private _pushRenderElementByType(
+    renderElement: RenderElement,
+    subShader: SubShader,
+    collectDepthFallback: boolean
+  ): void {
     const shaderPasses = subShader.passes;
     const cullingResults = this._cullingResults;
     renderElement.subShader = subShader;
     let pushedQueueFlags = RenderQueueFlags.None;
+    let depthOnlyFlags = RenderQueueFlags.None;
+    let depthNormalsFlags = RenderQueueFlags.None;
     for (let i = 0, n = shaderPasses.length; i < n; i++) {
       const shaderPass = shaderPasses[i];
       const renderState = shaderPass._renderState;
@@ -424,6 +431,15 @@ export class BasicRenderPipeline {
       );
 
       const flag = 1 << renderQueueType;
+      // Passes in the same queue share a render element. Check their stages before deduplicating.
+      if (collectDepthFallback && renderQueueType !== RenderQueueType.Transparent) {
+        const stage = shaderPass.getTagValue(RenderContext.pipelineStageKey);
+        if (stage === PipelineStage.DepthOnly) {
+          depthOnlyFlags |= flag;
+        } else if (stage === PipelineStage.DepthNormals) {
+          depthNormalsFlags |= flag;
+        }
+      }
       if (pushedQueueFlags & flag) {
         continue;
       }
@@ -451,6 +467,16 @@ export class BasicRenderPipeline {
           break;
       }
       pushedQueueFlags |= flag;
+    }
+
+    const fallbackFlags = depthOnlyFlags & ~depthNormalsFlags;
+    if (fallbackFlags & RenderQueueFlags.Opaque) {
+      const elements = cullingResults.opaqueQueue.elements;
+      cullingResults.opaqueDepthOnly.push(elements[elements.length - 1]);
+    }
+    if (fallbackFlags & RenderQueueFlags.AlphaTest) {
+      const elements = cullingResults.alphaTestQueue.elements;
+      cullingResults.alphaTestDepthOnly.push(elements[elements.length - 1]);
     }
   }
 

@@ -77,8 +77,8 @@ export class Camera extends Component {
 
   /**
    * Depth texture mode.
-   * - `DepthTextureMode.DepthOnly`: generates `camera_DepthTexture`.
-   * - `DepthTextureMode.DepthNormals`: generates `camera_DepthTexture` and `camera_DepthNormalsTexture` (decoded via `unpackDepthNormals`).
+   * - `PrePass` generates `camera_DepthTexture` before opaque rendering.
+   * - `DepthNormals` generates both `camera_DepthTexture` and `camera_DepthNormalsTexture` before opaque rendering.
    *
    * @defaultValue `DepthTextureMode.None`
    */
