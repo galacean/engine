@@ -40,7 +40,6 @@ const baseMacros: { name: string; value?: string }[] = [
   { name: "RENDERER_HAS_NORMAL" },
   { name: "SCENE_USE_SH" },
   { name: "SCENE_USE_SPECULAR_ENV" },
-  { name: "SCENE_FOG_MODE", value: "0" },
   { name: "SCENE_SHADOW_CASCADED_COUNT", value: "1" },
   { name: "MATERIAL_NEED_WORLD_POS" },
   { name: "MATERIAL_NEED_TILING_OFFSET" },
@@ -291,24 +290,35 @@ describe("Precompile A/B Test: Live vs Precompiled", async () => {
       ]);
     });
 
-    it("PBR with fog mode 1 (linear)", () => {
-      const macros = baseMacros.map((m) => (m.name === "SCENE_FOG_MODE" ? { ...m, value: "1" } : m));
-      validatePrecompiledWebGL(PBRSource, ShaderLanguage.GLSLES300, macros);
+    it("PBR with height fog (constant color)", () => {
+      validatePrecompiledWebGL(PBRSource, ShaderLanguage.GLSLES300, [
+        ...baseMacros,
+        { name: "CAMERA_FOG_MODE", value: "1" }
+      ]);
     });
 
-    it("PBR with fog mode 2 (exponential)", () => {
-      const macros = baseMacros.map((m) => (m.name === "SCENE_FOG_MODE" ? { ...m, value: "2" } : m));
-      validatePrecompiledWebGL(PBRSource, ShaderLanguage.GLSLES300, macros);
+    it("PBR with height fog (sky color)", () => {
+      validatePrecompiledWebGL(PBRSource, ShaderLanguage.GLSLES300, [
+        ...baseMacros,
+        { name: "CAMERA_FOG_MODE", value: "1" },
+        { name: "CAMERA_FOG_COLOR_SKY" }
+      ]);
     });
 
-    it("PBR with fog mode 3 (exponential squared)", () => {
-      const macros = baseMacros.map((m) => (m.name === "SCENE_FOG_MODE" ? { ...m, value: "3" } : m));
-      validatePrecompiledWebGL(PBRSource, ShaderLanguage.GLSLES300, macros);
+    it("PBR with height fog + transparent additive blend", () => {
+      validatePrecompiledWebGL(PBRSource, ShaderLanguage.GLSLES300, [
+        ...baseMacros,
+        { name: "CAMERA_FOG_MODE", value: "1" },
+        { name: "MATERIAL_IS_TRANSPARENT" },
+        { name: "MATERIAL_BLEND_ADDITIVE" }
+      ]);
     });
 
     it("PBR with unsupported fog mode uses the no-fog fallback", () => {
-      const macros = baseMacros.map((m) => (m.name === "SCENE_FOG_MODE" ? { ...m, value: "99" } : m));
-      validatePrecompiledWebGL(PBRSource, ShaderLanguage.GLSLES300, macros);
+      validatePrecompiledWebGL(PBRSource, ShaderLanguage.GLSLES300, [
+        ...baseMacros,
+        { name: "CAMERA_FOG_MODE", value: "99" }
+      ]);
     });
 
     for (const quality of ["0", "1", "2", "99"]) {
@@ -450,9 +460,11 @@ describe("Precompile A/B Test: Live vs Precompiled", async () => {
       validateGspRoundTrip(PBRSource, ShaderLanguage.GLSLES300, macros);
     });
 
-    it("PBR: .shaderc → WebGL (fog mode 2)", () => {
-      const macros = baseMacros.map((m) => (m.name === "SCENE_FOG_MODE" ? { ...m, value: "2" } : m));
-      validateGspRoundTrip(PBRSource, ShaderLanguage.GLSLES300, macros);
+    it("PBR: .shaderc → WebGL (height fog)", () => {
+      validateGspRoundTrip(PBRSource, ShaderLanguage.GLSLES300, [
+        ...baseMacros,
+        { name: "CAMERA_FOG_MODE", value: "1" }
+      ]);
     });
 
     it("PBR: .shaderc → WebGL (textures + tangent + alpha cutoff)", () => {
@@ -605,7 +617,7 @@ describe("Precompile A/B Test: Live vs Precompiled", async () => {
 
       const baseMap = makeMacroMap(baseMacros);
       const clearCoatMap = makeMacroMap([...baseMacros, ...clearCoatMacros]);
-      const fogMap = makeMacroMap(baseMacros.map((m) => (m.name === "SCENE_FOG_MODE" ? { ...m, value: "2" } : m)));
+      const fogMap = makeMacroMap([...baseMacros, { name: "CAMERA_FOG_MODE", value: "1" }]);
 
       const baseResult = ShaderMacroProcessor.evaluate(pass.fragmentShaderInstructions, new Map(baseMap));
       const clearCoatResult = ShaderMacroProcessor.evaluate(pass.fragmentShaderInstructions, new Map(clearCoatMap));

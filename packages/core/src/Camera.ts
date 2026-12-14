@@ -11,6 +11,7 @@ import { VirtualCamera } from "./VirtualCamera";
 import { ignoreClone } from "./clone/CloneDecorators";
 import { AntiAliasing } from "./enums/AntiAliasing";
 import { CameraClearFlags } from "./enums/CameraClearFlags";
+import { CameraEnvironmentFlags } from "./enums/CameraEnvironmentFlags";
 import { CameraModifyFlags } from "./enums/CameraModifyFlags";
 import { CameraType } from "./enums/CameraType";
 import { DepthTextureMode } from "./enums/DepthTextureMode";
@@ -45,6 +46,22 @@ export class Camera extends Component {
   static _cameraOpaqueTextureProperty = ShaderProperty.getByName("camera_OpaqueTexture");
   /** @internal */
   static _cameraAOTextureProperty = ShaderProperty.getByName("camera_AOTexture");
+  /** @internal */
+  static _cameraVolumetricFogTextureProperty = ShaderProperty.getByName("camera_VolumetricFogTexture");
+  /** @internal */
+  static _cameraVolumetricParamsProperty = ShaderProperty.getByName("camera_VolumetricParams");
+  /** @internal */
+  static _cameraVolumetricScreenParamsProperty = ShaderProperty.getByName("camera_VolumetricScreenParams");
+  /** @internal */
+  static _cameraLFVCountProperty = ShaderProperty.getByName("camera_LFVCount");
+  /** @internal */
+  static _cameraLFVRow0Property = ShaderProperty.getByName("camera_LFVRow0");
+  /** @internal */
+  static _cameraLFVRow1Property = ShaderProperty.getByName("camera_LFVRow1");
+  /** @internal */
+  static _cameraLFVRow2Property = ShaderProperty.getByName("camera_LFVRow2");
+  /** @internal */
+  static _cameraLFVParamsProperty = ShaderProperty.getByName("camera_LFVParams");
 
   private static _inverseViewMatrixProperty = ShaderProperty.getByName("camera_ViewInvMat");
   private static _cameraPositionProperty = ShaderProperty.getByName("camera_Position");
@@ -72,6 +89,13 @@ export class Camera extends Component {
    * Determines which PostProcess to use.
    */
   postProcessMask: Layer = Layer.Everything;
+
+  /**
+   * Determines which environment effects this camera renders.
+   * @remarks Supports bit manipulation, corresponding to `CameraEnvironmentFlags`.
+   * @defaultValue `CameraEnvironmentFlags.All`
+   */
+  environmentFlags: CameraEnvironmentFlags = CameraEnvironmentFlags.All;
 
   /**
    * Depth texture mode.
@@ -130,6 +154,9 @@ export class Camera extends Component {
   /** @internal */
   @ignoreClone
   _cameraIndex: number = -1;
+  /** @internal */
+  @ignoreClone
+  _appliedFogState: number = 0;
 
   private _priority: number = 0;
   private _isCustomViewMatrix = false;
@@ -638,6 +665,7 @@ export class Camera extends Component {
     }
 
     this._updateShaderData();
+    scene.environment._updateCameraShaderData(this);
 
     // union scene and camera macro.
     ShaderMacroCollection.unionCollection(

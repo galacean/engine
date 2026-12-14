@@ -28,15 +28,23 @@ Shader "Sky/Skybox" {
       VertexShader = SkyboxVertex;
       FragmentShader = SkyboxFragment;
 
+      #include "ShaderLibrary/Common/Fog.glsl"
+
       struct Attributes {
         vec3 POSITION;
       };
 
       struct Varyings {
         vec3 v_cubeUV;
+        #if CAMERA_FOG_MODE != 0
+          vec3 v_worldDir;
+        #endif
       };
 
       mat4 camera_VPMat;
+      #if CAMERA_FOG_MODE != 0
+        vec3 camera_Position;
+      #endif
       float material_Rotation;
       samplerCube material_CubeTexture;
       float material_Exposure;
@@ -54,13 +62,20 @@ Shader "Sky/Skybox" {
       Varyings SkyboxVertex(Attributes attributes) {
         Varyings varyings;
         varyings.v_cubeUV = attributes.POSITION;
-        gl_Position = camera_VPMat * rotateY(vec4(attributes.POSITION, 1.0), material_Rotation);
+        vec4 rotatedPos = rotateY(vec4(attributes.POSITION, 1.0), material_Rotation);
+        gl_Position = camera_VPMat * rotatedPos;
+        #if CAMERA_FOG_MODE != 0
+          varyings.v_worldDir = rotatedPos.xyz;
+        #endif
         return varyings;
       }
 
       void SkyboxFragment(Varyings varyings) {
         vec4 textureColor = textureCube(material_CubeTexture, varyings.v_cubeUV);
         textureColor.rgb *= material_Exposure * material_TintColor.rgb;
+        #if CAMERA_FOG_MODE != 0
+          textureColor = applySkyFog(textureColor, normalize(varyings.v_worldDir), camera_Position.y);
+        #endif
         gl_FragColor = textureColor;
       }
     }

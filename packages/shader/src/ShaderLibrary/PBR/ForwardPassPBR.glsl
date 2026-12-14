@@ -48,11 +48,6 @@ Varyings PBRVertex(Attributes attributes) {
   // positionWS
   varyings.positionWS = vertexInputs.positionWS;
 
-  // positionVS
-  #if SCENE_FOG_MODE != 0
-	  varyings.positionVS = vertexInputs.positionVS;
-	#endif
-
   // normalWS、tangentWS、bitangentWS
   #ifdef RENDERER_HAS_NORMAL
     varyings.normalWS = vertexInputs.normalWS;
@@ -124,8 +119,8 @@ void PBRFragment(Varyings varyings) {
   color.rgb += surfaceData.emissiveColor;
 
 
-  #if SCENE_FOG_MODE != 0
-      color = fog(color, varyings.positionVS);
+  #if CAMERA_FOG_MODE != 0
+      color = applyHeightFog(color, varyings.positionWS, camera_Position, camera_Forward);
   #endif
 
   gl_FragColor = color;

@@ -1,4 +1,4 @@
-import { Color, Vector3, Vector4 } from "@galacean/engine-math";
+import { Vector3 } from "@galacean/engine-math";
 import { Background } from "./Background";
 import { ComponentsManager } from "./ComponentsManager";
 import { Engine } from "./Engine";
@@ -7,7 +7,7 @@ import { MaskManager } from "./RenderPipeline/MaskManager";
 import { SceneManager } from "./SceneManager";
 import { EngineObject, Logger } from "./base";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
-import { FogMode } from "./enums/FogMode";
+import { Environment } from "./environment/Environment";
 import { AmbientOcclusion, DirectLight } from "./lighting";
 import { AmbientLight } from "./lighting/AmbientLight";
 import { LightManager } from "./lighting/LightManager";
@@ -24,8 +24,6 @@ import { ShadowType } from "./shadow/enum/ShadowType";
  * Scene.
  */
 export class Scene extends EngineObject {
-  private static _fogColorProperty = ShaderProperty.getByName("scene_FogColor");
-  private static _fogParamsProperty = ShaderProperty.getByName("scene_FogParams");
   private static _prefilterdDFGProperty = ShaderProperty.getByName("scene_PrefilteredDFG");
 
   /** Scene name. */
@@ -61,6 +59,11 @@ export class Scene extends EngineObject {
    */
   readonly ambientOcclusion = new AmbientOcclusion(this);
 
+  /**
+   * Scene environment rendering settings (fog, etc.).
+   */
+  readonly environment: Environment = new Environment(this);
+
   /** @internal */
   _lightManager: LightManager = new LightManager();
   /** @internal */
@@ -78,12 +81,6 @@ export class Scene extends EngineObject {
   private _shaderData: ShaderData = new ShaderData(ShaderDataGroup.Scene);
   private _shadowCascades: ShadowCascadesMode = ShadowCascadesMode.NoCascades;
   private _ambientLight: AmbientLight;
-  private _fogMode: FogMode = FogMode.None;
-  private _fogColor: Color = new Color(0.21404114048223255, 0.21404114048223255, 0.21404114048223255, 1.0);
-  private _fogStart: number = 0;
-  private _fogEnd: number = 300;
-  private _fogDensity: number = 0.01;
-  private _fogParams: Vector4 = new Vector4();
   private _isActive: boolean = true;
   private _sun: DirectLight | null | undefined;
   private _enableTransparentShadow = false;
@@ -156,80 +153,6 @@ export class Scene extends EngineObject {
   }
 
   /**
-   * Fog mode.
-   * @remarks
-   * If set to `FogMode.None`, the fog will be disabled.
-   * If set to `FogMode.Linear`, the fog will be linear and controlled by `fogStart` and `fogEnd`.
-   * If set to `FogMode.Exponential`, the fog will be exponential and controlled by `fogDensity`.
-   * If set to `FogMode.ExponentialSquared`, the fog will be exponential squared and controlled by `fogDensity`.
-   */
-  get fogMode(): FogMode {
-    return this._fogMode;
-  }
-
-  set fogMode(value: FogMode) {
-    if (this._fogMode !== value) {
-      this.shaderData.enableMacro("SCENE_FOG_MODE", value.toString());
-      this._fogMode = value;
-    }
-  }
-
-  /**
-   * Fog color.
-   */
-  get fogColor(): Color {
-    return this._fogColor;
-  }
-
-  set fogColor(value: Color) {
-    if (this._fogColor !== value) {
-      this._fogColor.copyFrom(value);
-    }
-  }
-
-  /**
-   * Fog start.
-   */
-  get fogStart(): number {
-    return this._fogStart;
-  }
-
-  set fogStart(value: number) {
-    if (this._fogStart !== value) {
-      this._computeLinearFogParams(value, this._fogEnd);
-      this._fogStart = value;
-    }
-  }
-
-  /**
-   * Fog end.
-   */
-  get fogEnd(): number {
-    return this._fogEnd;
-  }
-
-  set fogEnd(value: number) {
-    if (this._fogEnd !== value) {
-      this._computeLinearFogParams(this._fogStart, value);
-      this._fogEnd = value;
-    }
-  }
-
-  /**
-   * Fog density.
-   */
-  get fogDensity(): number {
-    return this._fogDensity;
-  }
-
-  set fogDensity(value: number) {
-    if (this._fogDensity !== value) {
-      this._computeExponentialFogParams(value);
-      this._fogDensity = value;
-    }
-  }
-
-  /**
    * Count of root entities.
    */
   get rootEntitiesCount(): number {
@@ -286,14 +209,8 @@ export class Scene extends EngineObject {
     this.ambientLight = new AmbientLight(engine);
     engine.sceneManager._allCreatedScenes.push(this);
 
-    shaderData.enableMacro("SCENE_FOG_MODE", this._fogMode.toString());
     shaderData.enableMacro("SCENE_SHADOW_CASCADED_COUNT", this.shadowCascades.toString());
-    shaderData.setColor(Scene._fogColorProperty, this._fogColor);
-    shaderData.setVector4(Scene._fogParamsProperty, this._fogParams);
     shaderData.setTexture(Scene._prefilterdDFGProperty, engine._basicResources.prefilteredDFGTexture);
-
-    this._computeLinearFogParams(this._fogStart, this._fogEnd);
-    this._computeExponentialFogParams(this._fogDensity);
   }
 
   /**
@@ -509,6 +426,7 @@ export class Scene extends EngineObject {
       this._rootEntities[0].destroy();
     }
     this.background.destroy();
+    this.environment._destroy();
     this._ambientLight && this._ambientLight._removeFromScene(this);
     this.shaderData._addReferCount(-1);
     this._maskManager.destroy();
@@ -517,18 +435,6 @@ export class Scene extends EngineObject {
     allCreatedScenes.splice(allCreatedScenes.indexOf(this), 1);
 
     this.physics._destroy();
-  }
-
-  private _computeLinearFogParams(fogStart: number, fogEnd: number): void {
-    const fogRange = fogEnd - fogStart;
-    const fogParams = this._fogParams;
-    fogParams.x = -1 / fogRange;
-    fogParams.y = fogEnd / fogRange;
-  }
-
-  private _computeExponentialFogParams(density: number) {
-    this._fogParams.z = density / Math.LN2;
-    this._fogParams.w = density / Math.sqrt(Math.LN2);
   }
 
   private _getSunlight(): DirectLight | null {

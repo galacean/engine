@@ -2,7 +2,9 @@ import {
   BackgroundMode,
   BackgroundTextureFillMode,
   DiffuseMode,
+  FogColorMode,
   FogMode,
+  FogVolumetricQuality,
   ShadowCascadesMode,
   ShadowResolution
 } from "@galacean/engine-core";
@@ -38,12 +40,22 @@ export interface SceneFile extends HierarchyFile {
       shadowFourCascadeSplits?: Vec3Tuple;
       shadowFadeBorder?: number;
     };
-    fog?: {
-      fogMode?: FogMode;
-      fogStart?: number;
-      fogEnd?: number;
-      fogDensity?: number;
-      fogColor?: Vec4Tuple;
+    environment?: {
+      fog?: {
+        mode?: FogMode;
+        density?: number;
+        baseHeight?: number;
+        heightFalloff?: number;
+        startDistance?: number;
+        maxOpacity?: number;
+        colorMode?: FogColorMode;
+        color?: Vec4Tuple;
+        volumetricQuality?: FogVolumetricQuality;
+        volumetricMaxDistance?: number;
+        scatteringIntensity?: number;
+        scatteringAnisotropy?: number;
+        scatteringAlbedo?: Vec4Tuple;
+      };
     };
     ambientOcclusion?: {
       enabledAmbientOcclusion?: boolean;

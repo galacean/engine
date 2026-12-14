@@ -26,4 +26,5 @@ export interface BuiltinShaders {
   readonly finalAntiAliasing: Shader;
   readonly bloom: Shader;
   readonly scalableAmbientOcclusion: Shader;
+  readonly fogVolumetric: Shader;
 }

@@ -28,10 +28,6 @@ struct Varyings {
 
     vec3 v_pos;
 
-    #if SCENE_FOG_MODE != 0
-        vec3 v_positionVS;
-    #endif
-
     #ifdef RENDERER_HAS_NORMAL
         vec3 v_normalWS;
         #ifdef NEED_VERTEX_TANGENT
@@ -120,11 +116,6 @@ Varyings BlinnPhongVertex(Attributes attr) {
         v.v_shadowCoord = getShadowCoord(v.v_pos);
     #endif
 
-    // Fog
-    #if SCENE_FOG_MODE != 0
-        v.v_positionVS = (renderer_MVMat * position).xyz;
-    #endif
-
     return v;
 }
 
@@ -189,8 +180,8 @@ void BlinnPhongFragment(Varyings v) {
     #endif
 
     // Fog
-    #if SCENE_FOG_MODE != 0
-        color = fog(color, v.v_positionVS);
+    #if CAMERA_FOG_MODE != 0
+        color = applyHeightFog(color, v.v_pos, camera_Position, camera_Forward);
     #endif
 
     gl_FragColor = color;

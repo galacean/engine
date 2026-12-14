@@ -161,6 +161,7 @@ describe("Built-in shader identity", () => {
         finalSRGB: shader,
         finalAntiAliasing: shader,
         scalableAmbientOcclusion: shader,
+        fogVolumetric: shader,
         ui: shader,
         spine: shader
       };

@@ -16,6 +16,7 @@ export class BaseMaterial extends Material {
   protected static _normalTextureMacro: ShaderMacro = ShaderMacro.getByName("MATERIAL_HAS_NORMALTEXTURE");
   protected static _emissiveTextureMacro: ShaderMacro = ShaderMacro.getByName("MATERIAL_HAS_EMISSIVETEXTURE");
   protected static _transparentMacro: ShaderMacro = ShaderMacro.getByName("MATERIAL_IS_TRANSPARENT");
+  private static _blendAdditiveMacro: ShaderMacro = ShaderMacro.getByName("MATERIAL_BLEND_ADDITIVE");
 
   protected static _baseColorProp: ShaderProperty = ShaderProperty.getByName("material_BaseColor");
   protected static _baseTextureProp: ShaderProperty = ShaderProperty.getByName("material_BaseTexture");
@@ -151,12 +152,14 @@ export class BaseMaterial extends Material {
         shaderData.setInt(BaseMaterial._destinationColorBlendFactorProp, BlendFactor.OneMinusSourceAlpha);
         shaderData.setInt(BaseMaterial._sourceAlphaBlendFactorProp, BlendFactor.One);
         shaderData.setInt(BaseMaterial._destinationAlphaBlendFactorProp, BlendFactor.OneMinusSourceAlpha);
+        shaderData.disableMacro(BaseMaterial._blendAdditiveMacro);
         break;
       case BlendMode.Additive:
         shaderData.setInt(BaseMaterial._sourceColorBlendFactorProp, BlendFactor.SourceAlpha);
         shaderData.setInt(BaseMaterial._destinationColorBlendFactorProp, BlendFactor.One);
         shaderData.setInt(BaseMaterial._sourceAlphaBlendFactorProp, BlendFactor.Zero);
         shaderData.setInt(BaseMaterial._destinationAlphaBlendFactorProp, BlendFactor.One);
+        shaderData.enableMacro(BaseMaterial._blendAdditiveMacro);
         break;
     }
   }

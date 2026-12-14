@@ -37,6 +37,8 @@ Shader "Sky/SkyProcedural" {
       VertexShader = SkyProceduralVertex;
       FragmentShader = SkyProceduralFragment;
 
+      #include "ShaderLibrary/Common/Fog.glsl"
+
       #define OUTER_RADIUS 1.025
       #define RAYLEIGH (mix(0.0, 0.0025, pow(material_AtmosphereThickness, 2.5)))
       #define MIE 0.0010
@@ -84,9 +86,15 @@ Shader "Sky/SkyProcedural" {
         #if defined(MATERIAL_SUN_HIGH_QUALITY) || defined(MATERIAL_SUN_SIMPLE)
           vec3 v_SunColor;
         #endif
+        #if CAMERA_FOG_MODE != 0
+          vec3 v_worldDir;
+        #endif
       };
 
       mat4 camera_VPMat;
+      #if CAMERA_FOG_MODE != 0
+        vec3 camera_Position;
+      #endif
       vec3 material_SkyTint;
       vec3 material_GroundTint;
       float material_Exposure;
@@ -247,6 +255,10 @@ Shader "Sky/SkyProcedural" {
           varyings.v_SunColor = simpleSundiskIntensityFactor * clamp(cOut * sunScale, 0.0, 1.0) * scene_SunlightColor.xyz / lightColorIntensity;
         #endif
 
+        #if CAMERA_FOG_MODE != 0
+          varyings.v_worldDir = attributes.POSITION.xyz;
+        #endif
+
         return varyings;
       }
 
@@ -270,7 +282,11 @@ Shader "Sky/SkyProcedural" {
             col += varyings.v_SunColor * calcSunAttenuation(-scene_SunlightDirection, -ray);
         #endif
 
-        gl_FragColor = vec4(col, 1.0);
+        vec4 color = vec4(col, 1.0);
+        #if CAMERA_FOG_MODE != 0
+          color = applySkyFog(color, normalize(varyings.v_worldDir), camera_Position.y);
+        #endif
+        gl_FragColor = color;
       }
     }
   }
