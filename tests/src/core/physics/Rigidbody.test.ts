@@ -2726,4 +2726,94 @@ describe("Rigidbody", function () {
     step(10);
     expect(constraintDrop.transform.worldPosition.y).toBeLessThan(9.9);
   });
+
+  it("synchronizes dynamic and static actor poses across lifecycle changes, zero quaternions, and NaN positions", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const makeKinematic = (parent: Entity, name: string, x: number, y = 0) => {
+      const entity = parent.createChild(name);
+      entity.transform.setPosition(x, y, 0);
+      const collider = entity.addComponent(BoxCollider);
+      const body = entity.addComponent(Rigidbody);
+      body.isKinematic = true;
+      body.useGravity = false;
+      return { entity, collider, body };
+    };
+
+    // 1. Remove and re-enable bodies, updating poses and kinematic targets on remaining and re-enabled actors.
+    const first = makeKinematic(rootEntity, "slot-first", 0);
+    const middle = makeKinematic(rootEntity, "slot-middle", 10);
+    const tail = makeKinematic(rootEntity, "slot-tail", 20);
+    expect(hitsBoxAtX(first.collider, 0)).toBe(true);
+    expect(hitsBoxAtX(middle.collider, 10)).toBe(true);
+    expect(hitsBoxAtX(tail.collider, 20)).toBe(true);
+
+    // Removing `first` and `middle` leaves `tail` active and updating.
+    first.body.enabled = false;
+    middle.body.enabled = false;
+    tail.entity.transform.setPosition(30, 0, 0);
+    expect(hitsBoxAtX(tail.collider, 20)).toBe(false);
+    expect(hitsBoxAtX(tail.collider, 30)).toBe(true);
+
+    // Re-enabling a previously disabled body after transform edits + move() target update.
+    first.entity.transform.setPosition(40, 0, 0);
+    first.body.enabled = true;
+    expect(hitsBoxAtX(first.collider, 40)).toBe(true);
+    first.body.move(new Vector3(50, 0, 0));
+    expect(hitsBoxAtX(first.collider, 50)).toBe(true);
+    physics._update(physics.fixedTimeStep);
+    expect(first.entity.transform.position.x).toBeCloseTo(50);
+
+    // 2. Child added before parent triggers _sortBodies() during simulation.
+    const parentEntity = rootEntity.createChild("sort-parent");
+    parentEntity.transform.setPosition(60, 0, 0);
+    const child = makeKinematic(parentEntity, "sort-child", 15);
+    const parentCollider = parentEntity.addComponent(BoxCollider);
+    const parentBody = parentEntity.addComponent(Rigidbody);
+    parentBody.isKinematic = true;
+    parentBody.useGravity = false;
+    physics._update(physics.fixedTimeStep);
+
+    parentEntity.transform.setPosition(70, 0, 0);
+    child.entity.transform.setPosition(20, 0, 0);
+    expect(hitsBoxAtX(parentCollider, 70)).toBe(true);
+    expect(hitsBoxAtX(child.collider, 90)).toBe(true);
+    expect(hitsBoxAtX(parentCollider, 60)).toBe(false);
+
+    // 3. After resource GC, subsequent transforms, kinematic targets, NaN poses, and zero quaternions behave identically.
+    engine.resourceManager.gc();
+    parentEntity.transform.setPosition(100, 0, 0);
+    expect(hitsBoxAtX(parentCollider, 100)).toBe(true);
+    expect(hitsBoxAtX(child.collider, 120)).toBe(true);
+
+    // Zero quaternion falls back to identity rotation, and NaN position keeps the prior valid pose (isSane()).
+    const offsetEntity = rootEntity.createChild("pose-fallback");
+    offsetEntity.transform.setPosition(140, 0, 0);
+    offsetEntity.transform.setRotation(0, 180, 0);
+    const offsetCollider = offsetEntity.addComponent(BoxCollider);
+    offsetCollider.center.set(2, 0, 0);
+    const offsetBody = offsetEntity.addComponent(Rigidbody);
+    offsetBody.isKinematic = true;
+    offsetBody.useGravity = false;
+    expect(hitsBoxAtX(offsetCollider, 138)).toBe(true);
+    offsetEntity.transform.rotationQuaternion.set(0, 0, 0, 0);
+    expect(hitsBoxAtX(offsetCollider, 142)).toBe(true);
+    offsetBody.move(new Vector3(150, 0, 0));
+    offsetEntity.transform.setPosition(Number.NaN, 0, 0);
+    expect(hitsBoxAtX(offsetCollider, 152)).toBe(true);
+    expect(hitsBoxAtX(offsetCollider, 142)).toBe(false);
+    physics._update(physics.fixedTimeStep);
+    expect(hitsBoxAtX(offsetCollider, 152)).toBe(true);
+
+    // Static collider pose sync with non-zero center and rotation update.
+    const staticEntity = rootEntity.createChild("static-pose");
+    staticEntity.transform.setPosition(200, 0, 0);
+    staticEntity.transform.setRotation(0, 180, 0);
+    const staticCollider = staticEntity.addComponent(BoxCollider);
+    staticCollider.center.set(2, 0, 0);
+    expect(hitsBoxAtX(staticCollider, 198)).toBe(true);
+    staticEntity.transform.setPosition(210, 0, 0);
+    staticEntity.transform.setRotation(0, 0, 0);
+    expect(hitsBoxAtX(staticCollider, 212)).toBe(true);
+    expect(hitsBoxAtX(staticCollider, 198)).toBe(false);
+  });
 });

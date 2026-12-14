@@ -15,6 +15,18 @@ export class PhysXActor implements IPhysicsActor {
   /** @internal */
   _shapeIds = new Array<number>();
 
+  private _pxPtr: number;
+  private readonly _setWorldPose: (
+    actorPtr: number,
+    x: number,
+    y: number,
+    z: number,
+    qx: number,
+    qy: number,
+    qz: number,
+    qw: number
+  ) => void;
+
   constructor(
     physics: PhysXPhysics,
     position: Vector3,
@@ -23,6 +35,8 @@ export class PhysXActor implements IPhysicsActor {
   ) {
     const { x, y, z } = position;
     this._pxActor = physics._pxPhysics[create](x, y, z, rotation.x, rotation.y, rotation.z, rotation.w);
+    this._pxPtr = this._pxActor.getPointer();
+    this._setWorldPose = physics._physX._pxSetWorldPose;
   }
 
   addShape(shape: PhysXShape): void {
@@ -44,10 +58,11 @@ export class PhysXActor implements IPhysicsActor {
   }
 
   setWorldTransform(position: Vector3, rotation: Quaternion): void {
-    this._pxActor.setWorldPose(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
+    this._setWorldPose(this._pxPtr, position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w);
   }
 
   destroy(): void {
+    this._pxPtr = 0;
     this._pxActor.release();
   }
 }
