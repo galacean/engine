@@ -110,7 +110,7 @@ export class BasicRenderPipeline {
     // Ambient occlusion and explicit depth modes reuse the shared full-resolution depth prepass.
     const depthTextureMode =
       camera.depthTextureMode === DepthTextureMode.None && ambientOcclusionEnabled
-        ? DepthTextureMode.PrePass
+        ? DepthTextureMode.DepthOnly
         : camera.depthTextureMode;
     const depthPassEnabled = depthTextureMode !== DepthTextureMode.None;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);

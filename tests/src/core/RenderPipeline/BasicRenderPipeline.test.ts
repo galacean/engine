@@ -246,13 +246,23 @@ describe("BasicRenderPipeline", () => {
     const compileSpy = vi.spyOn(ShaderPass.prototype as any, "_compileShaderProgram");
     const depthSpy = vi.spyOn(prepass, "onRender");
     const prevMacros = camera.shaderData.getMacros().length;
-    camera.depthTextureMode = DepthTextureMode.DepthNormalsRoughness;
+    camera._enableDepthNormalsRoughness = true;
     engine.update();
     expect(readDepthNormal(camera)[3]).toBeCloseTo(0.4, 1);
+    expect(camera.shaderData.getTexture(normalsProp)).toBe(normalTex);
     expect(camera.shaderData.getMacros().length).toBe(prevMacros);
     expect(compileSpy).not.toHaveBeenCalled();
 
+    camera._enableDepthNormalsRoughness = false;
+    engine.update();
+    const withoutRoughness = readDepthNormal(camera);
+    expectNormalClose(withoutRoughness, [0, 0, 1]);
+    expect(withoutRoughness[3]).toBeCloseTo(1.0, 2);
+    expect(camera.shaderData.getTexture(normalsProp)).toBe(normalTex);
+    expect(compileSpy).not.toHaveBeenCalled();
+
     depthSpy.mockClear();
+    camera._enableDepthNormalsRoughness = true;
     scene.ambientOcclusion.enabled = true;
     engine.update();
     expect(depthSpy).toHaveBeenCalledTimes(1);
@@ -261,7 +271,9 @@ describe("BasicRenderPipeline", () => {
     // Non-PBR materials default roughness to 1.0
     mr.setMaterial(new BlinnPhongMaterial(engine));
     engine.update();
-    expect(readDepthNormal(camera)[3]).toBeCloseTo(1.0, 2);
+    const blinnPhongNormal = readDepthNormal(camera);
+    expectNormalClose(blinnPhongNormal, [0, 0, 1]);
+    expect(blinnPhongNormal[3]).toBeCloseTo(1.0, 2);
 
     // Raw Material using PBR shader (e.g. MaterialLoader .mat) still writes PBR roughness
     const rawPbrMat = new Material(engine, Shader.find("PBR")!);
@@ -276,6 +288,7 @@ describe("BasicRenderPipeline", () => {
     const prepass = (pipeline as any)._depthPrepass;
     addMesh(PrimitiveMesh.createCuboid(engine, 1, 1, 1), new PBRMaterial(engine));
     camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    camera._enableDepthNormalsRoughness = true;
     engine.update();
 
     const opaqueQueue = (pipeline as any)._cullingResults.opaqueQueue;
@@ -295,12 +308,14 @@ describe("BasicRenderPipeline", () => {
     const allocSpy = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget").mockImplementationOnce(() => {
       throw new Error("Simulated allocation failure");
     });
-    camera.depthTextureMode = DepthTextureMode.PrePass;
+    camera.depthTextureMode = DepthTextureMode.DepthOnly;
     expect(() => camera.render()).toThrow("Simulated allocation failure");
     expect(prepass.renderTarget).toBeNull();
     allocSpy.mockRestore();
     expect(() => engine.update()).not.toThrow();
     expect(prepass.renderTarget).not.toBeNull();
+    expect(prepass.renderTarget.getColorTexture(0)).toBeNull();
+    expect(camera.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
 
     camera.depthTextureMode = DepthTextureMode.None;
     engine.update();
@@ -345,7 +360,7 @@ describe("BasicRenderPipeline", () => {
     expect(clonedCam.shaderData.getTexture(normalsProp)).toBe(fallbackNormalsTex);
   });
 
-  it("produces consistent depth across DepthOnly (PrePass) and DepthNormals for alphaCutoff, double-sided, Unlit vertex color, and PBR tilingOffset", () => {
+  it("produces consistent depth across DepthOnly and DepthNormals for alphaCutoff, double-sided, Unlit vertex color, and PBR tilingOffset", () => {
     const doubleMat = new PBRMaterial(engine);
     addMesh(PrimitiveMesh.createPlane(engine, 1.4, 2.0), doubleMat, [1.5, 0, 1], [-90, 0, 0]);
 
@@ -389,7 +404,7 @@ describe("BasicRenderPipeline", () => {
     rawPbrTilingMat.shaderData.enableMacro("MATERIAL_HAS_BASETEXTURE");
 
     const samplesByMode: Record<number, number[]> = {};
-    for (const mode of [DepthTextureMode.PrePass, DepthTextureMode.DepthNormals]) {
+    for (const mode of [DepthTextureMode.DepthOnly, DepthTextureMode.DepthNormals]) {
       camera.depthTextureMode = mode;
       const samples: number[] = [];
 
@@ -436,7 +451,7 @@ describe("BasicRenderPipeline", () => {
       samplesByMode[mode] = samples;
     }
 
-    expect(samplesByMode[DepthTextureMode.PrePass]).toEqual(samplesByMode[DepthTextureMode.DepthNormals]);
+    expect(samplesByMode[DepthTextureMode.DepthOnly]).toEqual(samplesByMode[DepthTextureMode.DepthNormals]);
   });
 
   it("produces consistent normals/TBN with Forward across back-face, smooth Unlit, mirrored, and non-uniform scale meshes", () => {

@@ -37,7 +37,7 @@ export class DepthPrepass extends PipelinePass {
   override onRender(
     context: RenderContext,
     cullingResults: CullingResults,
-    mode: DepthTextureMode = DepthTextureMode.PrePass
+    mode: DepthTextureMode = DepthTextureMode.DepthOnly
   ): void {
     const { engine } = this;
     const camera = context.camera;
@@ -47,7 +47,7 @@ export class DepthPrepass extends PipelinePass {
     // and prevent WebGL feedback loops when custom prepass shaders declare camera depth or normal samplers.
     DepthPrepass.resetCameraBindings(camera);
 
-    const needNormals = mode === DepthTextureMode.DepthNormals || mode === DepthTextureMode.DepthNormalsRoughness;
+    const needNormals = mode === DepthTextureMode.DepthNormals;
 
     const { width, height } = camera.pixelViewport;
     const prevRenderTarget = this.renderTarget;
@@ -79,7 +79,7 @@ export class DepthPrepass extends PipelinePass {
     if (needNormals) {
       cameraShaderData.setFloat(
         DepthPrepass._depthNormalsRoughnessProp,
-        mode === DepthTextureMode.DepthNormalsRoughness ? 1.0 : 0.0
+        camera._enableDepthNormalsRoughness ? 1.0 : 0.0
       );
       cullingResults.opaqueQueue.render(context, PipelineStage.DepthNormals);
       cullingResults.alphaTestQueue.render(context, PipelineStage.DepthNormals);

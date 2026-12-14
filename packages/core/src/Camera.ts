@@ -77,9 +77,8 @@ export class Camera extends Component {
 
   /**
    * Depth texture mode.
-   * - `DepthTextureMode.PrePass`: generates `camera_DepthTexture`.
-   * - `DepthTextureMode.DepthNormals`: generates `camera_DepthTexture` and `camera_DepthNormalsTexture` (decoded via `unpackDepthNormals`, roughness defaults to `1.0`).
-   * - `DepthTextureMode.DepthNormalsRoughness`: generates `camera_DepthTexture` and `camera_DepthNormalsTexture` with PBR effective roughness (decoded via `unpackDepthNormals`).
+   * - `DepthTextureMode.DepthOnly`: generates `camera_DepthTexture`.
+   * - `DepthTextureMode.DepthNormals`: generates `camera_DepthTexture` and `camera_DepthNormalsTexture` (decoded via `unpackDepthNormals`).
    *
    * @defaultValue `DepthTextureMode.None`
    */
@@ -112,6 +111,8 @@ export class Camera extends Component {
    */
   isAlphaOutputRequired = false;
 
+  /** @internal */
+  _enableDepthNormalsRoughness = false;
   /** @internal */
   @ignoreClone
   _cameraType: CameraType = CameraType.Normal;
