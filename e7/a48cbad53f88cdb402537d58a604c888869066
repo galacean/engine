@@ -1,0 +1,28 @@
+packages/rhi-webgl/src/GLRenderTarget.ts
+  h_171a11afaf879a 25-26
+packages/core/src/Camera.ts
+  h_171a11afaf879a 78-79,747-754
+  h_171a11afaf879a 755
+packages/core/src/enums/DepthTextureMode.ts
+  h_171a11afaf879a 5-10
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 113,310-313,315-329,331-332,334-337
+  h_171a11afaf879a 5,47,55,83-84,115,206,224,299,301,330,333,338-357
+tests/src/core/RenderPipeline/CopyDepthPass.test.ts
+  h_171a11afaf879a 1-737,743-756
+  h_171a11afaf879a 738-742
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 475-477
+  h_171a11afaf879a 527
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e7a48cbad53f88cdb402537d58a604c888869066",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

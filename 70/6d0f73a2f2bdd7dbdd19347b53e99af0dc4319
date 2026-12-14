@@ -1,47 +1,47 @@
 e2e/package.json
-  h_bd4dd7d663e619 4
+  h_171a11afaf879a 4
 examples/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/core/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/design/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/galacean/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/loader/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/math/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/physics-physx/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/rhi-null/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/rhi-webgl/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/shader-analyzer/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/shader-compiler/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/shader-parser/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/shader/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/spine-core-3.8/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/spine-core-4.2/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/spine/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/ui/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/xr-webxr/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 packages/xr/package.json
-  h_bd4dd7d663e619 3
+  h_171a11afaf879a 3
 tests/package.json
-  h_bd4dd7d663e619 4
+  h_171a11afaf879a 4
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -49,6 +49,9 @@ tests/package.json
   "base_commit_sha": "706d0f73a2f2bdd7dbdd19347b53e99af0dc4319",
   "prompts": {},
   "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    },
     "h_bd4dd7d663e619": {
       "author": "chenmo.gl <chenmo.gl@antgroup.com>"
     }

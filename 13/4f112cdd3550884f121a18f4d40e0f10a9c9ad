@@ -1,0 +1,48 @@
+packages/water/EDITOR_CONSUMER_CONTRACT.md
+  h_171a11afaf879a 99-122
+packages/water/src/water/authoring/quality/WaterSurfaceAppearanceQuality.ts
+  h_171a11afaf879a 1-58
+packages/water/src/water/compiler/surface/WaterSurfaceAppearanceV2Validator.ts
+  h_171a11afaf879a 391-400
+packages/water/src/water/index.ts
+  h_171a11afaf879a 127-133
+packages/water/src/water/native/WaterBuiltinAssets.ts
+  h_171a11afaf879a 1-2
+packages/water/src/water/native/WaterBuiltinMaterialTextures.ts
+  h_171a11afaf879a 1-2
+packages/water/src/water/native/WaterBuiltinShaders.ts
+  h_171a11afaf879a 29-33
+packages/water/src/water/native/WaterBuiltinTextureIdentity.ts
+  h_171a11afaf879a 1-16
+packages/water/src/water/native/WaterMaterial.ts
+  h_171a11afaf879a 8-18,40
+packages/water/src/water/native/WaterMaterialFile.ts
+  h_171a11afaf879a 1-367
+packages/water/src/water/native/WaterResources.ts
+  h_171a11afaf879a 1,108-123,125
+packages/water/src/water/native/WaterSystem.ts
+  h_171a11afaf879a 1,262,574,619-628
+packages/water/src/water/native/index.ts
+  h_171a11afaf879a 75,84-89
+packages/water/src/water/runtime/heightfield/HeightfieldWaterMaterialFactory.ts
+  h_171a11afaf879a 1,1088-1089
+packages/water/tests/WaterMaterialFileCjs.test.mjs
+  h_171a11afaf879a 1-67
+packages/water/tests/WaterQualityMaterial.test.ts
+  h_171a11afaf879a 1-176
+packages/water/tests/WaterStandaloneLifecycle.test.ts
+  h_171a11afaf879a 198-248
+packages/water/vitest.native.config.mjs
+  h_171a11afaf879a 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "134f112cdd3550884f121a18f4d40e0f10a9c9ad",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

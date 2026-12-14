@@ -1,0 +1,16 @@
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 100-103,106-108,113-115
+tests/src/core/environment/Fog.test.ts
+  h_171a11afaf879a 430,434-440,446-459
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7eaead44aa81c1f9831cb355b21710d2ecb906c0",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
