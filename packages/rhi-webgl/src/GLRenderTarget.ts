@@ -202,6 +202,19 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   /**
    * @internal
    */
+  _ensureDepthRenderBuffer(): void {
+    const depth = this._target._depth;
+    if (this._depthRenderBuffer || depth === null || depth instanceof Texture) return;
+    const { _gl: gl, _rhi: rhi } = this;
+    const { internalFormat, attachment } = GLTexture._getRenderBufferDepthFormatDetail(depth, gl);
+    rhi._bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
+    this._depthRenderBuffer = this._createRenderBuffer(internalFormat, attachment!, 1);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+  }
+
+  /**
+   * @internal
+   */
   _resolveMSAA(resolveColor: boolean, resolveDepth: boolean): void {
     const { _gl: gl, _rhi: rhi, _target: target } = this;
     const { colorTextureCount, width, height } = target;
@@ -316,10 +329,13 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
   }
 
-  private _createRenderBuffer(internalFormat: GLenum, attachment: GLenum): WebGLRenderbuffer | null {
+  private _createRenderBuffer(
+    internalFormat: GLenum,
+    attachment: GLenum,
+    antiAliasing = this._antiAliasing
+  ): WebGLRenderbuffer | null {
     const gl = this._gl;
     const { width, height } = this._target;
-    const antiAliasing = this._antiAliasing;
     const renderBuffer = gl.createRenderbuffer();
 
     gl.bindRenderbuffer(gl.RENDERBUFFER, renderBuffer);

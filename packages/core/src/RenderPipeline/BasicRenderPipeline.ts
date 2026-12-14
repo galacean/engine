@@ -1,4 +1,4 @@
-import { Vector2, Vector4 } from "@galacean/engine-math";
+import { Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
@@ -37,8 +37,6 @@ import { PipelineStage } from "./enums/PipelineStage";
  * Basic render pipeline.
  */
 export class BasicRenderPipeline {
-  private static _tempViewport = new Vector4();
-
   /** @internal */
   _cullingResults: CullingResults;
 
@@ -320,10 +318,8 @@ export class BasicRenderPipeline {
       const depthFormat = colorTarget?._depthFormat;
       if (colorTarget && depthFormat != null && depthFormat !== TextureFormat.Stencil) {
         const srcMip = internalColorTarget ? 0 : (mipLevel ?? 0);
-        const srcWidth = Math.max(1, colorTarget.width >> srcMip);
-        const srcHeight = Math.max(1, colorTarget.height >> srcMip);
-        const copyWidth = Math.trunc(colorViewport.z * srcWidth);
-        const copyHeight = Math.trunc(colorViewport.w * srcHeight);
+        const copyWidth = Math.trunc(colorViewport.z * Math.max(1, colorTarget.width >> srcMip));
+        const copyHeight = Math.trunc(colorViewport.w * Math.max(1, colorTarget.height >> srcMip));
         if (copyWidth > 0 && copyHeight > 0) {
           this._hasWarnedCopyDepth = false;
           const copyDepthTarget = PipelineUtils.recreateRenderTargetIfNeeded(
@@ -341,49 +337,12 @@ export class BasicRenderPipeline {
             TextureFilterMode.Point
           );
           this._copyDepthTarget = copyDepthTarget;
-
-          let resolveTarget: RenderTarget | null = null;
-          let blitSrc = colorTarget;
-          let blitViewport = colorViewport;
-          if (
-            colorTarget.antiAliasing > 1 &&
-            rhi.capability.maxAntiAliasing > 1 &&
-            !PipelineUtils.isDefaultViewport(colorViewport)
-          ) {
-            // WebGL2 multisample blitFramebuffer requires identical source and destination rectangle bounds
-            resolveTarget = engine._renderTargetPool.allocateRenderTarget(
-              srcWidth,
-              srcHeight,
-              null,
-              depthFormat,
-              false,
-              false,
-              false,
-              1,
-              TextureWrapMode.Clamp,
-              TextureFilterMode.Point
-            );
-            rhi.blitInternalRTByBlitFrameBuffer(
-              colorTarget,
-              resolveTarget,
-              CameraClearFlags.ColorStencil,
-              PipelineUtils.defaultViewport
-            );
-            blitSrc = resolveTarget;
-            if (!needFlipProjection) {
-              blitViewport = BasicRenderPipeline._tempViewport.set(
-                colorViewport.x,
-                1 - colorViewport.y - colorViewport.w,
-                colorViewport.z,
-                colorViewport.w
-              );
-            }
-          }
-          rhi.blitInternalRTByBlitFrameBuffer(blitSrc, copyDepthTarget, CameraClearFlags.ColorStencil, blitViewport);
-          if (resolveTarget) {
-            engine._renderTargetPool.freeRenderTarget(resolveTarget);
-          }
-
+          rhi.blitInternalRTByBlitFrameBuffer(
+            colorTarget,
+            copyDepthTarget,
+            CameraClearFlags.ColorStencil,
+            colorViewport
+          );
           camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, copyDepthTarget.depthTexture);
           // Invalidate per-program uniform upload cache so transparent draws reusing an opaque program bind the copied depth
           engine._renderCount++;

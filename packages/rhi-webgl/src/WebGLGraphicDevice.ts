@@ -473,7 +473,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   ) {
     const gl = this._gl;
     const srcPlatformRT = srcRT?._platformRenderTarget as GLRenderTarget | undefined;
-    const srcFrameBuffer = srcPlatformRT ? (srcPlatformRT._MSAAFrameBuffer ?? srcPlatformRT._frameBuffer) : null;
+    let srcFrameBuffer = srcPlatformRT ? (srcPlatformRT._MSAAFrameBuffer ?? srcPlatformRT._frameBuffer) : null;
     const destFrameBuffer = (destRT._platformRenderTarget as GLRenderTarget)._frameBuffer;
     const bufferWidth = this.getMainFrameBufferWidth();
     const bufferHeight = this.getMainFrameBufferHeight();
@@ -486,8 +486,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const needBlitDepth = (clearFlags & CameraClearFlags.Depth) === 0;
     const needBlitStencil = (clearFlags & CameraClearFlags.Stencil) === 0;
 
-    this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
-    this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, destFrameBuffer);
     this._disableScissorTest();
 
     let blitMask = needBlitColor ? gl.COLOR_BUFFER_BIT : 0;
@@ -533,6 +531,22 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         : Math.trunc(viewport.y * srcHeight);
     const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
 
+    // WebGL2 multisample blitFramebuffer requires identical source and destination rectangle bounds
+    if (
+      srcPlatformRT?._MSAAFrameBuffer &&
+      (xStart !== 0 || yStart !== 0 || xEnd !== blitWidth || yEnd !== blitHeight)
+    ) {
+      if (blitMask & (gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)) {
+        srcPlatformRT._ensureDepthRenderBuffer();
+      }
+      this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
+      this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, srcPlatformRT._frameBuffer);
+      gl.blitFramebuffer(0, 0, srcWidth, srcHeight, 0, 0, srcWidth, srcHeight, blitMask, gl.NEAREST);
+      srcFrameBuffer = srcPlatformRT._frameBuffer;
+    }
+
+    this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
+    this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, destFrameBuffer);
     gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
   }
 
