@@ -17,15 +17,13 @@ import { PipelineStage } from "./enums/PipelineStage";
  * @internal
  */
 export class DepthPrepass extends PipelinePass {
-  private static readonly _normalTextureFormat = TextureFormat.R8G8B8A8_UNorm;
   private static readonly _depthNormalsRoughnessProp = ShaderProperty.getByName("camera_DepthNormalsRoughness");
   private static readonly _clearColor = new Color(0, 0, 0, 0);
   private static readonly _depthOnlyStates = {
     [RenderStateElementKey.BlendStateColorWriteMask0]: ColorWriteMask.None
   } as RenderStateElementMap;
-  private readonly _fallbackQueue = new RenderQueue(RenderQueueType.Opaque);
 
-  static resetCameraBindings(camera: Camera): void {
+  private static _resetCameraBindings(camera: Camera): void {
     const basicResources = camera.engine._basicResources;
     const cameraShaderData = camera.shaderData;
     const whiteTexture = basicResources.whiteTexture2D;
@@ -40,6 +38,22 @@ export class DepthPrepass extends PipelinePass {
 
   renderTarget: RenderTarget | null = null;
 
+  private readonly _normalTextureFormat: TextureFormat;
+  private readonly _fallbackQueue = new RenderQueue(RenderQueueType.Opaque);
+
+  constructor(camera: Camera) {
+    super(camera.engine);
+    this._fallbackQueue._overrideStates = DepthPrepass._depthOnlyStates;
+    // Keep the attachment and its codec fixed across depth modes and roughness changes.
+    if (this.engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
+      this._normalTextureFormat = TextureFormat.R16G16B16A16_SFloat;
+    } else {
+      this._normalTextureFormat = TextureFormat.R8G8B8A8_UNorm;
+      camera.shaderData.enableMacro("CAMERA_DEPTH_NORMALS_OCT");
+    }
+    DepthPrepass._resetCameraBindings(camera);
+  }
+
   override onRender(context: RenderContext, cullingResults: CullingResults, needNormals = false): void {
     const { engine } = this;
     const camera = context.camera;
@@ -47,7 +61,7 @@ export class DepthPrepass extends PipelinePass {
 
     // Reset to fallback textures before recreating or binding the FBO to release old bindings
     // and prevent WebGL feedback loops when custom prepass shaders declare camera depth or normal samplers.
-    DepthPrepass.resetCameraBindings(camera);
+    DepthPrepass._resetCameraBindings(camera);
 
     const { width, height } = camera.pixelViewport;
     // The pool may reclaim the old target before allocating the replacement.
@@ -58,7 +72,7 @@ export class DepthPrepass extends PipelinePass {
       prevRenderTarget,
       width,
       height,
-      needNormals ? DepthPrepass._normalTextureFormat : null,
+      needNormals ? this._normalTextureFormat : null,
       TextureFormat.Depth24,
       true,
       false,
@@ -101,7 +115,6 @@ export class DepthPrepass extends PipelinePass {
   private _renderFallback(context: RenderContext, queue: RenderQueue, candidates: RenderElement[]): void {
     if (!candidates.length) return;
     const fallback = this._fallbackQueue;
-    fallback._overrideStates = DepthPrepass._depthOnlyStates;
     fallback.renderQueueType = queue.renderQueueType;
     fallback.rendererUpdateFlag = queue.rendererUpdateFlag;
     fallback.batchedElements.length = 0;
@@ -116,7 +129,7 @@ export class DepthPrepass extends PipelinePass {
 
   release(camera?: Camera): void {
     if (camera) {
-      DepthPrepass.resetCameraBindings(camera);
+      DepthPrepass._resetCameraBindings(camera);
     }
     const renderTarget = this.renderTarget;
     if (renderTarget) {

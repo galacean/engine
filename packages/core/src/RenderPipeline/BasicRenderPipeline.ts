@@ -61,8 +61,7 @@ export class BasicRenderPipeline {
     const shaders = Engine._builtinShaders;
     this._cullingResults = new CullingResults();
     this._cascadedShadowCasterPass = new CascadedShadowCasterPass(camera);
-    this._depthPrepass = new DepthPrepass(engine);
-    DepthPrepass.resetCameraBindings(camera);
+    this._depthPrepass = new DepthPrepass(camera);
     this._saoPass = new ScalableAmbientObscurancePass(engine, shaders.scalableAmbientOcclusion);
     this._opaqueTexturePass = new OpaqueTexturePass(engine);
     this._finalPass = new FinalPass(engine, shaders.finalSRGB, shaders.finalAntiAliasing);

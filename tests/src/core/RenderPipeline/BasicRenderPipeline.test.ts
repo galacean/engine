@@ -6,6 +6,7 @@ import {
   DepthTextureMode,
   DirectLight,
   Entity,
+  GLCapabilityType,
   Material,
   Mesh,
   MeshRenderer,
@@ -85,7 +86,9 @@ it("preserves the existing depth mode values and assigns a distinct mode to Dept
   expect(DepthTextureMode.DepthNormals).toBe(3);
 });
 
-describe("BasicRenderPipeline", () => {
+describe.each(["RGBA16F", "RGBA8"])("BasicRenderPipeline (%s)", (format) => {
+  const halfFloat = format === "RGBA16F";
+  const normalFormat = halfFloat ? TextureFormat.R16G16B16A16_SFloat : TextureFormat.R8G8B8A8_UNorm;
   let engine: WebGLEngine, scene: Scene, root: Entity, camera: Camera;
   let whiteTex: Texture2D, fallbackNormalsTex: Texture2D;
   let depthProp: ShaderProperty, normalsProp: ShaderProperty, aoProp: ShaderProperty;
@@ -171,6 +174,11 @@ describe("BasicRenderPipeline", () => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = SIZE;
     engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
+    const rhi = engine._hardwareRenderer as WebGLGraphicDevice;
+    if (!halfFloat) {
+      rhi.capability.capabilityList.set(GLCapabilityType.colorBufferHalfFloat, false);
+    }
+    expect(rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)).toBe(halfFloat);
     scene = engine.sceneManager.activeScene!;
     whiteTex = (engine as any)._basicResources.whiteTexture2D;
     fallbackNormalsTex = (engine as any)._basicResources.transparentBlackTexture2D;
@@ -184,7 +192,7 @@ describe("BasicRenderPipeline", () => {
       VertexShader = vert; FragmentShader = frag;
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
-      sampler2D renderer_BlitTexture;
+      highp sampler2D renderer_BlitTexture;
       void frag(Varyings v) {
         vec3 n; float r;
         unpackDepthNormals(texture2D(renderer_BlitTexture, v.v_uv), n, r);
@@ -221,9 +229,9 @@ describe("BasicRenderPipeline", () => {
       pool.gc();
       const baseline = engine.renderingStatistics.textureMemory;
       for (const [mode, bytesPerPixel] of [
-        [DepthTextureMode.DepthNormals, 8],
+        [DepthTextureMode.DepthNormals, halfFloat ? 12 : 8],
         [DepthTextureMode.PrePass, 4],
-        [DepthTextureMode.DepthNormals, 8],
+        [DepthTextureMode.DepthNormals, halfFloat ? 12 : 8],
         [DepthTextureMode.None, 0]
       ] as const) {
         camera.depthTextureMode = mode;
@@ -298,8 +306,9 @@ describe("BasicRenderPipeline", () => {
     engine.update();
     expect(readDepth()[CENTER]).toBeCloseTo(0.75, 6);
     const tex = camera.shaderData.getTexture(normalsProp) as Texture2D;
-    tex.getPixelBuffer(SIZE / 2, SIZE / 2, 1, 1, rgbaPixel);
-    expect([...rgbaPixel]).toEqual([0, 0, 0, 0]);
+    const pixel = halfFloat ? new Float32Array(4) : rgbaPixel;
+    tex.getPixelBuffer(SIZE / 2, SIZE / 2, 1, 1, pixel);
+    expect([...pixel]).toEqual([0, 0, 0, 0]);
     expectNormalClose(readDepthNormal(camera, 0.2), [0, 0, 1]);
 
     // A second instance must reuse the same batch, without dropping either occluder.
@@ -316,7 +325,34 @@ describe("BasicRenderPipeline", () => {
     expectNormalClose(readDepthNormal(camera), [0, 0, 1]);
   });
 
-  it("shares DepthPrepass with SAO and outputs R8G8B8A8_UNorm normals/roughness without recompiles", () => {
+  it("stores a signed normal and low roughness in the selected attachment", () => {
+    const material = new PBRMaterial(engine);
+    material.roughness = 0.02;
+    const mesh = createQuadMesh(engine, { normals: new Vector3(-0.6, 0.8, 0) });
+    addMesh(mesh, material, [0, 0, 0], [90, 0, 0]);
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    camera._enableDepthNormalsRoughness = true;
+    withLinearOffscreenRT(() => {
+      const draw = vi.spyOn(engine._hardwareRenderer, "drawPrimitive");
+      camera.render();
+      expect(draw).toHaveBeenCalledTimes(2); // One DepthNormals pass and one Forward pass.
+    });
+
+    const texture = camera.shaderData.getTexture(normalsProp) as Texture2D;
+    expect(texture.format).toBe(normalFormat);
+    expect(texture.filterMode).toBe(TextureFilterMode.Point);
+    const raw = halfFloat ? new Float32Array(4) : new Uint8Array(4);
+    texture.getPixelBuffer(SIZE / 2, SIZE / 2, 1, 1, raw);
+    if (halfFloat) {
+      expectNormalClose(Array.from(raw), [-0.6, 0, 0.8], 0.001);
+      expect(raw[3]).toBeCloseTo(0.045, 4);
+    } else {
+      expect(raw[3]).toBe(Math.round(0.045 * 255));
+    }
+    expectNormalClose(readDepthNormal(camera), [-0.6, 0, 0.8], 0.005);
+  });
+
+  it("shares DepthPrepass with SAO and toggles roughness without recompiling", () => {
     const pipeline = camera._renderPipeline;
     const prepass = (pipeline as any)._depthPrepass;
     const pbrMat = new PBRMaterial(engine);
@@ -335,7 +371,7 @@ describe("BasicRenderPipeline", () => {
     engine.update();
     const normalTex = prepass.renderTarget.getColorTexture(0) as Texture2D;
     expect(normalTex).not.toBeNull();
-    expect(normalTex.format).toBe(TextureFormat.R8G8B8A8_UNorm);
+    expect(normalTex.format).toBe(normalFormat);
     expectNormalClose(readDepthNormal(camera), [0, 0, 1], 0.05);
     expect(readDepthNormal(camera)[3]).toBeCloseTo(1.0, 2);
 
@@ -632,17 +668,16 @@ describe("BasicRenderPipeline", () => {
     });
   });
 
-  it("packs and unpacks 12+12-bit octahedral normals through R8G8B8A8_UNorm with zero sentinel collision and guards empty/degenerate inputs", () => {
+  it("round trips normals and roughness and rejects empty or degenerate texels", () => {
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    engine.update();
     const packShader = Shader.create(`Shader "Test/PackDepthNormals" { SubShader "Default" { Pass "Forward" {
       DepthState = { Enabled = false; WriteEnabled = false; } VertexShader = vert; FragmentShader = frag;
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
-      vec3 u_normal; float u_roughness, u_mode, u_zero;
+      vec3 u_normal; float u_roughness;
       void frag(Varyings v) {
-        vec3 n = u_normal;
-        if (u_mode > 1.5) n = vec3(0.0 / u_zero, 1.0, 0.0);
-        else if (u_mode > 0.5) n = vec3(1.0 / u_zero, 0.0, 0.0);
-        gl_FragColor = packDepthNormals(n, u_roughness);
+        gl_FragColor = packDepthNormals(u_normal, u_roughness);
       }
     } } }`);
     const verifyUnpackShader =
@@ -650,12 +685,12 @@ describe("BasicRenderPipeline", () => {
       DepthState = { Enabled = false; WriteEnabled = false; } VertexShader = vert; FragmentShader = frag;
       #include "ShaderLibrary/Blit/BlitVertex.glsl"
       #include "ShaderLibrary/Pipeline/DepthNormalsCommon.glsl"
-      sampler2D renderer_BlitTexture;
+      highp sampler2D renderer_BlitTexture;
       vec3 u_expNormal; float u_expRoughness;
       void frag(Varyings v) {
         vec3 n; float r;
         bool ok = unpackDepthNormals(texture2D(renderer_BlitTexture, v.v_uv), n, r);
-        // 12+12-bit oct accuracy: cos(0.1 deg) ~= 0.9999985
+        // Angular tolerance: cos(0.1 deg) ~= 0.9999985
         bool normalOk = dot(n, u_expNormal) > 0.999998;
         bool roughOk = abs(r - u_expRoughness) <= (1.0 / 255.0 + 1e-4);
         gl_FragColor = vec4(ok ? 1.0 : 0.0, normalOk ? 1.0 : 0.0, roughOk ? 1.0 : 0.0, 1.0);
@@ -663,10 +698,9 @@ describe("BasicRenderPipeline", () => {
     } } }`);
     createdShaders.push(packShader, verifyUnpackShader);
 
-    const packedTex = new Texture2D(engine, 4, 4, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const packedTex = new Texture2D(engine, 4, 4, normalFormat, false, false);
     const packedRT = new RenderTarget(engine, 4, 4, packedTex, null, 1);
     const packMat = new Material(engine, packShader);
-    packMat.shaderData.setFloat("u_zero", 0);
     const verifyMat = new Material(engine, verifyUnpackShader);
 
     try {
@@ -689,7 +723,6 @@ describe("BasicRenderPipeline", () => {
       ];
 
       for (const [[nx, ny, nz], roughness] of validCases) {
-        packMat.shaderData.setFloat("u_mode", 0);
         packMat.shaderData.setVector3("u_normal", new Vector3(nx, ny, nz));
         packMat.shaderData.setFloat("u_roughness", roughness);
         blit(whiteTex, packedRT, packMat);
@@ -698,14 +731,13 @@ describe("BasicRenderPipeline", () => {
         verifyMat.shaderData.setFloat("u_expRoughness", roughness);
         const p = blitToReadback(packedTex, verifyMat);
         expect(p[0], `valid flag for (${nx},${ny},${nz})`).toBe(255);
-        expect(p[1], `12-bit normal accuracy for (${nx},${ny},${nz})`).toBe(255);
-        expect(p[2], `8-bit roughness accuracy for r=${roughness}`).toBe(255);
+        expect(p[1], `normal accuracy for (${nx},${ny},${nz})`).toBe(255);
+        expect(p[2], `roughness accuracy for r=${roughness}`).toBe(255);
       }
 
       // Degenerate zero, Inf, and NaN normals pack to (0, 0, 0, 0) and unpack as invalid with (0, 1, 0) / 1.0 fallback
-      for (const mode of [0, 1, 2]) {
-        packMat.shaderData.setFloat("u_mode", mode);
-        packMat.shaderData.setVector3("u_normal", new Vector3(0, 0, 0));
+      for (const normal of [new Vector3(), new Vector3(Infinity, 0, 0), new Vector3(NaN, 1, 0)]) {
+        packMat.shaderData.setVector3("u_normal", normal);
         packMat.shaderData.setFloat("u_roughness", 0.5);
         blit(whiteTex, packedRT, packMat);
         verifyMat.shaderData.setVector3("u_expNormal", new Vector3(0, 1, 0));
@@ -717,8 +749,6 @@ describe("BasicRenderPipeline", () => {
       }
 
       // Empty sky pixel in real DepthNormals prepass and fallbackNormalsTex both unpack as invalid
-      camera.depthTextureMode = DepthTextureMode.DepthNormals;
-      engine.update();
       verifyMat.shaderData.setVector3("u_expNormal", new Vector3(0, 1, 0));
       verifyMat.shaderData.setFloat("u_expRoughness", 1.0);
       for (const tex of [camera.shaderData.getTexture(normalsProp) as Texture2D, fallbackNormalsTex]) {
