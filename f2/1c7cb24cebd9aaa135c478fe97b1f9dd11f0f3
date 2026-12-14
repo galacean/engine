@@ -1,0 +1,30 @@
+packages/core/src/physics/CharacterController.ts
+  h_dd004f51a3e5ec 5,146,215,238-239,242-243
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 11,342,724,759-761
+packages/core/src/physics/collider/CapsuleCollider.ts
+  h_dd004f51a3e5ec 6,82
+packages/core/src/physics/collider/Collider.ts
+  h_dd004f51a3e5ec 68,74,191-193,216,228,246-248,252-259,270,272-274,278-283,287-288,303,309,317-318,333,335,358-365,367,384,391,450,511-518
+packages/core/src/physics/collider/MeshCollider.ts
+  h_dd004f51a3e5ec 5,111,123,143
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 1673,1690,1717-1783,1837
+tests/src/core/physics/MeshCollider.test.ts
+  h_dd004f51a3e5ec 1016-1029
+tests/src/core/physics/Rigidbody.test.ts
+  h_dd004f51a3e5ec 102-133
+tests/src/core/physics/RigidbodyOwnership.test.ts
+  h_dd004f51a3e5ec 990,1006,1033
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f21c7cb24cebd9aaa135c478fe97b1f9dd11f0f3",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
