@@ -25,6 +25,8 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   _frameBuffer: WebGLFramebuffer | null;
   /** @internal */
   _MSAAFrameBuffer: WebGLFramebuffer | null;
+  /** @internal */
+  _curMipLevel: number = 0;
 
   private _rhi: WebGLGraphicDevice;
   private _gl: WebGL2RenderingContext;
@@ -33,7 +35,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] = [];
   private _MSAADepthRenderBuffer: WebGLRenderbuffer | null;
   private _blitDrawBuffers: GLenum[] | null;
-  private _curMipLevel: number = 0;
   private _curFaceIndex: TextureCubeFace | undefined = undefined;
   private _antiAliasing: number;
 

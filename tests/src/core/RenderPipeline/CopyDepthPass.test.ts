@@ -1,6 +1,7 @@
 import {
   Blitter,
   Camera,
+  CameraClearFlags,
   DepthTextureMode,
   Engine,
   Logger,
@@ -15,6 +16,7 @@ import {
   Texture2D,
   TextureCube,
   TextureCubeFace,
+  TextureFilterMode,
   TextureFormat,
   UnlitMaterial,
   Vector4,
@@ -515,8 +517,8 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
     const depthTexture = camera.shaderData.getTexture(Camera._cameraDepthTextureProperty) as Texture2D;
     expect(depthTexture.width).toBe(32);
     expect(depthTexture.height).toBe(32);
-    // Inside sub-viewport: left half (x=40, y=32) has opaque depth 0.375 (4x offset viewport routes via sRGB LDR internal RT)
-    expect(readFloatPixel(colorTexture, 40, 32)[0]).toBeCloseTo(0.375, samples > 1 ? 2 : 3);
+    // Inside sub-viewport: left half (x=40, y=32) has opaque depth 0.375, right half (x=56, y=32) has background 1.0
+    expect(readFloatPixel(colorTexture, 40, 32)[0]).toBeCloseTo(0.375, 3);
     expect(readFloatPixel(colorTexture, 56, 32)[0]).toBeCloseTo(1.0, 4);
     // Outside sub-viewport (x=8, y=32): untouched sentinel 0.9
     expect(readFloatPixel(colorTexture, 8, 32)[0]).toBeCloseTo(0.9, 3);
@@ -752,4 +754,294 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
       postPass.destroy();
     }
   );
+
+  it("copies offset 4x MSAA viewport without GL errors when combined with opaqueTextureEnabled or matching HDR format", () => {
+    const rhiColorFormat = engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
+      ? TextureFormat.R11G11B10_UFloat
+      : TextureFormat.R16G16B16A16_SFloat;
+
+    for (const cfg of [
+      { label: "opaqueTex", format: TextureFormat.R8G8B8A8_UNorm, hdr: false, opaqueTex: true },
+      { label: "matchingHDR", format: rhiColorFormat, hdr: true, opaqueTex: false }
+    ]) {
+      const camera = createCamera(engine);
+      const colorTexture = new Texture2D(engine, 64, 64, cfg.format, false, false);
+      const target = new RenderTarget(engine, 64, 64, colorTexture, TextureFormat.Depth24Stencil8, 4);
+      camera.renderTarget = target;
+      camera.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+      camera.enableHDR = cfg.hdr;
+      camera.opaqueTextureEnabled = cfg.opaqueTex;
+      camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+
+      addQuad(camera, `opaque_${cfg.label}`, new UnlitMaterial(engine), 0, 0, 1, 4, 4); // depth 0.375
+      const readerMat = new Material(
+        engine,
+        createDepthSampleShader(`Test/OffsetMsaaCombo_${cfg.label}`, RenderQueueType.Transparent)
+      );
+      addQuad(camera, `reader_${cfg.label}`, readerMat, 0, 0, 3, 4, 4);
+
+      camera.render();
+
+      const depthTexture = camera.shaderData.getTexture(Camera._cameraDepthTextureProperty) as Texture2D;
+      expect(depthTexture.width).toBe(32);
+      expect(depthTexture.height).toBe(32);
+      if (cfg.format === TextureFormat.R8G8B8A8_UNorm) {
+        const px = new Uint8Array(4);
+        colorTexture.getPixelBuffer(48, 32, 1, 1, 0, px);
+        expect(px[0] / 255).toBeCloseTo(0.375, 2);
+      } else {
+        expect(readFloatPixel(colorTexture, 48, 32)[0]).toBeCloseTo(0.375, 2);
+      }
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+
+      camera.entity.destroy();
+      target.destroy();
+      colorTexture.destroy();
+    }
+  });
+
+  it("preserves external RT depth stacking, external Depth24 texture, and unclamped RGBA32F output on offset 4x MSAA viewports", () => {
+    // 1. Dual-camera stacking with clearFlags = None preserves first camera's depth occlusion
+    const colorA = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+    const attachedDepth = new Texture2D(engine, 64, 64, TextureFormat.Depth24, false, false);
+    attachedDepth.filterMode = TextureFilterMode.Point;
+    const sharedRT = new RenderTarget(engine, 64, 64, colorA, attachedDepth, 4);
+
+    // Camera 1 draws near red quad at z = 1 (depth 0.375) with HDR intensity 2.5 across full RT
+    const cam1 = createCamera(engine);
+    cam1.renderTarget = sharedRT;
+    const redMat = new UnlitMaterial(engine);
+    redMat.baseColor.set(2.5, 0, 0, 1);
+    addQuad(cam1, "nearRed", redMat, 0, 0, 1, 4, 4);
+    cam1.render();
+
+    // Camera 2 renders into offset sub-viewport with clearFlags = None & CopyAfterOpaque:
+    // far blue quad at z = -1 (depth 0.625) MUST stay occluded by cam1's near red quad, and HDR 2.5 MUST stay unclamped!
+    const cam2 = createCamera(engine);
+    cam2.renderTarget = sharedRT;
+    cam2.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+    cam2.clearFlags = CameraClearFlags.None;
+    cam2.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    const blueMat = new UnlitMaterial(engine);
+    blueMat.baseColor.set(0, 0, 1, 1);
+    addQuad(cam2, "farBlue", blueMat, 0, 0, -1, 4, 4);
+    cam2.render();
+
+    const stackedPixel = readFloatPixel(colorA, 48, 32);
+    expect(stackedPixel[0]).toBeCloseTo(2.5, 2); // unclamped HDR red from cam1
+    expect(stackedPixel[2]).toBeLessThan(0.05); // far blue occluded by cam1 depth
+
+    // 2. Verify external attached Depth24 texture actually receives new writes (not bypassed by internalColorTarget)
+    const cam3 = createCamera(engine);
+    cam3.renderTarget = sharedRT;
+    cam3.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+    cam3.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    // Clear and draw closer quad at z = 2 (depth = 0.25)
+    addQuad(cam3, "closerQuad", new UnlitMaterial(engine), 0, 0, 2, 4, 4);
+    cam3.render();
+
+    // Read external attachedDepth texture using a fullscreen Blit to verify it updated to 0.25 (not stuck at 0.375)
+    const verifyColor = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+    const verifyRT = new RenderTarget(engine, 64, 64, verifyColor, null, 1);
+    const readDepthShader = Shader.create(`Shader "Test/ReadAttachedDepth" {
+      SubShader "Default" {
+        Pass "Forward" {
+          Tags { pipelineStage = "Forward" }
+          DepthState = { Enabled = false; WriteEnabled = false; }
+          VertexShader = vert;
+          FragmentShader = frag;
+          highp sampler2D renderer_BlitTexture;
+          struct Attributes { vec4 POSITION_UV; };
+          struct Varyings { vec2 v_uv; };
+          Varyings vert(Attributes attr) {
+            Varyings v;
+            gl_Position = vec4(attr.POSITION_UV.xy, 0.0, 1.0);
+            v.v_uv = attr.POSITION_UV.zw;
+            return v;
+          }
+          void frag(Varyings v) {
+            float d = texture2D(renderer_BlitTexture, v.v_uv).r;
+            gl_FragColor = vec4(d, 0.0, 0.0, 1.0);
+          }
+        }
+      }
+    }`);
+    const verifyCam = createCamera(engine);
+    engine._renderContext.camera = verifyCam;
+    Blitter.blitTexture(engine, attachedDepth, verifyRT, 0, undefined, new Material(engine, readDepthShader));
+    expect(readFloatPixel(verifyColor, 48, 32)[0]).toBeCloseTo(0.25, 3);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    verifyRT.destroy();
+    verifyColor.destroy();
+    sharedRT.destroy();
+    attachedDepth.destroy();
+    colorA.destroy();
+  });
+
+  it("re-uploads camera_DepthTexture across consecutive frames when Opaque and Transparent share the same ShaderProgram", () => {
+    const camera = createCamera(engine);
+    const colorTexture = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+    camera.renderTarget = new RenderTarget(engine, 64, 64, colorTexture, TextureFormat.Depth24, 1);
+    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+
+    // Single ShaderPass whose renderQueueType is controlled per material -> Opaque & Transparent share the EXACT same ShaderProgram!
+    const sharedShader = Shader.create(`Shader "Test/SharedProgramDepthReader" {
+      SubShader "Default" {
+        Pass "Forward" {
+          Tags { pipelineStage = "Forward" }
+          RenderQueueType renderQueueType;
+          Bool depthTestEnabled;
+          Bool depthWriteEnabled;
+          RenderQueueType = renderQueueType;
+          DepthState = {
+            Enabled = depthTestEnabled;
+            WriteEnabled = depthWriteEnabled;
+          }
+          VertexShader = vert;
+          FragmentShader = frag;
+          mat4 camera_VPMat;
+          mat4 renderer_ModelMat;
+          highp sampler2D camera_DepthTexture;
+          struct Attributes { vec3 POSITION; };
+          struct Varyings { vec4 clipPos; };
+          Varyings vert(Attributes attr) {
+            Varyings v;
+            v.clipPos = camera_VPMat * renderer_ModelMat * vec4(attr.POSITION, 1.0);
+            gl_Position = v.clipPos;
+            return v;
+          }
+          void frag(Varyings v) {
+            vec2 uv = (v.clipPos.xy / v.clipPos.w) * 0.5 + 0.5;
+            float d = texture2D(camera_DepthTexture, uv).r;
+            gl_FragColor = vec4(d, d, d, 1.0);
+          }
+        }
+      }
+    }`);
+
+    const opaqueMat = new Material(engine, sharedShader);
+    opaqueMat.shaderData.setInt("renderQueueType", RenderQueueType.Opaque);
+    opaqueMat.shaderData.setInt("depthTestEnabled", 1);
+    opaqueMat.shaderData.setInt("depthWriteEnabled", 1);
+
+    const transMat = new Material(engine, sharedShader);
+    transMat.shaderData.setInt("renderQueueType", RenderQueueType.Transparent);
+    transMat.shaderData.setInt("depthTestEnabled", 0);
+    transMat.shaderData.setInt("depthWriteEnabled", 0);
+
+    addQuad(camera, "sharedOpaque", opaqueMat, 0, 0, 1, 4, 4); // expected depth 0.375
+    addQuad(camera, "sharedTrans", transMat, 0, 0, 3, 4, 4);
+
+    // Render 3 consecutive frames: every single frame must sample 0.375 (never stale whiteTexture2D 1.0!)
+    for (let frame = 0; frame < 3; frame++) {
+      camera.render();
+      expect(readFloatPixel(colorTexture, 32, 32)[0]).toBeCloseTo(0.375, 3);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  });
+
+  it("handles non-zero mipLevel and odd-width split viewports without off-by-one column drift", () => {
+    // 1. 64x64 RT rendered at mipLevel = 1 (32x32): all 4 quadrants must read 0.375
+    const camMip = createCamera(engine);
+    const mipColor = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, true, false);
+    const mipRT = new RenderTarget(engine, 64, 64, mipColor, TextureFormat.Depth24, 1);
+    mipRT.autoGenerateMipmaps = false;
+    camMip.renderTarget = mipRT;
+    camMip.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    addQuad(camMip, "mipOpaque", new UnlitMaterial(engine), 0, 0, 1, 4, 4);
+    addQuad(
+      camMip,
+      "mipReader",
+      new Material(engine, createDepthSampleShader("Test/Mip1Reader", RenderQueueType.Transparent)),
+      0,
+      0,
+      3,
+      4,
+      4
+    );
+    camMip.render(undefined, 1);
+
+    const mipDepth = camMip.shaderData.getTexture(Camera._cameraDepthTextureProperty) as Texture2D;
+    expect(mipDepth.width).toBe(32);
+    expect(mipDepth.height).toBe(32);
+    for (const [qx, qy] of [
+      [8, 8],
+      [24, 8],
+      [8, 24],
+      [24, 24]
+    ]) {
+      const px = new Float32Array(4);
+      mipColor.getPixelBuffer(qx, qy, 1, 1, 1, px);
+      expect(px[0]).toBeCloseTo(0.375, 3);
+    }
+
+    // 2. Odd-width 67x64 RT with split viewport (0.5, 0, 0.5, 1): last rendered column (x = 65) must read 0.375
+    const camOdd = createCamera(engine);
+    const oddColor = new Texture2D(engine, 67, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+    const oddRT = new RenderTarget(engine, 67, 64, oddColor, TextureFormat.Depth24, 1);
+    camOdd.renderTarget = oddRT;
+    camOdd.viewport = new Vector4(0.5, 0, 0.5, 1);
+    camOdd.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    addQuad(camOdd, "oddOpaque", new UnlitMaterial(engine), 0, 0, 1, 4, 4);
+    addQuad(
+      camOdd,
+      "oddReader",
+      new Material(engine, createDepthSampleShader("Test/OddWidthReader", RenderQueueType.Transparent)),
+      0,
+      0,
+      3,
+      4,
+      4
+    );
+    camOdd.render();
+
+    const oddDepth = camOdd.shaderData.getTexture(Camera._cameraDepthTextureProperty) as Texture2D;
+    expect(oddDepth.width).toBe(33);
+    expect(readFloatPixel(oddColor, 33, 32)[0]).toBeCloseTo(0.375, 3);
+    expect(readFloatPixel(oddColor, 65, 32)[0]).toBeCloseTo(0.375, 3);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    oddRT.destroy();
+    oddColor.destroy();
+    mipRT.destroy();
+    mipColor.destroy();
+  });
+
+  it("copies depth accurately for TextureCube partial sub-viewports (1x and 4x MSAA, unflipped Y origin)", () => {
+    for (const msaa of [1, 4]) {
+      const camera = createCamera(engine);
+      const cubeColor = new TextureCube(engine, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+      const cubeTarget = new RenderTarget(engine, 64, 64, cubeColor, TextureFormat.Depth24, msaa);
+      camera.renderTarget = cubeTarget;
+      camera.viewport = new Vector4(0, 0, 0.5, 0.5); // Top-left quarter: activeRenderTarget writes y=[32..64)
+      camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+
+      addQuad(camera, `cubeSubOpaque_${msaa}`, new UnlitMaterial(engine), 0, 0, 1, 4, 4); // expected depth 0.375
+      addQuad(
+        camera,
+        `cubeSubReader_${msaa}`,
+        new Material(engine, createDepthSampleShader(`Test/CubeSubViewportReader_${msaa}`, RenderQueueType.Transparent)),
+        0,
+        0,
+        3,
+        4,
+        4
+      );
+      camera.render(TextureCubeFace.PositiveX, 0);
+
+      const depthTexture = camera.shaderData.getTexture(Camera._cameraDepthTextureProperty) as Texture2D;
+      expect(depthTexture.width).toBe(32);
+      expect(depthTexture.height).toBe(32);
+
+      const px = new Float32Array(4);
+      cubeColor.getPixelBuffer(TextureCubeFace.PositiveX, 16, 48, 1, 1, 0, px);
+      expect(px[0]).toBeCloseTo(0.375, 3);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+
+      cubeTarget.destroy();
+      cubeColor.destroy();
+      camera.entity.destroy();
+    }
+  });
 });

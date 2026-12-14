@@ -1,4 +1,4 @@
-import { Vector2 } from "@galacean/engine-math";
+import { Vector2, Vector4 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
@@ -37,6 +37,8 @@ import { PipelineStage } from "./enums/PipelineStage";
  * Basic render pipeline.
  */
 export class BasicRenderPipeline {
+  private static _tempViewport = new Vector4();
+
   /** @internal */
   _cullingResults: CullingResults;
 
@@ -313,47 +315,94 @@ export class BasicRenderPipeline {
     // Copy opaque depth
     const copyDepthEnabled =
       camera.depthTextureMode === DepthTextureMode.CopyAfterOpaque && !scene.ambientOcclusion._isValid();
+    let didCopyDepth = false;
     if (copyDepthEnabled) {
       const depthFormat = colorTarget?._depthFormat;
       if (colorTarget && depthFormat != null && depthFormat !== TextureFormat.Stencil) {
-        const { width, height } = camera.pixelViewport;
-        this._hasWarnedCopyDepth = false;
-        this._copyDepthTarget = PipelineUtils.recreateRenderTargetIfNeeded(
-          engine,
-          this._copyDepthTarget,
-          width,
-          height,
-          null,
-          depthFormat,
-          true,
-          false,
-          false,
-          1,
-          TextureWrapMode.Clamp,
-          TextureFilterMode.Point
-        );
-        rhi.blitInternalRTByBlitFrameBuffer(
-          colorTarget,
-          this._copyDepthTarget,
-          CameraClearFlags.ColorStencil,
-          colorViewport
-        );
-        camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, this._copyDepthTarget.depthTexture);
-      } else {
-        if (!this._hasWarnedCopyDepth) {
-          Logger.warn("DepthTextureMode.CopyAfterOpaque skipped: active render target has no depth buffer.");
-          this._hasWarnedCopyDepth = true;
+        const srcMip = internalColorTarget ? 0 : (mipLevel ?? 0);
+        const srcWidth = Math.max(1, colorTarget.width >> srcMip);
+        const srcHeight = Math.max(1, colorTarget.height >> srcMip);
+        const copyWidth = Math.trunc(colorViewport.z * srcWidth);
+        const copyHeight = Math.trunc(colorViewport.w * srcHeight);
+        if (copyWidth > 0 && copyHeight > 0) {
+          this._hasWarnedCopyDepth = false;
+          const copyDepthTarget = PipelineUtils.recreateRenderTargetIfNeeded(
+            engine,
+            this._copyDepthTarget,
+            copyWidth,
+            copyHeight,
+            null,
+            depthFormat,
+            true,
+            false,
+            false,
+            1,
+            TextureWrapMode.Clamp,
+            TextureFilterMode.Point
+          );
+          this._copyDepthTarget = copyDepthTarget;
+
+          let resolveTarget: RenderTarget | null = null;
+          let blitSrc = colorTarget;
+          let blitViewport = colorViewport;
+          if (
+            colorTarget.antiAliasing > 1 &&
+            rhi.capability.maxAntiAliasing > 1 &&
+            !PipelineUtils.isDefaultViewport(colorViewport)
+          ) {
+            // WebGL2 multisample blitFramebuffer requires identical source and destination rectangle bounds
+            resolveTarget = engine._renderTargetPool.allocateRenderTarget(
+              srcWidth,
+              srcHeight,
+              null,
+              depthFormat,
+              false,
+              false,
+              false,
+              1,
+              TextureWrapMode.Clamp,
+              TextureFilterMode.Point
+            );
+            rhi.blitInternalRTByBlitFrameBuffer(
+              colorTarget,
+              resolveTarget,
+              CameraClearFlags.ColorStencil,
+              PipelineUtils.defaultViewport
+            );
+            blitSrc = resolveTarget;
+            if (!needFlipProjection) {
+              blitViewport = BasicRenderPipeline._tempViewport.set(
+                colorViewport.x,
+                1 - colorViewport.y - colorViewport.w,
+                colorViewport.z,
+                colorViewport.w
+              );
+            }
+          }
+          rhi.blitInternalRTByBlitFrameBuffer(blitSrc, copyDepthTarget, CameraClearFlags.ColorStencil, blitViewport);
+          if (resolveTarget) {
+            engine._renderTargetPool.freeRenderTarget(resolveTarget);
+          }
+
+          camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, copyDepthTarget.depthTexture);
+          // Invalidate per-program uniform upload cache so transparent draws reusing an opaque program bind the copied depth
+          engine._renderCount++;
+          didCopyDepth = true;
         }
-        engine._renderTargetPool.freeRenderTarget(this._copyDepthTarget);
-        this._copyDepthTarget = null;
+      } else if (!this._hasWarnedCopyDepth) {
+        Logger.warn("DepthTextureMode.CopyAfterOpaque skipped: active render target has no depth buffer.");
+        this._hasWarnedCopyDepth = true;
       }
     } else {
-      engine._renderTargetPool.freeRenderTarget(this._copyDepthTarget);
-      this._copyDepthTarget = null;
       this._hasWarnedCopyDepth = false;
     }
 
-    if (opaqueTextureEnabled || copyDepthEnabled) {
+    if (!didCopyDepth) {
+      engine._renderTargetPool.freeRenderTarget(this._copyDepthTarget);
+      this._copyDepthTarget = null;
+    }
+
+    if (opaqueTextureEnabled || didCopyDepth) {
       // Should revert to original render target
       context.flipProjection = needFlipProjection;
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);

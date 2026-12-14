@@ -746,11 +746,11 @@ export class Camera extends Component {
       }
     }
 
-    // CopyAfterOpaque needs an offscreen render target when rendering to screen or an offset MSAA viewport
+    // CopyAfterOpaque needs an offscreen render target when rendering directly to screen
     if (
+      !renderTarget &&
       this.depthTextureMode === DepthTextureMode.CopyAfterOpaque &&
-      !this.scene!.ambientOcclusion._isValid() &&
-      (!renderTarget || (renderTarget.antiAliasing > 1 && (this._viewport.x !== 0 || this._viewport.y !== 0)))
+      !this.scene!.ambientOcclusion._isValid()
     ) {
       return true;
     }

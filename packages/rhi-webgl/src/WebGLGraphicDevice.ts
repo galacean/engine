@@ -477,8 +477,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const destFrameBuffer = (destRT._platformRenderTarget as GLRenderTarget)._frameBuffer;
     const bufferWidth = this.getMainFrameBufferWidth();
     const bufferHeight = this.getMainFrameBufferHeight();
-    const srcWidth = srcRT ? srcRT.width : bufferWidth;
-    const srcHeight = srcRT ? srcRT.height : bufferHeight;
+    const srcWidth = srcRT ? Math.max(1, srcRT.width >> srcPlatformRT!._curMipLevel) : bufferWidth;
+    const srcHeight = srcRT ? Math.max(1, srcRT.height >> srcPlatformRT!._curMipLevel) : bufferHeight;
     const blitWidth = destRT.width;
     const blitHeight = destRT.height;
     const needFlipY = !srcRT;
@@ -522,9 +522,15 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       }
     }
 
-    const xStart = viewport.x * srcWidth;
+    const isSrcCube =
+      !!srcRT && (srcRT.getColorTexture(0) instanceof TextureCube || srcRT.depthTexture instanceof TextureCube);
+    const xStart = Math.trunc(viewport.x * srcWidth);
     const xEnd = xStart + blitWidth;
-    const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : viewport.y * srcHeight;
+    const yStart = needFlipY
+      ? Math.trunc(srcHeight - viewport.y * srcHeight)
+      : isSrcCube
+        ? Math.trunc(srcHeight - viewport.y * srcHeight - blitHeight)
+        : Math.trunc(viewport.y * srcHeight);
     const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
 
     gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
