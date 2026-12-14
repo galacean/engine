@@ -4,7 +4,8 @@ import {
   Texture,
   TextureCube,
   TextureCubeFace,
-  TextureFormat
+  TextureFormat,
+  TextureUtils
 } from "@galacean/engine-core";
 import { GLTexture } from "./GLTexture";
 import { WebGLGraphicDevice } from "./WebGLGraphicDevice";
@@ -37,6 +38,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   private _blitDrawBuffers: GLenum[] | null;
   private _curFaceIndex: TextureCubeFace | undefined = undefined;
   private _antiAliasing: number;
+  private _resolveDepthMemory: number = 0;
 
   /**
    * Create render target in WebGL platform.
@@ -155,7 +157,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
           gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
           gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, mipWidth, mipHeight);
           if (this._antiAliasing > 1) {
-            target._setResolveDepthSize(mipWidth, mipHeight);
+            this._updateResolveDepthMemory(mipWidth, mipHeight);
           }
         }
       }
@@ -187,6 +189,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   destroy(): void {
     const { _gl: gl, _rhi: rhi } = this;
 
+    this._updateResolveDepthMemory(0, 0);
     rhi._clearActiveRenderTarget(this._target);
     this._frameBuffer && gl.deleteFramebuffer(this._frameBuffer);
     this._depthRenderBuffer && gl.deleteRenderbuffer(this._depthRenderBuffer);
@@ -218,7 +221,17 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     rhi._bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
     this._depthRenderBuffer = this._createRenderBuffer(internalFormat, attachment!, 1, width, height);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-    target._setResolveDepthSize(width, height);
+    this._updateResolveDepthMemory(width, height);
+  }
+
+  private _updateResolveDepthMemory(width: number, height: number): void {
+    const target = this._target;
+    const bytes = width > 0 && height > 0 ? TextureUtils.getMipLevelByteCount(target._depthFormat!, width, height) : 0;
+    const delta = bytes - this._resolveDepthMemory;
+    this._resolveDepthMemory = bytes;
+    if (delta !== 0 && !target.engine._isDeviceLost) {
+      target.engine._renderingStatistics._textureMemory += delta;
+    }
   }
 
   /**
