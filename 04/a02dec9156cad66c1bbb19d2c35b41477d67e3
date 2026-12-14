@@ -1,15 +1,36 @@
+packages/core/src/env-probe/CubeProbe.ts
+  s_bf8b81e4301a1d::t_69cfed4d288bb1 31,33-34,36,37-38
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.4",
+  "git_ai_version": "1.7.8",
   "base_commit_sha": "04a02dec9156cad66c1bbb19d2c35b41477d67e3",
   "prompts": {},
   "humans": {
     "h_171a11afaf879a": {
       "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
     },
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
     "h_bd4dd7d663e619": {
       "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "sessions": {
+    "s_bf8b81e4301a1d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a08-5089-7652-8185-fb2d49615c6b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
     }
   }
 }
