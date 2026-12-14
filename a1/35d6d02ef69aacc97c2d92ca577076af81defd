@@ -1,0 +1,18 @@
+packages/world-planning/src/spatial/runtime/TemplateProceduralPlants.ts
+  h_79b10db07e6052 92-93,186-193,200-202,204-213,215-217,459-468,489,533,535-537,540-545,551-557,678,680,686-687,740
+packages/world-planning/src/spatial/runtime/WorldTemplateRuntime.ts
+  h_79b10db07e6052 91,1010-1021,1025-1028,1030,1259
+world/demos/seed-world/scripts/generate-low-poly-assets.py
+  h_79b10db07e6052 109-121,125-134,139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a135d6d02ef69aacc97c2d92ca577076af81defd",
+  "prompts": {},
+  "humans": {
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+packages/cloth/src/wasm.generated.ts
+  h_dd004f51a3e5ec 3,5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d10f8aaaf05bd44c95925f4f5b3f2742e06536d5",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

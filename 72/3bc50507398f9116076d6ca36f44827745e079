@@ -1,0 +1,25 @@
+packages/ui/src/component/UIBatchSorter.ts
+  s_f0c3f218f38338::t_860d66c8af5b52 1-2,18,31,37,39,49,67,76-90
+packages/ui/src/component/UIBounds.ts
+  s_f0c3f218f38338::t_1f3233225c7d00 1-55
+packages/ui/src/component/UICanvas.ts
+  s_f0c3f218f38338::t_6343bad8876c73 349-353
+tests/src/ui/UIBatchPerspective.test.ts
+  s_f0c3f218f38338::t_f43f759436ae80 1-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "723bc50507398f9116076d6ca36f44827745e079",
+  "prompts": {},
+  "sessions": {
+    "s_f0c3f218f38338": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2327b-203d-7d80-bccc-a11067bce212",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

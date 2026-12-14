@@ -1,0 +1,18 @@
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 880-881,887,967-968,970,977
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 838-839,845
+packages/core/src/physics/collider/Collider.ts
+  h_dd004f51a3e5ec 351-352,355,490-491,495
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cbb7221c788ec1804809bcb6f5257a5d5b11e327",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

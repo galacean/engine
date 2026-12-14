@@ -1,0 +1,32 @@
+packages/cloth/src/Cloth.ts
+  h_dd004f51a3e5ec 43-55,255-256,313-314,324,357-367,511-532,547-559,732-735,738,750,770,774,788-795,807-811,814-848,939-940,942-944,962,970-971,1035-1036,1051-1059,1115-1126,1137-1146,1272-1278,1305,1339-1344,1353-1356,1367-1368,1395-1399,1401,1544-1559,1568-1602,1632,1718-1719,1732
+packages/cloth/src/ClothAbi.ts
+  h_dd004f51a3e5ec 23-30,131,172-176,181-182,223-224,235,288-294,305-306,308-321,345-346,349,453-454,476,492,531-536,544,550-555,560-566,577-578,583,601-606,619-620,638-640,646-648,667-674
+packages/cloth/src/ClothCollider.ts
+  h_dd004f51a3e5ec 16,45,49-51,53-65,90-91,115-120,123,130-156,168-171,508-516,523-529,555-556
+packages/cloth/src/ClothFrame.ts
+  h_dd004f51a3e5ec 1-454
+packages/cloth/src/ClothRuntime.ts
+  h_dd004f51a3e5ec 93-111
+packages/cloth/src/ClothScheduler.ts
+  h_dd004f51a3e5ec 18,123-125
+packages/cloth/src/ClothWindZone.ts
+  h_dd004f51a3e5ec 2,10,27,29-38
+packages/cloth/src/index.ts
+  h_dd004f51a3e5ec 3
+packages/cloth/src/wasm.generated.ts
+  h_dd004f51a3e5ec 3,5
+tests/src/cloth/ClothPhase7.test.ts
+  h_dd004f51a3e5ec 1-588
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b548bdc9c5389da125381c38305b65ce332e929",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

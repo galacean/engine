@@ -1,0 +1,76 @@
+packages/animals/package.json
+  h_79b10db07e6052 36
+packages/animals/src/gameplay/animal/AnimalPlanningTask.ts
+  h_79b10db07e6052 1-9
+packages/animals/src/gameplay/animal/AnimalStaticRoute.ts
+  h_79b10db07e6052 1-2,6-29,71-80,84-88,94-98,100,104,108,137,151
+packages/animals/src/gameplay/animal/AnimalSystem.ts
+  h_79b10db07e6052 1,16-22,44-46,54-70,86-88,125,178-237,398-401,420-421
+packages/animals/src/gameplay/animal/AnimalTaskController.ts
+  h_79b10db07e6052 1,67-68,101-107,118-119,125,629,635-637,661-726,728-751,753-762,799-808,818,843,864,867-874,908-914,970-994,998,1028
+packages/animals/src/gameplay/animal/ConfiguredAnimal.ts
+  h_79b10db07e6052 1,39-42,163-173,196-198,240-241,254-255,378,431-435,443,588-592,594-605,610-629,693,754,793,912-1094,1106-1114,1122-1177,1183,1191,1197,1216-1317,1319-1354,1357,1372,1427,1437,1492-1498,1950,2004,2031-2034,2075,2139-2140,2196,2198-2199,2289-2290,2292
+packages/animals/src/gameplay/animal/GroundAnimalCrowd.ts
+  h_79b10db07e6052 274-279,281-304,307,321,356-357
+packages/animals/src/gameplay/animal/index.ts
+  h_79b10db07e6052 8
+packages/building/src/building/runtime/BuildingDistanceView.ts
+  h_79b10db07e6052 14,22,56,199-204
+packages/building/src/building/runtime/DecorationNativeView.ts
+  h_79b10db07e6052 27-47,56-76,79-139,141-164,166-199,203-206,210-211,214-215,227-228,235,238-241
+packages/building/src/building/runtime/MasonryDistanceAppearance.ts
+  h_79b10db07e6052 1-46
+packages/building/tests/MasonryDistanceAppearance.spec.ts
+  h_79b10db07e6052 1-70
+packages/water/src/water/runtime/river/RiverQueryGeometry.ts
+  h_79b10db07e6052 140-144,149-150,166-167,170-187,189-204
+packages/water/src/water/runtime/river/RiverQueryService.ts
+  h_79b10db07e6052 120,432-433,445-447,473-495,595-630
+packages/world-planning/package.json
+  h_79b10db07e6052 454-455
+packages/world-planning/src/spatial/runtime/PlanningAnimalWorldChange.ts
+  h_79b10db07e6052 1-125
+packages/world-planning/src/spatial/runtime/PlanningNavigationSurface.ts
+  h_79b10db07e6052 5,16,20-35,44-46,118,127-149
+packages/world-planning/src/spatial/runtime/PlanningSeedScenePublication.ts
+  h_79b10db07e6052 1-7,49,71-72,184-187,204,262,268,290,361-375,378
+world/demos/seed-world/SeedWorldDemo.ts
+  h_79b10db07e6052 1027-1030,1085,1854
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalHabitat.ts
+  h_79b10db07e6052 12,22-36,53,132,142-144,159,170-179,458-459,464,476-480,482-486,497-518
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalHost.ts
+  h_79b10db07e6052 1,49,80,94-99,148,151
+world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalRuntime.ts
+  h_79b10db07e6052 1,40,165,207-219,620,624-625,629-634,751
+world/migration/files.json
+  h_79b10db07e6052 954,1801
+world/tests/seed-world/AnimalLocalWorldChange.spec.ts
+  h_79b10db07e6052 1-262
+world/tests/seed-world/AnimalMovementLifecycle.spec.ts
+  h_79b10db07e6052 1-610
+world/tests/seed-world/AnimalPlanningTasks.spec.ts
+  h_79b10db07e6052 1-574
+world/tests/seed-world/AnimalRiverQueries.spec.ts
+  h_79b10db07e6052 1-80
+world/tests/seed-world/AnimalRouteBudget.spec.ts
+  h_79b10db07e6052 1-44
+world/tests/seed-world/AnimalRouteValidation.spec.ts
+  h_79b10db07e6052 1-69
+world/tests/seed-world/AnimalSharedQueries.spec.ts
+  h_79b10db07e6052 1-262
+world/tests/seed-world/AnimalSupportPublication.spec.ts
+  h_79b10db07e6052 1-153
+world/tests/seed-world/AnimalSuspendedRecovery.spec.ts
+  h_79b10db07e6052 1-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2d981266405dcdee8160bf17dca1abaecd091b1c",
+  "prompts": {},
+  "humans": {
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

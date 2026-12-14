@@ -21,6 +21,7 @@ packages/runtime-editor/src/runtime-editor-agent/engine-runtime-files.ts
   h_ddbf152d31b140 25-26,34-37,40-42,47,64-67,75-85
 packages/world-planning/src/spatial/runtime/TemplateProceduralPlants.ts
   h_ddbf152d31b140 173-211,239,1127-1134
+  h_79b10db07e6052 1127-1134
 packages/water/src/water/runtime/river/RiverMaterialFactory.ts
   h_ddbf152d31b140 78-102,105-116,122-133,135-145,165,169
 packages/water/src/water/native/WaterBuiltinAssets.ts
@@ -64,6 +65,9 @@ packages/terrain/src/terrain/loader/TerrainSceneLoader.ts
   "base_commit_sha": "7cf69d4a2a2d10b3a260660ceab49254565d760b",
   "prompts": {},
   "humans": {
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
     "h_ddbf152d31b140": {
       "author": "詹应威 <njktsmshh@163.com>"
     }

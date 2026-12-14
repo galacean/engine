@@ -1,0 +1,19 @@
+packages/runtime-editor/tests/RuntimeProjectHistory.test.ts
+  s_264879b097ba94::t_1f4d53fc9bea73 1-3,74-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45bc792441411ac43936564a99358c477fa324a6",
+  "prompts": {},
+  "sessions": {
+    "s_264879b097ba94": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e65-6339-7ec3-bdac-b80c89f89c8a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

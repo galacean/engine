@@ -1,0 +1,18 @@
+packages/core/src/physics/CapsuleCollider.ts
+  h_dd004f51a3e5ec 116
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 147,155-157,431-435,437
+tests/src/core/physics/PhysicsMaterialOwnership.test.ts
+  h_dd004f51a3e5ec 174,176-185,196-198,207-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2d44a4a8fdf9746e2f8587260669c06b21dd69aa",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

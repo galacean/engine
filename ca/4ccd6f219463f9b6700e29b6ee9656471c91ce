@@ -1,25 +1,45 @@
-packages/ai-chat/src/ai-chat/ai-chat.ts
-  s_8194e95e35d740::t_11f161b8465554 1,301
-packages/ai-chat/src/ai-chat/model-recovery.ts
-  s_8194e95e35d740::t_5a083751acc16a 95-96,98
-packages/modify/src/rendering/LiquidGlassPostProcessPass.ts
-  s_8194e95e35d740::t_ac3aa0ebc2b026 172-173,187,239-253,263,298,329-333
-world/demos/seed-world/assistant/SeedWorldTaskPresentation.ts
-  s_8194e95e35d740::t_9b19679cd2d7ee 1,16
 world/demos/seed-world/assistant/shaders/SeedWorldWorkingText.shader
-  s_8194e95e35d740::t_eb1d901bd0884a 69
+  s_8194e95e35d740::t_62948d5a92a22c 69
+world/demos/seed-world/assistant/SeedWorldVoiceOrbCache.ts
+  s_8194e95e35d740::t_6fca8f850745f2 26-27,264
+packages/ai-chat/src/ai-chat/ai-chat.ts
+  s_8194e95e35d740::t_c58cbe20ab6311 1,301
+packages/modify/src/rendering/LiquidGlassPostProcessPass.ts
+  s_8194e95e35d740::t_720a9f203f4a6c 172,187,241,244-253,263,298,329-331
+  s_8194e95e35d740::t_ea34ddcf7852c8 173,239-240,242-243
+  s_8194e95e35d740::t_f105e5b88f924f 332-333
+packages/modify/src/rendering/shaders/SeedWorldLiquidGlass.shader
+  s_8194e95e35d740::t_350f9082eca689 33,262-263,265-278
+  s_8194e95e35d740::t_ce8f4bc43f01a6 112-120,184,217-220,260-261,264,279,282
+world/demos/seed-world/assistant/shaders/SeedWorldVoiceOrbBake.shader
+  s_8194e95e35d740::t_6fca8f850745f2 41,127-129,151,341-342,344,364
 world/tests/seed-world-browser/vitest.config.mjs
-  s_8194e95e35d740::t_0ef4fd8e226ce8 10
-world/tests/seed-world/AIChatPhotoInput.spec.ts
-  s_8194e95e35d740::t_1bf80363f5a2ef 234,252
-world/tests/seed-world/SeedWorldTaskPresentation.spec.ts
-  s_8194e95e35d740::t_ccda68b1482726 36,69-70,77
+  s_8194e95e35d740::t_fb129ed72dd0dd 10
+world/demos/seed-world/assistant/SeedWorldChatPanel.ts
+  s_8194e95e35d740::t_6fca8f850745f2 86,2119,2122,2431,2433
+  s_8194e95e35d740::t_72eaa051740a9b 368,2466-2468
+  s_8194e95e35d740::t_6286027533f1c4 2011,2013-2017,2308,2553
+  s_8194e95e35d740::t_720a9f203f4a6c 2307
+  s_8194e95e35d740::t_8013c1da5c0728 183,795-801,814,822,2306,2323-2324,2327-2328,2330,2339,2349
+  s_8194e95e35d740::t_87ae9493000942 2396,2402-2410,2428,2432,2434,2513,2552,2561,2570-2571,2604-2605,2608
+  s_8194e95e35d740::t_6d361cb9480532 91,184,1737,1818,2117-2118,2120-2121,2123-2124,2381-2390,2392,2582,2603
 world/tests/seed-world/SeedWorldVoiceHudController.spec.ts
-  s_8194e95e35d740::t_713af7d2ae0ad5 142,149,318,323-325,341,352-353,355,369-370,686,827
+  s_8194e95e35d740::t_c58cbe20ab6311 142,149
+  s_8194e95e35d740::t_2170a61c8945d4 318,323-325,341,352-353,355,369-370,686,827
+world/tests/seed-world/AIChatPhotoInput.spec.ts
+  s_8194e95e35d740::t_2170a61c8945d4 234,252
+world/tests/seed-world-browser/VoiceHudGlass.test.ts
+  s_8194e95e35d740::t_6fca8f850745f2 1-147
+world/tests/seed-world/SeedWorldTaskPresentation.spec.ts
+  s_8194e95e35d740::t_c58cbe20ab6311 36,69-70,77
+packages/ai-chat/src/ai-chat/model-recovery.ts
+  s_8194e95e35d740::t_c58cbe20ab6311 95-96,98
+world/demos/seed-world/assistant/SeedWorldTaskPresentation.ts
+  s_8194e95e35d740::t_c58cbe20ab6311 1,16
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.4",
+  "git_ai_version": "1.7.8",
   "base_commit_sha": "ca4ccd6f219463f9b6700e29b6ee9656471c91ce",
   "prompts": {},
   "sessions": {

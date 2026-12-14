@@ -1,0 +1,20 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 79,81,352-359,361
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  h_171a11afaf879a 17,54-56
+packages/core/src/postProcess/FinalPass.ts
+  h_171a11afaf879a 81-88,90
+packages/rhi-webgl/src/GLRenderTarget.ts
+  h_171a11afaf879a 294,297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a6ce71c2e94d6e5cbb77baf129bc0ac83a740fde",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

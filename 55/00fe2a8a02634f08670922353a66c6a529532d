@@ -1,0 +1,21 @@
+packages/cloth/src/ClothScheduler.ts
+  s_5f613da7cdd327::t_b312337d72c135 1,3-4,16,43,45,56,59,65,76,92,99,102,128,134
+tests/package-consumer/Cloth.test.ts
+  s_5f613da7cdd327::t_80d4026413b449 88-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5500fe2a8a02634f08670922353a66c6a529532d",
+  "prompts": {},
+  "sessions": {
+    "s_5f613da7cdd327": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f5f-8efa-7e53-a357-a0171c1ac653",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -10,6 +10,14 @@ world/tests/seed-world/ExactInstanceStaticReuse.spec.ts
   "git_ai_version": "1.7.4",
   "base_commit_sha": "d57f3f2e6ea6d88272930f0c867abb7ec1200c4a",
   "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    },
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  },
   "sessions": {
     "s_0ad7efa77c17be": {
       "agent_id": {
@@ -18,6 +26,22 @@ world/tests/seed-world/ExactInstanceStaticReuse.spec.ts
         "model": "gpt-6.1-sol"
       },
       "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    },
+    "s_215c0b0d399b2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a18d8e-4ddf-7c00-89b3-270764b3b8b9",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "s_588d65e1ac7fe6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0cc66-d181-7972-bb5f-81ab021b0c29",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
     }
   }
 }

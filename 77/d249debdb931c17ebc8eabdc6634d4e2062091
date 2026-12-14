@@ -1,0 +1,74 @@
+packages/core/src/physics/BoxCollider.ts
+  h_dd004f51a3e5ec 44-45
+packages/core/src/physics/CapsuleCollider.ts
+  h_dd004f51a3e5ec 128-139
+packages/core/src/physics/CharacterController.ts
+  h_dd004f51a3e5ec 133,206-207,219
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 188,271,280,352,430-432,434-435,456,491
+packages/core/src/physics/Collision.ts
+  h_dd004f51a3e5ec 2-3,43-56
+packages/core/src/physics/HingeJoint.ts
+  h_dd004f51a3e5ec 2-6,8,67,83,112,127,168-169,195,197-205,207-209,228-395
+packages/core/src/physics/Joint.ts
+  h_dd004f51a3e5ec 1,4-12,51-53,221,289-293,344,380,407-419
+packages/core/src/physics/MeshCollider.ts
+  h_dd004f51a3e5ec 94,109,135,140
+packages/core/src/physics/PhysicsMaterial.ts
+  h_dd004f51a3e5ec 5,21,43,117-119
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 11,38-40,128-132,134,138,141-143,151,153-154,156-157,217,229,304-306,344-346,348-351,474,480-483,532-534,647,653-656,817,873,894,1040-1055
+packages/core/src/physics/PhysicsUtils.ts
+  h_dd004f51a3e5ec 1,3,12-25,65-66,94
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 12,121,123,128,136,138,143,176,178,190-191,195,210,212,225-226,230,292,342-343,347-348,392-393,415,492,697,702,725,765,768-776,779-792,796,798,800-808,817
+packages/core/src/physics/SphereCollider.ts
+  h_dd004f51a3e5ec 32-33
+packages/core/src/physics/SpringJoint.ts
+  h_dd004f51a3e5ec 3
+packages/core/src/physics/index.ts
+  h_dd004f51a3e5ec 2,5-7,10,14
+packages/design/src/physics/ICharacterController.ts
+  h_dd004f51a3e5ec 91-114
+packages/design/src/physics/IJoint.ts
+  h_dd004f51a3e5ec 1-73
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 2,5-12
+packages/design/src/physics/IPhysicsActor.ts
+  h_dd004f51a3e5ec 2,40-224
+packages/design/src/physics/IPhysicsEvents.ts
+  h_dd004f51a3e5ec 1-30
+packages/design/src/physics/IPhysicsMaterial.ts
+  h_dd004f51a3e5ec 52-65
+packages/design/src/physics/IPhysicsScene.ts
+  h_dd004f51a3e5ec 3-4
+packages/design/src/physics/IPhysicsShape.ts
+  h_dd004f51a3e5ec 2,55-122
+packages/design/src/physics/index.ts
+  h_dd004f51a3e5ec 1-3,5-9,12-13
+packages/physics-physx/src/PhysXActor.ts
+  h_dd004f51a3e5ec 1,4-5,24-25,54-217
+packages/physics-physx/src/PhysXJoint.ts
+  h_dd004f51a3e5ec 1,3-93
+packages/physics-physx/src/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 3-4,148
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 15-16,19,105-110,117,136,259-270
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  h_dd004f51a3e5ec 18-19,106
+packages/physics-physx/src/PhysXShape.ts
+  h_dd004f51a3e5ec 2-4,9,62-80
+packages/physics-physx/src/index.ts
+  h_dd004f51a3e5ec 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "77d249debdb931c17ebc8eabdc6634d4e2062091",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+packages/terrain/src/terrain/lod/TerrainLodGroupRendererRuntime.ts
+  h_79b10db07e6052 56,63-64,66
+packages/terrain/src/terrain/lod/TerrainLodGroupRuntime.ts
+  h_79b10db07e6052 3-5,114,125-126,128,132-134,141,150-155,176-177,216,259,264-279
+packages/world-planning/src/integrations/terrain/rock-formation/RockLodView.ts
+  h_79b10db07e6052 14,54-55
+packages/world-planning/src/integrations/vegetation/AtomicAssetPreview.ts
+  h_79b10db07e6052 15,82,649-650,799-800
+packages/world-planning/src/runtime/SeedWorldRockRuntime.ts
+  h_79b10db07e6052 2,403-404
+packages/world-planning/src/spatial/runtime/NaturalUnderstoryInstancedPool.ts
+  h_79b10db07e6052 31,48-50,232,238,240,1120
+packages/world-planning/src/spatial/runtime/PlanningNaturalVegetationRuntime.ts
+  h_79b10db07e6052 2,125,1507-1508,2170-2174
+packages/world-planning/src/world/SeedWorldExactInstanceCellRuntime.ts
+  h_79b10db07e6052 90-91,99-100,119-120,136-138
+world/demos/seed-world/src/SeedWorldMojavePreview.ts
+  h_79b10db07e6052 3,90-91
+world/tests/seed-world/ExactInstanceStaticReuse.spec.ts
+  h_79b10db07e6052 2-3,5,10-36
+world/tests/seed-world/SeedWorldRockLodCells.spec.ts
+  h_79b10db07e6052 4-7,17,215-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1d39d085ad7a775988c03d18cdc3967a6b0c95fc",
+  "prompts": {},
+  "humans": {
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

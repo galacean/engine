@@ -1,0 +1,16 @@
+packages/rhi-webgl/src/GLBuffer.ts
+  h_dd004f51a3e5ec 97
+tests/src/rhi-webgl/GLBuffer.test.ts
+  h_dd004f51a3e5ec 1-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2707009288735b498fcb33c75c1fa6bdf275ccbe",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

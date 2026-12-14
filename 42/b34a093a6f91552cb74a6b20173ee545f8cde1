@@ -1,0 +1,38 @@
+packages/core/src/physics/CharacterController.ts
+  h_dd004f51a3e5ec 32,143-145,265-267
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 36-38,57,63,65,77,79,85,327,382,393
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 47-49,197,795,861-863,873,892-894
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 47,50,53,57,61,65,537-539,544,567-569,574-576,705-707
+packages/core/src/physics/joint/HingeJoint.ts
+  h_dd004f51a3e5ec 131-133
+packages/core/src/physics/joint/Joint.ts
+  h_dd004f51a3e5ec 43,169-171
+packages/design/src/physics/IPhysicsScene.ts
+  h_dd004f51a3e5ec 230-233,236-239,243-246,248,250,252,256-259,261,263
+packages/physics-physx/src/PhysXActor.ts
+  h_dd004f51a3e5ec 12
+packages/physics-physx/src/PhysXCharacterController.ts
+  h_dd004f51a3e5ec 15-17
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 32,34,36,41-42
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  h_dd004f51a3e5ec 28,37,426-428,434-436,443-445,447,456-458,460
+packages/physics-physx/src/shape/PhysXCapsuleShape.ts
+  h_dd004f51a3e5ec 17,19-20,43-44,59-62
+packages/physics-physx/src/shape/PhysXShape.ts
+  h_dd004f51a3e5ec 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "42b34a093a6f91552cb74a6b20173ee545f8cde1",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+packages/core/src/asset/ResourceManager.ts
+  s_58a6a48d1f1233::t_dac5d980f150ad 350,519-520,522,536,673
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_58a6a48d1f1233::t_a4d26ccec67211 20,22-26,30-45,52,63-64,67-68,71-72,75-79,86,90-116,121,130,135,149,163-164,167,171-172,184,194,196,208,214,217,226,228,233-236,249-250,252,256-268,270-281,283-292,296-297,300-302,304,315-316,320
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7eb59bbaa94aaab1198cfa5f7130f15e151a27ac",
+  "prompts": {},
+  "sessions": {
+    "s_58a6a48d1f1233": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a234a0-47bb-78e2-8e33-ef1a44d6fef7",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

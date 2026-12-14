@@ -1,0 +1,22 @@
+e2e/fixtures/originImage/PostProcess_postProcess-lens-flare.jpg
+  s_1ed1c5e2854986::t_d5a043b8c6b541 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d16ccddae479a9cafb3d939c1c60c258e37b0333",
+  "prompts": {},
+  "sessions": {
+    "s_1ed1c5e2854986": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b4a-7d32-7001-8bf2-76dc02ae5ba8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6ca872f6d28c7a": 244
+  }
+}

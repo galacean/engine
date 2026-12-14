@@ -1,0 +1,22 @@
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  h_433b01aec45ff7 148-149
+packages/runtime-editor/src/runtime-inspection/README.md
+  h_433b01aec45ff7 7,9
+packages/world-planning/src/world/SeedWorldViewSnapshot.ts
+  h_433b01aec45ff7 18-21,26-33,105-140,343-366,372
+packages/world-planning/tests/SeedWorldViewSnapshot.spec.ts
+  h_433b01aec45ff7 623-719
+world/demos/seed-world/agent-adapter/skills/runtime/SKILL.md
+  h_433b01aec45ff7 12-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "680a8ebcc4bd79da91658405cf482da895a1b471",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

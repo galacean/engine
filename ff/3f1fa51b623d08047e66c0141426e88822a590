@@ -1,0 +1,14 @@
+packages/loader/src/GLTFContentRestorer.ts
+  h_bd4dd7d663e619 77,80-85,87-90,92-102,104-114,116-125,127-129,177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff3f1fa51b623d08047e66c0141426e88822a590",
+  "prompts": {},
+  "humans": {
+    "h_bd4dd7d663e619": {
+      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    }
+  }
+}

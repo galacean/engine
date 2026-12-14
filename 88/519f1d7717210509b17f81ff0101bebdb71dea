@@ -1,0 +1,27 @@
+packages/design/src/physics/ICharacterController.ts
+  s_5f422dbe9166bb::t_afe7891adff33e 79,81,85,89,91,93,95,97,99
+packages/design/src/physics/ICollision.ts
+  s_5f422dbe9166bb::t_dfd4aac7b072af 26,28,30,32
+packages/design/src/physics/IPhysicsEvents.ts
+  s_5f422dbe9166bb::t_292d06d1250835 32,36
+packages/design/src/physics/IPhysicsScene.ts
+  s_5f422dbe9166bb::t_8c228461892525 11-17,86-88,95-96,234-236,242-247,254-256,260,262,264,269-270,274,276-279
+tests/src/core/physics/Rigidbody.test.ts
+  s_5f422dbe9166bb::t_451c26ec073c1b 2224-2273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "88519f1d7717210509b17f81ff0101bebdb71dea",
+  "prompts": {},
+  "sessions": {
+    "s_5f422dbe9166bb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26870-4f23-72f0-b9cf-ef10aec9abbf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

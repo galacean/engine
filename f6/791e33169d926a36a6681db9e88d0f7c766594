@@ -1,0 +1,26 @@
+examples/package.json
+  s_5586e29d0992d5::t_33c0943e58fd8c 21
+examples/src/cloth-character.ts
+  s_5586e29d0992d5::t_33c0943e58fd8c 24
+pnpm-lock.yaml
+  s_5586e29d0992d5::t_cb0047009395ec 179-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f6791e33169d926a36a6681db9e88d0f7c766594",
+  "prompts": {},
+  "sessions": {
+    "s_5586e29d0992d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc8-b1be-75d1-a0f4-5ed5c2c9af28",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_33c0943e58fd8c": 58
+  }
+}

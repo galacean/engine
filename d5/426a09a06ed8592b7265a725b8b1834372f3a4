@@ -1,0 +1,16 @@
+packages/core/src/Engine.ts
+  h_dd004f51a3e5ec 498
+packages/core/src/physics/Collider.ts
+  h_dd004f51a3e5ec 60-68,477
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d5426a09a06ed8592b7265a725b8b1834372f3a4",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

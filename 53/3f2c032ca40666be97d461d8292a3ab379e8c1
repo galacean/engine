@@ -1,0 +1,106 @@
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 10,21,34-35,149,155
+tests/src/core/physics/PhysicsMaterial.test.ts
+  s_87cc7a3b1b4ffa::t_f0e0d0c5da8030 229,237-238
+  h_dd004f51a3e5ec 127
+tests/src/core/physics/MeshCollider.test.ts
+  s_a20fbf413cca3c::t_c17d04b28b7cac 220-221,226-228
+  s_a20fbf413cca3c::t_d14aa83f10614d 440-443
+  s_2fc390b0b68566::t_1d9d0993adfafb 519
+  s_a20fbf413cca3c::t_c17394d480f7da 527-529,533-535
+  s_a20fbf413cca3c::t_b9d468aa0dc2fc 123-125,137-140
+  s_a20fbf413cca3c::t_34c5229eff3e32 393-395
+  s_a20fbf413cca3c::t_70b003385a6f60 445-447,464-466
+  s_a20fbf413cca3c::t_922cc7f9a4856b 230
+  s_a20fbf413cca3c::t_90ea472e205352 211-212
+  s_a20fbf413cca3c::t_bb67b181c6d5bb 537
+  s_a20fbf413cca3c::t_b782a447d52afe 115
+  s_a20fbf413cca3c::t_a8612234395cdb 216
+  s_a20fbf413cca3c::t_6d3fba7548a0ab 118-119
+  s_a20fbf413cca3c::t_9c815aa8e49df3 397-399,435-437
+  s_a20fbf413cca3c::t_a42f8d8c25e661 121
+  s_2180d985f4e67c::t_7078f40042cdfd 24,110-111
+  s_a20fbf413cca3c::t_3a2ec6218ca68f 142-144,217-219
+  s_a20fbf413cca3c::t_27582d4772eb36 469-470,475-479,483,486-487
+  s_a20fbf413cca3c::t_a34cd7ec8a4719 114,116-117,120,122,141,210,213-215,222-224,229,390-391,396,438-439,444,526,536,540-697,700-705,707-730,732-921,923-977
+  h_dd004f51a3e5ec 126-136,145-209,225,310,335,381-389,392,400-434,448-463,495,500-518,520-525,530-532
+packages/design/src/physics/shape/index.ts
+  h_dd004f51a3e5ec 3
+packages/design/src/physics/shape/IMeshShape.ts
+  h_dd004f51a3e5ec 11,16,24-36
+packages/core/src/physics/collider/MeshCollider.ts
+  s_d2c65ec75a2f3e::t_2e36a82964a119 151-153
+  h_dd004f51a3e5ec 34,148-150,154-157,162
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 2,19,25-26,28-29,34,37-71,74,80-81,86-89,96,98-101,104-105,141,147,154,158-160,162-164,169,174-187,197-209
+  s_9a07c85a0912bc::t_983a49381107d7 95
+  s_d2c65ec75a2f3e::t_15a386f21853ec 111
+packages/core/src/mesh/ModelMesh.ts
+  h_dd004f51a3e5ec 31-33,130,135,437,442,469,498,509-511,725-790,843,845,847,880,950-955,973,999,1371-1372
+  h_dd004f51a3e5ec 867-871
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 7,85,94
+tests/src/core/ModelMesh.test.ts
+  h_dd004f51a3e5ec 878-1078
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "533f2c032ca40666be97d461d8292a3ab379e8c1",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_2fc390b0b68566": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a265c5-a04a-7ee1-b6f5-70a2832d51db",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_87cc7a3b1b4ffa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f72a317a-6fd5-4cfb-824b-a6a922a66a1d",
+        "model": "unknown"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_9a07c85a0912bc": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a2065f-d56d-7175-a080-e45884abae0d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_d2c65ec75a2f3e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f2c1-96c2-77f3-a2dd-e76c94ab0c6d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

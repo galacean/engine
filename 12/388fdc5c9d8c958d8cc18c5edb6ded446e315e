@@ -1,0 +1,39 @@
+packages/cloth/src/Cloth.ts
+  s_89da90524a7225::t_2442d17f5ff4f8 74,310-319,374-381
+  s_89da90524a7225::t_47df6442783daf 382-383
+packages/cloth/src/TopologyBaker.ts
+  s_89da90524a7225::t_80506864fc8dd5 317,321-323
+  s_89da90524a7225::t_2442d17f5ff4f8 315-316,318,338-393
+tests/src/cloth/ClothRendering.test.ts
+  s_89da90524a7225::t_feb054c657338d 2,83-87,118-256,324
+tests/src/cloth/ClothCharacter.test.ts
+  s_89da90524a7225::t_cfc32610cd6557 44,48,83-223
+  s_89da90524a7225::t_7a8a8772820c85 224
+tests/src/cloth/Cloth.test.ts
+  s_89da90524a7225::t_feb054c657338d 5,73-94
+  s_89da90524a7225::t_761343f1d99531 95
+packages/cloth/src/wasm.generated.ts
+  s_89da90524a7225::t_cab1f09a47c5cb 3,5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "12388fdc5c9d8c958d8cc18c5edb6ded446e315e",
+  "prompts": {},
+  "sessions": {
+    "s_89da90524a7225": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24512-85fe-7821-b3ca-c15823aea61d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2442d17f5ff4f8": 2,
+    "t_80506864fc8dd5": 2,
+    "t_cfc32610cd6557": 2,
+    "t_feb054c657338d": 2
+  }
+}

@@ -1,0 +1,20 @@
+packages/core/src/Entity.ts
+  h_dd004f51a3e5ec 9,827
+packages/core/src/Transform.ts
+  h_dd004f51a3e5ec 806,809
+packages/ui/src/component/UITransform.ts
+  h_dd004f51a3e5ec 245,389,392,412,415-423
+tests/src/ui/UITransform.test.ts
+  h_dd004f51a3e5ec 17-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "edb62d595b6ee9aa17fe27277a6f4840b1025fab",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

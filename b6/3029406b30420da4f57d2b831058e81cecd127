@@ -1,0 +1,41 @@
+tests/src/core/physics/MeshCollider.test.ts
+  s_a20fbf413cca3c::t_ebb650675755df 166-189,191
+tests/src/core/physics/Joint.test.ts
+  s_a20fbf413cca3c::t_ebb650675755df 1289-1293,1295-1311,1417,1426,1428,1439,1441
+docs/en/physics/collider/overview.mdx
+  s_a20fbf413cca3c::t_555220a79e7e1b 46,53
+docs/en/physics/joint/overview.mdx
+  s_a20fbf413cca3c::t_2d9699af9705a7 85
+docs/zh/physics/collider/overview.mdx
+  s_a20fbf413cca3c::t_eede4e96bfaf62 46,53
+docs/zh/physics/joint/overview.mdx
+  s_a20fbf413cca3c::t_ac06535170bbd1 85
+packages/core/src/physics/CharacterController.ts
+  s_a20fbf413cca3c::t_c8de64119c243f 19-23,164,199-200
+packages/core/src/physics/Collider.ts
+  s_a20fbf413cca3c::t_b4e87624ada460 102,409,502
+packages/core/src/physics/PhysicsUtils.ts
+  s_a20fbf413cca3c::t_8e996030f8471b 1
+packages/core/src/physics/joint/Joint.ts
+  s_a20fbf413cca3c::t_3e1a611a7b6182 99,366-374,428-433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b63029406b30420da4f57d2b831058e81cecd127",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_80085a0d18f4f5": 115,
+    "t_ebb650675755df": 115
+  }
+}

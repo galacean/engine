@@ -1,0 +1,23 @@
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_183a15f0af1ecc::t_c8118ee07b6019 191,194-195,204,207-209,212-217,234-239,253,257,267
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_183a15f0af1ecc::t_a525cef67858d5 2,5,16,18-24,26,29,31-32,34-38,41,45,47,52,54,56-65,67,70-74,90,92-93,99,105-108,110,115,117,122-124,126-128,133,138,143,148,151-152
+tests/src/loader/SceneFormatV2.test.ts
+  s_183a15f0af1ecc::t_a6a402e9811d49 12-13,22-23,394-432
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "b89bc077a63a61665e1a94b8453e188f881b69ef",
+  "prompts": {},
+  "sessions": {
+    "s_183a15f0af1ecc": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a23ccb-5fbd-7596-adf7-d75e17c497a4",
+        "model": "swe-2-1"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

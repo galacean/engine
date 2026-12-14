@@ -1,0 +1,196 @@
+tests/src/ui/UICanvasPhysics.test.ts
+  s_a20fbf413cca3c::t_fbc7b648bd7fff 53-54,65-78,85-86,99-100
+.github/workflows/release-editor-kit.yml
+  s_a20fbf413cca3c::t_eb8f8e3b4dddc2 68
+.github/workflows/release-official-kit.yml
+  s_a20fbf413cca3c::t_59ba152bf2ec7c 58
+.github/workflows/release.yml
+  s_a20fbf413cca3c::t_90132b155a935e 82
+docs/en/basics/quickStart/flappy-bird.mdx
+  s_a20fbf413cca3c::t_5b911d721415a7 122
+docs/en/physics/collider/characterController.mdx
+  s_a20fbf413cca3c::t_234589aca6ec23 15,23-24,36-37,45,47,52,55,57-58,64,66,70,75,78,84-89,94,103-104,109,113,123,133,139-140,145-146,151-152,156-157,164,174,243
+docs/en/physics/collider/event.mdx
+  s_a20fbf413cca3c::t_66ef10026b9c9e 13,17,22-57,62,67-68,78-88,91-96,100-104
+docs/en/physics/collider/overview.mdx
+  s_a20fbf413cca3c::t_0f07e374b96ca9 46,50,53,71,77-78
+docs/en/physics/collider/rigidbody.mdx
+  s_a20fbf413cca3c::t_b1f379401fd461 58,61-63,107
+docs/en/physics/joint/fixedJoint.mdx
+  s_a20fbf413cca3c::t_46ff4581d8b3b8 55,90-92
+docs/en/physics/joint/hingeJoint.mdx
+  s_a20fbf413cca3c::t_0bc9b397b53e73 48,61,65,77,94-101,115,126,149,152
+docs/en/physics/joint/overview.mdx
+  s_a20fbf413cca3c::t_29fe642c538aec 49,85,87,98
+docs/en/physics/joint/springJoint.mdx
+  s_a20fbf413cca3c::t_201dfb6a30d491 61,64,75
+docs/en/physics/overall.mdx
+  s_a20fbf413cca3c::t_0e05d5531fd3e7 28-37,40
+docs/en/physics/query/raycast.mdx
+  s_a20fbf413cca3c::t_2c9f83f5c2bd9d 216,218,220
+docs/zh/basics/quickStart/flappy-bird.mdx
+  s_a20fbf413cca3c::t_5debd3139aae2c 122
+docs/zh/physics/collider/characterController.mdx
+  s_a20fbf413cca3c::t_8ed6bd8452bd67 14-20,23,34,42-48,51,53-54,60,62,66,71,74,80-85,90,98-99,104,108,118,128,134-135,140-141,146-147,151-152,159,169,237
+docs/zh/physics/collider/event.mdx
+  s_a20fbf413cca3c::t_74fb28b96307b3 13,17,22-56,60-61,63,66-67,77-86,89-91,93-94,97-102
+docs/zh/physics/collider/overview.mdx
+  s_a20fbf413cca3c::t_5a423a8f3dba81 46,50,53,71,75-79
+docs/zh/physics/collider/rigidbody.mdx
+  s_a20fbf413cca3c::t_939a74a9d6a3d7 58,61-63,107
+docs/zh/physics/joint/fixedJoint.mdx
+  s_a20fbf413cca3c::t_13ee1a8cfa4de3 55,90-92
+docs/zh/physics/joint/hingeJoint.mdx
+  s_a20fbf413cca3c::t_45c1d2cec3078c 48,61,65,77,94-101,115,126,149,152
+docs/zh/physics/joint/overview.mdx
+  s_a20fbf413cca3c::t_b1fe6312e20781 49,85,87,98
+docs/zh/physics/joint/springJoint.mdx
+  s_a20fbf413cca3c::t_d7a733bbc0ee00 61,64,75
+docs/zh/physics/overall.mdx
+  s_a20fbf413cca3c::t_a3d9952f113011 28-37,40
+docs/zh/physics/query/raycast.mdx
+  s_a20fbf413cca3c::t_89a8ba5f486dd9 216,218,220
+packages/core/src/Engine.ts
+  s_a20fbf413cca3c::t_b41293ec53ab65 22,51,498-499,708,711
+packages/core/src/Script.ts
+  s_a20fbf413cca3c::t_0808c44279b944 230,256,265-273
+packages/core/src/physics/CapsuleCollider.ts
+  s_a20fbf413cca3c::t_d58014eb932ffe 15-16,23,40
+packages/core/src/physics/CharacterController.ts
+  s_a20fbf413cca3c::t_c646e4567291fc 2,15,19-23,35-38,112-113,119,146,150-151,166,169,201-202,213,216-218,240,248-250
+packages/core/src/physics/Collider.ts
+  s_a20fbf413cca3c::t_a9e8ec7496e105 1-2,22-23,28,35-46,77,81,102,124,126,133-135,206-209,211,234,246,259,264-265,287,293,296-303,419,426,452-458,461,477,480-482,503,515-518,521,527,532
+packages/core/src/physics/MeshCollider.ts
+  s_a20fbf413cca3c::t_e8806ea8f68121 44,46,48,64,69,77-82,93,123,135-137,143,154-155,157-158,161-163,165-168,170-171,208
+packages/core/src/physics/PhysicsMaterial.ts
+  s_a20fbf413cca3c::t_540d534344fefe 2,19-25,36-37,44-47,55-56,63,71-72,79,117
+packages/core/src/physics/PhysicsScene.ts
+  s_a20fbf413cca3c::t_c86bc840bb2552 47-50,81-82,154-155,158-168,173-174,177-179,185,223,238,245-247,255-256,349,356,369,398-402,406-408,451-496,522-523,528-529,641-689,718-719,724-725,852-854,859,935-940,976-982,1004,1013-1014,1048-1049,1051,1053-1055,1057-1058,1061-1064,1067-1070,1072,1077,1079-1081,1083-1089,1107-1120,1123
+packages/core/src/physics/PhysicsUtils.ts
+  s_a20fbf413cca3c::t_f1dcf6faffc57b 1,16-20,65-68
+packages/core/src/physics/PlaneCollider.ts
+  s_a20fbf413cca3c::t_5d891402ade3eb 1,31-34
+packages/core/src/physics/Rigidbody.ts
+  s_a20fbf413cca3c::t_c8cc1957cb9cd7 27-28,31-36,59,102,118,127-128,133,143,148,166,170,185-186,196-197,210,219-220,225,234-236,253,260,277,293,347,359-363,366-367,369,480-481,489-491,495-497,514,528-533,535-536,550-551,573-574,576,601-606,611-614,661,670,709,711,727,768-776,783,787,800-801,824,833,837,841,843,846,853-855,877,884,891-896,901-906
+packages/core/src/physics/SphereCollider.ts
+  s_a20fbf413cca3c::t_e7a2399c444e77 11,15
+packages/core/src/physics/joint/HingeJoint.ts
+  s_a20fbf413cca3c::t_58cfd38efabf30 2,14-15,25,30-31,37,42,45,49,52,65,67,81,83,97,112,127,134,140-142,164-172,175-180,184-185,189-190,193,195-196,198-204,207-210,212-218,221-225,228-232
+packages/core/src/physics/joint/Joint.ts
+  s_a20fbf413cca3c::t_08d16215ee3db6 48,65-68,73,86-87,101,112-113,129-130,146,153,161,168,223-224,232-239,241-255,301,303,320,324-326,329,332,337,341-343,348,359-365,371-374,391,398-403,405-410
+packages/core/src/physics/joint/JointLimits.ts
+  s_a20fbf413cca3c::t_12e0029b7c3b15 4,27,42,50-51,55,61,76,91
+packages/core/src/physics/joint/JointMotor.ts
+  s_a20fbf413cca3c::t_d5cdd2a6f1f0a0 3,13,25,33,40,55-58
+packages/core/src/physics/joint/SpringJoint.ts
+  s_a20fbf413cca3c::t_07b6ca1552d5c6 2,14-15,25,40,55,64,71,80,87
+packages/design/src/physics/ICharacterController.ts
+  s_a20fbf413cca3c::t_6cd66a0fbccddc 20
+packages/design/src/physics/IDynamicActor.ts
+  s_a20fbf413cca3c::t_c1e39c858521af 10-16,54,57,61,66
+packages/design/src/physics/IPhysics.ts
+  s_a20fbf413cca3c::t_940682f4a2c6b5 4,7,40,65-66,70
+packages/design/src/physics/IPhysicsEvents.ts
+  s_a20fbf413cca3c::t_ddfa4ee606f4ed 19
+packages/design/src/physics/IPhysicsScene.ts
+  s_a20fbf413cca3c::t_d9f9f091f57379 6,11,13,47
+packages/design/src/physics/joints/IHingeJoint.ts
+  s_a20fbf413cca3c::t_c63a7246857bda 20,28
+packages/design/src/physics/joints/IJoint.ts
+  s_a20fbf413cca3c::t_9ec629dc3a7803 20,25
+packages/design/src/physics/shape/IPhysicsShape.ts
+  s_a20fbf413cca3c::t_9d203d90e77a54 19
+packages/galacean/skills/engine-knowledge/references/physics-setup.md
+  s_a20fbf413cca3c::t_63122aa9dc62cd 13,17
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_a20fbf413cca3c::t_6fb4590a251aa7 234-239
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_a20fbf413cca3c::t_0af4324093ca0a 2,16-18,20-24,26,29,31-32,34-38,41-45,47-56,67,70-74,92-94,99,105-108,110,115,117,122-124,126-128,133,138,143,148,151-159
+packages/math/src/index.ts
+  s_a20fbf413cca3c::t_0e435db2de3b71 14
+packages/physics-physx/README.md
+  s_a20fbf413cca3c::t_815c6267a87fe3 30-31
+packages/physics-physx/libs/physx.release.js
+  s_a20fbf413cca3c::t_2e9edb9935bc67 1
+packages/physics-physx/libs/physx.release.mjs
+  s_a20fbf413cca3c::t_0787396959cf80 1
+packages/physics-physx/libs/physx.release.simd.js
+  s_a20fbf413cca3c::t_fac947eccc21e4 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  s_a20fbf413cca3c::t_7b136ab9d2ef7c 1
+packages/physics-physx/src/PhysXCharacterController.ts
+  s_a20fbf413cca3c::t_f3cff8d575a94a 45-49,54,59,68,81,126
+packages/physics-physx/src/PhysXDynamicActor.ts
+  s_a20fbf413cca3c::t_793425e97a1eeb 10-11,20-28,74,78-81,85,107-110
+packages/physics-physx/src/PhysXPhysics.ts
+  s_a20fbf413cca3c::t_63ca8a1413baf4 9,12,48,69,87,122
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_a20fbf413cca3c::t_222fa01bdff6ea 8,90-91,95,138,409-410,420,440,442-446,450,452-456,564-567
+packages/physics-physx/src/joint/PhysXHingeJoint.ts
+  s_a20fbf413cca3c::t_52f823699e01a8 87,114
+packages/physics-physx/src/joint/PhysXJoint.ts
+  s_a20fbf413cca3c::t_afae59ad94fa8e 24,27,51-53,60-62,69
+packages/physics-physx/src/shape/PhysXPlaneShape.ts
+  s_a20fbf413cca3c::t_28647b81c2943b 9
+packages/physics-physx/src/shape/PhysXShape.ts
+  s_a20fbf413cca3c::t_834066c0b4c966 32
+rollup.config.js
+  s_a20fbf413cca3c::t_15570f63faead0 128-137,274-304,311,345-357,360
+scripts/build-official-preload.js
+  s_a20fbf413cca3c::t_507caefb9f4bcc 35,59-66
+scripts/test-editor-preload.js
+  s_a20fbf413cca3c::t_bc567a3c29a0a0 38,43-54,59,73-90
+tests/src/core/physics/CharacterController.test.ts
+  s_a20fbf413cca3c::t_f994080c3104d2 26,506-507,512,782,832,837-838,840,842,844-849,851-852,854,857,859-860,878-880,882,940-941,947-949,1139,1150-1151,1153,1160,1203,1205,1215-1220,1225-1265
+tests/src/core/physics/Collider.test.ts
+  s_a20fbf413cca3c::t_1506eb555ace3a 21,218-220,226,229-231,235,300,312,345,347-348,350,524,605-606,614,619-620,624-625,629,631,884-930,1189,1192,1195,1211,1232,1776-1915
+tests/src/core/physics/ColliderLayer.test.ts
+  s_a20fbf413cca3c::t_250d6091cf26d6 133-135
+tests/src/core/physics/Collision.test.ts
+  s_a20fbf413cca3c::t_7490f988d18919 296,298,306-312,322,329,331,333,337-338
+tests/src/core/physics/HingeJoint.test.ts
+  s_a20fbf413cca3c::t_1dd887f94d2ad6 16,149-151,158,162,318-354,554,577,602,606-610,621,629-630,632-633,742-751,753,756-757,762-763,785-786,788-793,795,797-798,809,811-813,818-822,825-827,836-846,849-852,854,862,868-904
+tests/src/core/physics/Joint.test.ts
+  s_a20fbf413cca3c::t_17579ec59d4397 21,312-325,327-332,335-347,349-354,1113-1119,1121-1122,1124-1127,1130-1149,1153-1155,1159-1161,1163,1248-1252,1254-1265,1267-1270,1343,1357,1361,1376,1385,1387,1392-1400,1402-1405,1439-1440,1451-1453,1455,1460,1462,1464-1465,1467-1473,1476-1478,1480-1481,1483-1488,1490-1491,1493-1513,1516-1551,1553-1559
+tests/src/core/physics/MeshCollider.test.ts
+  s_a20fbf413cca3c::t_77f896bfd70e36 135,166-177,179-189,191,600-601,603-608,616-617,622,721-724,726-729,961,1126,1131-1132
+tests/src/core/physics/PhysXRuntime.test.ts
+  s_a20fbf413cca3c::t_94b3d05fc47d1c 66-85
+tests/src/core/physics/PhysicsGameplay.test.ts
+  s_a20fbf413cca3c::t_e80bc28f87ecda 125,174,199-212,227-230,239-241,243,775,785
+tests/src/core/physics/PhysicsMaterial.test.ts
+  s_a20fbf413cca3c::t_78166b568ec9ba 765-797
+tests/src/core/physics/PhysicsMaterialLifetime.test.ts
+  s_a20fbf413cca3c::t_988f3c57cbdc23 16,20-21,23-24,26-34,36-39,41,47-54,57-59,61,65-66,68,78-101,134,136,142
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a20fbf413cca3c::t_3a2eee92cd3910 15,158-190,428,430-438,720-721,723,726-730,834-835,1007-1033,1035-1058,1062,1171,1178,1208,1255-1256,1278,1601-1619,1908-1926,2304,2345,2347-2348,3051,3059,3121,3133,3140,3146,3150,3166-3237
+tests/src/core/physics/Rigidbody.test.ts
+  s_a20fbf413cca3c::t_7e26bf17eb48d5 150-181,279,562-563,572-573,638,661,732,1206-1232,1453-1508,1716-1750,2183-2188,2190-2194,2196,2198-2199,2201-2203,2205-2210,2212-2216,2218-2221,2378-2381,2383-2422,2425-2445,2447-2452,2454
+tests/src/core/physics/RigidbodyOwnership.test.ts
+  s_a20fbf413cca3c::t_20bf322e3508f3 688,712,714-717,727-728,735,782,831,1026,1042,1078,1093,1096,1112,1115,1131,1134
+tests/src/core/physics/SpringJoint.test.ts
+  s_a20fbf413cca3c::t_69812564aae90c 41-53
+tests/src/loader/PrefabResource.test.ts
+  s_a20fbf413cca3c::t_c67f322ebd5f59 43,528-567,680,684-685,701-711,718,726-727,738-740
+tests/src/loader/SceneFormatV2.test.ts
+  s_a20fbf413cca3c::t_31a6f71ba4e172 12-13,22-23,419-457
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3a2202187836628b44dcf048789c4877f2574fd3",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_fbc7b648bd7fff": 123
+  }
+}
