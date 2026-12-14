@@ -766,7 +766,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * @param flags - Dirty flag
    */
   private _updateWorldPositionAndRotationFlag(flags: TransformModifyFlags): void {
-    if (this._isContainDirtyFlag(DECOMPOSED_LOCAL_ROTATION)) flags |= TransformModifyFlags.WorldScale;
+    if (this._isContainDirtyFlag(DECOMPOSED_LOCAL_ROTATION) && !this._rotationQuaternion.normalized) {
+      flags |= TransformModifyFlags.WorldScale;
+    }
     if (this._worldAssociatedChange(flags)) {
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {

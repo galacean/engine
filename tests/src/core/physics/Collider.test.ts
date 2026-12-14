@@ -699,7 +699,9 @@ describe("Collider", () => {
       ancestors.push(parent);
     }
     const child = parent.createChild();
-    child.transform.position.x = 2;
+    const localMatrix = new Matrix();
+    Matrix.translation(new Vector3(2, 0, 0), localMatrix);
+    child.transform.localMatrix = localMatrix;
     const box = child.addComponent(BoxCollider);
     const ray = new Ray(new Vector3(4, 3, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray)).toBe(true);
@@ -707,6 +709,8 @@ describe("Collider", () => {
       vi.spyOn(node._updateFlagManager, "addListener"),
       vi.spyOn(node._updateFlagManager, "removeListener")
     ]);
+    // Renderers read the world matrix before the next turn.
+    expect(child.transform.worldMatrix.elements[12]).toBe(4);
     const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
     const lookup = vi.spyOn(box, "_findRigidbody");
     const pose = vi.spyOn(box as any, "_syncShapePose");

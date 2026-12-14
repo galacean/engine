@@ -252,6 +252,24 @@ describe("Transform test", function () {
     }
   );
 
+  it("preserves a singular matrix through ancestor rotation until local rotation rebuilds it", () => {
+    const root = scene.createRootEntity();
+    const pivot = root.createChild();
+    const child = pivot.createChild();
+    const matrix = new Matrix();
+    matrix.elements[0] = 0;
+    matrix.elements[4] = 1;
+    pivot.transform.localMatrix = matrix;
+    child.transform.rotation.z = 45;
+
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(1);
+    root.transform.rotation.z = 30;
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(1);
+    pivot.transform.rotation.z = 30;
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(Math.SQRT1_2);
+    root.destroy();
+  });
+
   it("falls back to matrix scale decomposition for singular localMatrix under a non-uniform parent", () => {
     const parent = scene.createRootEntity("singular-parent");
     const child = parent.createChild("singular-child");
