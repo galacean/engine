@@ -187,6 +187,71 @@ describe("Transform test", function () {
     }
   });
 
+  it("propagates scale changes only when rotation occurs below a non-uniform scale", () => {
+    const root = scene.createRootEntity();
+    const parent = root.createChild();
+    const child = parent.createChild();
+    const leaf = child.createChild();
+    parent.transform.setScale(2, 1, 1);
+    child.transform.rotation.z = 45;
+    leaf.transform.rotation.z = 45;
+    const changes: number[] = [];
+    for (const node of [child, leaf]) {
+      node._updateFlagManager.addListener((flags) => {
+        if (flags! & TransformModifyFlags.WorldScale) changes.push(node.instanceId);
+      });
+    }
+
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(1.5);
+    expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(1);
+    parent.transform.rotation.z = 35;
+    expect(changes).toEqual([]);
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(1.5);
+    expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(1);
+
+    // The world rotations are still dirty from the parent's turn.
+    child.transform.rotation.z = 90;
+    expect(changes).toEqual([child.instanceId, leaf.instanceId]);
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(1);
+    expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(1.5);
+    leaf.transform.rotation.z = 0;
+    expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(1);
+    root.destroy();
+  });
+
+  it.each(["local", "ancestor", "rescaled", "relative", "nested"])(
+    "refreshes scale through a sheared matrix (%s)",
+    (mode) => {
+      const root = scene.createRootEntity();
+      const source = root.createChild();
+      source.transform.setScale(2, 1, 1);
+      const rotated = source.createChild();
+      rotated.transform.rotation.z = 45;
+      const shear = rotated.transform.worldMatrix.clone();
+      const pivot = root.createChild();
+      const parent = pivot.createChild();
+      if (mode === "nested") parent.transform.setScale(2, 1, 1);
+      const target = parent.createChild();
+      target.transform.localMatrix = shear;
+      if (mode === "rescaled") target.transform.setScale(2, 1, 1);
+      if (mode === "relative") target.transform.rotate(0, 0, 30);
+      const leaf = mode === "nested" ? target : target.createChild();
+      if (leaf !== target) leaf.transform.rotation.z = 45;
+      void leaf.transform.lossyWorldScale;
+
+      if (mode === "relative") target.transform.rotate(0, 0, 30);
+      else pivot.transform.rotation.z = 30;
+      if (mode === "local") target.transform.rotation.z = 60;
+
+      // A new sibling computes the same pose without a cached scale.
+      const fresh = leaf.parent!.createChild();
+      if (leaf === target) fresh.transform.localMatrix = shear;
+      else fresh.transform.rotation.z = 45;
+      expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(fresh.transform.lossyWorldScale.x, 5);
+      root.destroy();
+    }
+  );
+
   it("falls back to matrix scale decomposition for singular localMatrix under a non-uniform parent", () => {
     const parent = scene.createRootEntity("singular-parent");
     const child = parent.createChild("singular-child");

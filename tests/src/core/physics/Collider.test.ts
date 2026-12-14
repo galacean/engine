@@ -700,7 +700,7 @@ describe("Collider", () => {
     }
     const child = parent.createChild();
     child.transform.position.x = 2;
-    child.addComponent(BoxCollider);
+    const box = child.addComponent(BoxCollider);
     const ray = new Ray(new Vector3(4, 3, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray)).toBe(true);
     const changes = ancestors.flatMap((node) => [
@@ -708,9 +708,13 @@ describe("Collider", () => {
       vi.spyOn(node._updateFlagManager, "removeListener")
     ]);
     const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
+    const lookup = vi.spyOn(box, "_findRigidbody");
+    const pose = vi.spyOn(box as any, "_syncShapePose");
     root.transform.rotation.y = 180;
     ray.origin.x = -4;
     expect(physics.raycast(ray)).toBe(true);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(pose).not.toHaveBeenCalled();
     root.transform.scale.x = 4;
     expect(physics.raycast(ray)).toBe(false);
     ray.origin.x = -8;

@@ -5,6 +5,9 @@ import { Entity } from "./Entity";
 import { ignoreClone } from "./clone/CloneDecorators";
 import type { ICloneHook } from "./clone/ICloneHook";
 
+// A sheared matrix can decompose into a non-unit quaternion. Keep this bit private to the transform.
+const DECOMPOSED_LOCAL_ROTATION = 1 << 30;
+
 /**
  * Used to implement transformation related functions.
  * @remarks A `Transform` subclass must not declare component dependencies.
@@ -279,7 +282,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
     value.decompose(position, rotationQuaternion, scale);
     this._onLocalMatrixChanging();
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalEuler);
+    this._setDirtyFlagTrue(TransformModifyFlags.LocalEuler | DECOMPOSED_LOCAL_ROTATION);
     this._setDirtyFlagFalse(TransformModifyFlags.LocalQuat);
 
     // @ts-ignore
@@ -627,7 +630,8 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
     this._localUniformScaling = source._localUniformScaling;
 
-    const rotationDirtyBits = TransformModifyFlags.LocalEuler | TransformModifyFlags.LocalQuat;
+    const rotationDirtyBits =
+      TransformModifyFlags.LocalEuler | TransformModifyFlags.LocalQuat | DECOMPOSED_LOCAL_ROTATION;
     this._dirtyFlag = (this._dirtyFlag & ~rotationDirtyBits) | (source._dirtyFlag & rotationDirtyBits);
     this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
     this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus);
@@ -732,13 +736,22 @@ export class Transform extends Component implements ICloneHook<Transform> {
    */
   private _updateWorldRotationFlag() {
     const parent = this._getParentTransform();
-    const parentWorldUniformScaling = parent ? parent._getWorldUniformScaling() : true;
-    let flags = parentWorldUniformScaling ? TransformModifyFlags.WmWeWq : TransformModifyFlags.WmWeWqWs;
+    // A rigid turn preserves descendant scales unless it occurs below non-uniform scale or replaces shear.
+    const fromMatrix = this._isContainDirtyFlag(DECOMPOSED_LOCAL_ROTATION);
+    const scaleMayChange = fromMatrix || (parent && !parent._getWorldUniformScaling());
+    // Incremental rotation can preserve a non-unit quaternion from matrix decomposition.
+    if (
+      fromMatrix &&
+      (this._isContainDirtyFlag(TransformModifyFlags.LocalQuat) || this._rotationQuaternion.normalized)
+    ) {
+      this._setDirtyFlagFalse(DECOMPOSED_LOCAL_ROTATION);
+    }
+    const flags = scaleMayChange ? TransformModifyFlags.WmWeWqWs : TransformModifyFlags.WmWeWq;
     if (this._worldAssociatedChange(flags | TransformModifyFlags.LocalMatrix) & flags) {
-      flags = this._getWorldUniformScaling() ? TransformModifyFlags.WmWpWeWq : TransformModifyFlags.WmWpWeWqWs;
+      const childFlags = scaleMayChange ? TransformModifyFlags.WmWpWeWqWs : TransformModifyFlags.WmWpWeWq;
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateWorldPositionAndRotationFlag(flags); // Rotation update of parent entity will trigger world position, rotation and scale update of all child entity.
+        children[i].transform?._updateWorldPositionAndRotationFlag(childFlags);
       }
     }
   }
@@ -753,8 +766,8 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * @param flags - Dirty flag
    */
   private _updateWorldPositionAndRotationFlag(flags: TransformModifyFlags): void {
+    if (this._isContainDirtyFlag(DECOMPOSED_LOCAL_ROTATION)) flags |= TransformModifyFlags.WorldScale;
     if (this._worldAssociatedChange(flags)) {
-      flags = this._getWorldUniformScaling() ? TransformModifyFlags.WmWpWeWq : TransformModifyFlags.WmWpWeWqWs;
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
         children[i].transform?._updateWorldPositionAndRotationFlag(flags);
