@@ -1,0 +1,14 @@
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  h_171a11afaf879a 488-489,492-496
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2d1aae4a3b82b6c2afe5d3a8a489cccbed89d9ac",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

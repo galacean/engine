@@ -1,0 +1,26 @@
+packages/core/src/sky/Sky.ts
+  s_83aaf911fd5df8::t_20731033a4788c 61,65,70,75,80,131
+packages/shader/src/Shaders/Sky/BackgroundTexture.shader
+  s_83aaf911fd5df8::t_104b8a17d5e63a 38-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a0bf397ba2ed4b13253b52aa3ccb0215b23ebc2a",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_83aaf911fd5df8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27455-864a-7992-819f-699851b4c9c2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
