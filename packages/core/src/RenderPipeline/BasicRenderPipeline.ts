@@ -52,6 +52,7 @@ export class BasicRenderPipeline {
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
   private _shouldCopyBackgroundColor = false;
+  private _effectiveDepthMode = DepthTextureMode.None;
   private _hasWarnedCopyDepth = false;
 
   /**
@@ -111,7 +112,9 @@ export class BasicRenderPipeline {
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
     // Pre-pass modes (including SAO's pre-opaque depth requirement) take precedence over CopyAfterOpaque
-    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
+    const effectiveDepthMode = ambientOcclusionEnabled ? DepthTextureMode.PrePass : camera.depthTextureMode;
+    this._effectiveDepthMode = effectiveDepthMode;
+    const depthPassEnabled = effectiveDepthMode === DepthTextureMode.PrePass;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -311,8 +314,7 @@ export class BasicRenderPipeline {
     }
 
     // Copy opaque depth
-    const copyDepthEnabled =
-      camera.depthTextureMode === DepthTextureMode.CopyAfterOpaque && !scene.ambientOcclusion._isValid();
+    const copyDepthEnabled = this._effectiveDepthMode === DepthTextureMode.CopyAfterOpaque;
     let didCopyDepth = false;
     if (copyDepthEnabled) {
       const depthFormat = colorTarget?._depthFormat;

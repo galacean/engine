@@ -746,15 +746,6 @@ export class Camera extends Component {
       }
     }
 
-    // CopyAfterOpaque needs an offscreen render target when rendering directly to screen
-    if (
-      !renderTarget &&
-      this.depthTextureMode === DepthTextureMode.CopyAfterOpaque &&
-      !this.scene!.ambientOcclusion._isValid()
-    ) {
-      return true;
-    }
-
     return false;
   }
 

@@ -331,23 +331,12 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("works when rendering directly to screen (LDR, no post-process) and integrates with _isIndependentCanvasEnabled", () => {
+  it("works when rendering directly to screen (LDR, no post-process)", () => {
     const camera = createCamera(engine);
     camera.renderTarget = null;
     camera.enableHDR = false;
     camera.enablePostProcess = false;
     camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
-
-    // Verify _isIndependentCanvasEnabled explicitly requires independent canvas for CopyAfterOpaque on screen
-    const finalPassSpy = vi.spyOn(camera, "_needFinalPass").mockReturnValue(false);
-    expect(camera._isIndependentCanvasEnabled()).toBe(true);
-    camera.depthTextureMode = DepthTextureMode.None;
-    expect(camera._isIndependentCanvasEnabled()).toBe(false);
-    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
-    camera.scene!.ambientOcclusion.enabled = true;
-    expect(camera._isIndependentCanvasEnabled()).toBe(false);
-    camera.scene!.ambientOcclusion.enabled = false;
-    finalPassSpy.mockRestore();
 
     const opaqueMat = new UnlitMaterial(engine);
     opaqueMat.baseColor.set(1, 0, 0, 1);
@@ -1214,49 +1203,152 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
     }
   });
 
-  it("accounts for lazy single-sample resolve depth RBO memory across allocation, mip resize, destroy, and rebuild", () => {
-    const baseMem = engine.renderingStatistics.textureMemory;
-    const color = new Texture2D(engine, 64, 64, TextureFormat.R8G8B8A8, true, false);
-    const rt = new RenderTarget(engine, 64, 64, color, TextureFormat.Depth24Stencil8, 4);
-    rt.autoGenerateMipmaps = false;
-    const memAfterCreate = engine.renderingStatistics.textureMemory;
+  it("reuses pooled transient resolve RT across multiple live 4x MSAA external RTs and reclaims 100% on pool GC", () => {
+    const colors: Texture2D[] = [];
+    const rts: RenderTarget[] = [];
+    for (let i = 0; i < 4; i++) {
+      const color = new Texture2D(engine, 512, 512, TextureFormat.R8G8B8A8_UNorm, false, false);
+      const rt = new RenderTarget(engine, 512, 512, color, TextureFormat.Depth24Stencil8, 4);
+      colors.push(color);
+      rts.push(rt);
+    }
+    const memBaseline = engine.renderingStatistics.textureMemory;
+
+    const camera = createCamera(engine);
+    camera.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    addQuad(camera, "multiRtQuad", new UnlitMaterial(engine), 0, 0, 1, 4, 4);
+
+    // Expected extra memory: one 512x512 D24S8 transient resolve RT (1 MiB) + one 256x256 D24S8 copy RT (0.25 MiB) = 1.25 MiB
+    const expectedExtraBytes = 512 * 512 * 4 + 256 * 256 * 4;
+    for (let i = 0; i < 4; i++) {
+      camera.renderTarget = rts[i];
+      camera.render();
+      expect(engine.renderingStatistics.textureMemory - memBaseline).toBe(expectedExtraBytes);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+
+    // Disabling CopyAfterOpaque and running pool GC reclaims 100% of temporary memory (0 bytes retained on external RTs)
+    camera.depthTextureMode = DepthTextureMode.None;
+    camera.render();
+    engine._renderTargetPool.gc();
+    expect(engine.renderingStatistics.textureMemory - memBaseline).toBe(0);
+
+    camera.renderTarget = null;
+    for (let i = 0; i < 4; i++) {
+      rts[i].destroy();
+      colors[i].destroy();
+    }
+  });
+
+  it("keeps the direct single-blit fast path for origin-aligned partial 4x MSAA viewports (0 transient resolve RT)", () => {
+    const color = new Texture2D(engine, 512, 512, TextureFormat.R32G32B32A32_SFloat, false, false);
+    const rt = new RenderTarget(engine, 512, 512, color, TextureFormat.Depth24Stencil8, 4);
+    const memBaseline = engine.renderingStatistics.textureMemory;
 
     const camera = createCamera(engine);
     camera.renderTarget = rt;
-    camera.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+    camera.viewport = new Vector4(0, 0, 0.5, 0.5); // Origin-aligned: srcRect === dstRect === (0, 0, 256, 256)
     camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
-    addQuad(camera, "memQuad", new UnlitMaterial(engine), 0, 0, 1, 4, 4);
+    addQuad(camera, "originMsaaOpaque", new UnlitMaterial(engine), 0, 0, 1, 4, 4);
+    addQuad(
+      camera,
+      "originMsaaReader",
+      new Material(engine, createDepthSampleShader("Test/OriginMsaaFastPath", RenderQueueType.Transparent)),
+      0,
+      0,
+      3,
+      4,
+      4
+    );
+    camera.render();
 
-    // Mip 0 offset blit allocates lazy 64x64 D24S8 RBO (+16 KiB) and 32x32 D24S8 copy RT (+4 KiB)
-    camera.render(undefined, 0);
-    camera.depthTextureMode = DepthTextureMode.None;
-    camera.render(undefined, 0);
-    engine._renderTargetPool.gc();
-    // Only the lazy 64x64 D24S8 RBO (+16384 B) remains on rt after pool GC
-    expect(engine.renderingStatistics.textureMemory - memAfterCreate).toBe(64 * 64 * 4);
-
-    // Switching to mip 1 resizes the lazy RBO from 64x64 (16 KiB) to 32x32 (4 KiB)
-    camera.render(undefined, 1);
-    expect(engine.renderingStatistics.textureMemory - memAfterCreate).toBe(32 * 32 * 4);
-
-    // Simulate device restore rebuild: lazy RBO is gone so memory returns to base RT size
-    engine._renderingStatistics._reset();
-    rt._rebuild();
-    const expectedBaseRTMem = memAfterCreate - baseMem - (color as any)._memorySize;
-    expect(engine.renderingStatistics.textureMemory).toBe(expectedBaseRTMem);
-
-    // Re-trigger lazy RBO on mip 0 after rebuild, then destroy RT -> memory returns cleanly to 0
-    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
-    camera.render(undefined, 0);
-    camera.depthTextureMode = DepthTextureMode.None;
-    camera.render(undefined, 0);
-    engine._renderTargetPool.gc();
-    expect(engine.renderingStatistics.textureMemory).toBe(expectedBaseRTMem + 64 * 64 * 4);
+    // Only the 256x256 D24S8 copy RT (0.25 MiB) is allocated; no 512x512 transient resolve RT
+    expect(engine.renderingStatistics.textureMemory - memBaseline).toBe(256 * 256 * 4);
+    expect(readFloatPixel(color, 128, 128)[0]).toBeCloseTo(0.375, 3);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
 
     camera.renderTarget = null;
     rt.destroy();
-    expect(engine.renderingStatistics.textureMemory).toBe(0);
-    // Restore color texture stats cleanly before afterEach
     color.destroy();
+  });
+
+  it("does not prematurely resolve user-supplied external depthTexture mid-frame on offset 4x MSAA viewports", () => {
+    const userDepthReaderShader = Shader.create(`Shader "Test/ReadUserExternalDepth" {
+      SubShader "Default" {
+        Pass "Forward" {
+          Tags { pipelineStage = "Forward" }
+          RenderQueueType = Transparent;
+          DepthState = { Enabled = false; WriteEnabled = false; }
+          VertexShader = vert;
+          FragmentShader = frag;
+          mat4 camera_VPMat;
+          mat4 renderer_ModelMat;
+          highp sampler2D material_UserDepth;
+          float material_SampleX;
+          highp sampler2D camera_DepthTexture;
+          struct Attributes { vec3 POSITION; };
+          struct Varyings { vec4 clipPos; };
+          Varyings vert(Attributes attr) {
+            Varyings v;
+            v.clipPos = camera_VPMat * renderer_ModelMat * vec4(attr.POSITION, 1.0);
+            gl_Position = v.clipPos;
+            return v;
+          }
+          void frag(Varyings v) {
+            vec2 uv = (v.clipPos.xy / v.clipPos.w) * 0.5 + 0.5;
+            float userD = texture2D(material_UserDepth, vec2(material_SampleX, 0.5)).r;
+            float copyD = texture2D(camera_DepthTexture, uv).r;
+            gl_FragColor = vec4(userD, copyD, 0.0, 1.0);
+          }
+        }
+      }
+    }`);
+
+    for (const vx of [0, 0.5]) {
+      const color = new Texture2D(engine, 64, 64, TextureFormat.R32G32B32A32_SFloat, false, false);
+      const userDepth = new Texture2D(engine, 64, 64, TextureFormat.Depth24, false, false);
+      userDepth.filterMode = TextureFilterMode.Point;
+      const rt = new RenderTarget(engine, 64, 64, color, userDepth, 4);
+
+      // Frame 1: populate external userDepth across full RT with depth 0.625 (z = -1)
+      const camSetup = createCamera(engine);
+      camSetup.cullingMask = Layer.Layer0;
+      camSetup.renderTarget = rt;
+      const bgQuad = addQuad(camSetup, `userDepthBg_${vx}`, new UnlitMaterial(engine), 0, 0, -1, 4, 4);
+      bgQuad.entity.layer = Layer.Layer0;
+      camSetup.render();
+
+      // Frame 2: render opaque z=1 (0.375) + transparent sampling userDepth directly with CopyAfterOpaque (opaqueTextureEnabled=false)
+      const cam = createCamera(engine);
+      cam.cullingMask = Layer.Layer1;
+      cam.renderTarget = rt;
+      cam.viewport = new Vector4(vx, 0, 0.5, 1);
+      cam.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+      const fgQuad = addQuad(cam, `userDepthFg_${vx}`, new UnlitMaterial(engine), 0, 0, 1, 4, 4);
+      fgQuad.entity.layer = Layer.Layer1;
+      const transMat = new Material(engine, userDepthReaderShader);
+      transMat.shaderData.setTexture("material_UserDepth", userDepth);
+      transMat.shaderData.setFloat("material_SampleX", vx + 0.25);
+      const reader = addQuad(cam, `userDepthReader_${vx}`, transMat, 0, 0, 3, 4, 4);
+      reader.entity.layer = Layer.Layer1;
+      cam.render();
+
+      const px = readFloatPixel(color, Math.trunc(vx * 64) + 16, 32);
+      expect(px[0]).toBeCloseTo(0.625, 3); // userDepth was NOT prematurely resolved mid-frame for either vx=0 or vx=0.5
+      expect(px[1]).toBeCloseTo(0.375, 3); // camera_DepthTexture still reads current frame's copied opaque depth
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+
+      camSetup.renderTarget = null;
+      cam.renderTarget = null;
+      rt.destroy();
+      userDepth.destroy();
+      color.destroy();
+      bgQuad.entity.destroy();
+      fgQuad.entity.destroy();
+      reader.entity.destroy();
+      camSetup.entity.destroy();
+      cam.entity.destroy();
+    }
   });
 });

@@ -4,8 +4,7 @@ import {
   Texture,
   TextureCube,
   TextureCubeFace,
-  TextureFormat,
-  TextureUtils
+  TextureFormat
 } from "@galacean/engine-core";
 import { GLTexture } from "./GLTexture";
 import { WebGLGraphicDevice } from "./WebGLGraphicDevice";
@@ -38,7 +37,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   private _blitDrawBuffers: GLenum[] | null;
   private _curFaceIndex: TextureCubeFace | undefined = undefined;
   private _antiAliasing: number;
-  private _resolveDepthMemory: number = 0;
 
   /**
    * Create render target in WebGL platform.
@@ -150,15 +148,10 @@ export class GLRenderTarget implements IPlatformRenderTarget {
         }
       } else {
         if (mipChanged && this._depthRenderBuffer) {
-          const mipWidth = Math.max(1, target.width >> mipLevel);
-          const mipHeight = Math.max(1, target.height >> mipLevel);
           // @ts-ignore
           const { internalFormat } = GLTexture._getRenderBufferDepthFormatDetail(target._depth, gl);
           gl.bindRenderbuffer(gl.RENDERBUFFER, this._depthRenderBuffer);
-          gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, mipWidth, mipHeight);
-          if (this._antiAliasing > 1) {
-            this._updateResolveDepthMemory(mipWidth, mipHeight);
-          }
+          gl.renderbufferStorage(gl.RENDERBUFFER, internalFormat, target.width >> mipLevel, target.height >> mipLevel);
         }
       }
 
@@ -189,7 +182,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   destroy(): void {
     const { _gl: gl, _rhi: rhi } = this;
 
-    this._updateResolveDepthMemory(0, 0);
     rhi._clearActiveRenderTarget(this._target);
     this._frameBuffer && gl.deleteFramebuffer(this._frameBuffer);
     this._depthRenderBuffer && gl.deleteRenderbuffer(this._depthRenderBuffer);
@@ -205,33 +197,6 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     this._MSAAFrameBuffer = null;
     this._MSAAColorRenderBuffers.length = 0;
     this._MSAADepthRenderBuffer = null;
-  }
-
-  /**
-   * @internal
-   */
-  _ensureDepthRenderBuffer(): void {
-    const target = this._target;
-    const depth = target._depth;
-    if (this._depthRenderBuffer || depth === null || depth instanceof Texture) return;
-    const { _gl: gl, _rhi: rhi } = this;
-    const width = Math.max(1, target.width >> this._curMipLevel);
-    const height = Math.max(1, target.height >> this._curMipLevel);
-    const { internalFormat, attachment } = GLTexture._getRenderBufferDepthFormatDetail(depth, gl);
-    rhi._bindFramebuffer(gl.FRAMEBUFFER, this._frameBuffer);
-    this._depthRenderBuffer = this._createRenderBuffer(internalFormat, attachment!, 1, width, height);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-    this._updateResolveDepthMemory(width, height);
-  }
-
-  private _updateResolveDepthMemory(width: number, height: number): void {
-    const target = this._target;
-    const bytes = width > 0 && height > 0 ? TextureUtils.getMipLevelByteCount(target._depthFormat!, width, height) : 0;
-    const delta = bytes - this._resolveDepthMemory;
-    this._resolveDepthMemory = bytes;
-    if (delta !== 0 && !target.engine._isDeviceLost) {
-      target.engine._renderingStatistics._textureMemory += delta;
-    }
   }
 
   /**
@@ -351,14 +316,10 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
   }
 
-  private _createRenderBuffer(
-    internalFormat: GLenum,
-    attachment: GLenum,
-    antiAliasing = this._antiAliasing,
-    width = this._target.width,
-    height = this._target.height
-  ): WebGLRenderbuffer | null {
+  private _createRenderBuffer(internalFormat: GLenum, attachment: GLenum): WebGLRenderbuffer | null {
     const gl = this._gl;
+    const { width, height } = this._target;
+    const antiAliasing = this._antiAliasing;
     const renderBuffer = gl.createRenderbuffer();
 
     gl.bindRenderbuffer(gl.RENDERBUFFER, renderBuffer);
