@@ -6,7 +6,7 @@ import { Engine } from "./Engine";
 import { Layer } from "./Layer";
 import { Scene } from "./Scene";
 import { Script } from "./Script";
-import { Transform } from "./Transform";
+import { Transform, TransformModifyFlags } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { ReferResource } from "./asset/ReferResource";
 import { EngineObject } from "./base";
@@ -824,6 +824,7 @@ export class Entity extends EngineObject {
     for (let i = 0, n = children.length; i < n; i++) {
       children[i].transform._parentChange();
     }
+    this._updateFlagManager.dispatch(TransformModifyFlags.WmWpWeWqWsWus);
     previous.destroy();
   }
 

@@ -204,6 +204,23 @@ describe("Transform test", function () {
     }
   });
 
+  it("notifies local edits without revisiting descendants whose world position is already dirty", () => {
+    const root = scene.createRootEntity();
+    const bracket = root.createChild();
+    const leaf = bracket.createChild();
+    void leaf.transform.worldMatrix;
+    const changes: number[] = [];
+    bracket._updateFlagManager.addListener((flags) => changes.push(flags!));
+    root.transform.position.x = 1;
+    const visit = vi.spyOn(leaf.transform as any, "_updateWorldPositionFlag");
+    bracket.transform.position.x = 2;
+    expect(changes).toEqual([TransformModifyFlags.WorldMatrix, TransformModifyFlags.LocalMatrix]);
+    expect(visit).not.toHaveBeenCalled();
+    expect(leaf.transform.worldPosition.x).toBe(3);
+    visit.mockRestore();
+    root.destroy();
+  });
+
   it("preserves WorldScale listener fidelity across position, uniform rotation, and scale changes", () => {
     const parent = scene.createRootEntity("listener scale parent");
     const child = parent.createChild("listener scale child");

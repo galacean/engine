@@ -14,6 +14,36 @@ describe("UITransform", async () => {
   const canvasEntity = root.createChild("canvas");
   canvasEntity.addComponent(UICanvas);
 
+  it("invalidates an existing world change flag when replacing Transform", () => {
+    const entity = root.createChild();
+    const flag = entity.registerWorldChangeFlag();
+    void entity.transform.worldMatrix;
+    flag.flag = false;
+    entity.addComponent(UITransform);
+    expect(flag.flag).toBe(true);
+    flag.destroy();
+  });
+
+  it("propagates alignment and reparenting through a plain Transform child", () => {
+    const parent = canvasEntity.createChild();
+    const layout = parent.transform as UITransform;
+    layout.size.x = 100;
+    const bracket = root.createChild();
+    const child = bracket.createChild();
+    parent.addChild(bracket);
+    const transform = bracket.addComponent(UITransform);
+    transform.horizontalAlignment = HorizontalAlignmentMode.Right;
+    const x = child.transform.worldPosition.x;
+    layout.size.x = 200;
+    expect(child.transform.worldPosition.x).toBeCloseTo(x + 50 * parent.transform.lossyWorldScale.x);
+
+    const other = canvasEntity.createChild();
+    other.transform.scale.x = 2;
+    const scale = child.transform.lossyWorldScale.x;
+    other.addChild(bracket);
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(2 * scale);
+  });
+
   it("size & pivot get/set and dispatch", () => {
     // Use an isolated parent to avoid affecting other cases
     const dispatchEntity = root.createChild("parent-for-dispatch");
