@@ -186,3 +186,12 @@ newEntity.findByPath("parent/child/grandson");
 ```typescript
 newEntity.isActive = false;
 ```
+
+实体在激活或停用期间，移动该实体、添加或移除其直接子实体都会抛出异常。子实体的 `onEnable` 或 `onDisable` 回调也必须遵守这条规则。
+
+如果要将直接子实体移到其他节点下，可以等 `isActive` 赋值完成后再操作，无需等到下一帧。
+
+```typescript
+group.isActive = false;
+receiver.addChild(child);
+```
