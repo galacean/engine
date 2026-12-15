@@ -3,6 +3,7 @@ import { Logger } from "../../base";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
 import { DisorderedArray } from "../../utils/DisorderedArray";
 import { SpriteTileMode } from "../enums/SpriteTileMode";
+import { SimpleSpriteAssembler } from "./SimpleSpriteAssembler";
 import { ISpriteAssembler } from "./ISpriteAssembler";
 import { ISpriteRenderer } from "./ISpriteRenderer";
 
@@ -130,6 +131,7 @@ export class TiledSpriteAssembler {
     const { _posRow: posRow, _posColumn: posColumn, _uvRow: uvRow, _uvColumn: uvColumn } = TiledSpriteAssembler;
     const rowLength = posRow.length - 1;
     const columnLength = posColumn.length - 1;
+    const rotated = renderer.sprite!.atlasRotated;
     const subChunk = renderer._subChunk!;
     const vertices = subChunk.chunk.vertices;
     for (let j = 0, o = subChunk.vertexArea.start + 3; j < columnLength; j++) {
@@ -143,18 +145,7 @@ export class TiledSpriteAssembler {
           continue;
         }
 
-        // left and bottom
-        vertices[o] = uvL;
-        vertices[o + 1] = uvB;
-        // right and bottom
-        vertices[o + 9] = uvR;
-        vertices[o + 10] = uvB;
-        // left and top
-        vertices[o + 18] = uvL;
-        vertices[o + 19] = uvT;
-        // right and top
-        vertices[o + 27] = uvR;
-        vertices[o + 28] = uvT;
+        SimpleSpriteAssembler.writeQuadUVs(vertices, o, rotated, uvL, uvB, uvR, uvT);
         o += 36;
       }
     }

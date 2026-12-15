@@ -450,7 +450,10 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
         this._dirtyUpdateFlag |= SpriteRendererUpdateFlags.WorldVolumeAndUV;
         break;
       case SpriteModifyFlags.atlasRegion:
-        this._dirtyUpdateFlag |= SpriteRendererUpdateFlags.UV;
+        this._dirtyUpdateFlag |=
+          this._drawMode === SpriteDrawMode.Tiled
+            ? SpriteRendererUpdateFlags.WorldVolumeUVAndColor
+            : SpriteRendererUpdateFlags.UV;
         break;
       case SpriteModifyFlags.pivot:
         this._dirtyUpdateFlag |= RendererUpdateFlags.WorldVolume;
