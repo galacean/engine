@@ -25,11 +25,57 @@ describe("Component lifecycle during callbacks", () => {
     );
   }
 
+  it.each(["onEnable", "onDisable"] as const)("protects direct children during %s only", (phase) => {
+    const destination = new Scene(engine);
+    engine.sceneManager.addScene(destination);
+    const receiver = destination.createRootEntity();
+    const outsider = receiver.createChild();
+    const target = group.createChild();
+    const driver = group.createChild().addComponent(Script);
+    const activating = phase === "onEnable";
+    if (activating) group.isActive = false;
+
+    const callback = vi.spyOn(driver, phase).mockImplementationOnce(() => {
+      const conflict = /activation or deactivation/;
+      expect(() => {
+        group.isActive = !activating;
+      }).toThrow(conflict);
+      expect(() => {
+        target.parent = receiver;
+      }).toThrow(conflict);
+      expect(() => group.addChild(outsider)).toThrow(conflict);
+      expect(() => group.clearChildren()).toThrow(conflict);
+      expect(() => destination.addRootEntity(target)).toThrow(conflict);
+      expect(() => source.removeRootEntity(group)).toThrow(conflict);
+      expect(() => target.destroy()).toThrow(conflict);
+      expect(() => group.addChild(target)).not.toThrow();
+      expect(target.destroyed).toBe(false);
+      expect(target.parent).toBe(group);
+      expect(target.scene).toBe(source);
+      expect(target.siblingIndex).toBe(0);
+      expect(group.children).toEqual([target, driver.entity]);
+      expect(receiver.children).toEqual([outsider]);
+      expect(source.getRootEntity()).toBe(group);
+      expect(destination.rootEntities).toHaveLength(1);
+      // A separate subtree can still move between scenes.
+      source.addRootEntity(outsider);
+    });
+
+    group.isActive = activating;
+    expect(callback).toHaveBeenCalledOnce();
+    expect(group.isActive).toBe(activating);
+    expect(group.isActiveInHierarchy).toBe(activating);
+    expect(outsider.scene).toBe(source);
+    receiver.addChild(target);
+    expect(target.parent).toBe(receiver);
+    expect(target.scene).toBe(destination);
+  });
+
   it.each(["parent", "root", "inactive"])("moves pending script updates to the new scene (%s)", (mode) => {
     const destination = new Scene(engine);
     engine.sceneManager.addScene(destination);
     const receiver = destination.createRootEntity();
-    const branch = group.createChild();
+    const branch = group.createChild().createChild();
     const target = branch.createChild();
     const update = vi.fn();
     target.addComponent(
@@ -63,7 +109,7 @@ describe("Component lifecycle during callbacks", () => {
   it("finishes child exits before changing scene ownership even if a component removes itself", () => {
     const destination = new Scene(engine);
     engine.sceneManager.addScene(destination);
-    const parent = group.createChild("parent");
+    const parent = group.createChild().createChild("parent");
     const child = parent.createChild("child");
     const exits: string[] = [];
     class Watch extends Script {
@@ -89,7 +135,8 @@ describe("Component lifecycle during callbacks", () => {
 
   it("keeps the registration when reparenting within the same scene", () => {
     const receiver = source.createRootEntity();
-    const target = group.createChild();
+    const branch = group.createChild();
+    const target = branch.createChild();
     const script = target.addComponent(Script);
     const exit = vi.spyOn(script, "_onDisableInScene");
     onDisableFirst(() => receiver.addChild(target));
@@ -98,11 +145,12 @@ describe("Component lifecycle during callbacks", () => {
   });
 
   it("pairs disable and enable when a sibling detaches the target before its turn", () => {
-    const target = group.createChild();
+    const branch = group.createChild();
+    const target = branch.createChild();
     const script = target.addComponent(Script);
     const disable = vi.spyOn(script, "onDisable");
     const enable = vi.spyOn(script, "onEnable");
-    onDisableFirst(() => group.removeChild(target));
+    onDisableFirst(() => branch.removeChild(target));
     group.isActive = false;
     expect(disable).toHaveBeenCalledOnce();
     source.addRootEntity(target);

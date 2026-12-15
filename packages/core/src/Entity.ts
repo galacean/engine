@@ -163,6 +163,7 @@ export class Entity extends EngineObject {
 
   set isActive(value: boolean) {
     if (value !== this._isActive) {
+      this._assertNotChangingActive();
       this._isActive = value;
       if (value) {
         const parent = this._parent;
@@ -195,6 +196,8 @@ export class Entity extends EngineObject {
 
   /**
    * The parent entity, or null if this entity has no parent.
+   * @remarks During activation or deactivation, the transitioning entity cannot be moved
+   * or gain or lose direct children. Wait until the transition returns to change these links.
    */
   get parent(): Entity | null {
     return this._parent;
@@ -449,6 +452,10 @@ export class Entity extends EngineObject {
    */
   clearChildren(): void {
     const children = this._children;
+    if (!children.length) return;
+    this._assertNotChangingActive();
+    // Validate the entire operation before detaching the first child.
+    for (let i = 0; i < children.length; i++) children[i]._assertNotChangingActive();
     for (let i = children.length - 1; i >= 0; i--) {
       const child = children[i];
       child._parent = null;
@@ -552,6 +559,14 @@ export class Entity extends EngineObject {
     }
   }
 
+  override destroy(): void {
+    // Deferred destruction checks the hierarchy when the engine processes the queue.
+    if (!this.destroyed && (!this.engine._frameInProcess || this.engine._processingPendingDestroys)) {
+      this._assertCanReparent(null);
+    }
+    super.destroy();
+  }
+
   protected override _onDestroy(): void {
     super._onDestroy();
 
@@ -625,15 +640,24 @@ export class Entity extends EngineObject {
     }
   }
 
+  private _assertNotChangingActive(): void {
+    if (this._changingActive) {
+      throw new Error("Cannot change an entity's active state or hierarchy during its activation or deactivation.");
+    }
+  }
+
+  /** @internal */
+  _assertCanReparent(parent: Entity | null): void {
+    this._assertNotChangingActive();
+    this._parent?._assertNotChangingActive();
+    parent?._assertNotChangingActive();
+  }
+
   /**
    * @internal
    */
   _processActiveChange(active: boolean, flags: ActiveChangeFlag, includeInactive = false): void {
-    if (this._changingActive) {
-      throw active
-        ? "Note: can't set the 'main inActive entity' active in hierarchy, if the operation is in main inActive entity or it's children script's onDisable Event."
-        : "Note: can't set the 'main active entity' inActive in hierarchy, if the operation is in main active entity or it's children script's onEnable Event.";
-    }
+    this._assertNotChangingActive();
     const scene = this._scene!;
     const manager = scene._componentsManager;
     const components = manager.getActiveChangedTempList();
@@ -687,6 +711,7 @@ export class Entity extends EngineObject {
   private _setParent(parent: Entity | null, siblingIndex?: number): void {
     const oldParent = this._parent;
     if (parent !== oldParent) {
+      this._assertCanReparent(parent);
       if (this._isRoot) {
         Entity._removeFromChildren(this._scene!._rootEntities, this);
         this._isRoot = false;

@@ -333,6 +333,7 @@ export class Scene extends EngineObject {
 
     const rootEntity = entity!;
     const isRoot = rootEntity._isRoot;
+    if (!isRoot || rootEntity._scene !== this) rootEntity._assertCanReparent(null);
     // Let rootEntity become root
     if (!isRoot) {
       rootEntity._isRoot = true;
@@ -382,6 +383,7 @@ export class Scene extends EngineObject {
    */
   removeRootEntity(entity: Entity): void {
     if (entity._isRoot && entity._scene == this) {
+      entity._assertCanReparent(null);
       Entity._removeFromChildren(this._rootEntities, entity);
       entity._isRoot = false;
       let inActiveChangeFlag = ActiveChangeFlag.None;
