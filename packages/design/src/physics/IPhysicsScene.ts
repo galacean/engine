@@ -30,7 +30,9 @@ export interface IPhysicsScene {
   addActor(actor: IPhysicsActor): void;
 
   /**
-   * Remove a native actor and its attached shapes from the scene.
+   * Remove the actor from simulation after the caller has destroyed its native joints.
+   * @remarks Keep its shape attachments, settings and dynamic velocities for reuse in this or another
+   * scene of the same runtime.
    * @param actor - The native static or dynamic actor
    */
   removeActor(actor: IPhysicsActor): void;
@@ -64,23 +66,16 @@ export interface IPhysicsScene {
   createSpringJoint(actor: IPhysicsActor, connectedActor: IPhysicsActor | null): ISpringJoint;
 
   /**
-   * Advance the simulation by one step.
+   * Advance the simulation by one step and return borrowed events for dispatch after pose writeback.
    * @param elapsedTime - The step duration in seconds
    */
-  update(elapsedTime: number): void;
+  update(elapsedTime: number): IPhysicsEvents;
 
   /**
    * Enable contact event delivery.
    * @param enabled - Whether collision contact events should be delivered for dispatch.
    */
   setContactEventEnabled(enabled: boolean): void;
-
-  /**
-   * Collect buffered collision and trigger events for the completed step.
-   * @remarks Call once per step, after reading the new poses from physics.
-   * @returns Borrowed event records for immediate dispatch, including rediscovered pairs after shape changes.
-   */
-  updateEvents(): IPhysicsEvents;
 
   /**
    * Get whether two collision layers can collide with each other (all pairs collide by default).
@@ -221,7 +216,7 @@ export interface IPhysicsScene {
   ): PhysicsQueryResult<ArrayLike<number>> | undefined;
 
   /**
-   * Release retired events and trim internal object pools during a GC cycle.
+   * Release retired events and trim internal buffers without changing active actors or pose slots.
    */
   gc(): void;
 
@@ -234,20 +229,18 @@ export interface IPhysicsScene {
    * Set, update, or append a Rigidbody writeback slot, or pass `null` to remove the last slot.
    * @param index - Zero-based slot index (`0 .. slotCount - 1` to update, `slotCount` to append, or `slotCount - 1` with `null` to pop)
    * @param actor - Native dynamic actor for this slot, or `null` when shrinking the slot list from the tail
-   * @internal
    */
-  _setBodyPoseActor(index: number, actor: IDynamicActor | null): void;
+  setBodyPoseSlot(index: number, actor: IDynamicActor | null): void;
 
   /**
    * Capture completed simulation poses starting from writeback slot `first`.
    * @param first - Zero-based starting slot index refreshed on this capture; slots `0 .. first - 1` are not refreshed
    * @returns Borrowed pose buffer whose {@link PhysicsBodyPoses.offset} points to **slot 0** in `Float32` elements
    * (not slot `first`). Each slot spans 8 `Float32` elements: world position `xyz` (0..2), world rotation `xyzw`
-   * (3..6), and sleep flag (7, non-zero when sleeping). Calling `_readBodyPoses(2)` writes its first refreshed
+   * (3..6), and sleep flag (7, non-zero when sleeping). Calling `readBodyPoses(2)` writes its first refreshed
    * record starting at `values[offset + 16]` (`offset + first * 8`).
-   * @internal
    */
-  _readBodyPoses(first: number): Readonly<PhysicsBodyPoses>;
+  readBodyPoses(first: number): Readonly<PhysicsBodyPoses>;
 }
 
 /**
@@ -268,14 +261,13 @@ export interface PhysicsQueryResult<T extends ArrayLike<number> = Readonly<Float
 /**
  * Captured dynamic body poses packed as 8 `Float32` elements per writeback slot: world position `xyz` (0..2), world
  * rotation `xyzw` (3..6), and sleep flag (7, non-zero when sleeping).
- * @internal
  */
 export interface PhysicsBodyPoses {
   /** Current `Float32Array` backing memory, which may change on WASM growth between steps. */
   readonly values: Float32Array;
   /**
    * Zero-based `Float32` element index of **slot 0** in {@link values}, valid until the next
-   * {@link IPhysicsScene._readBodyPoses} capture or scene destruction. Slot `i` begins at `values[offset + i * 8]`.
+   * {@link IPhysicsScene.readBodyPoses} capture, GC or scene destruction. Slot `i` begins at `values[offset + i * 8]`.
    */
   offset: number;
 }

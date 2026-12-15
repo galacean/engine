@@ -26,7 +26,7 @@ export interface ITriggerEvent {
 
 /**
  * Borrowed event buffers for dispatch after a simulation step.
- * @remarks Consume event records and contact points before the next scene update or event collection.
+ * @remarks Consume event records and contact points before the next scene update, GC or scene destruction.
  */
 export interface IPhysicsEvents {
   /** Buffered contact events for the step; only `[0, contactEventCount)` hold valid records. */

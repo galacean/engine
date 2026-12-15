@@ -46,6 +46,7 @@ export class SpringJoint extends Joint {
 
   /**
    * The distance beyond the allowed range at which the joint becomes active.
+   * @remarks Backends without a tolerance parameter may approximate it by expanding the distance limits.
    */
   get tolerance(): number {
     return this._tolerance;

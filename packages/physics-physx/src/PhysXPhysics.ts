@@ -1,6 +1,7 @@
 import type { PhysXApi } from "./PhysXApi";
 import { Quaternion, SystemInfo, Vector3 } from "@galacean/engine";
 import {
+  DynamicActorOptions,
   IBoxShape,
   ICapsuleShape,
   IDynamicActor,
@@ -85,11 +86,37 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createDynamicActor }
    */
-  createDynamicActor(position: Vector3, rotation: Quaternion): IDynamicActor {
-    return new PhysXDynamicActor(
+  createDynamicActor(options: DynamicActorOptions): IDynamicActor {
+    const {
+      position,
+      rotation,
+      isKinematic,
+      useCCD,
+      linearVelocity,
+      angularVelocity,
+      mass,
+      centerOfMass,
+      inertiaTensor
+    } = options;
+    const actor = new PhysXDynamicActor(
       this._physX,
       this._physX._pxCreateDynamic(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w)
     );
+    // Set the motion mode before attaching kinematic-only triangle meshes.
+    if (isKinematic || useCCD) actor.setMotionState(isKinematic, useCCD);
+    if (options.linearDamping !== 0) actor.setLinearDamping(options.linearDamping);
+    if (options.angularDamping !== 0.05) actor.setAngularDamping(options.angularDamping);
+    if (linearVelocity) actor.setLinearVelocity(linearVelocity);
+    if (angularVelocity) actor.setAngularVelocity(angularVelocity);
+    if (mass !== 1 || centerOfMass || inertiaTensor)
+      actor.setMassProperties(mass === 1 ? undefined : mass, centerOfMass, inertiaTensor);
+    if (options.maxAngularVelocity !== 100) actor.setMaxAngularVelocity(options.maxAngularVelocity);
+    actor.setMaxDepenetrationVelocity(options.maxDepenetrationVelocity);
+    if (options.sleepThreshold !== 5e-3) actor.setSleepThreshold(options.sleepThreshold);
+    if (options.solverIterations !== 4) actor.setSolverIterations(options.solverIterations);
+    if (!options.useGravity) actor.setUseGravity(false);
+    if (options.constraints) actor.setConstraints(options.constraints);
+    return actor;
   }
 
   /**

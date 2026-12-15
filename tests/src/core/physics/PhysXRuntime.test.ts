@@ -1,3 +1,4 @@
+import { dynamicActorOptions } from "./fixtures/dynamicActorOptions";
 import { BoxCollider, MeshCollider, ModelMesh, Rigidbody, SystemInfo } from "@galacean/engine-core";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
@@ -21,7 +22,7 @@ it("reports hinge angles in degrees and point distances in world units through t
   const scene = physics.createPhysicsScene();
   const origin = new Vector3();
   const rotation = new Quaternion();
-  const actor = physics.createDynamicActor(origin, rotation);
+  const actor = physics.createDynamicActor(dynamicActorOptions(origin, rotation));
   const material = physics.createPhysicsMaterial({
     staticFriction: 0,
     dynamicFriction: 0,
@@ -204,7 +205,7 @@ it("retries initialize() cleanly after a custom PhysXRuntimeLoader fails", async
     const scene = physics.createPhysicsScene();
     const position = new Vector3(0, 5, 0);
     const rotation = new Quaternion();
-    const body = physics.createDynamicActor(position, rotation);
+    const body = physics.createDynamicActor(dynamicActorOptions(position, rotation));
     scene.setGravity(new Vector3(0, -9.81, 0));
     scene.addActor(body);
     scene.update(1 / 60);
@@ -232,7 +233,7 @@ it("keeps PhysXRuntimeUrls override compatible", async () => {
     const scene = physics.createPhysicsScene();
     const position = new Vector3(0, 5, 0);
     const rotation = new Quaternion();
-    const body = physics.createDynamicActor(position, rotation);
+    const body = physics.createDynamicActor(dynamicActorOptions(position, rotation));
     scene.setGravity(new Vector3(0, -9.81, 0));
     scene.addActor(body);
     scene.update(1 / 60);

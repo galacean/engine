@@ -106,6 +106,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * The scale to apply to the mass and inertia of the connected body for resolving this constraint.
    * @remarks `Infinity` treats the connected body as having infinite mass and inertia during constraint solving.
    * A value above 1 makes it heavier. Use `1 / unityValue` when migrating Unity's inverse mass scale.
+   * PhysX supports this setting. Backends without it retain the value without applying it.
    * @throws When the value is not positive or its Float32 inverse is not finite.
    */
   get connectedMassScale(): number {
@@ -120,6 +121,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * The scale to apply to the mass and inertia of this body for resolving this constraint.
    * @remarks `Infinity` treats this body as having infinite mass and inertia during constraint solving.
    * A value above 1 makes it heavier. Use `1 / unityValue` when migrating Unity's inverse mass scale.
+   * PhysX supports this setting. Backends without it retain the value without applying it.
    * @throws When the value is not positive or its Float32 inverse is not finite.
    */
   get massScale(): number {
@@ -268,8 +270,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const nativeJoint = this._nativeJoint!;
     const body = this._bodyInfo;
     const connected = this._connectedBodyInfo;
-    if (connected.massScale !== 1) nativeJoint.setConnectedMassScale(connected.massScale);
-    if (body.massScale !== 1) nativeJoint.setMassScale(body.massScale);
+    if (connected.massScale !== 1) nativeJoint.setConnectedMassScale?.(connected.massScale);
+    if (body.massScale !== 1) nativeJoint.setMassScale?.(body.massScale);
     if (this._force !== Infinity || this._torque !== Infinity) nativeJoint.setBreakForce(this._force, this._torque);
   }
 

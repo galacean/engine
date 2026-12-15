@@ -788,9 +788,9 @@ export class PhysicsScene {
         body._pendingUpdateIndex = -1;
         body._prepareSimulation();
       }
-      nativePhysicsScene.update(fixedTimeStep);
+      const events = nativePhysicsScene.update(fixedTimeStep);
       this._writeBackPoses();
-      this._dispatchEvents(nativePhysicsScene.updateEvents());
+      this._dispatchEvents(events);
     }
   }
 
@@ -850,7 +850,7 @@ export class PhysicsScene {
       this._setBodySlot(body._index, last);
       this._checkBodyOrder(last);
     }
-    this._nativePhysicsScene._setBodyPoseActor(bodies.length, null);
+    this._nativePhysicsScene.setBodyPoseSlot(bodies.length, null);
     body._index = -1;
     this._nativePhysicsScene.removeActor(body._getNativeActor());
   }
@@ -933,7 +933,7 @@ export class PhysicsScene {
 
     const position = PhysicsScene._tempPosition;
     const rotation = PhysicsScene._tempRotation;
-    const { offset, values } = this._nativePhysicsScene._readBodyPoses(first);
+    const { offset, values } = this._nativePhysicsScene.readBodyPoses(first);
     for (let i = first; i < count; i++) {
       const body = bodies[i];
       const bodyOffset = offset + i * 8;
@@ -950,7 +950,7 @@ export class PhysicsScene {
   private _setBodySlot(index: number, body: Rigidbody, actor = body._getNativeActor()): void {
     this._bodies[index] = body;
     body._index = index;
-    this._nativePhysicsScene._setBodyPoseActor(index, actor);
+    this._nativePhysicsScene.setBodyPoseSlot(index, actor);
   }
 
   private _sortBodies(): void {

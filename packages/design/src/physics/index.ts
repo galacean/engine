@@ -1,6 +1,6 @@
 export type { CharacterControllerOptions, ICharacterController } from "./ICharacterController";
 export type { ICollision, IContactPoint } from "./ICollision";
-export type { IDynamicActor } from "./IDynamicActor";
+export type { DynamicActorOptions, IDynamicActor } from "./IDynamicActor";
 export type { IPhysics } from "./IPhysics";
 export type { IPhysicsActor } from "./IPhysicsActor";
 export { PhysicsEventState } from "./IPhysicsEvents";

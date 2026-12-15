@@ -113,17 +113,10 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     return new PhysXSpringJoint(this._physX, actor, connectedActor);
   }
 
-  update(elapsedTime: number): void {
+  update(elapsedTime: number): IPhysicsEvents {
     this._physicsEvents.contactEventCount = 0;
     const header = this._physX._pxSceneStep(this._pxScene, elapsedTime) >>> 2;
     if (header) this._readEvents(header);
-  }
-
-  setContactEventEnabled(enabled: boolean): void {
-    this._physX._pxSceneSetContactEventEnabled(this._pxScene, enabled ? 1 : 0);
-  }
-
-  updateEvents(): IPhysicsEvents {
     const physicsEvents = this._physicsEvents;
     const triggerEvents = physicsEvents.triggerEvents;
     const active = this._activeTriggers;
@@ -140,6 +133,10 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     }
     triggerEvents.length = count;
     return physicsEvents;
+  }
+
+  setContactEventEnabled(enabled: boolean): void {
+    this._physX._pxSceneSetContactEventEnabled(this._pxScene, enabled ? 1 : 0);
   }
 
   getColliderLayerCollision(layer1: number, layer2: number): boolean {
@@ -312,13 +309,11 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._physX._pxSceneDestroy(this._pxScene);
   }
 
-  /** @internal */
-  _setBodyPoseActor(index: number, actor: IDynamicActor | null): void {
+  setBodyPoseSlot(index: number, actor: IDynamicActor | null): void {
     this._physX._pxSceneSetBody(this._pxScene, index, (actor as PhysXDynamicActor | null)?._pxActor ?? 0);
   }
 
-  /** @internal */
-  _readBodyPoses(first: number): Readonly<PhysicsBodyPoses> {
+  readBodyPoses(first: number): Readonly<PhysicsBodyPoses> {
     const poses = this._bodyPoses;
     poses.offset = this._physX._pxSceneReadBodies(this._pxScene, first) >>> 2;
     return poses;

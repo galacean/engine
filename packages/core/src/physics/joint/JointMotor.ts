@@ -48,6 +48,7 @@ export class JointMotor extends DataObject {
 
   /**
    * The motor's gear ratio.
+   * @remarks Backends without a gear constraint may approximate this by scaling the motor target velocity.
    */
   get gearRatio(): number {
     return this._gearRatio;

@@ -2251,10 +2251,10 @@ describe("Rigidbody", function () {
     bodies[1].destroy();
     bodies[2].destroy();
     engine.resourceManager.gc();
-    expect(nativeScene._readBodyPoses(0).offset).toBe(0);
+    expect(nativeScene.readBodyPoses(0).offset).toBe(0);
   });
 
-  it("reads slot-0 offsets from _readBodyPoses when skipping leading settled kinematic bodies (first > 0, offset != 0)", () => {
+  it("reads slot-0 offsets from readBodyPoses when skipping leading settled kinematic bodies (first > 0, offset != 0)", () => {
     const physics = engine.sceneManager.activeScene.physics;
     const settled = [10, 20].map((x, index) => {
       const entity = rootEntity.createChild(`settled-kinematic-${index}`);
@@ -2278,7 +2278,7 @@ describe("Rigidbody", function () {
     expect(prevX).toBeGreaterThan(0);
 
     const nativeScene = physics._nativePhysicsScene;
-    const readPoses = vi.spyOn(nativeScene, "_readBodyPoses");
+    const readPoses = vi.spyOn(nativeScene, "readBodyPoses");
     const settledWriteBack = settled.map((body) => vi.spyOn(body, "_writeBack"));
     try {
       physics._update(physics.fixedTimeStep);

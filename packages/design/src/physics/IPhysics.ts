@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { MeshColliderCookingFlag } from "./enums/MeshColliderCookingFlag";
-import { IDynamicActor } from "./IDynamicActor";
+import { DynamicActorOptions, IDynamicActor } from "./IDynamicActor";
 import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
 import { IPhysicsScene } from "./IPhysicsScene";
@@ -22,15 +22,11 @@ export interface IPhysics {
   createPhysicsScene(): IPhysicsScene;
 
   /**
-   * Create a dynamic rigid actor.
-   * @remarks Fresh actors enter a scene awake. They start dynamic with CCD and constraints disabled, gravity enabled,
-   * zero velocities and linear damping, angular damping of 0.05, unit mass and inertia, and an identity mass frame.
-   * The speed limits are 1e16 linear and 100 angular, the sleep threshold is 0.005, and solver iterations are (4, 1).
-   * The caller sets the initial depenetration limit.
-   * @param position - The global position
-   * @param rotation - The global rotation
+   * Create a detached dynamic actor. The backend may defer native body creation until scene registration.
+   * @remarks The actor can be removed and added to another scene of this runtime without losing its
+   * attached shapes, configuration or dynamic velocities.
    */
-  createDynamicActor(position: Vector3, rotation: Quaternion): IDynamicActor;
+  createDynamicActor(options: DynamicActorOptions): IDynamicActor;
 
   /**
    * Create a static rigid actor.

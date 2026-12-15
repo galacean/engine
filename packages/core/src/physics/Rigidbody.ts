@@ -257,6 +257,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /**
    * Maximum speed at which the solver separates overlapping bodies, in world units per second.
    * @defaultValue 10
+   * @remarks PhysX supports this setting. Backends without it retain the value without applying it.
    * @throws When assigned a negative or non-finite Float32 value.
    */
   get maxDepenetrationVelocity(): number {
@@ -267,12 +268,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody maxDepenetrationVelocity");
     if (this._maxDepenetrationVelocity !== value) {
       this._maxDepenetrationVelocity = value;
-      this._nativeActor?.setMaxDepenetrationVelocity(value);
+      this._nativeActor?.setMaxDepenetrationVelocity?.(value);
     }
   }
 
   /**
    * The mass-normalized energy threshold, below which objects start going to sleep.
+   * @remarks PhysX supports this setting. Backends without it retain the value without applying it.
    * @throws When assigned a negative or non-finite Float32 value.
    */
   get sleepThreshold(): number {
@@ -283,12 +285,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody sleepThreshold");
     if (value !== this._sleepThreshold) {
       this._sleepThreshold = value;
-      this._nativeActor?.setSleepThreshold(value);
+      this._nativeActor?.setSleepThreshold?.(value);
     }
   }
 
   /**
    * The number of solver position iterations, clamped to an integer from 1 to 255.
+   * @remarks PhysX supports this setting. Backends without it retain the value without applying it.
    * @throws When the value is not finite.
    */
   get solverIterations(): number {
@@ -300,7 +303,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     value = MathUtil.clamp(Math.round(value), 1, 255);
     if (this._solverIterations !== value) {
       this._solverIterations = value;
-      this._nativeActor?.setSolverIterations(value);
+      this._nativeActor?.setSolverIterations?.(value);
     }
   }
 
@@ -575,33 +578,33 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       const transform = this.entity.transform;
       const position = transform.worldPosition;
       const rotation = transform.worldRotationQuaternion;
-      this._nativeActor = actor = this.engine._nativePhysics!.createDynamicActor(position, rotation);
+      this._nativeActor = actor = this.engine._nativePhysics!.createDynamicActor({
+        position,
+        rotation,
+        isKinematic: this._isKinematic,
+        useCCD: this._useCCD,
+        useGravity: this._useGravity,
+        constraints: this._constraints,
+        linearDamping: this._linearDamping,
+        angularDamping: this._angularDamping,
+        linearVelocity:
+          !this._isKinematic && Rigidbody._hasNonZeroComponents(this._linearVelocity)
+            ? this._linearVelocity
+            : undefined,
+        angularVelocity:
+          !this._isKinematic && Rigidbody._hasNonZeroComponents(this._angularVelocity)
+            ? this._angularVelocity
+            : undefined,
+        mass: this._mass,
+        centerOfMass: this._automaticCenterOfMass ? undefined : this._centerOfMass,
+        inertiaTensor: this._automaticInertiaTensor ? undefined : this._inertiaTensor,
+        maxAngularVelocity: this._maxAngularVelocity,
+        maxDepenetrationVelocity: this._maxDepenetrationVelocity,
+        sleepThreshold: this._sleepThreshold,
+        solverIterations: this._solverIterations
+      });
       this._nativePosition = position.clone();
       this._nativeRotation = rotation.clone();
-
-      // Non-convex triangle meshes require a kinematic native actor before attachment.
-      const kinematic = this._isKinematic;
-      if (kinematic || this._useCCD) actor.setMotionState(kinematic, this._useCCD);
-      if (this._linearDamping !== 0) actor.setLinearDamping(this._linearDamping);
-      if (this._angularDamping !== 0.05) actor.setAngularDamping(this._angularDamping);
-      if (!kinematic) {
-        const linear = this._linearVelocity;
-        const angular = this._angularVelocity;
-        if (Rigidbody._hasNonZeroComponents(linear)) actor.setLinearVelocity(linear);
-        if (Rigidbody._hasNonZeroComponents(angular)) actor.setAngularVelocity(angular);
-      }
-      const mass = this._mass === 1 ? undefined : this._mass;
-      const center = this._automaticCenterOfMass ? undefined : this._centerOfMass;
-      const inertia = this._automaticInertiaTensor ? undefined : this._inertiaTensor;
-      if (mass !== undefined || center || inertia) {
-        actor.setMassProperties(mass, center, inertia);
-      }
-      if (this._maxAngularVelocity !== 100) actor.setMaxAngularVelocity(this._maxAngularVelocity);
-      actor.setMaxDepenetrationVelocity(this._maxDepenetrationVelocity);
-      if (this._sleepThreshold !== 5e-3) actor.setSleepThreshold(this._sleepThreshold);
-      if (this._solverIterations !== 4) actor.setSolverIterations(this._solverIterations);
-      if (!this._useGravity) actor.setUseGravity(false);
-      if (this._constraints !== 0) actor.setConstraints(this._constraints);
     }
     return actor;
   }

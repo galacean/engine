@@ -662,6 +662,37 @@ describe("Joint", function () {
     expect(box.transform.position.y).toBeLessThan(4.8);
   });
 
+  it("retains unsupported joint mass scales without waking either body", function () {
+    const physics = engine.sceneManager.activeScene.physics;
+    const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
+    const connected = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
+    const body = box.getComponent(Rigidbody)!;
+    const other = connected.getComponent(Rigidbody)!;
+    const scene = physics._nativePhysicsScene;
+    const create = scene.createFixedJoint.bind(scene);
+    const factory = vi.spyOn(scene, "createFixedJoint").mockImplementation((actor, target) => {
+      const joint = create(actor, target);
+      joint.setMassScale = joint.setConnectedMassScale = undefined;
+      return joint;
+    });
+    try {
+      const joint = box.addComponent(FixedJoint);
+      joint.connectedBody = other;
+      body.sleep();
+      other.sleep();
+      expect(body.isSleeping() && other.isSleeping()).toBe(true);
+      joint.massScale = 2;
+      joint.connectedMassScale = 3;
+      expect(joint.massScale).toBe(2);
+      expect(joint.connectedMassScale).toBe(3);
+      expect(body.isSleeping() && other.isSleeping()).toBe(true);
+      joint.enabled = false;
+      joint.enabled = true;
+    } finally {
+      factory.mockRestore();
+    }
+  });
+
   it("validates massScale and connectedMassScale, supports Infinity, and wakes sleeping bodies", function () {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity = new Vector3(0, 0, 0);

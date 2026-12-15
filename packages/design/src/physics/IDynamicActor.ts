@@ -3,6 +3,30 @@ import { RigidbodyConstraints } from "./enums/RigidbodyConstraints";
 import { IPhysicsActor } from "./IPhysicsActor";
 
 /**
+ * Initial world pose and body settings. Vectors and rotation are borrowed only during creation.
+ * Omit velocities for kinematic bodies and omit automatic mass-frame properties.
+ */
+export interface DynamicActorOptions {
+  readonly position: Vector3;
+  readonly rotation: Quaternion;
+  readonly isKinematic: boolean;
+  readonly useCCD: boolean;
+  readonly useGravity: boolean;
+  readonly constraints: RigidbodyConstraints;
+  readonly linearDamping: number;
+  readonly angularDamping: number;
+  readonly linearVelocity?: Vector3;
+  readonly angularVelocity?: Vector3;
+  readonly mass: number;
+  readonly centerOfMass?: Vector3;
+  readonly inertiaTensor?: Vector3;
+  readonly maxAngularVelocity: number;
+  readonly maxDepenetrationVelocity: number;
+  readonly sleepThreshold: number;
+  readonly solverIterations: number;
+}
+
+/**
  * Native dynamic rigid actor.
  * @remarks Setting its world transform immediately also updates any pending kinematic target.
  */
@@ -87,19 +111,19 @@ export interface IDynamicActor extends IPhysicsActor {
    * Sets the maximum depenetration velocity permitted to be introduced by the solver.
    * @param value - The maximum velocity to de-penetrate
    */
-  setMaxDepenetrationVelocity(value: number): void;
+  setMaxDepenetrationVelocity?(value: number): void;
 
   /**
    * Sets the mass-normalized kinetic energy threshold below which an actor may go to sleep.
    * @param value - Energy below which an actor may go to sleep
    */
-  setSleepThreshold(value: number): void;
+  setSleepThreshold?(value: number): void;
 
   /**
    * Sets the number of solver position iterations for the body.
    * @param positionIterations - Number of position iterations
    */
-  setSolverIterations(positionIterations: number): void;
+  setSolverIterations?(positionIterations: number): void;
 
   /**
    * Whether the actor is affected by gravity.

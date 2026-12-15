@@ -122,6 +122,7 @@ export class Collider extends Component {
   /**
    * The contact offset in world units.
    * @defaultValue 0.02
+   * @remarks For collider shapes, PhysX applies this setting. Other backends may support it only on character controllers.
    * @throws When the value does not round to a positive, normal Float32.
    */
   get contactOffset(): number {
@@ -134,7 +135,7 @@ export class Collider extends Component {
     }
     if (this._contactOffset !== value) {
       this._contactOffset = value;
-      this._getNative()?.setContactOffset(value);
+      this._getNative()?.setContactOffset?.(value);
     }
   }
 
@@ -404,7 +405,7 @@ export class Collider extends Component {
   protected _initializeNativeShape<T extends IPhysicsShape>(shape: T): T {
     this._nativePosition?.set(0, 0, 0);
     this._nativeRotation?.set(0, 0, 0, 1);
-    if (this._contactOffset !== Collider._defaultContactOffset) shape.setContactOffset(this._contactOffset);
+    if (this._contactOffset !== Collider._defaultContactOffset) shape.setContactOffset?.(this._contactOffset);
     if (this._isTrigger) shape.setIsTrigger(true);
     if (this._collisionLayerIndex !== 0) shape.setCollisionLayer(this._collisionLayerIndex);
     return shape;

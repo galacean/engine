@@ -19,12 +19,12 @@ export interface IJoint {
   /**
    * Set the connected actor’s mass and inertia multiplier for this constraint.
    */
-  setConnectedMassScale(value: number): void;
+  setConnectedMassScale?(value: number): void;
 
   /**
    * Set the owning actor’s mass and inertia multiplier for this constraint.
    */
-  setMassScale(value: number): void;
+  setMassScale?(value: number): void;
 
   /**
    * Set the maximum force and torque the joint can apply before breaking.
