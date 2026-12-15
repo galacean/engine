@@ -1,6 +1,8 @@
 #ifndef VERTEX_INCLUDE
 #define VERTEX_INCLUDE
 
+#include "ShaderLibrary/Common/Normal.glsl"
+
 struct VertexInputs{
     vec4 positionOS;
     vec3 positionWS;
@@ -63,10 +65,10 @@ VertexInputs getVertexInputs(Attributes attributes){
         position = skinMatrix * position;
 
         #if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL)
-            mat3 skinNormalMatrix = inverse(mat3(skinMatrix));
-            normal = normal * skinNormalMatrix;
             #ifdef NEED_VERTEX_TANGENT
-                tangent.xyz = tangent.xyz * skinNormalMatrix;
+                applySkinTBN(skinMatrix, normal, tangent);
+            #else
+                applySkinNormal(skinMatrix, normal);
             #endif
         #endif
     #endif
@@ -74,14 +76,13 @@ VertexInputs getVertexInputs(Attributes attributes){
     // TBN world space
     #if defined(RENDERER_HAS_NORMAL) && !defined(MATERIAL_OMIT_NORMAL)
         mat3 normalMat = mat3(renderer_NormalMat);
-        inputs.normalWS = normalize( normalMat * normal );
-
         #ifdef NEED_VERTEX_TANGENT
-            vec3 tangentWS = normalize( normalMat * tangent.xyz );
-            vec3 bitangentWS = cross( inputs.normalWS, tangentWS ) * tangent.w;
-
-            inputs.tangentWS = tangentWS;
-            inputs.bitangentWS = bitangentWS;
+            mat3 tbn = getWorldTBN(normalMat, normal, tangent);
+            inputs.tangentWS = tbn[0];
+            inputs.bitangentWS = tbn[1];
+            inputs.normalWS = tbn[2];
+        #else
+            inputs.normalWS = normalize( normalMat * normal );
         #endif
     #endif
 
