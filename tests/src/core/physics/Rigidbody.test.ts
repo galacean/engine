@@ -2246,6 +2246,7 @@ describe("Rigidbody", function () {
     const beforeX = bodies[2].entity.transform.worldPosition.x;
     physics._update(physics.fixedTimeStep);
     expect(bodies[2].entity.transform.worldPosition.x).toBeGreaterThan(beforeX);
+    expect(setActor).toHaveBeenCalledTimes(2);
 
     bodies[1].destroy();
     bodies[2].destroy();

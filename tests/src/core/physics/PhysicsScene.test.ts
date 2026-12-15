@@ -1330,6 +1330,11 @@ describe("Physics Test", () => {
       expect(results.every((hit, index) => hit.point === previousPoints[index])).to.eq(true);
       expect(results.every((hit, index) => hit.normal === previousNormals[index])).to.eq(true);
 
+      // A ray starting inside the first box must skip it even when the touch buffer overflows.
+      expect(physicsScene.raycastAll(new Ray(new Vector3(), ray.direction), results)).toBe(true);
+      expect(results).toHaveLength(hitCount - 1);
+      expect(results.every((hit) => hit.distance > 0)).toBe(true);
+
       // Reuse the output from the larger query to detect stale tail hits.
       expect(physicsScene.raycastAll(ray, 2, results)).toBe(true);
       expect(results).toHaveLength(1);
@@ -3074,6 +3079,43 @@ describe("Physics Test", () => {
       } finally {
         root.destroy();
         enginePhysX.resourceManager.gc();
+      }
+    });
+
+    it("restarts every trigger pair after a compound body leaves and re-enters simulation", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity("compound-triggers");
+      root.transform.setPosition(0, 1900, 0);
+      const zone = root.addComponent(BoxCollider);
+      zone.size.set(40, 2, 2);
+      zone.isTrigger = true;
+      const entered = new Set<Collider>();
+      root.addComponent(
+        class extends Script {
+          override onTriggerEnter(other: Collider): void {
+            entered.add(other);
+          }
+        }
+      );
+      const group = root.createChild();
+      const body = group.addComponent(Rigidbody);
+      body.useGravity = false;
+      const shapes = new Set<Collider>();
+      for (let i = 0; i < 17; i++) {
+        const child = group.createChild();
+        child.transform.position.x = i * 2 - 16;
+        shapes.add(child.addComponent(BoxCollider));
+      }
+      try {
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(entered).toEqual(shapes);
+        entered.clear();
+        body.enabled = false;
+        physicsScene._update(physicsScene.fixedTimeStep);
+        body.enabled = true;
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(entered).toEqual(shapes);
+      } finally {
+        root.destroy();
       }
     });
 

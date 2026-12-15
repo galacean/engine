@@ -34,6 +34,7 @@ export interface PhysXApi {
   _pxSceneSetContactEventEnabled(s: PxSceneHandle, enabled: 0 | 1): void;
   _pxSceneGetGroupCollisionFlag(s: PxSceneHandle, a: number, b: number): 0 | 1;
   _pxSceneSetGroupCollisionFlag(s: PxSceneHandle, a: number, b: number, enable: 0 | 1): void;
+  _pxSceneGetActorShapeIDs(s: PxSceneHandle, actor: PxActorHandle): number;
   _pxSceneRaycast(
     s: PxSceneHandle,
     ox: number,
@@ -43,18 +44,8 @@ export interface PhysXApi {
     dy: number,
     dz: number,
     distance: number,
-    mask: number
-  ): number;
-  _pxSceneRaycastAll(
-    s: PxSceneHandle,
-    ox: number,
-    oy: number,
-    oz: number,
-    dx: number,
-    dy: number,
-    dz: number,
-    distance: number,
-    mask: number
+    mask: number,
+    all: 0 | 1
   ): number;
   _pxSceneBoxCast(
     s: PxSceneHandle,

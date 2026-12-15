@@ -31,7 +31,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private readonly _pxScene: PxSceneHandle;
   private readonly _bodyPoses: PhysicsBodyPoses;
   private readonly _castResult: QueryBuffer<Float64Array>;
-  private readonly _overlapResult: QueryBuffer<Uint32Array>;
+  private readonly _shapeIdResult: QueryBuffer<Uint32Array>;
   private _activeTriggers: TriggerEvent[] = [];
   private readonly _physicsEvents = {
     contactEvents: [] as ContactEvent[],
@@ -54,7 +54,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       offset: 0,
       length: 0
     };
-    this._overlapResult = {
+    this._shapeIdResult = {
       get values(): Uint32Array {
         return physX.HEAPU32;
       },
@@ -85,8 +85,16 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   removeActor(actor: PhysXActor): void {
     actor._scene = null;
     this._physX._pxSceneRemoveActor(this._pxScene, actor._pxActor);
-    const ids = actor._shapeIds;
-    for (let i = 0, n = ids.length; i < n; i++) this._removeShape(ids[i]);
+    if (this._activeTriggers.length) {
+      const ids = this._readQuery(
+        this._physX._pxSceneGetActorShapeIDs(this._pxScene, actor._pxActor),
+        this._shapeIdResult
+      );
+      if (ids) {
+        const { values, offset, length } = ids;
+        for (let i = offset, end = offset + length; i < end; i++) this._removeShape(values[i]);
+      }
+    }
   }
 
   createCharacterController(options: CharacterControllerOptions): PhysXCharacterController | null {
@@ -143,37 +151,11 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 
   raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
-    return this._readQuery(
-      this._physX._pxSceneRaycast(
-        this._pxScene,
-        origin.x,
-        origin.y,
-        origin.z,
-        direction.x,
-        direction.y,
-        direction.z,
-        Math.min(distance, 3.4e38),
-        layerMask
-      ),
-      this._castResult
-    );
+    return this._raycast(origin, direction, distance, layerMask, 0);
   }
 
   raycastAll(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
-    return this._readQuery(
-      this._physX._pxSceneRaycastAll(
-        this._pxScene,
-        origin.x,
-        origin.y,
-        origin.z,
-        direction.x,
-        direction.y,
-        direction.z,
-        Math.min(distance, 3.4e38),
-        layerMask
-      ),
-      this._castResult
-    );
+    return this._raycast(origin, direction, distance, layerMask, 1);
   }
 
   boxCast(
@@ -200,7 +182,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         direction.x,
         direction.y,
         direction.z,
-        Math.min(distance, 3.4e38),
+        distance,
         layerMask
       ),
       this._castResult
@@ -224,7 +206,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         direction.x,
         direction.y,
         direction.z,
-        Math.min(distance, 3.4e38),
+        distance,
         layerMask
       ),
       this._castResult
@@ -255,7 +237,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         direction.x,
         direction.y,
         direction.z,
-        Math.min(distance, 3.4e38),
+        distance,
         layerMask
       ),
       this._castResult
@@ -283,14 +265,14 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         halfExtents.z,
         layerMask
       ),
-      this._overlapResult
+      this._shapeIdResult
     );
   }
 
   overlapSphereAll(center: Vector3, radius: number, layerMask: number): PhysicsQueryResult<Uint32Array> | undefined {
     return this._readQuery(
       this._physX._pxSceneOverlapSphere(this._pxScene, center.x, center.y, center.z, radius, layerMask),
-      this._overlapResult
+      this._shapeIdResult
     );
   }
 
@@ -315,7 +297,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
         halfHeight,
         layerMask
       ),
-      this._overlapResult
+      this._shapeIdResult
     );
   }
 
@@ -366,6 +348,30 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       const event = active[i];
       if (event.shape0Id === id || event.shape1Id === id) event._pendingState = PhysicsEventState.Exit;
     }
+  }
+
+  private _raycast(
+    origin: Vector3,
+    direction: Vector3,
+    distance: number,
+    layerMask: number,
+    all: 0 | 1
+  ): PhysicsQueryResult | undefined {
+    return this._readQuery(
+      this._physX._pxSceneRaycast(
+        this._pxScene,
+        origin.x,
+        origin.y,
+        origin.z,
+        direction.x,
+        direction.y,
+        direction.z,
+        distance,
+        layerMask,
+        all
+      ),
+      this._castResult
+    );
   }
 
   private _readQuery<T extends Float64Array | Uint32Array>(

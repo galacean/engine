@@ -910,11 +910,7 @@ export class PhysicsScene {
    */
   _gc(): void {
     this._dispatchReceivers.length = 0;
-    const native = this._nativePhysicsScene;
-    if (!native) return;
-    native.gc();
-    const bodies = this._bodies;
-    for (let i = 0, n = bodies.length; i < n; i++) native._setBodyPoseActor(i, bodies[i]._getNativeActor());
+    this._nativePhysicsScene?.gc();
   }
 
   /**

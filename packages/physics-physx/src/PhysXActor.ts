@@ -1,6 +1,6 @@
 import type { PhysXApi, PxActorHandle } from "./PhysXApi";
 import { IPhysicsActor } from "@galacean/engine-design";
-import { Quaternion, Utils, Vector3 } from "@galacean/engine";
+import { Quaternion, Vector3 } from "@galacean/engine";
 import type { PhysXPhysicsScene } from "./PhysXPhysicsScene";
 import { PhysXShape } from "./shape/PhysXShape";
 
@@ -9,9 +9,7 @@ import { PhysXShape } from "./shape/PhysXShape";
  */
 export class PhysXActor<T extends PxActorHandle = PxActorHandle> implements IPhysicsActor {
   /** @internal */
-  _scene: PhysXPhysicsScene | null;
-  /** @internal */
-  _shapeIds = new Array<number>();
+  _scene: PhysXPhysicsScene | null = null;
   private readonly _setWorldPose: PhysXApi["_pxActorSetWorldPose"];
 
   constructor(
@@ -23,12 +21,10 @@ export class PhysXActor<T extends PxActorHandle = PxActorHandle> implements IPhy
 
   addShape(shape: PhysXShape): void {
     this._physX._pxActorAttach(this._pxActor, shape._pxShape);
-    this._shapeIds.push(shape._id);
   }
 
   removeShape(shape: PhysXShape): void {
     this._physX._pxActorDetach(this._pxActor, shape._pxShape);
-    Utils.removeFromArray(this._shapeIds, shape._id);
     this._scene?._removeShape(shape._id);
   }
 
