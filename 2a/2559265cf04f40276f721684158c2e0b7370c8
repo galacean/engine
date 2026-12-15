@@ -1,0 +1,25 @@
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  s_eb6dd6d1889001::t_9ad297de0176c3 13-14,34,50
+packages/core/src/2d/sprite/SpriteRenderer.ts
+  s_eb6dd6d1889001::t_4f9233f843f806 3,5,8-9,18,22,27,35-37,238-261,293-311
+packages/core/src/2d/text/TextRenderer.ts
+  s_eb6dd6d1889001::t_68afafe515525e 4,6,9-10,17,25,30,37-39,248-271,362-380
+packages/core/src/RenderPipeline/VertexMergeBatcher.ts
+  s_eb6dd6d1889001::t_48f942ce9dde81 1,17-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2a2559265cf04f40276f721684158c2e0b7370c8",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
