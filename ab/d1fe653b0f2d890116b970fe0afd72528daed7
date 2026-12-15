@@ -1,0 +1,21 @@
+packages/physics-physx/src/PhysXActor.ts
+  s_5d7fecb1bf88c4::t_19921247e68cfb 11-12,15,18-21
+packages/physics-physx/src/shape/PhysXShape.ts
+  s_5d7fecb1bf88c4::t_20a596b658ef0b 11-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "abd1fe653b0f2d890116b970fe0afd72528daed7",
+  "prompts": {},
+  "sessions": {
+    "s_5d7fecb1bf88c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274d9-e565-7b53-894c-0b5c99485fdf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

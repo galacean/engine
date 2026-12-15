@@ -1,0 +1,36 @@
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  s_142762a3217ada::t_6ba45dd0071771 82
+  s_142762a3217ada::t_042cb86f665e9c 40,50
+packages/core/src/Camera.ts
+  s_142762a3217ada::t_042cb86f665e9c 80-81,114-115
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  s_142762a3217ada::t_751d42912cae5d 249,252,256-263,265,274-276,311,363,407,454
+  s_142762a3217ada::t_85e88f7830f2da 291,317-318
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_142762a3217ada::t_042cb86f665e9c 113
+packages/core/src/enums/DepthTextureMode.ts
+  s_142762a3217ada::t_85e88f7830f2da 10
+  s_142762a3217ada::t_042cb86f665e9c 7,9,11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "15256f9ead5e692e8c798ebd96770cde78ceb125",
+  "prompts": {},
+  "sessions": {
+    "s_142762a3217ada": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a1-3dc7-7100-8a0c-c43764de4c35",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_042cb86f665e9c": 4,
+    "t_6ba45dd0071771": 4,
+    "t_751d42912cae5d": 4,
+    "t_85e88f7830f2da": 4
+  }
+}

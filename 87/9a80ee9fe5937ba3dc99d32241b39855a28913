@@ -1,0 +1,24 @@
+packages/physics-physx/libs/physx.release.js
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.mjs
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.simd.js
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  h_dd004f51a3e5ec 1
+packages/physics-physx/src/PhysXActor.ts
+  h_dd004f51a3e5ec 18-29,38-39,61,65
+tests/src/core/physics/Rigidbody.test.ts
+  h_dd004f51a3e5ec 2729-2818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "879a80ee9fe5937ba3dc99d32241b39855a28913",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

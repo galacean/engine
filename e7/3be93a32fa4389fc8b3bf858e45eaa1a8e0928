@@ -1,0 +1,25 @@
+packages/core/src/Entity.ts
+  s_4b0197a48c015b::t_05ec99ccf60549 704-706
+packages/core/src/Scene.ts
+  s_4b0197a48c015b::t_2cb6148205fc73 76-77
+packages/core/src/physics/PhysicsScene.ts
+  s_4b0197a48c015b::t_05804f941bbab7 199,804-805,809,812,875-876,949-963
+tests/src/core/physics/PhysicsScene.test.ts
+  s_4b0197a48c015b::t_abfcc5f7c80c35 19,440-539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e73be93a32fa4389fc8b3bf858e45eaa1a8e0928",
+  "prompts": {},
+  "sessions": {
+    "s_4b0197a48c015b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278cd-45af-7080-b93d-8d5dc7df1f65",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

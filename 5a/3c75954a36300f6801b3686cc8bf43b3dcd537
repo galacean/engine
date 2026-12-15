@@ -1,0 +1,28 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_142762a3217ada::t_5cc4380aef6204 64
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormalsCommon.glsl
+  s_142762a3217ada::t_5cc4380aef6204 4-5,12-25,28,30-40,45-54
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  s_142762a3217ada::t_5cc4380aef6204 26,41-56,64,75,132
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  s_142762a3217ada::t_5cc4380aef6204 9,89-91,177-181,195,232,234,309-311,328-355,374,671-673,678,680,688,693,701,734-735,739-740
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5a3c75954a36300f6801b3686cc8bf43b3dcd537",
+  "prompts": {},
+  "sessions": {
+    "s_142762a3217ada": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a1-3dc7-7100-8a0c-c43764de4c35",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5cc4380aef6204": 21
+  }
+}
