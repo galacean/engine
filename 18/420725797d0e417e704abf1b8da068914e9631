@@ -1,0 +1,191 @@
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  s_142762a3217ada::t_bd967843faab74 1,3,10,12,14-16
+packages/design/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/core/src/animation/animationCurve/AnimationRectCurve.ts
+  s_142762a3217ada::t_bd967843faab74 3,10,12,14,16
+packages/core/src/animation/AnimationClip.ts
+  s_142762a3217ada::t_bd967843faab74 21-22,43-51,206,214,226-229,232-234,239-241,245-248
+  s_142762a3217ada::t_9636f887aedcf7 249
+packages/core/src/material/PBRMaterial.ts
+  s_142762a3217ada::t_bd967843faab74 565-571
+tests/src/core/postProcess/PostProcess.test.ts
+  s_142762a3217ada::t_bd967843faab74 21,323-333,395-396,404,421,432,438
+packages/core/src/shader/BuiltinShaders.ts
+  s_142762a3217ada::t_bd967843faab74 24
+tests/src/core/material/PBRMaterial.test.ts
+  s_142762a3217ada::t_bd967843faab74 2
+e2e/package.json
+  s_142762a3217ada::t_bd967843faab74 4
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  s_142762a3217ada::t_bd967843faab74 2,9-10
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  s_142762a3217ada::t_bd967843faab74 17,34,36-50,52,55-61,63,65-67,69-70,73,77,81,85,89,92-105,108-110,113,120-190,192-196,198-221,223,225-236,238-240,242,245-247,266-268
+packages/spine-core-3.8/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+tests/src/loader/AnimationClipDecoder.test.ts
+  s_142762a3217ada::t_bd967843faab74 1,4,9,13-22,58-64,72-83,87,89-96,98,103,158-166,179,212-468
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_142762a3217ada::t_bd967843faab74 1-310
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  s_142762a3217ada::t_bd967843faab74 3,10,12,14-15
+e2e/case/postProcess-lens-flare.ts
+  s_142762a3217ada::t_bd967843faab74 1-130
+packages/math/src/Rect.ts
+  s_142762a3217ada::t_bd967843faab74 117-143
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  s_142762a3217ada::t_bd967843faab74 3,10,12,14-15
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  s_142762a3217ada::t_bd967843faab74 86-90
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_142762a3217ada::t_bd967843faab74 25-37,41-53,64,68,73,75,78-92,95,98,100,102,104,106-109,112-123,127-222
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_142762a3217ada::t_bd967843faab74 1-124
+tests/package.json
+  s_142762a3217ada::t_bd967843faab74 4
+tests/src/core/Animator.test.ts
+  s_142762a3217ada::t_bd967843faab74 2-3,5,8-12,22,32,130-386,400-707
+  s_142762a3217ada::t_b0486b70a6eb18 708
+tests/src/core/postProcess/LensFlare.test.ts
+  s_142762a3217ada::t_bd967843faab74 1-1025
+packages/math/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/ui/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/physics-physx/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/core/src/animation/animationCurve/AnimationFloatCurve.ts
+  s_142762a3217ada::t_bd967843faab74 1,12,14-16,18,23-24,30-31,37-38,48-51,54-60,62-72,75-76
+packages/shader/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+e2e/config.ts
+  s_142762a3217ada::t_bd967843faab74 558-563
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  s_142762a3217ada::t_bd967843faab74 4,34-49,57,68-69,78-79,82
+packages/loader/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/shader-parser/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/core/src/animation/animationCurve/AnimationFloatArrayCurve.ts
+  s_142762a3217ada::t_bd967843faab74 2,9-10
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_142762a3217ada::t_bd967843faab74 1,8-10,17-22,29-32,55-63,74-75,86,103-110,126,138,141,174-175,177,297-483
+package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/galacean/tests/EntityLookupTypes.test.ts
+  s_142762a3217ada::t_bd967843faab74 10,34,36-58
+packages/core/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/rhi-webgl/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/shader-compiler/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+tests/src/core/AnimationCurve.test.ts
+  s_142762a3217ada::t_bd967843faab74 1-769
+packages/core/src/animation/animationCurve/AnimationVector4Curve.ts
+  s_142762a3217ada::t_bd967843faab74 3,10,12,14
+tests/src/core/material/BaseMaterial.test.ts
+  s_142762a3217ada::t_bd967843faab74 119,124,130,137,144,156,163,170,179
+tests/src/loader/GLTFLoader.test.ts
+  s_142762a3217ada::t_bd967843faab74 2-7,12,23-24,38,42-51,291,298-303,531,719-1315,1938-1940
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_142762a3217ada::t_bd967843faab74 1,3,10,12,14-16,18,23-29,36-43,50-51,53,60,65-68,72-78,81-92,94
+packages/core/src/material/BaseMaterial.ts
+  s_142762a3217ada::t_bd967843faab74 12-13,111,209,214-215,221-222,241-242,252-253
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_142762a3217ada::t_bd967843faab74 1-175
+packages/xr-webxr/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/rhi-null/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/shader/src/ShaderLibrary/PostProcess/PostCommon.glsl
+  s_142762a3217ada::t_bd967843faab74 8,19
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_142762a3217ada::t_bd967843faab74 71,84,86,89-91,99,101,105-107,109-111,144,146,148-150,156-163,165,167-196,198-200,203
+packages/xr/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+e2e/case/.mockForE2E.ts
+  s_142762a3217ada::t_bd967843faab74 27-28,53-55,60-62
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_142762a3217ada::t_bd967843faab74 1-189
+tests/src/math/Rect.test.ts
+  s_142762a3217ada::t_bd967843faab74 32-55
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  s_142762a3217ada::t_bd967843faab74 7-9
+packages/core/src/animation/animationCurve/AnimationStringCurve.ts
+  s_142762a3217ada::t_bd967843faab74 11,13
+packages/spine-core-4.2/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/core/src/animation/animationCurve/AnimationRefCurve.ts
+  s_142762a3217ada::t_bd967843faab74 12,14
+packages/shader/src/Shaders/index.ts
+  s_142762a3217ada::t_bd967843faab74 22,55
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_142762a3217ada::t_bd967843faab74 18-21,26-29,44-48,52-54
+  s_142762a3217ada::t_22d83d4a136ab1 55
+packages/galacean/src/ShaderPool.ts
+  s_142762a3217ada::t_bd967843faab74 24,66
+e2e/fixtures/originImage/PostProcess_postProcess-lens-flare.jpg
+  s_142762a3217ada::t_bd967843faab74 1-3
+packages/core/src/postProcess/effects/index.ts
+  s_142762a3217ada::t_bd967843faab74 2
+packages/loader/src/AnimationClipLoader.ts
+  s_142762a3217ada::t_bd967843faab74 2,5,8,15-17
+packages/shader-analyzer/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/spine/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/core/src/animation/Animator.ts
+  s_142762a3217ada::t_bd967843faab74 38-44,334,371-376,766,769-770
+packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
+  s_142762a3217ada::t_bd967843faab74 410
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  s_142762a3217ada::t_bd967843faab74 3,8-10,12-14,16-33
+packages/core/src/animation/animationCurve/AnimationBoolCurve.ts
+  s_142762a3217ada::t_bd967843faab74 11,13
+packages/galacean/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+examples/package.json
+  s_142762a3217ada::t_bd967843faab74 3
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_142762a3217ada::t_bd967843faab74 1,7-8,13-17,19-20,22-40,43,50,59,62-70,74,76-77,81-86,88-90,92-111,113-114,118-123,125-127,131-134,136-141,143-148,150-179,182,186-188,190-191,195-203,205-215,218-221,223-243,245-247,251,253-282,295-543
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "18420725797d0e417e704abf1b8da068914e9631",
+  "prompts": {},
+  "sessions": {
+    "s_142762a3217ada": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a1-3dc7-7100-8a0c-c43764de4c35",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0314d6b273f1a1": 10,
+    "t_0896cf41cc6035": 10,
+    "t_0db15ecb01320a": 19,
+    "t_1610ce0adb7c5f": 19,
+    "t_1c7bed2bcc2408": 19,
+    "t_3025521da012cd": 21,
+    "t_44ee7601d4db1f": 21,
+    "t_4d12ffa1259040": 19,
+    "t_69c7b29a0d22a5": 10,
+    "t_8feebe9b69eea6": 19,
+    "t_94efdcbeeb3234": 10,
+    "t_96a369b70bee5d": 10,
+    "t_a1021d5b5612a3": 19,
+    "t_a97ec62e45ac9f": 21,
+    "t_aa7a16eb766191": 10,
+    "t_b2b0baff13eb91": 10,
+    "t_bd967843faab74": 21,
+    "t_d87abd83730dbd": 10,
+    "t_d969188ed10968": 10,
+    "t_e9d48a5b4a4cf9": 21,
+    "t_f2942d26a28b99": 10
+  }
+}

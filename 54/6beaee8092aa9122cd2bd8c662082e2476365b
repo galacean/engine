@@ -1,0 +1,46 @@
+tests/src/core/material/BaseMaterial.test.ts
+  s_142762a3217ada::t_d8732fa7327b23 64-72,74-91,93-97,99-104
+  s_142762a3217ada::t_d11ddf8afb249c 160
+tests/src/core/material/PBRMaterial.test.ts
+  s_142762a3217ada::t_d11ddf8afb249c 59-60,65-66,68-69,75,83-96
+  s_ad16f10f57b4cf::t_8c9d4cd7828f60 97
+packages/core/src/material/BaseMaterial.ts
+  s_142762a3217ada::t_d8732fa7327b23 219-221
+  s_142762a3217ada::t_91d253a66332c7 213,222,224-226
+  s_142762a3217ada::t_a788db636c603e 45,52,106-107,113-114,117-118,186-193,195,199-203,209,212,214-218,223,227
+packages/core/src/material/PBRMaterial.ts
+  s_142762a3217ada::t_a788db636c603e 571-575,577,579,581,779
+  s_142762a3217ada::t_91d253a66332c7 778,780
+  s_ad16f10f57b4cf::t_2f8c02492f513f 781-782
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "546beaee8092aa9122cd2bd8c662082e2476365b",
+  "prompts": {},
+  "sessions": {
+    "s_142762a3217ada": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a1-3dc7-7100-8a0c-c43764de4c35",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_ad16f10f57b4cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274b6-2d44-7a93-8a65-eee7720ea8db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_91d253a66332c7": 30,
+    "t_a788db636c603e": 30,
+    "t_c248ebe9c5c1ea": 30,
+    "t_d11ddf8afb249c": 30,
+    "t_d8732fa7327b23": 30
+  }
+}
