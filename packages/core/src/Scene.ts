@@ -73,6 +73,8 @@ export class Scene extends EngineObject {
   _sceneManager: SceneManager | null;
   /** @internal */
   _rootEntities: Entity[] = [];
+  /** @internal */
+  _reparentVersion = 0;
 
   private _background: Background = new Background(this._engine);
   private _shaderData: ShaderData = new ShaderData(ShaderDataGroup.Scene);
