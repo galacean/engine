@@ -8,11 +8,17 @@ import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
  * Native PhysX shape wrapper.
  */
 export class PhysXShape implements IBoxShape, ISphereShape, ICapsuleShape {
-  constructor(
-    protected readonly _physX: PhysXApi,
-    /** @internal */ readonly _pxShape: PxShapeHandle,
-    /** @internal */ readonly _id: number
-  ) {}
+  /** @internal */
+  readonly _pxShape: PxShapeHandle;
+  /** @internal */
+  readonly _id: number;
+  protected readonly _physX: PhysXApi;
+
+  constructor(physX: PhysXApi, pxShape: PxShapeHandle, id: number) {
+    this._physX = physX;
+    this._pxShape = pxShape;
+    this._id = id;
+  }
 
   setLocalPose(p: Vector3, q: Quaternion): void {
     this._physX._pxShapeSetLocalPose(this._pxShape, p.x, p.y, p.z, q.x, q.y, q.z, q.w);

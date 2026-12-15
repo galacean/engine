@@ -9,14 +9,16 @@ import { PhysXShape } from "./shape/PhysXShape";
  */
 export class PhysXActor<T extends PxActorHandle = PxActorHandle> implements IPhysicsActor {
   /** @internal */
+  readonly _pxActor: T;
+  /** @internal */
   _scene: PhysXPhysicsScene | null = null;
+  protected readonly _physX: PhysXApi;
   private readonly _setWorldPose: PhysXApi["_pxActorSetWorldPose"];
 
-  constructor(
-    protected readonly _physX: PhysXApi,
-    /** @internal */ readonly _pxActor: T
-  ) {
-    this._setWorldPose = _physX._pxActorSetWorldPose;
+  constructor(physX: PhysXApi, pxActor: T) {
+    this._physX = physX;
+    this._pxActor = pxActor;
+    this._setWorldPose = physX._pxActorSetWorldPose;
   }
 
   addShape(shape: PhysXShape): void {
