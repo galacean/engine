@@ -799,7 +799,7 @@ export class Quaternion implements IClone<Quaternion>, ICopy<QuaternionLike, Qua
     // where asin(test / unit) would lose precision or need an early snap to +-90 degrees.
     const yawSin = 2.0 * (z * x + y * w);
     const yawCos = zz + ww - yy - xx;
-    const cosPitch = Math.sqrt(yawSin * yawSin + yawCos * yawCos);
+    const cosPitch = Math.hypot(yawSin, yawCos);
     if (cosPitch <= 1e-8 * unit) {
       out._x = Math.atan2(2.0 * (w * y - x * z), xx + ww - yy - zz);
       out._y = test > 0 ? Math.PI / 2 : -Math.PI / 2;
