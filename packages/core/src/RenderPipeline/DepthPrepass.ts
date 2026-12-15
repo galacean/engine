@@ -1,16 +1,13 @@
 import { Color } from "@galacean/engine-math";
-import type { RenderStateElementMap } from "../BasicResources";
 import { Camera } from "../Camera";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
-import { ColorWriteMask, RenderQueueType, RenderStateElementKey, ShaderProperty } from "../shader";
+import { ShaderProperty } from "../shader";
 import { TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import { RenderTarget } from "../texture/RenderTarget";
 import { CullingResults } from "./CullingResults";
 import { PipelinePass } from "./PipelinePass";
 import { PipelineUtils } from "./PipelineUtils";
 import { RenderContext } from "./RenderContext";
-import { RenderElement } from "./RenderElement";
-import { RenderQueue } from "./RenderQueue";
 import { PipelineStage } from "./enums/PipelineStage";
 
 /**
@@ -19,9 +16,6 @@ import { PipelineStage } from "./enums/PipelineStage";
 export class DepthPrepass extends PipelinePass {
   private static readonly _depthNormalsRoughnessProp = ShaderProperty.getByName("camera_DepthNormalsRoughness");
   private static readonly _clearColor = new Color(0, 0, 0, 0);
-  private static readonly _depthOnlyStates = {
-    [RenderStateElementKey.BlendStateColorWriteMask0]: ColorWriteMask.None
-  } as RenderStateElementMap;
 
   private static _resetCameraBindings(camera: Camera): void {
     const basicResources = camera.engine._basicResources;
@@ -39,11 +33,9 @@ export class DepthPrepass extends PipelinePass {
   renderTarget: RenderTarget | null = null;
 
   private readonly _normalTextureFormat: TextureFormat;
-  private readonly _fallbackQueue = new RenderQueue(RenderQueueType.Opaque);
 
   constructor(camera: Camera) {
     super(camera.engine);
-    this._fallbackQueue._overrideStates = DepthPrepass._depthOnlyStates;
     // Keep the attachment and its codec fixed across depth modes and roughness changes.
     if (this.engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat)) {
       this._normalTextureFormat = TextureFormat.R16G16B16A16_SFloat;
@@ -96,9 +88,6 @@ export class DepthPrepass extends PipelinePass {
         DepthPrepass._depthNormalsRoughnessProp,
         camera._enableDepthNormalsRoughness ? 1.0 : 0.0
       );
-      // Write legacy depth first so occluded surfaces cannot leave their normals behind.
-      this._renderFallback(context, cullingResults.opaqueQueue, cullingResults.opaqueDepthOnly);
-      this._renderFallback(context, cullingResults.alphaTestQueue, cullingResults.alphaTestDepthOnly);
     }
 
     const stage = needNormals ? PipelineStage.DepthNormals : PipelineStage.DepthOnly;
@@ -110,21 +99,6 @@ export class DepthPrepass extends PipelinePass {
     }
 
     cameraShaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget.depthTexture);
-  }
-
-  private _renderFallback(context: RenderContext, queue: RenderQueue, candidates: RenderElement[]): void {
-    if (!candidates.length) return;
-    const fallback = this._fallbackQueue;
-    fallback.renderQueueType = queue.renderQueueType;
-    fallback.rendererUpdateFlag = queue.rendererUpdateFlag;
-    fallback.batchedElements.length = 0;
-    // Reuse the original batch leaders, including GPU instances, without batching a second time.
-    for (let i = 0, n = candidates.length; i < n; i++) {
-      const element = candidates[i];
-      if (element._isBatched) fallback.batchedElements.push(element);
-    }
-    fallback.render(context, PipelineStage.DepthOnly);
-    fallback.clear();
   }
 
   release(camera?: Camera): void {

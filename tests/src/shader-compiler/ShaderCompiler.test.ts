@@ -383,21 +383,31 @@ describe("ShaderCompiler", async () => {
       depthOnlyPasses[0].fragmentEntry,
       ShaderLanguage.GLSLES300
     )!;
-    const depthOnlyOpaqueVert = ShaderMacroProcessor.evaluate(
-      depthOnlyCompiled.vertexShaderInstructions,
-      new Map([["RENDERER_HAS_NORMAL", ""]])
-    );
+    const opaqueMacros = new Map([
+      ["RENDERER_HAS_NORMAL", ""],
+      ["RENDERER_HAS_TANGENT", ""],
+      ["RENDERER_HAS_UV", ""],
+      ["MATERIAL_NEED_TILING_OFFSET", ""],
+      ["MATERIAL_HAS_NORMALTEXTURE", ""],
+      ["MATERIAL_HAS_ROUGHNESS", ""],
+      ["MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE", ""]
+    ]);
+    const depthOnlyOpaqueVert = ShaderMacroProcessor.evaluate(depthOnlyCompiled.vertexShaderInstructions, opaqueMacros);
     const depthOnlyOpaqueFrag = ShaderMacroProcessor.evaluate(
       depthOnlyCompiled.fragmentShaderInstructions,
-      new Map([["RENDERER_HAS_NORMAL", ""]])
+      opaqueMacros
     );
     expect(depthOnlyOpaqueVert).to.include("renderer_MVPMat");
+    expect(depthOnlyOpaqueVert).to.not.include("renderer_ModelMat");
     expect(depthOnlyOpaqueVert).to.not.include("renderer_NormalMat");
     expect(depthOnlyOpaqueVert).to.not.include("in vec3 NORMAL");
     expect(depthOnlyOpaqueVert).to.not.include("in vec4 TANGENT");
+    expect(depthOnlyOpaqueVert).to.not.include("material_TilingOffset");
     expect(depthOnlyOpaqueFrag).to.not.include("output_color");
     expect(depthOnlyOpaqueFrag).to.not.include("packDepthNormals");
     expect(depthOnlyOpaqueFrag).to.not.include("material_AlphaCutoff");
+    expect(depthOnlyOpaqueFrag).to.not.include("material_NormalTexture");
+    expect(depthOnlyOpaqueFrag).to.not.include("material_Roughness");
 
     const depthNormalsSource = await readFile("../packages/shader/src/Shaders/Pipeline/DepthNormals.shader");
     const parsed = shaderCompilerRelease._parseShaderSource(depthNormalsSource);

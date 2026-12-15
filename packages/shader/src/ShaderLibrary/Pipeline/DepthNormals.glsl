@@ -1,8 +1,11 @@
 #ifndef DEPTH_NORMALS_INCLUDED
 #define DEPTH_NORMALS_INCLUDED
 
-#if defined(RENDERER_HAS_NORMAL) && defined(RENDERER_HAS_TANGENT) && defined(MATERIAL_HAS_NORMALTEXTURE)
-  #define DEPTH_PREPASS_NEED_VERTEX_TANGENT
+#ifdef RENDERER_HAS_NORMAL
+  #define DEPTH_PREPASS_NEED_NORMAL
+  #if defined(RENDERER_HAS_TANGENT) && defined(MATERIAL_HAS_NORMALTEXTURE)
+    #define DEPTH_PREPASS_NEED_VERTEX_TANGENT
+  #endif
 #endif
 
 #if !defined(RENDERER_HAS_NORMAL) || (defined(MATERIAL_HAS_NORMALTEXTURE) && !defined(DEPTH_PREPASS_NEED_VERTEX_TANGENT))
@@ -31,110 +34,39 @@
   #endif
 #endif
 
-struct Varyings {
-  #ifdef DEPTH_PREPASS_NEED_UV
-    vec2 uv;
-  #endif
-  #ifdef DEPTH_PREPASS_NEED_VERTEX_ALPHA
-    float vertexAlpha;
-  #endif
-  #ifdef DEPTH_PREPASS_NEED_POSITION_WS
-    vec3 positionWS;
-  #endif
-  #ifdef RENDERER_HAS_NORMAL
-    vec3 normalWS;
-    #ifdef DEPTH_PREPASS_NEED_VERTEX_TANGENT
-      vec3 tangentWS;
-      vec3 bitangentWS;
-    #endif
-  #endif
-};
-
+// Keep normal and tangent reads in this entry so DepthOnly omits those vertex inputs.
 Varyings depthNormalsVertex(Attributes attributes) {
-  Varyings varyings;
-  vec4 position = vec4(attributes.POSITION, 1.0);
-
-  #ifdef RENDERER_HAS_NORMAL
-    vec3 normal = attributes.NORMAL;
+  DepthVertex vertex;
+  #ifdef DEPTH_PREPASS_NEED_NORMAL
+    vertex.normal = attributes.NORMAL;
     #ifdef DEPTH_PREPASS_NEED_VERTEX_TANGENT
-      vec4 tangent = attributes.TANGENT;
+      vertex.tangent = attributes.TANGENT;
     #endif
   #endif
 
-  #ifdef RENDERER_HAS_BLENDSHAPE
-    #ifdef RENDERER_HAS_NORMAL
-      // Dummy tangent satisfies calculateBlendShape signature without reading attributes.TANGENT.
-      #if defined(RENDERER_HAS_TANGENT) && !defined(DEPTH_PREPASS_NEED_VERTEX_TANGENT)
-        vec4 tangent = vec4(0.0);
-      #endif
-    #endif
-    calculateBlendShape(attributes, position
-      #ifdef RENDERER_HAS_NORMAL
-        , normal
-        #ifdef RENDERER_HAS_TANGENT
-          , tangent
-        #endif
-      #endif
-    );
-  #endif
-
-  #ifdef RENDERER_HAS_SKIN
-    mat4 skinMatrix = getSkinMatrix(attributes);
-    position = skinMatrix * position;
-    #ifdef RENDERER_HAS_NORMAL
-      #ifdef DEPTH_PREPASS_NEED_VERTEX_TANGENT
-        applySkinTBN(skinMatrix, normal, tangent);
-      #else
-        applySkinNormal(skinMatrix, normal);
-      #endif
-    #endif
-  #endif
-
-  #ifdef RENDERER_HAS_NORMAL
+  Varyings varyings = depthPrepassVertex(attributes, vertex);
+  #ifdef DEPTH_PREPASS_NEED_NORMAL
     mat3 normalMat = mat3(renderer_NormalMat);
     #ifdef DEPTH_PREPASS_NEED_VERTEX_TANGENT
-      mat3 tbn = getWorldTBN(normalMat, normal, tangent);
+      mat3 tbn = getWorldTBN(normalMat, vertex.normal, vertex.tangent);
       varyings.tangentWS = tbn[0];
       varyings.bitangentWS = tbn[1];
       varyings.normalWS = tbn[2];
     #else
-      varyings.normalWS = normalize(normalMat * normal);
+      varyings.normalWS = normalize(normalMat * vertex.normal);
     #endif
   #endif
 
   #ifdef DEPTH_PREPASS_NEED_POSITION_WS
-    vec4 positionWS = renderer_ModelMat * position;
+    vec4 positionWS = renderer_ModelMat * vertex.position;
     varyings.positionWS = positionWS.xyz / positionWS.w;
   #endif
 
-  #ifdef DEPTH_PREPASS_NEED_UV
-    varyings.uv = getDepthPrepassUV(attributes);
-  #endif
-
-  #ifdef DEPTH_PREPASS_NEED_VERTEX_ALPHA
-    varyings.vertexAlpha = attributes.COLOR_0.a;
-  #endif
-
-  gl_Position = renderer_MVPMat * position;
   return varyings;
 }
 
 void depthNormalsFragment(Varyings varyings) {
-  #ifdef DEPTH_PREPASS_NEED_UV
-    vec2 uv = varyings.uv;
-  #endif
-
-  #ifdef MATERIAL_IS_ALPHA_CUTOFF
-    #ifndef DEPTH_PREPASS_NEED_UV
-      vec2 uv = vec2(0.0);
-    #endif
-    #ifdef DEPTH_PREPASS_NEED_VERTEX_ALPHA
-      float vertexAlpha = varyings.vertexAlpha;
-    #else
-      float vertexAlpha = 1.0;
-    #endif
-    applyDepthPrepassAlphaCutoff(uv, vertexAlpha);
-  #endif
+  depthOnlyFragment(varyings);
 
   bool frontFacing = gl_FrontFacing;
   #ifdef MATERIAL_HAS_NORMALTEXTURE
@@ -147,9 +79,9 @@ void depthNormalsFragment(Varyings varyings) {
       #else
         vec3 geoNormal = normalize(cross(dFdx(varyings.positionWS), dFdy(varyings.positionWS))) * camera_ProjectionParams.x * (float(frontFacing) * 2.0 - 1.0);
       #endif
-      mat3 tbn = getTBNByDerivatives(uv, geoNormal, varyings.positionWS, frontFacing);
+      mat3 tbn = getTBNByDerivatives(varyings.uv, geoNormal, varyings.positionWS, frontFacing);
     #endif
-    vec3 surfaceNormal = getNormalByNormalTexture(tbn, material_NormalTexture, material_NormalIntensity, uv, frontFacing);
+    vec3 surfaceNormal = getNormalByNormalTexture(tbn, material_NormalTexture, material_NormalIntensity, varyings.uv, frontFacing);
   #elif defined(RENDERER_HAS_NORMAL)
     vec3 surfaceNormal = normalize(varyings.normalWS) * (float(frontFacing) * 2.0 - 1.0);
   #else
@@ -161,7 +93,7 @@ void depthNormalsFragment(Varyings varyings) {
     if (camera_DepthNormalsRoughness > 0.5) {
       roughness = material_Roughness;
       #ifdef MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE
-        roughness *= texture2D(material_RoughnessMetallicTexture, uv).g;
+        roughness *= texture2D(material_RoughnessMetallicTexture, varyings.uv).g;
       #endif
       roughness = getEffectiveRoughness(roughness, surfaceNormal);
     }

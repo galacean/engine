@@ -1,13 +1,14 @@
 import {
+  BlendShape,
   BlinnPhongMaterial,
   Blitter,
   Camera,
   Color,
   DepthTextureMode,
-  DirectLight,
   Entity,
   GLCapabilityType,
   Material,
+  Matrix,
   Mesh,
   MeshRenderer,
   ModelMesh,
@@ -21,9 +22,8 @@ import {
   Shader,
   ShaderPass,
   ShaderProperty,
-  ShadowCascadesMode,
-  ShadowResolution,
-  ShadowType,
+  Skin,
+  SkinnedMeshRenderer,
   Texture2D,
   TextureFilterMode,
   TextureFormat,
@@ -242,87 +242,61 @@ describe.each(["RGBA16F", "RGBA8"])("BasicRenderPipeline (%s)", (format) => {
     });
   });
 
-  it("skips depth fallback tag lookups for shadow views and transparent passes", () => {
-    scene.shadowCascades = ShadowCascadesMode.FourCascades;
-    scene.shadowResolution = ShadowResolution.Low;
-    root.addComponent(DirectLight).shadowType = ShadowType.Hard;
-    camera.depthTextureMode = DepthTextureMode.DepthNormals;
-    const opaque = new UnlitMaterial(engine);
-    const transparent = new UnlitMaterial(engine);
-    transparent.isTransparent = true;
-    const mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
-    addMesh(mesh, opaque);
-    addMesh(mesh, transparent, [1.5, 0, 0]);
+  it.each(["Opaque", "AlphaTest"] as const)("draws a custom %s shader only in its declared prepass", (queue) => {
+    const shader = Shader.create(`Shader "Test/CustomDepthOnly" { SubShader "Default" {
+      UsePass "Pipeline/DepthOnly/Default/DepthOnly"
+    } }`);
+    createdShaders.push(shader);
+    const plane = PrimitiveMesh.createPlane(engine, 6, 6);
+    const material = new Material(engine, shader);
+    material.shaderData.setInt("renderQueueType", RenderQueueType[queue]);
+    addMesh(plane, material, [0, 0, 1], [90, 0, 0]);
+    addMesh(plane, new PBRMaterial(engine), [0, 0, 0], [90, 0, 0]);
+    const readDepth = createDepthReader();
 
-    const pipeline = camera._renderPipeline;
-    const push = pipeline.pushRenderElement.bind(pipeline);
-    const depthPass = opaque.shader.subShaders[0].passes.find(
-      (pass) => pass.getTagValue("pipelineStage") === "DepthOnly"
-    )!;
-    const tag = vi.spyOn(depthPass, "getTagValue");
-    let shadowSubmissions = 0;
-    let transparentSubmissions = 0;
-    vi.spyOn(pipeline, "pushRenderElement").mockImplementation((context, element) => {
-      // Only count lookups during submission. Drawing still needs to match each pass's stage.
-      const before = tag.mock.calls.length;
-      push(context, element);
-      if (context.virtualCamera !== camera._virtualCamera) {
-        shadowSubmissions++;
-      } else if (element.material === transparent) {
-        transparentSubmissions++;
-      } else {
-        return;
-      }
-      expect(tag.mock.calls.length).toBe(before);
-    });
-
+    camera.depthTextureMode = DepthTextureMode.PrePass;
     engine.update();
-    expect(shadowSubmissions).toBeGreaterThan(0);
-    expect(transparentSubmissions).toBe(1);
+    expect(readDepth()[CENTER]).toBeCloseTo(0.75, 6);
+
+    // SAO reuses the same depth as the normals pass. Only the PBR surface contributes to it.
+    scene.ambientOcclusion.enabled = true;
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    engine.update();
+    expect(readDepth()[CENTER]).toBeCloseTo(5 / 6, 6);
     expectNormalClose(readDepthNormal(camera), [0, 0, 1]);
   });
 
-  it.each(["Opaque", "AlphaTest"])("keeps legacy %s occluders from exposing the PBR surface behind them", (queue) => {
-    const readDepth = createDepthReader();
-    const shader = Shader.create(`Shader "Test/LegacyDepth${queue}" { SubShader "Default" {
-      Pass "DepthOnly" {
-        Tags { pipelineStage = "DepthOnly" }
-        RenderQueueType = ${queue};
-        VertexShader = vert; FragmentShader = frag;
-        mat4 camera_VPMat;
-        mat4 renderer_ModelMat;
-        struct Attributes { vec3 POSITION; };
-        void vert(Attributes a) { gl_Position = camera_VPMat * renderer_ModelMat * vec4(a.POSITION, 1.0); }
-        void frag() { gl_FragColor = vec4(1.0); }
-      }
-    } }`);
-    createdShaders.push(shader);
-    addMesh(PrimitiveMesh.createPlane(engine, 6, 6), new PBRMaterial(engine), [0, 0, 0], [90, 0, 0]);
-    const legacyMesh = PrimitiveMesh.createPlane(engine, 1, 1);
-    const legacyMat = new Material(engine, shader);
-    const legacy = addMesh(legacyMesh, legacyMat, [0, 0, 1], [90, 0, 0]);
-    camera.depthTextureMode = DepthTextureMode.DepthNormals;
-    scene.ambientOcclusion.enabled = true;
-    engine.update();
-    expect(readDepth()[CENTER]).toBeCloseTo(0.75, 6);
-    const tex = camera.shaderData.getTexture(normalsProp) as Texture2D;
-    const pixel = halfFloat ? new Float32Array(4) : rgbaPixel;
-    tex.getPixelBuffer(SIZE / 2, SIZE / 2, 1, 1, pixel);
-    expect([...pixel]).toEqual([0, 0, 0, 0]);
-    expectNormalClose(readDepthNormal(camera, 0.2), [0, 0, 1]);
+  it("applies blend shapes before skinning in both prepasses", () => {
+    const mesh = PrimitiveMesh.createPlane(engine, 4, 4, { keepMeshData: true });
+    const count = mesh.vertexCount;
+    const shape = new BlendShape("Lift");
+    shape.addFrame(1, new Array(count).fill(new Vector3(0, 0.5, 0)), new Array(count).fill(new Vector3(1, 0, 0)));
+    mesh.addBlendShape(shape);
+    mesh.setBoneIndices(new Array(count).fill(new Vector4(0, 0, 0, 0)));
+    mesh.setBoneWeights(new Array(count).fill(new Vector4(1, 0, 0, 0)));
+    mesh.uploadData(true);
 
-    // A second instance must reuse the same batch, without dropping either occluder.
-    legacy.entity.transform.setPosition(1.5, 0, 1);
-    addMesh(legacyMesh, legacyMat, [-1.5, 0, 1], [90, 0, 0]);
-    const gl = (engine._hardwareRenderer as WebGLGraphicDevice).gl;
-    const instanced = vi.spyOn(gl, "drawElementsInstanced");
-    engine.update();
-    expect(instanced).toHaveBeenCalledTimes(1);
-    const depth = readDepth();
-    expect(depth[px(SIZE, 0.5) * SIZE + px(SIZE, 0.2)]).toBeCloseTo(0.75, 6);
-    expect(depth[px(SIZE, 0.5) * SIZE + px(SIZE, 0.8)]).toBeCloseTo(0.75, 6);
-    expect(depth[CENTER]).toBeCloseTo(5 / 6, 6);
-    expectNormalClose(readDepthNormal(camera), [0, 0, 1]);
+    const entity = root.createChild("plane");
+    entity.transform.setRotation(90, 0, 0);
+    const bone = entity.createChild("bone");
+    bone.transform.setScale(1, 2, 1);
+    const skin = new Skin("Scale");
+    skin.bones = [bone];
+    skin.inverseBindMatrices = [new Matrix()];
+    const renderer = entity.addComponent(SkinnedMeshRenderer);
+    renderer.mesh = mesh;
+    renderer.skin = skin;
+    renderer.blendShapeWeights[0] = 1;
+    renderer.setMaterial(new PBRMaterial(engine));
+
+    // Scaling doubles the displacement and halves the normal's local Y component.
+    const readDepth = createDepthReader();
+    for (const mode of [DepthTextureMode.PrePass, DepthTextureMode.DepthNormals]) {
+      camera.depthTextureMode = mode;
+      engine.update();
+      expect(readDepth()[CENTER]).toBeCloseTo(0.75, 6);
+    }
+    expectNormalClose(readDepthNormal(camera), [2 / Math.sqrt(5), 0, 1 / Math.sqrt(5)]);
   });
 
   it("stores a signed normal and low roughness in the selected attachment", () => {

@@ -31,8 +31,6 @@ export class RenderQueue {
   readonly elements = new Array<RenderElement>();
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
-  /** @internal */
-  _overrideStates: RenderStateElementMap | null = null;
 
   constructor(public renderQueueType: RenderQueueType) {}
 
@@ -68,7 +66,6 @@ export class RenderQueue {
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
     const needMaskType = maskType !== RenderQueueMaskType.No;
-    const queueStates = needMaskType ? BasicResources.getMaskTypeRenderStates(maskType) : this._overrideStates;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -86,10 +83,14 @@ export class RenderQueue {
       }
 
       // Resolve mask render states
-      let customStates = queueStates;
-      if (!customStates) {
-        const maskInteraction = component._maskInteraction;
-        if (maskInteraction !== SpriteMaskInteraction.None) {
+      const maskInteraction = component._maskInteraction;
+      const needMaskInteraction = maskInteraction !== SpriteMaskInteraction.None;
+      let customStates: RenderStateElementMap | null = null;
+
+      if (needMaskType) {
+        customStates = BasicResources.getMaskTypeRenderStates(maskType);
+      } else {
+        if (needMaskInteraction) {
           maskManager.drawMask(context, pipelineStageTagValue, component._maskLayer);
           customStates = BasicResources.getMaskInteractionRenderStates(maskInteraction);
         } else {

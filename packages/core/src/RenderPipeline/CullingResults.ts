@@ -1,7 +1,6 @@
 import { RenderQueueType } from "../shader";
 import { BatcherManager } from "./BatcherManager";
 import { ContextRendererUpdateFlag } from "./RenderContext";
-import { RenderElement } from "./RenderElement";
 import { RenderQueue } from "./RenderQueue";
 
 /**
@@ -12,8 +11,6 @@ export class CullingResults {
   readonly opaqueQueue: RenderQueue;
   readonly transparentQueue: RenderQueue;
   readonly alphaTestQueue: RenderQueue;
-  readonly opaqueDepthOnly: RenderElement[] = [];
-  readonly alphaTestDepthOnly: RenderElement[] = [];
 
   constructor() {
     this.opaqueQueue = new RenderQueue(RenderQueueType.Opaque);
@@ -25,8 +22,6 @@ export class CullingResults {
     this.opaqueQueue.clear();
     this.transparentQueue.clear();
     this.alphaTestQueue.clear();
-    this.opaqueDepthOnly.length = 0;
-    this.alphaTestDepthOnly.length = 0;
   }
 
   sortBatch(batcherManager: BatcherManager) {
