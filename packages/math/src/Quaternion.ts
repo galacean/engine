@@ -794,17 +794,19 @@ export class Quaternion implements IClone<Quaternion>, ICopy<QuaternionLike, Qua
     const ww = w * w;
     const unit = xx + yy + zz + ww;
     const test = 2 * (x * w - y * z);
-    if (test > (1 - MathUtil.zeroTolerance) * unit) {
+    // The yaw terms are cos(pitch) * (sin(yaw), cos(yaw)) scaled by unit, so their length is
+    // unit * cos(pitch). Taking pitch from atan2 keeps it accurate right up to the gimbal lock,
+    // where asin(test / unit) would lose precision or need an early snap to +-90 degrees.
+    const yawSin = 2.0 * (z * x + y * w);
+    const yawCos = zz + ww - yy - xx;
+    const cosPitch = Math.sqrt(yawSin * yawSin + yawCos * yawCos);
+    if (cosPitch <= 1e-8 * unit) {
       out._x = Math.atan2(2.0 * (w * y - x * z), xx + ww - yy - zz);
-      out._y = Math.PI / 2;
-      out._z = 0;
-    } else if (test < -(1 - MathUtil.zeroTolerance) * unit) {
-      out._x = Math.atan2(2.0 * (w * y - x * z), xx + ww - yy - zz);
-      out._y = -Math.PI / 2;
+      out._y = test > 0 ? Math.PI / 2 : -Math.PI / 2;
       out._z = 0;
     } else {
-      out._x = Math.atan2(2.0 * (z * x + y * w), zz + ww - yy - xx);
-      out._y = Math.asin(test / unit);
+      out._x = Math.atan2(yawSin, yawCos);
+      out._y = Math.atan2(test, cosPitch);
       out._z = Math.atan2(2.0 * (x * y + z * w), yy + ww - zz - xx);
     }
   }

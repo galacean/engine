@@ -204,6 +204,18 @@ describe("Quaternion test", () => {
     expect(toString(out)).to.eq("quat(9, 12, 15, 0)");
   });
 
+  it("toYawPitchRoll keeps yaw and roll near the gimbal lock", () => {
+    const q = new Quaternion();
+    const ypr = new Vector3();
+    for (const pitch of [Math.PI / 2 - 1e-4, -Math.PI / 2 + 1e-4]) {
+      Quaternion.rotationYawPitchRoll(0.3, pitch, 0.2, q);
+      q.toYawPitchRoll(ypr);
+      expect(ypr.x).to.be.closeTo(0.3, 1e-9);
+      expect(ypr.y).to.be.closeTo(pitch, 1e-9);
+      expect(ypr.z).to.be.closeTo(0.2, 1e-9);
+    }
+  });
+
   it("static toEuler", () => {
     const a = new Quaternion();
     Quaternion.rotationEuler(0, Math.PI / 3, 0, a);
