@@ -129,12 +129,15 @@ export class SlicedSpriteAssembler {
   static updateUVs(renderer: ISpriteRenderer): void {
     const subChunk = renderer._subChunk!;
     const vertices = subChunk.chunk.vertices;
-    const spriteUVs = renderer.sprite!._getUVs();
+    const sprite = renderer.sprite!;
+    const spriteUVs = sprite._getUVs();
+    const horizontal = sprite.atlasRotated ? 1 : 0;
+    const vertical = 1 - horizontal;
     for (let i = 0, o = subChunk.vertexArea.start + 3; i < 4; i++) {
       const rowU = spriteUVs[i].x;
       for (let j = 0; j < 4; j++, o += 9) {
-        vertices[o] = rowU;
-        vertices[o + 1] = spriteUVs[j].y;
+        vertices[o + horizontal] = rowU;
+        vertices[o + vertical] = spriteUVs[j].y;
       }
     }
   }
