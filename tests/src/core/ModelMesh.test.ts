@@ -875,4 +875,250 @@ describe("ModelMesh Test", async function () {
       mesh.destroy();
     }
   });
+
+  it("tracks geometry revisions across setters, buffer writes, layout changes, and uploadData(true)", () => {
+    const mesh = new ModelMesh(engine);
+    const bufferMesh = new ModelMesh(engine);
+    const buffer = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3, 4, 5, 6]),
+      BufferUsage.Static,
+      true
+    );
+    try {
+      const initial = mesh._getGeometryVersion(false);
+      mesh.setPositions([new Vector3(1, 0, 0)]);
+      const afterPositions = mesh._getGeometryVersion(false);
+      expect(afterPositions).toBeGreaterThan(initial);
+
+      mesh.setIndices(new Uint16Array([0, 0, 0]));
+      expect(mesh._getGeometryVersion(false)).toBe(afterPositions);
+      const afterIndices = mesh._getGeometryVersion(true);
+      expect(afterIndices).toBeGreaterThan(afterPositions);
+
+      // Releasing CPU data preserves geometry revision while still blocking direct CPU readback.
+      mesh.uploadData(true);
+      expect(mesh._getGeometryVersion(false)).toBe(afterPositions);
+      expect(mesh._getGeometryVersion(true)).toBe(afterIndices);
+      expect(() => mesh.getPositions()).toThrow();
+      expect(() => mesh.getIndices()).toThrow();
+
+      // Buffer-backed mesh advances revision eagerly without calling getPositions(), across buffer writes and setVertexElements layout updates.
+      bufferMesh.setVertexBufferBinding(buffer, 24, 0);
+      const posEl = new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0);
+      bufferMesh.setVertexElements([posEl]);
+      const bufRev1 = bufferMesh._getGeometryVersion(false);
+      expect(bufferMesh._getGeometryVersion(false)).toBe(bufRev1);
+
+      buffer.setData(new Float32Array([7, 8, 9, 4, 5, 6]));
+      const bufRev2 = bufferMesh._getGeometryVersion(false);
+      expect(bufRev2).toBeGreaterThan(bufRev1);
+
+      posEl.offset = 12;
+      bufferMesh.setVertexElements([posEl]);
+      const bufRev3 = bufferMesh._getGeometryVersion(false);
+      expect(bufRev3).toBeGreaterThan(bufRev2);
+      expect(bufferMesh.getPositions()![0]).toMatchObject({ x: 4, y: 5, z: 6 });
+
+      posEl.bindingIndex = 2;
+      bufferMesh.setVertexElements([posEl]);
+      const bufRev4 = bufferMesh._getGeometryVersion(false);
+      expect(bufRev4).toBeGreaterThan(bufRev3);
+      expect(bufferMesh.getPositions()).toBeNull();
+
+      posEl.bindingIndex = 0;
+      bufferMesh.setVertexElements([posEl]);
+      const bufRev5 = bufferMesh._getGeometryVersion(false);
+      expect(bufRev5).toBeGreaterThan(bufRev4);
+      bufferMesh.uploadData(true);
+      expect(bufferMesh._getGeometryVersion(false)).toBe(bufRev5);
+      buffer.setData(new Float32Array([1, 1, 1, 9, 9, 9]));
+      expect(bufferMesh._getGeometryVersion(false)).toBeGreaterThan(bufRev5);
+
+      // Internal Position element created by uploadData preserves revision across uploadData(false) and uploadData(true).
+      const internalMesh = new ModelMesh(engine);
+      try {
+        internalMesh.setPositions([new Vector3(1, 0, 0), new Vector3(2, 0, 0)]);
+        const revBeforeUpload = internalMesh._getGeometryVersion(false);
+        internalMesh.uploadData(false);
+        expect(internalMesh._getGeometryVersion(false)).toBe(revBeforeUpload);
+        internalMesh.uploadData(true);
+        expect(internalMesh._getGeometryVersion(false)).toBe(revBeforeUpload);
+      } finally {
+        internalMesh.destroy();
+      }
+
+      // Clearing raw-VB positions via setPositions(null) without prior getPositions() removes POSITION and advances revision.
+      const clearVb = new Buffer(
+        engine,
+        BufferBindFlag.VertexBuffer,
+        new Float32Array([1, 2, 3]),
+        BufferUsage.Static,
+        true
+      );
+      const clearMesh = new ModelMesh(engine);
+      try {
+        clearMesh.setVertexBufferBinding(clearVb, 12, 0);
+        clearMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+        const revBeforeClear = clearMesh._getGeometryVersion(false);
+        clearMesh.setPositions(null);
+        expect(clearMesh.vertexCount).toBe(0);
+        expect(clearMesh._readPhysicsPositions()).toBeNull();
+        expect(clearMesh._getGeometryVersion(false)).toBeGreaterThan(revBeforeClear);
+        clearMesh.uploadData(false);
+        expect(clearMesh.getVertexElement(VertexAttribute.Position)).toBeUndefined();
+      } finally {
+        clearMesh.destroy();
+        clearVb.destroy();
+      }
+    } finally {
+      mesh.destroy();
+      bufferMesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it("reads physics positions directly from CPU arrays or vertex buffers without caching Vector3[]", () => {
+    const cpuMesh = new ModelMesh(engine);
+    const vbMesh = new ModelMesh(engine);
+    const tightBuf = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3, 4, 5, 6]),
+      BufferUsage.Static,
+      true
+    );
+    const normBuf = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Int16Array([32767, -32767, 0, 0]),
+      BufferUsage.Static,
+      true
+    );
+    const paddedRaw = new Uint8Array(112); // 2 * 48-byte stride + 16 trailing bytes
+    new Float32Array(paddedRaw.buffer).set([1, 2, 3], 0);
+    new Float32Array(paddedRaw.buffer).set([4, 5, 6], 12);
+    const paddedBuf = new Buffer(engine, BufferBindFlag.VertexBuffer, paddedRaw, BufferUsage.Static, true);
+    const unalignedBuf = new Buffer(engine, BufferBindFlag.VertexBuffer, new Uint8Array(10), BufferUsage.Static, true);
+    const unreadableBuf = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      new Float32Array([1, 2, 3]),
+      BufferUsage.Static,
+      false
+    );
+    try {
+      cpuMesh.setPositions([new Vector3(1, 2, 3), new Vector3(4, 5, 6)]);
+      expect(Array.from(cpuMesh._readPhysicsPositions() as Float32Array)).toEqual([1, 2, 3, 4, 5, 6]);
+
+      cpuMesh.setPositions([new Vector3(1, Number.POSITIVE_INFINITY, 3)]);
+      expect(cpuMesh._readPhysicsPositions()).toBe(false);
+      cpuMesh.setPositions([new Vector3(1e40, 0, 0)]);
+      expect(cpuMesh._readPhysicsPositions()).toBe(false);
+
+      // Tightly packed Float32x3 returns a zero-copy view over buffer.data without allocating Vector3[].
+      vbMesh.setVertexBufferBinding(tightBuf, 12, 0);
+      vbMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      const tightView = vbMesh._readPhysicsPositions() as Float32Array;
+      expect(tightView.buffer).toBe(tightBuf.data!.buffer);
+      expect(Array.from(tightView)).toEqual([1, 2, 3, 4, 5, 6]);
+      expect((vbMesh as any)._positions).toBeNull();
+
+      vbMesh.setVertexBufferBinding(normBuf, 8, 0);
+      vbMesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.NormalizedShort4, 0)
+      ]);
+      const normOut = vbMesh._readPhysicsPositions() as Float32Array;
+      expect(normOut.length).toBe(3);
+      expect(normOut[0]).toBeCloseTo(1);
+      expect(normOut[1]).toBeCloseTo(-1);
+      expect(normOut[2]).toBeCloseTo(0);
+      expect((vbMesh as any)._positions).toBeNull();
+
+      // Padded buffer floors vertex count and avoids reading past complete vertices.
+      vbMesh.setVertexBufferBinding(paddedBuf, 48, 0);
+      vbMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      expect(Array.from(vbMesh._readPhysicsPositions() as Float32Array)).toEqual([1, 2, 3, 4, 5, 6]);
+
+      // Zero stride returns null; unaligned byteLength returns false without throwing; unreadable returns undefined.
+      vbMesh.setVertexBufferBinding(paddedBuf, 0, 0);
+      expect(vbMesh._readPhysicsPositions()).toBeNull();
+      vbMesh.setVertexBufferBinding(unalignedBuf, 10, 0);
+      expect(vbMesh._readPhysicsPositions()).toBe(false);
+      vbMesh.setVertexBufferBinding(unreadableBuf, 12, 0);
+      expect(vbMesh._readPhysicsPositions()).toBeUndefined();
+
+      // Lower-dimensional POSITION formats zero-fill missing components identically in _readPhysicsPositions and getPositions.
+      const vec2Buf = new Buffer(
+        engine,
+        BufferBindFlag.VertexBuffer,
+        new Float32Array([-1, -1, 1, -1, 0, 1]),
+        BufferUsage.Static,
+        true
+      );
+      const vec2StridedBuf = new Buffer(
+        engine,
+        BufferBindFlag.VertexBuffer,
+        new Float32Array([-1, -1, 99, 1, -1, 99, 0, 1, 99]),
+        BufferUsage.Static,
+        true
+      );
+      const floatBuf = new Buffer(
+        engine,
+        BufferBindFlag.VertexBuffer,
+        new Float32Array([2, 5]),
+        BufferUsage.Static,
+        true
+      );
+      const vec2Mesh = new ModelMesh(engine);
+      const vec2StridedMesh = new ModelMesh(engine);
+      const floatMesh = new ModelMesh(engine);
+      try {
+        vec2Mesh.setVertexBufferBinding(vec2Buf, 8, 0);
+        vec2Mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector2, 0)]);
+        expect(Array.from(vec2Mesh._readPhysicsPositions() as Float32Array)).toEqual([-1, -1, 0, 1, -1, 0, 0, 1, 0]);
+        expect(vec2Mesh.getPositions()!.map((p) => [p.x, p.y, p.z])).toEqual([
+          [-1, -1, 0],
+          [1, -1, 0],
+          [0, 1, 0]
+        ]);
+
+        // Vector2 packed into a 12-byte stride must not bypass fast path and read the trailing attribute as Z.
+        vec2StridedMesh.setVertexBufferBinding(vec2StridedBuf, 12, 0);
+        vec2StridedMesh.setVertexElements([
+          new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector2, 0)
+        ]);
+        expect(Array.from(vec2StridedMesh._readPhysicsPositions() as Float32Array)).toEqual([
+          -1, -1, 0, 1, -1, 0, 0, 1, 0
+        ]);
+
+        vec2Buf.setData(new Float32Array([-1, Number.NaN, 1, -1, 0, 1]));
+        expect(vec2Mesh._readPhysicsPositions()).toBe(false);
+
+        floatMesh.setVertexBufferBinding(floatBuf, 4, 0);
+        floatMesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Float, 0)]);
+        expect(Array.from(floatMesh._readPhysicsPositions() as Float32Array)).toEqual([2, 0, 0, 5, 0, 0]);
+        expect(floatMesh.getPositions()!.map((p) => [p.x, p.y, p.z])).toEqual([
+          [2, 0, 0],
+          [5, 0, 0]
+        ]);
+      } finally {
+        vec2Mesh.destroy();
+        vec2StridedMesh.destroy();
+        floatMesh.destroy();
+        vec2Buf.destroy();
+        vec2StridedBuf.destroy();
+        floatBuf.destroy();
+      }
+    } finally {
+      cpuMesh.destroy();
+      vbMesh.destroy();
+      tightBuf.destroy();
+      normBuf.destroy();
+      paddedBuf.destroy();
+      unalignedBuf.destroy();
+      unreadableBuf.destroy();
+    }
+  });
 });

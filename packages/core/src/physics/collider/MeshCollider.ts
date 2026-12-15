@@ -1,4 +1,4 @@
-import { IMeshShape, IPhysicsShape, MeshColliderCookingFlag } from "@galacean/engine-design";
+import { IMeshShape, IPhysics, IPhysicsMesh, IPhysicsShape, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ModelMesh } from "../../mesh/ModelMesh";
@@ -12,6 +12,8 @@ import { Collider, ColliderDirtyFlags } from "./Collider";
  * synchronization.
  */
 export class MeshCollider extends Collider {
+  private static readonly _cookedMeshes = new WeakMap<IPhysics, WeakMap<ModelMesh, Map<number, CookedMeshEntry>>>();
+
   private static _isValidScale(scale: Vector3): boolean {
     const minScale = Math.fround(1e-6);
     const maxScale = 1e6;
@@ -19,6 +21,13 @@ export class MeshCollider extends Collider {
     const y = Math.fround(scale.y);
     const z = Math.fround(scale.z);
     return x >= minScale && y >= minScale && z >= minScale && x <= maxScale && y <= maxScale && z <= maxScale;
+  }
+
+  private static _getCookingVariant(convex: boolean, cookingFlags: MeshColliderCookingFlag): number {
+    // Convex uses the fourth slot after the triangle preprocessing variants.
+    if (convex) return 3;
+    if (!(cookingFlags & MeshColliderCookingFlag.Cleaning)) return 2;
+    return cookingFlags & MeshColliderCookingFlag.VertexWelding ? 1 : 0;
   }
 
   private _mesh: ModelMesh | null = null;
@@ -31,12 +40,17 @@ export class MeshCollider extends Collider {
   private _cookFailed = false;
   @ignoreClone
   private _triggerRejected = false;
+  @ignoreClone
+  private _cookedMesh?: CookedMeshEntry;
+  @ignoreClone
+  private _syncedRevision = -1;
 
   /**
    * The mesh used for collision detection, or null to remove the shape.
    * @remarks Cooking requires readable positions, and triangle meshes also need readable indices.
+   * An already-cooked mesh with matching options is reused while another collider holds it, even after `uploadData(true)`.
    * Simulation and queries exclude a mesh if cooking fails.
-   * After editing a mesh with its data setters, clear and reassign it to refresh an existing collider.
+   * Existing colliders retain their cooked snapshot when a mesh is edited; reassign `mesh` to refresh.
    * @throws When the mesh has been destroyed.
    */
   get mesh(): ModelMesh | null {
@@ -44,9 +58,12 @@ export class MeshCollider extends Collider {
   }
 
   set mesh(value: ModelMesh | null) {
-    if (this._mesh === value) return;
     if (value?.destroyed) throw new Error("The mesh has been destroyed.");
-    this._setMesh(value);
+    if (this._mesh === value) {
+      if (!value || this._syncedRevision === value._getGeometryVersion(!this._convex)) return;
+    } else {
+      this._setMesh(value);
+    }
     if (!this._registeredScene) this._destroyNative();
     this._markMeshDirty();
   }
@@ -157,6 +174,11 @@ export class MeshCollider extends Collider {
     return updated;
   }
 
+  protected override _destroyNative(): void {
+    super._destroyNative();
+    this._setCookedMesh(undefined);
+  }
+
   protected override _onDestroy(): void {
     super._onDestroy();
     this._setMesh(null);
@@ -171,20 +193,56 @@ export class MeshCollider extends Collider {
   private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {
     if (mesh.destroyed) throw new Error("The mesh has been destroyed.");
     const convex = this._convex;
+    const reusableShape = shape && this._nativeConvex === convex ? shape : null;
+    const nativeMaterial = reusableShape ? null : this._getNativeMaterial();
+    const revision = mesh._getGeometryVersion(!convex);
+    this._syncedRevision = revision;
+
+    const entry = this._acquireCookedMesh(mesh, revision, convex);
+    if (!entry) return null;
+
+    if (reusableShape) {
+      if (entry === this._cookedMesh) {
+        reusableShape.setScale(scale);
+      } else {
+        reusableShape.setMesh(entry.nativeMesh, scale);
+      }
+      this._setCookedMesh(entry);
+      return reusableShape;
+    }
+    const nextShape = this.engine._nativePhysics!.createMeshShape(this._id, entry.nativeMesh, nativeMaterial!, scale);
+    this._setCookedMesh(entry);
+    return nextShape;
+  }
+
+  private _acquireCookedMesh(mesh: ModelMesh, revision: number, convex: boolean): CookedMeshEntry | null {
+    const physics = this.engine._nativePhysics!;
+    const flags = this._cookingFlags;
+    const key = revision * 4 + MeshCollider._getCookingVariant(convex, flags);
+    let meshCache = MeshCollider._cookedMeshes.get(physics);
+    let variants = meshCache?.get(mesh);
+    const existing = variants?.get(key);
+    if (existing) {
+      existing.refCount++;
+      return existing;
+    }
+
     if (!mesh.accessible) {
       console.warn(
         "MeshCollider: mesh data is not accessible. Use mesh.uploadData(false) or enable keepMeshData at creation."
       );
       return null;
     }
-    let positions: Vector3[] | null;
-    try {
-      positions = mesh.getPositions();
-    } catch (error) {
-      console.error(`MeshCollider: mesh data is not readable (${error}).`);
+    const positions = mesh._readPhysicsPositions();
+    if (positions === undefined) {
+      console.error("MeshCollider: vertex buffer is not readable.");
       return null;
     }
-    if (!positions || positions.length === 0) {
+    if (positions === false) {
+      console.error("MeshCollider: vertex positions must be finite in Float32.");
+      return null;
+    }
+    if (!positions) {
       console.warn("MeshCollider: mesh has no position data.");
       return null;
     }
@@ -193,24 +251,43 @@ export class MeshCollider extends Collider {
       console.warn("MeshCollider: a non-convex mesh requires indices.");
       return null;
     }
-    const flags = this._cookingFlags;
-    if (shape && this._nativeConvex === convex) {
-      return shape.setMeshData(positions, indices, flags, scale) ? shape : null;
+
+    const nativeMesh = physics.createPhysicsMesh(positions, indices, convex, flags);
+    if (!nativeMesh) return null;
+
+    if (!meshCache) MeshCollider._cookedMeshes.set(physics, (meshCache = new WeakMap()));
+    if (!variants) meshCache.set(mesh, (variants = new Map()));
+    const entry: CookedMeshEntry = { physics, mesh, key, nativeMesh, refCount: 1 };
+    variants.set(key, entry);
+    return entry;
+  }
+
+  private _setCookedMesh(next?: CookedMeshEntry): void {
+    const previous = this._cookedMesh;
+    this._cookedMesh = next;
+    if (!previous || --previous.refCount > 0) return;
+
+    const meshCache = MeshCollider._cookedMeshes.get(previous.physics);
+    const variants = meshCache?.get(previous.mesh);
+    if (variants) {
+      variants.delete(previous.key);
+      if (variants.size === 0) meshCache!.delete(previous.mesh);
     }
-    return this.engine._nativePhysics!.createMeshShape(
-      this._id,
-      positions,
-      indices,
-      convex,
-      this._getNativeMaterial(),
-      flags,
-      scale
-    );
+    previous.nativeMesh.destroy();
   }
 
   private _setMesh(value: ModelMesh | null): void {
     this._mesh && this._addResourceReferCount(this._mesh, -1);
     value && this._addResourceReferCount(value, 1);
     this._mesh = value;
+    this._syncedRevision = -1;
   }
+}
+
+interface CookedMeshEntry {
+  readonly physics: IPhysics;
+  readonly mesh: ModelMesh;
+  readonly key: number;
+  readonly nativeMesh: IPhysicsMesh;
+  refCount: number;
 }

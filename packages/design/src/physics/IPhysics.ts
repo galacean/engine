@@ -3,6 +3,7 @@ import { MeshColliderCookingFlag } from "./enums/MeshColliderCookingFlag";
 import { DynamicActorOptions, IDynamicActor } from "./IDynamicActor";
 import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
+import { IPhysicsMesh } from "./IPhysicsMesh";
 import { IPhysicsScene } from "./IPhysicsScene";
 import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } from "./shape/index";
 
@@ -76,25 +77,29 @@ export interface IPhysics {
   createCapsuleShape(uniqueID: number, radius: number, halfHeight: number, material: IPhysicsMaterial): ICapsuleShape;
 
   /**
-   * Create a shape from mesh data.
-   * @param uniqueID - The collider ID reported by queries and events
-   * @param positions - Unscaled vertices in mesh-local space
-   * @param indices - Triangle indices, or null for a convex mesh
-   * @param isConvex - Whether to create convex mesh (true) or triangle mesh (false)
-   * @param material - The material of this shape
-   * @param cookingFlags - Cooking flags
-   * @param scale - The absolute world scale applied to the cooked mesh
-   * @returns The shape, or null if mesh cooking or shape creation fails
+   * Cook unscaled mesh geometry into a shared, scale-independent physics mesh.
+   * @remarks `positions` and `indices` are borrowed synchronously during cooking.
+   * @param positions - Packed XYZ Float32 vertex coordinates in mesh-local space (`length === vertexCount * 3`)
+   * @param indices - Triangle indices, or null for a convex hull
+   * @param isConvex - Whether to cook a convex hull (true) or triangle mesh (false)
+   * @param cookingFlags - Triangle mesh cooking flags. Ignored when `isConvex` is true
+   * @returns The cooked mesh, or null if cooking fails
    */
-  createMeshShape(
-    uniqueID: number,
-    positions: Vector3[],
+  createPhysicsMesh(
+    positions: Float32Array,
     indices: Uint8Array | Uint16Array | Uint32Array | null,
     isConvex: boolean,
-    material: IPhysicsMaterial,
-    cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3
-  ): IMeshShape | null;
+    cookingFlags: MeshColliderCookingFlag
+  ): IPhysicsMesh | null;
+
+  /**
+   * Create a shape referencing a cooked physics mesh.
+   * @param uniqueID - The collider ID reported by queries and events
+   * @param mesh - Cooked physics mesh created by {@link createPhysicsMesh}
+   * @param material - The material of this shape
+   * @param scale - The absolute world scale applied to the cooked mesh
+   */
+  createMeshShape(uniqueID: number, mesh: IPhysicsMesh, material: IPhysicsMaterial, scale: Vector3): IMeshShape;
 
   /**
    * Release the physics backend.

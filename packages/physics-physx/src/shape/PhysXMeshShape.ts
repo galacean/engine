@@ -1,54 +1,42 @@
-import type { PhysXApi, PxShapeHandle, PxConvexMeshHandle, PxTriangleMeshHandle } from "../PhysXApi";
+import type { PhysXApi, PxConvexMeshHandle, PxShapeHandle, PxTriangleMeshHandle } from "../PhysXApi";
 import { Vector3 } from "@galacean/engine";
-import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
+import { IMeshShape, IPhysicsMesh, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 import { PhysXShape } from "./PhysXShape";
 
 /**
- * Mesh shape in PhysX.
+ * Shared cooked mesh geometry in PhysX.
  */
-export class PhysXMeshShape extends PhysXShape implements IMeshShape {
+export class PhysXMesh implements IPhysicsMesh {
   /**
    * @internal
    */
-  static _create(
-    api: PhysXApi,
-    uniqueID: number,
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
-    isConvex: boolean,
-    material: PhysXPhysicsMaterial,
-    cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3
-  ): PhysXMeshShape | null {
-    const pxMesh = PhysXMeshShape._cookMesh(api, positions, indices, isConvex, cookingFlags);
-    if (!pxMesh) return null;
-
-    const shape = pxMesh.isConvex
-      ? api._pxCreateConvexMesh(uniqueID, material._pxMaterial, pxMesh.handle, scale.x, scale.y, scale.z)
-      : api._pxCreateTriangleMesh(uniqueID, material._pxMaterial, pxMesh.handle, scale.x, scale.y, scale.z);
-    return new PhysXMeshShape(api, shape, uniqueID, pxMesh);
-  }
-
-  private static _cookMesh(
+  static _cook(
     physX: PhysXApi,
-    positions: Vector3[],
+    positions: Float32Array,
     indices: Uint8Array | Uint16Array | Uint32Array | null,
     isConvex: boolean,
     cookingFlags: MeshColliderCookingFlag
-  ): CookedMesh | null {
-    const verticesPtr = PhysXMeshShape._allocatePositions(physX, positions);
-    if (!verticesPtr) return null;
+  ): PhysXMesh | null {
+    const verticesPtr = physX._malloc(positions.byteLength);
+    if (!verticesPtr) {
+      console.error("PhysXMeshShape: could not allocate vertex data.");
+      return null;
+    }
+    // Read HEAPF32 after _malloc because allocation can grow WASM memory and detach prior views.
+    physX.HEAPF32.set(positions, verticesPtr >>> 2);
+
+    const vertexCount = positions.length / 3;
     let indicesPtr = 0;
-    let pxMesh: CookedMesh | null = null;
+    let cooked: PhysXMesh | null = null;
 
     if (isConvex) {
-      const handle = physX._pxCookConvex(verticesPtr, positions.length);
-      if (handle) pxMesh = { isConvex: true, handle };
+      const handle = physX._pxCookConvex(verticesPtr, vertexCount);
+      if (handle) cooked = new PhysXMesh(physX, handle, true);
       else console.error("PhysXMeshShape: Failed to create convex mesh. The input geometry may be invalid.");
     } else {
       const isU32 = indices instanceof Uint32Array;
-      indicesPtr = PhysXMeshShape._allocateIndices(physX, indices!, isU32);
+      indicesPtr = PhysXMesh._allocateIndices(physX, indices!, isU32);
       if (indicesPtr) {
         let preprocessFlags = 0;
         if (!(cookingFlags & MeshColliderCookingFlag.Cleaning)) {
@@ -58,13 +46,13 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
         }
         const handle = physX._pxCookTriangle(
           verticesPtr,
-          positions.length,
+          vertexCount,
           indicesPtr,
           indices!.length / 3,
           isU32 ? 0 : 1,
           preprocessFlags
         );
-        if (handle) pxMesh = { isConvex: false, handle };
+        if (handle) cooked = new PhysXMesh(physX, handle, false);
         else console.error("PhysXMeshShape: Failed to create triangle mesh. The input geometry may be invalid.");
       }
     }
@@ -72,34 +60,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     physX._free(verticesPtr);
     if (indicesPtr) physX._free(indicesPtr);
 
-    return pxMesh;
-  }
-
-  private static _allocatePositions(physX: PhysXApi, positions: readonly Vector3[]): number {
-    const length = positions.length;
-    const ptr = physX._malloc(length * 3 * 4);
-    if (!ptr) {
-      console.error("PhysXMeshShape: could not allocate vertex data.");
-      return 0;
-    }
-    // Read HEAPF32 after _malloc because allocation can grow WASM memory and detach prior views.
-    const heap: Float32Array = physX.HEAPF32;
-    let i = 0;
-    for (let offset = ptr / Float32Array.BYTES_PER_ELEMENT; i < length; i++, offset += 3) {
-      const point = positions[i];
-      if (!point) break;
-      const x = Math.fround(point.x);
-      const y = Math.fround(point.y);
-      const z = Math.fround(point.z);
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) break;
-      heap[offset] = x;
-      heap[offset + 1] = y;
-      heap[offset + 2] = z;
-    }
-    if (i === length) return ptr;
-    physX._free(ptr);
-    console.error("PhysXMeshShape: vertex positions must be finite in Float32.");
-    return 0;
+    return cooked;
   }
 
   private static _allocateIndices(
@@ -120,44 +81,80 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     return ptr;
   }
 
-  // Keep the creator reference while setGeometry replaces the shape's reference.
-  private constructor(
-    api: PhysXApi,
-    shape: PxShapeHandle,
-    id: number,
-    private _pxMesh: CookedMesh
-  ) {
-    super(api, shape, id);
+  /** @internal */
+  readonly _handle: PxConvexMeshHandle | PxTriangleMeshHandle;
+  /** @internal */
+  readonly _isConvex: boolean;
+
+  private readonly _physX: PhysXApi;
+
+  private constructor(physX: PhysXApi, handle: PxConvexMeshHandle | PxTriangleMeshHandle, isConvex: boolean) {
+    this._physX = physX;
+    this._handle = handle;
+    this._isConvex = isConvex;
   }
 
-  setMeshData(
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
-    cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3
-  ): boolean {
-    const pxMesh = PhysXMeshShape._cookMesh(this._physX, positions, indices, this._pxMesh.isConvex, cookingFlags);
-    if (!pxMesh) return false;
+  destroy(): void {
+    this._physX._pxMeshRelease(this._handle);
+  }
+}
 
-    this._updateGeometry(pxMesh, scale);
-    this._physX._pxMeshRelease(this._pxMesh.handle);
-    this._pxMesh = pxMesh;
-    return true;
+/**
+ * Mesh shape in PhysX.
+ */
+export class PhysXMeshShape extends PhysXShape implements IMeshShape {
+  /**
+   * @internal
+   */
+  static _create(
+    api: PhysXApi,
+    uniqueID: number,
+    mesh: PhysXMesh,
+    material: PhysXPhysicsMaterial,
+    scale: Vector3
+  ): PhysXMeshShape {
+    const shape = mesh._isConvex
+      ? api._pxCreateConvexMesh(
+          uniqueID,
+          material._pxMaterial,
+          mesh._handle as PxConvexMeshHandle,
+          scale.x,
+          scale.y,
+          scale.z
+        )
+      : api._pxCreateTriangleMesh(
+          uniqueID,
+          material._pxMaterial,
+          mesh._handle as PxTriangleMeshHandle,
+          scale.x,
+          scale.y,
+          scale.z
+        );
+    return new PhysXMeshShape(api, shape, uniqueID, mesh);
+  }
+
+  private _mesh: PhysXMesh;
+
+  private constructor(api: PhysXApi, shape: PxShapeHandle, id: number, mesh: PhysXMesh) {
+    super(api, shape, id);
+    this._mesh = mesh;
+  }
+
+  setMesh(mesh: PhysXMesh, scale: Vector3): void {
+    this._mesh = mesh;
+    this._updateGeometry(mesh, scale);
   }
 
   setScale(scale: Vector3): void {
-    this._updateGeometry(this._pxMesh, scale);
+    this._updateGeometry(this._mesh, scale);
   }
 
-  override destroy(): void {
-    super.destroy();
-    this._physX._pxMeshRelease(this._pxMesh.handle);
-  }
-
-  private _updateGeometry(mesh: CookedMesh, scale: Vector3): void {
+  private _updateGeometry(mesh: PhysXMesh, scale: Vector3): void {
     const { x, y, z } = scale;
-    if (mesh.isConvex) this._physX._pxShapeSetConvexMesh(this._pxShape, mesh.handle, x, y, z);
-    else this._physX._pxShapeSetTriangleMesh(this._pxShape, mesh.handle, x, y, z);
+    if (mesh._isConvex) {
+      this._physX._pxShapeSetConvexMesh(this._pxShape, mesh._handle as PxConvexMeshHandle, x, y, z);
+    } else {
+      this._physX._pxShapeSetTriangleMesh(this._pxShape, mesh._handle as PxTriangleMeshHandle, x, y, z);
+    }
   }
 }
-type CookedMesh = { isConvex: true; handle: PxConvexMeshHandle } | { isConvex: false; handle: PxTriangleMeshHandle };
