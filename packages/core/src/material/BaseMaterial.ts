@@ -42,14 +42,14 @@ export class BaseMaterial extends Material {
   private _blendMode: BlendMode = BlendMode.Normal;
 
   /**
-   * Whether transparent of first shader pass render state.
+   * Whether alpha blending is enabled.
    */
   get isTransparent(): boolean {
     return this._isTransparent;
   }
 
   set isTransparent(value: boolean) {
-    this._seIsTransparent(value);
+    this.setIsTransparent(value);
   }
 
   /**
@@ -103,35 +103,19 @@ export class BaseMaterial extends Material {
   constructor(engine: Engine, shader: Shader) {
     super(engine, shader);
 
-    const { shaderData } = this;
-    shaderData.setFloat(BaseMaterial._alphaCutoffProp, 0);
-    shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, RenderQueueType.Opaque);
-
-    this.setIsTransparent(false);
+    this.shaderData.setFloat(BaseMaterial._alphaCutoffProp, 0);
+    this._seIsTransparent(false);
     this.setRenderFace(RenderFace.Front);
     this.setBlendMode(BlendMode.Normal);
   }
 
   /**
-   * Set if is transparent of the shader pass render state.
-   * @param isTransparent - If is transparent
+   * Set whether alpha blending is enabled.
+   * @param isTransparent - Whether to enable alpha blending
    */
   setIsTransparent(isTransparent: boolean): void {
-    const { shaderData } = this;
-
-    if (isTransparent) {
-      shaderData.setInt(BaseMaterial._blendEnabledProp, 1);
-      shaderData.setInt(BaseMaterial._depthWriteEnabledProp, 0);
-      shaderData.setInt(BaseMaterial._renderQueueTypeProp, RenderQueueType.Transparent);
-      shaderData.enableMacro(BaseMaterial._transparentMacro);
-    } else {
-      shaderData.setInt(BaseMaterial._blendEnabledProp, 0);
-      shaderData.setInt(BaseMaterial._depthWriteEnabledProp, 1);
-      shaderData.setInt(
-        BaseMaterial._renderQueueTypeProp,
-        shaderData.getFloat(BaseMaterial._alphaCutoffProp) ? RenderQueueType.AlphaTest : RenderQueueType.Opaque
-      );
-      shaderData.disableMacro(BaseMaterial._transparentMacro);
+    if (isTransparent !== this._isTransparent) {
+      this._seIsTransparent(isTransparent);
     }
   }
 
@@ -199,50 +183,46 @@ export class BaseMaterial extends Material {
   }
 
   protected _seIsTransparent(value: boolean): void {
-    if (value !== this._isTransparent) {
-      // Forward pass
-      this.setIsTransparent(value);
-
-      // Shadow caster pass
-      const { shaderData } = this;
-      if (value) {
-        // Shadow caster render queue, use alpha test queue to simulate transparent shadow
-        shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, RenderQueueType.AlphaTest);
-      } else {
-        const alphaCutoff = shaderData.getFloat(BaseMaterial._alphaCutoffProp);
-        const renderQueueType = alphaCutoff ? RenderQueueType.AlphaTest : RenderQueueType.Opaque;
-        // Shadow caster render queue
-        shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, renderQueueType);
-      }
-
-      this._isTransparent = value;
+    this._isTransparent = value;
+    const { shaderData } = this;
+    shaderData.setInt(BaseMaterial._blendEnabledProp, value ? 1 : 0);
+    shaderData.setInt(BaseMaterial._depthWriteEnabledProp, value ? 0 : 1);
+    if (value) {
+      shaderData.enableMacro(BaseMaterial._transparentMacro);
+    } else {
+      shaderData.disableMacro(BaseMaterial._transparentMacro);
     }
+    this._updateRenderQueues();
   }
 
   protected _setAlphaCutoff(value: number): void {
-    const { shaderData, _isTransparent: isTransparent } = this;
-
-    if (shaderData.getFloat(BaseMaterial._alphaCutoffProp) !== value) {
+    const { shaderData } = this;
+    const previous = shaderData.getFloat(BaseMaterial._alphaCutoffProp);
+    if (previous === value) return;
+    shaderData.setFloat(BaseMaterial._alphaCutoffProp, value);
+    if (!!previous !== !!value) {
       if (value) {
         shaderData.enableMacro(BaseMaterial._alphaCutoffMacro);
-
-        // Forward render queue
-        const forwardQueue = isTransparent ? RenderQueueType.Transparent : RenderQueueType.AlphaTest;
-        shaderData.setInt(BaseMaterial._renderQueueTypeProp, forwardQueue);
-        // Shadow caster render queue
-        shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, RenderQueueType.AlphaTest);
       } else {
         shaderData.disableMacro(BaseMaterial._alphaCutoffMacro);
-
-        // Forward render queue
-        const forwardQueue = isTransparent ? RenderQueueType.Transparent : RenderQueueType.Opaque;
-        shaderData.setInt(BaseMaterial._renderQueueTypeProp, forwardQueue);
-        // Shadow caster render queue
-        const shadowCasterQueue = isTransparent ? RenderQueueType.AlphaTest : RenderQueueType.Opaque;
-        shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, shadowCasterQueue);
       }
-
-      shaderData.setFloat(BaseMaterial._alphaCutoffProp, value);
+      this._updateRenderQueues();
     }
+  }
+
+  protected _shouldUseTransparentQueue(): boolean {
+    return this._isTransparent;
+  }
+
+  protected _updateRenderQueues(): void {
+    const { shaderData } = this;
+    const baseQueue = shaderData.getFloat(BaseMaterial._alphaCutoffProp)
+      ? RenderQueueType.AlphaTest
+      : RenderQueueType.Opaque;
+    const renderQueue = this._shouldUseTransparentQueue() ? RenderQueueType.Transparent : baseQueue;
+    // Alpha-blended surfaces cast dithered shadows in the alpha-test queue.
+    const shadowQueue = this._isTransparent ? RenderQueueType.AlphaTest : baseQueue;
+    shaderData.setInt(BaseMaterial._renderQueueTypeProp, renderQueue);
+    shaderData.setFloat(BaseMaterial._shadowCasterRenderQueueProp, shadowQueue);
   }
 }
