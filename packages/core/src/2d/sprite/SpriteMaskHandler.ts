@@ -10,7 +10,8 @@ import { RenderQueueType } from "../../shader/enums/RenderQueueType";
 import { StencilOperation } from "../../shader/enums/StencilOperation";
 import { SpriteMaskInteraction } from "../enums/SpriteMaskInteraction";
 import type { SpriteMask } from "./SpriteMask";
-import type { SpriteMaskReceiver } from "./SpriteMaskReceiver";
+import type { SpriteRenderer } from "./SpriteRenderer";
+import type { TextRenderer } from "../text/TextRenderer";
 
 /** @internal Draws the mask union into an available stencil bit or uses the shared byte counter. */
 export class SpriteMaskHandler implements MaskHandler {
@@ -30,7 +31,7 @@ export class SpriteMaskHandler implements MaskHandler {
 
   prepare(context: RenderContext, element: RenderElement, _passIndex: number, available: number): MaskDrawState {
     const inside =
-      (element.component as SpriteMaskReceiver).maskInteraction === SpriteMaskInteraction.VisibleInsideMask;
+      (element.component as SpriteRenderer | TextRenderer).maskInteraction === SpriteMaskInteraction.VisibleInsideMask;
     if (available && available !== 0xff) {
       const bit = available & -available;
       this._unionRead[Key.StencilStateMask] = bit;
@@ -46,7 +47,7 @@ export class SpriteMaskHandler implements MaskHandler {
   }
 
   drawStencil(context: RenderContext, stage: string, element: RenderElement, bits: number): void {
-    const layer = (element.component as SpriteMaskReceiver).maskLayer;
+    const layer = (element.component as SpriteRenderer | TextRenderer).maskLayer;
     if (this._preMaskLayer === layer) return;
     if (bits === 0xff) {
       this._setLayer(context, stage, layer);

@@ -1,5 +1,4 @@
-import type { SpriteMaskReceiver } from "../2d/sprite/SpriteMaskReceiver";
-import { SpriteMask } from "../2d";
+import { SpriteMask, type SpriteRenderer, type TextRenderer } from "../2d";
 import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
 import { ShaderTagKey, type SubShader } from "../shader";
 import { RenderElement } from "./RenderElement";
@@ -15,8 +14,8 @@ export class VertexMergeBatcher {
   }
 
   static canBatchSprite(preElement: RenderElement, curElement: RenderElement): boolean {
-    const previous = preElement.component as SpriteMaskReceiver;
-    const current = curElement.component as SpriteMaskReceiver;
+    const previous = preElement.component as SpriteRenderer | TextRenderer;
+    const current = curElement.component as SpriteRenderer | TextRenderer;
     const interaction = current.maskInteraction;
     return (
       previous.maskInteraction === interaction &&

@@ -1,10 +1,12 @@
-import { SpriteMaskReceiver } from "./SpriteMaskReceiver";
 import { BoundingBox, Color, MathUtil } from "@galacean/engine-math";
 import { Entity } from "../../Entity";
+import { VertexMergeBatcher } from "../../RenderPipeline/VertexMergeBatcher";
 import { PrimitiveChunkManager } from "../../RenderPipeline/PrimitiveChunkManager";
+import { MaskType } from "../../RenderPipeline/enums/MaskType";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
 import { SubPrimitiveChunk } from "../../RenderPipeline/SubPrimitiveChunk";
-import { RendererUpdateFlags } from "../../Renderer";
+import { RenderElement } from "../../RenderPipeline/RenderElement";
+import { Renderer, RendererUpdateFlags } from "../../Renderer";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ShaderProperty } from "../../shader/ShaderProperty";
 import { ISpriteAssembler } from "../assembler/ISpriteAssembler";
@@ -13,20 +15,25 @@ import { SimpleSpriteAssembler } from "../assembler/SimpleSpriteAssembler";
 import { SlicedSpriteAssembler } from "../assembler/SlicedSpriteAssembler";
 import { TiledSpriteAssembler } from "../assembler/TiledSpriteAssembler";
 import { SpriteDrawMode } from "../enums/SpriteDrawMode";
+import { SpriteMaskInteraction } from "../enums/SpriteMaskInteraction";
 import { SpriteModifyFlags } from "../enums/SpriteModifyFlags";
 import { SpriteTileMode } from "../enums/SpriteTileMode";
 import { Sprite } from "./Sprite";
+import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
 
 /**
  * Renders a Sprite for 2D graphics.
  */
-export class SpriteRenderer extends SpriteMaskReceiver implements ISpriteRenderer {
+export class SpriteRenderer extends Renderer implements ISpriteRenderer {
   /** @internal */
   static _textureProperty: ShaderProperty = ShaderProperty.getByName("renderer_SpriteTexture");
 
   /** @internal */
   @ignoreClone
   _subChunk: SubPrimitiveChunk;
+
+  private _maskLayer = SpriteMaskLayer.Layer0;
+  private _maskInteraction = SpriteMaskInteraction.None;
 
   @ignoreClone
   private _drawMode: SpriteDrawMode;
@@ -229,6 +236,30 @@ export class SpriteRenderer extends SpriteMaskReceiver implements ISpriteRendere
   }
 
   /**
+   * The mask layer the sprite renderer belongs to.
+   */
+  get maskLayer(): SpriteMaskLayer {
+    return this._maskLayer;
+  }
+
+  set maskLayer(value: SpriteMaskLayer) {
+    this._maskLayer = value;
+  }
+
+  /**
+   * Interacts with the masks.
+   */
+  get maskInteraction(): SpriteMaskInteraction {
+    return this._maskInteraction;
+  }
+
+  set maskInteraction(value: SpriteMaskInteraction) {
+    if (this._maskInteraction !== value) {
+      this._maskInteraction = value;
+    }
+  }
+
+  /**
    * @internal
    */
   constructor(entity: Entity) {
@@ -257,6 +288,25 @@ export class SpriteRenderer extends SpriteMaskReceiver implements ISpriteRendere
     super._onClone(target);
     target.sprite = this._sprite;
     target.drawMode = this._drawMode;
+  }
+
+  /** @internal */
+  override get _maskType(): MaskType {
+    return this._maskInteraction === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
+  }
+
+  /**
+   * @internal
+   */
+  override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
+    return VertexMergeBatcher.canBatchSprite(preElement, curElement);
+  }
+
+  /**
+   * @internal
+   */
+  override _batch(preElement: RenderElement | null, curElement: RenderElement): void {
+    VertexMergeBatcher.batch(preElement, curElement);
   }
 
   /**
