@@ -61,20 +61,47 @@ describe("BaseMaterial", () => {
     expect(material.shaderData.getInt("rasterStateCullMode")).to.eq(CullMode.Back);
   });
 
-  it("isTransparent", () => {
+  const getDepthOnlyQueue = (material: BaseMaterial): RenderQueueType => {
+    const depthOnlyPass = material.shader.subShaders[0].passes.find(
+      (pass) => pass.getTagValue("pipelineStage") === "DepthOnly"
+    )!;
+    return depthOnlyPass._renderState._getRenderQueueByShaderData(
+      depthOnlyPass._renderStateDataMap,
+      material.shaderData
+    );
+  };
+
+  it("keeps the transparency property and method in sync across repeated changes", () => {
     const material = new TestMaterial(engine);
+    const { shaderData } = material;
+    const transparentMacro = ShaderMacro.getByName("MATERIAL_IS_TRANSPARENT");
+    const expectTransparency = (transparent: boolean) => {
+      const queue = transparent ? RenderQueueType.Transparent : RenderQueueType.Opaque;
+      expect(material.isTransparent).toBe(transparent);
+      expect(shaderData.getInt("blendEnabled")).toBe(transparent ? 1 : 0);
+      expect(shaderData.getInt("depthWriteEnabled")).toBe(transparent ? 0 : 1);
+      expect(shaderData.getMacros().includes(transparentMacro)).toBe(transparent);
+      expect(shaderData.getInt("renderQueueType")).toBe(queue);
+      expect(getDepthOnlyQueue(material)).toBe(queue);
+      expect(shaderData.getFloat("material_ShadowCasterRenderQueue")).toBe(
+        transparent ? RenderQueueType.AlphaTest : RenderQueueType.Opaque
+      );
+    };
 
-    expect(material.isTransparent).to.eq(false);
-
+    expectTransparency(false);
     material.isTransparent = true;
-
-    expect(material.shaderData.getInt("blendEnabled")).to.eq(1);
-    expect(material.shaderData.getInt("depthWriteEnabled")).to.eq(0);
-
+    expectTransparency(true);
+    material.setIsTransparent(false);
+    expectTransparency(false);
+    material.isTransparent = true;
+    expectTransparency(true);
     material.isTransparent = false;
-
-    expect(material.shaderData.getInt("blendEnabled")).to.eq(0);
-    expect(material.shaderData.getInt("depthWriteEnabled")).to.eq(1);
+    expectTransparency(false);
+    material.setIsTransparent(true);
+    material.setIsTransparent(true);
+    expectTransparency(true);
+    material.isTransparent = false;
+    expectTransparency(false);
   });
 
   it("isTransparent with alphaCutoff", () => {
@@ -116,32 +143,36 @@ describe("BaseMaterial", () => {
   it("isTransparent shadowCaster and depthOnly queues", () => {
     const material = new TestMaterial(engine);
     const shadowCasterProp = "material_ShadowCasterRenderQueue";
-    const depthOnlyProp = "material_DepthOnlyRenderQueue";
 
     // isTransparent = true -> shadowCaster=AlphaTest, depthOnly=Transparent
     material.isTransparent = true;
     expect(material.shaderData.getFloat(shadowCasterProp)).to.eq(RenderQueueType.AlphaTest);
-    expect(material.shaderData.getFloat(depthOnlyProp)).to.eq(RenderQueueType.Transparent);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.Transparent);
 
     // isTransparent = false with alphaCutoff = 0 -> shadowCaster=Opaque, depthOnly=Opaque
     material.alphaCutoff = 0;
     material.isTransparent = false;
     expect(material.shaderData.getFloat(shadowCasterProp)).to.eq(RenderQueueType.Opaque);
-    expect(material.shaderData.getFloat(depthOnlyProp)).to.eq(RenderQueueType.Opaque);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.Opaque);
 
     // isTransparent = false with alphaCutoff > 0 -> shadowCaster=AlphaTest, depthOnly=AlphaTest
     material.alphaCutoff = 0.5;
-    material.isTransparent = true; // flip to trigger the _seIsTransparent branch on next change
+    material.isTransparent = true;
     material.isTransparent = false;
     expect(material.shaderData.getFloat(shadowCasterProp)).to.eq(RenderQueueType.AlphaTest);
-    expect(material.shaderData.getFloat(depthOnlyProp)).to.eq(RenderQueueType.AlphaTest);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.AlphaTest);
+
+    // Direct setIsTransparent() also keeps DepthOnly synchronized via renderQueueType
+    material.setIsTransparent(true);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.Transparent);
+    material.setIsTransparent(false);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.AlphaTest);
   });
 
   it("alphaCutoff macro and render queues", () => {
     const material = new TestMaterial(engine);
     const alphaCutoffMacro = ShaderMacro.getByName("MATERIAL_IS_ALPHA_CUTOFF");
     const shadowCasterProp = "material_ShadowCasterRenderQueue";
-    const depthOnlyProp = "material_DepthOnlyRenderQueue";
     // @ts-ignore
     const isAlphaCutoffEnabled = () => material.shaderData._macroCollection.isEnable(alphaCutoffMacro);
 
@@ -153,21 +184,21 @@ describe("BaseMaterial", () => {
     expect(isAlphaCutoffEnabled()).to.eq(true);
     expect(material.shaderData.getInt("renderQueueType")).to.eq(RenderQueueType.AlphaTest);
     expect(material.shaderData.getFloat(shadowCasterProp)).to.eq(RenderQueueType.AlphaTest);
-    expect(material.shaderData.getFloat(depthOnlyProp)).to.eq(RenderQueueType.AlphaTest);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.AlphaTest);
 
     // alphaCutoff > 0 with isTransparent = true -> forward=Transparent, shadowCaster=AlphaTest, depthOnly=Transparent
     material.isTransparent = true;
     material.alphaCutoff = 0.8;
     expect(material.shaderData.getInt("renderQueueType")).to.eq(RenderQueueType.Transparent);
     expect(material.shaderData.getFloat(shadowCasterProp)).to.eq(RenderQueueType.AlphaTest);
-    expect(material.shaderData.getFloat(depthOnlyProp)).to.eq(RenderQueueType.Transparent);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.Transparent);
 
     // alphaCutoff = 0 with isTransparent = true -> macro off, forward=Transparent, shadowCaster=AlphaTest, depthOnly=Transparent
     material.alphaCutoff = 0;
     expect(isAlphaCutoffEnabled()).to.eq(false);
     expect(material.shaderData.getInt("renderQueueType")).to.eq(RenderQueueType.Transparent);
     expect(material.shaderData.getFloat(shadowCasterProp)).to.eq(RenderQueueType.AlphaTest);
-    expect(material.shaderData.getFloat(depthOnlyProp)).to.eq(RenderQueueType.Transparent);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.Transparent);
 
     // alphaCutoff = 0 with isTransparent = false -> macro off, forward=Opaque, shadowCaster=Opaque, depthOnly=Opaque
     material.isTransparent = false;
@@ -176,7 +207,7 @@ describe("BaseMaterial", () => {
     expect(isAlphaCutoffEnabled()).to.eq(false);
     expect(material.shaderData.getInt("renderQueueType")).to.eq(RenderQueueType.Opaque);
     expect(material.shaderData.getFloat(shadowCasterProp)).to.eq(RenderQueueType.Opaque);
-    expect(material.shaderData.getFloat(depthOnlyProp)).to.eq(RenderQueueType.Opaque);
+    expect(getDepthOnlyQueue(material)).to.eq(RenderQueueType.Opaque);
   });
 
   it("clone", () => {

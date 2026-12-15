@@ -3,9 +3,9 @@ Shader "Pipeline/DepthOnly" {
     Pass "DepthOnly" {
       Tags { pipelineStage = "DepthOnly" }
 
-      RenderQueueType material_DepthOnlyRenderQueue;
+      RenderQueueType renderQueueType;
 
-      RenderQueueType = material_DepthOnlyRenderQueue;
+      RenderQueueType = renderQueueType;
 
       VertexShader = vert;
       FragmentShader = frag;
