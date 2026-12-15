@@ -1,0 +1,24 @@
+tests/src/core/lighting/AmbientOcclusion.test.ts
+  s_142762a3217ada::t_c16a74594e781f 1-15,17-46,50,57-65,67-72,74-79,82-83,85,87
+  s_142762a3217ada::t_3b25b776d71371 16,47-49,51-56,66,73,80-81,84,86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cbf578413c6cf78a1dc4c1db2ef41f7934a85b8f",
+  "prompts": {},
+  "sessions": {
+    "s_142762a3217ada": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a1-3dc7-7100-8a0c-c43764de4c35",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3b25b776d71371": 32,
+    "t_c16a74594e781f": 32
+  }
+}
