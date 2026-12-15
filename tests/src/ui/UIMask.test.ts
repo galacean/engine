@@ -12,7 +12,8 @@ import {
   SpriteMaskInteraction,
   SpriteMaskLayer,
   SpriteRenderer,
-  Texture2D
+  Texture2D,
+  TextureFilterMode
 } from "@galacean/engine-core";
 import { Matrix, Ray, Vector4 } from "@galacean/engine-math";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskMode, UIMaskShape, UITransform } from "@galacean/engine-ui";
@@ -37,6 +38,30 @@ function makeHalfAlphaSprite(f: Fixture, alphaLeft = 255, alphaRight = 0): Sprit
 }
 
 describe("UIMask core", () => {
+  it("keeps point-filtered alpha texel boundaries in place when a covering ancestor selects Stencil", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace, { existingStencil: true, existingDepth: true });
+    f.root.findByName("camera")!.getComponent(Camera)!.msaaSamples = MSAASamples.None;
+    const texture = new Texture2D(f.engine, 4, 1);
+    texture.filterMode = TextureFilterMode.Point;
+    const texels = new Uint8Array(16).fill(255);
+    texels[3] = texels[11] = 0;
+    texture.setPixelBuffer(texels);
+    const pattern = new Sprite(f.engine, texture);
+    const cover = setSpriteMask(addMask(f.ui, 2000, 2000), f.sprite);
+    const mask = setSpriteMask(addMask(cover.entity, 82, 82), pattern);
+    addImage(f, mask.entity, 2400, 2400);
+    mask.entity.transform.setPosition(0.001, 0.001, 0);
+    const samples = (stencil: boolean) => {
+      cover.enabled = stencil;
+      render(f);
+      // Cross both alpha transitions at pixel centers, with opaque and transparent controls between them.
+      return [40, 43, 60, 84, 90].map((i) => pixel(f, i, 64)[0]);
+    };
+    const shader = samples(false);
+    expect(new Set(shader).size).toBe(2);
+    expect(samples(true)).toEqual(shader);
+  });
+
   it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
     "clips Rect and Sprite descendants via Shader fast path in mode %i",
     async (mode) => {

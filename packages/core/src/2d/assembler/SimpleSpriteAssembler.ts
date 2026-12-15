@@ -67,35 +67,20 @@ export class SimpleSpriteAssembler {
   }
 
   static updateUVs(renderer: ISpriteRenderer): void {
-    const sprite = renderer.sprite!;
-    const uvs = sprite._getUVs();
+    const spriteUVs = renderer.sprite!._getUVs();
+    const { x: left, y: bottom } = spriteUVs[0];
+    const { x: right, y: top } = spriteUVs[3];
     const subChunk = renderer._subChunk!;
-    SimpleSpriteAssembler.writeQuadUVs(
-      subChunk.chunk.vertices,
-      subChunk.vertexArea.start + 3,
-      sprite.atlasRotated,
-      uvs[0].x,
-      uvs[0].y,
-      uvs[3].x,
-      uvs[3].y
-    );
-  }
-
-  static writeQuadUVs(
-    vertices: Float32Array,
-    offset: number,
-    rotated: boolean,
-    left: number,
-    bottom: number,
-    right: number,
-    top: number
-  ): void {
-    const horizontal = rotated ? offset + 1 : offset;
-    const vertical = rotated ? offset : offset + 1;
-    vertices[horizontal] = vertices[horizontal + 18] = left;
-    vertices[horizontal + 9] = vertices[horizontal + 27] = right;
-    vertices[vertical] = vertices[vertical + 9] = bottom;
-    vertices[vertical + 18] = vertices[vertical + 27] = top;
+    const vertices = subChunk.chunk.vertices;
+    const offset = subChunk.vertexArea.start + 3;
+    vertices[offset] = left;
+    vertices[offset + 1] = bottom;
+    vertices[offset + 9] = right;
+    vertices[offset + 10] = bottom;
+    vertices[offset + 18] = left;
+    vertices[offset + 19] = top;
+    vertices[offset + 27] = right;
+    vertices[offset + 28] = top;
   }
 
   static updateColor(renderer: ISpriteRenderer, alpha: number): void {
