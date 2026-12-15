@@ -66,6 +66,8 @@ export class Scene extends EngineObject {
   /** @internal */
   _componentsManager: ComponentsManager = new ComponentsManager();
   /** @internal */
+  _deactivationDepth = 0;
+  /** @internal */
   _maskManager: MaskManager = new MaskManager();
   /** @internal */
   _isActiveInEngine: boolean = false;
@@ -358,7 +360,7 @@ export class Scene extends EngineObject {
     // Cross scene should inActive first and then active
     rootEntity._isActiveInScene && oldScene !== this && (inActiveChangeFlag |= ActiveChangeFlag.Scene);
 
-    inActiveChangeFlag && rootEntity._processInActive(inActiveChangeFlag);
+    inActiveChangeFlag && rootEntity._processActiveChange(false, inActiveChangeFlag);
 
     if (oldScene !== this) {
       Entity._traverseSetOwnerScene(rootEntity, this);
@@ -371,7 +373,7 @@ export class Scene extends EngineObject {
       }
       (!rootEntity._isActiveInScene || oldScene !== this) && (activeChangeFlag |= ActiveChangeFlag.Scene);
     }
-    activeChangeFlag && rootEntity._processActive(activeChangeFlag);
+    activeChangeFlag && rootEntity._processActiveChange(true, activeChangeFlag);
   }
 
   /**
@@ -385,7 +387,7 @@ export class Scene extends EngineObject {
       let inActiveChangeFlag = ActiveChangeFlag.None;
       this._isActiveInEngine && entity._isActiveInHierarchy && (inActiveChangeFlag |= ActiveChangeFlag.Hierarchy);
       entity._isActiveInScene && (inActiveChangeFlag |= ActiveChangeFlag.Scene);
-      inActiveChangeFlag && entity._processInActive(inActiveChangeFlag);
+      inActiveChangeFlag && entity._processActiveChange(false, inActiveChangeFlag);
       Entity._traverseSetOwnerScene(entity, null);
     }
   }
@@ -453,11 +455,7 @@ export class Scene extends EngineObject {
     for (let i = rootEntities.length - 1; i >= 0; i--) {
       const entity = rootEntities[i];
       if (entity._isActive) {
-        if (active) {
-          entity._processActive(ActiveChangeFlag.Hierarchy);
-        } else {
-          entity._processInActive(ActiveChangeFlag.Hierarchy);
-        }
+        entity._processActiveChange(active, ActiveChangeFlag.Hierarchy);
       }
     }
   }

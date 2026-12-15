@@ -55,10 +55,18 @@ export class Entity extends EngineObject {
    * @internal
    */
   static _traverseSetOwnerScene(entity: Entity, scene: Scene | null | undefined): void {
+    // An earlier onDisable may move a subtree with pending exits, even for now-inactive descendants.
+    if (entity._scene?._deactivationDepth && entity._scene !== scene) {
+      entity._processActiveChange(false, ActiveChangeFlag.Scene, true);
+    }
+    this._assignScene(entity, scene);
+  }
+
+  private static _assignScene(entity: Entity, scene: Scene | null | undefined): void {
     entity._scene = scene;
     const children = entity._children;
     for (let i = children.length - 1; i >= 0; i--) {
-      this._traverseSetOwnerScene(children[i], scene);
+      this._assignScene(children[i], scene);
     }
   }
 
@@ -136,7 +144,7 @@ export class Entity extends EngineObject {
   // Source asset retained by live clones of this node
   private _templateResource: ReferResource | null = null;
   private _parent: Entity | null = null;
-  private _activeChangedComponents: Component[] | null | undefined;
+  private _changingActive = false;
   private _modifyFlagManager: UpdateFlagManager;
 
   /**
@@ -167,13 +175,13 @@ export class Entity extends EngineObject {
           parent?._isActiveInScene && (activeChangeFlag |= ActiveChangeFlag.Scene);
         }
 
-        activeChangeFlag && this._processActive(activeChangeFlag);
+        activeChangeFlag && this._processActiveChange(true, activeChangeFlag);
       } else {
         let activeChangeFlag = ActiveChangeFlag.None;
         this._isActiveInHierarchy && (activeChangeFlag |= ActiveChangeFlag.Hierarchy);
         this._isActiveInScene && (activeChangeFlag |= ActiveChangeFlag.Scene);
 
-        activeChangeFlag && this._processInActive(activeChangeFlag);
+        activeChangeFlag && this._processActiveChange(false, activeChangeFlag);
       }
     }
   }
@@ -448,9 +456,9 @@ export class Entity extends EngineObject {
       let activeChangeFlag = ActiveChangeFlag.None;
       child._isActiveInHierarchy && (activeChangeFlag |= ActiveChangeFlag.Hierarchy);
       child._isActiveInScene && (activeChangeFlag |= ActiveChangeFlag.Scene);
-      activeChangeFlag && child._processInActive(activeChangeFlag);
+      activeChangeFlag && child._processActiveChange(false, activeChangeFlag);
 
-      Entity._traverseSetOwnerScene(child, null); // Must after child._processInActive().
+      Entity._traverseSetOwnerScene(child, null);
     }
     children.length = 0;
   }
@@ -620,25 +628,29 @@ export class Entity extends EngineObject {
   /**
    * @internal
    */
-  _processActive(activeChangeFlag: ActiveChangeFlag): void {
-    if (this._activeChangedComponents) {
-      throw "Note: can't set the 'main inActive entity' active in hierarchy, if the operation is in main inActive entity or it's children script's onDisable Event.";
+  _processActiveChange(active: boolean, flags: ActiveChangeFlag, includeInactive = false): void {
+    if (this._changingActive) {
+      throw active
+        ? "Note: can't set the 'main inActive entity' active in hierarchy, if the operation is in main inActive entity or it's children script's onDisable Event."
+        : "Note: can't set the 'main active entity' inActive in hierarchy, if the operation is in main active entity or it's children script's onEnable Event.";
     }
-    this._activeChangedComponents = this._scene!._componentsManager.getActiveChangedTempList();
-    this._setActiveInHierarchy(this._activeChangedComponents!, activeChangeFlag);
-    this._setActiveComponents(true, activeChangeFlag);
-  }
+    const scene = this._scene!;
+    const manager = scene._componentsManager;
+    const components = manager.getActiveChangedTempList();
+    this._changingActive = true;
+    if (!active) scene._deactivationDepth++;
+    try {
+      if (active) this._setActiveInHierarchy(components, flags);
+      else this._setInActiveInHierarchy(components, flags, includeInactive);
 
-  /**
-   * @internal
-   */
-  _processInActive(activeChangeFlag: ActiveChangeFlag): void {
-    if (this._activeChangedComponents) {
-      throw "Note: can't set the 'main active entity' inActive in hierarchy, if the operation is in main active entity or it's children script's onEnable Event.";
+      for (let i = 0, n = components.length; i < n; ++i) {
+        components[i]._setActive(active, flags);
+      }
+    } finally {
+      if (!active) scene._deactivationDepth--;
+      this._changingActive = false;
+      manager.putActiveChangedTempList(components);
     }
-    this._activeChangedComponents = this._scene!._componentsManager.getActiveChangedTempList();
-    this._setInActiveInHierarchy(this._activeChangedComponents!, activeChangeFlag);
-    this._setActiveComponents(false, activeChangeFlag);
   }
 
   /**
@@ -699,7 +711,7 @@ export class Entity extends EngineObject {
         } else {
           this._isActiveInScene && (inActiveChangeFlag |= ActiveChangeFlag.Scene);
         }
-        inActiveChangeFlag && this._processInActive(inActiveChangeFlag);
+        inActiveChangeFlag && this._processActiveChange(false, inActiveChangeFlag);
 
         if (oldScene !== parentScene) {
           Entity._traverseSetOwnerScene(this, parentScene);
@@ -716,12 +728,12 @@ export class Entity extends EngineObject {
           }
         }
 
-        activeChangeFlag && this._processActive(activeChangeFlag);
+        activeChangeFlag && this._processActiveChange(true, activeChangeFlag);
       } else {
         let inActiveChangeFlag = ActiveChangeFlag.None;
         this._isActiveInHierarchy && (inActiveChangeFlag |= ActiveChangeFlag.Hierarchy);
         this._isActiveInScene && (inActiveChangeFlag |= ActiveChangeFlag.Scene);
-        inActiveChangeFlag && this._processInActive(inActiveChangeFlag);
+        inActiveChangeFlag && this._processActiveChange(false, inActiveChangeFlag);
         if (oldParent) {
           Entity._traverseSetOwnerScene(this, null);
         }
@@ -748,18 +760,6 @@ export class Entity extends EngineObject {
     }
   }
 
-  private _setActiveComponents(isActive: boolean, activeChangeFlag: ActiveChangeFlag): void {
-    const activeChangedComponents = this._activeChangedComponents!;
-    for (let i = 0, length = activeChangedComponents.length; i < length; ++i) {
-      const component = activeChangedComponents[i];
-      // Skip components whose scene was already cleared by an earlier callback's removeChild
-      if (!isActive && !component._entity._scene) continue;
-      component._setActive(isActive, activeChangeFlag);
-    }
-    this._scene!._componentsManager.putActiveChangedTempList(activeChangedComponents);
-    this._activeChangedComponents = null;
-  }
-
   private _setActiveInHierarchy(activeChangedComponents: Component[], activeChangeFlag: ActiveChangeFlag): void {
     activeChangeFlag & ActiveChangeFlag.Hierarchy && (this._isActiveInHierarchy = true);
     activeChangeFlag & ActiveChangeFlag.Scene && (this._isActiveInScene = true);
@@ -775,19 +775,25 @@ export class Entity extends EngineObject {
     }
   }
 
-  private _setInActiveInHierarchy(activeChangedComponents: Component[], activeChangeFlag: ActiveChangeFlag): void {
+  private _setInActiveInHierarchy(
+    activeChangedComponents: Component[],
+    activeChangeFlag: ActiveChangeFlag,
+    includeInactive: boolean
+  ): void {
     // Children-first, reverse traversal for safe removeChild during callbacks
     const children = this._children;
     for (let i = children.length - 1; i >= 0; i--) {
       const child = children[i];
-      child.isActive && child._setInActiveInHierarchy(activeChangedComponents, activeChangeFlag);
+      if (child.isActive || includeInactive) {
+        child._setInActiveInHierarchy(activeChangedComponents, activeChangeFlag, includeInactive);
+      }
     }
     activeChangeFlag & ActiveChangeFlag.Hierarchy && (this._isActiveInHierarchy = false);
     activeChangeFlag & ActiveChangeFlag.Scene && (this._isActiveInScene = false);
     const components = this._components;
     for (let i = 0, n = components.length; i < n; i++) {
       const component = components[i];
-      component.enabled && activeChangedComponents.push(component);
+      if (component.enabled || includeInactive) activeChangedComponents.push(component);
     }
   }
 
