@@ -70,7 +70,7 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createPhysicsScene }
    */
   createPhysicsScene(): IPhysicsScene {
-    return new PhysXPhysicsScene(this);
+    return new PhysXPhysicsScene(this._physX);
   }
 
   /**
@@ -108,8 +108,9 @@ export class PhysXPhysics implements IPhysics {
     if (options.angularDamping !== 0.05) actor.setAngularDamping(options.angularDamping);
     if (linearVelocity) actor.setLinearVelocity(linearVelocity);
     if (angularVelocity) actor.setAngularVelocity(angularVelocity);
-    if (mass !== 1 || centerOfMass || inertiaTensor)
+    if (mass !== 1 || centerOfMass || inertiaTensor) {
       actor.setMassProperties(mass === 1 ? undefined : mass, centerOfMass, inertiaTensor);
+    }
     if (options.maxAngularVelocity !== 100) actor.setMaxAngularVelocity(options.maxAngularVelocity);
     actor.setMaxDepenetrationVelocity(options.maxDepenetrationVelocity);
     if (options.sleepThreshold !== 5e-3) actor.setSleepThreshold(options.sleepThreshold);
@@ -123,7 +124,7 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createPhysicsMaterial }
    */
   createPhysicsMaterial(properties: IPhysicsMaterialProperties): PhysXPhysicsMaterial {
-    return new PhysXPhysicsMaterial(this, properties);
+    return new PhysXPhysicsMaterial(this._physX, properties);
   }
 
   /**
@@ -179,7 +180,7 @@ export class PhysXPhysics implements IPhysics {
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
   ): IMeshShape | null {
-    return PhysXMeshShape._create(this, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
+    return PhysXMeshShape._create(this._physX, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
   }
 
   private async _initialize(): Promise<void> {

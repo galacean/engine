@@ -15,9 +15,6 @@ export class PhysXJoint<T extends PxJointHandle = PxJointHandle> implements IJoi
     protected readonly _physX: PhysXApi,
     protected readonly _pxJoint: T
   ) {}
-  protected _setLocalPose(index: number, p: Vector3, q: Quaternion): void {
-    this._physX._pxJointSetLocalPose(this._pxJoint, index, p.x, p.y, p.z, q.x, q.y, q.z, q.w);
-  }
 
   setAnchor(value: Vector3): void {
     this._setLocalPose(0, value, PhysXJoint._identity);
@@ -46,5 +43,9 @@ export class PhysXJoint<T extends PxJointHandle = PxJointHandle> implements IJoi
 
   destroy(): void {
     this._physX._pxJointRelease(this._pxJoint);
+  }
+
+  protected _setLocalPose(index: number, p: Vector3, q: Quaternion): void {
+    this._physX._pxJointSetLocalPose(this._pxJoint, index, p.x, p.y, p.z, q.x, q.y, q.z, q.w);
   }
 }

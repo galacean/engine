@@ -247,7 +247,6 @@ export interface IPhysicsScene {
  * Borrowed slice of numeric query results, valid synchronously until the next physics operation on this scene.
  * @remarks Cast results pack 8 `Float64` values per hit (`length === hitCount * 8`), while overlap results store 1
  * collider ID per element (`length === hitCount`).
- * @internal
  */
 export interface PhysicsQueryResult<T extends ArrayLike<number> = Readonly<Float64Array>> {
   /** Current backing memory, resolved live against any WASM memory growth. */

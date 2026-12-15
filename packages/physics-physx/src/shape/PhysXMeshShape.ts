@@ -1,7 +1,6 @@
 import type { PhysXApi, PxShapeHandle, PxConvexMeshHandle, PxTriangleMeshHandle } from "../PhysXApi";
 import { Vector3 } from "@galacean/engine";
 import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
-import { PhysXPhysics } from "../PhysXPhysics";
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 import { PhysXShape } from "./PhysXShape";
 
@@ -13,7 +12,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
    * @internal
    */
   static _create(
-    physXPhysics: PhysXPhysics,
+    api: PhysXApi,
     uniqueID: number,
     positions: Vector3[],
     indices: Uint8Array | Uint16Array | Uint32Array | null,
@@ -22,10 +21,9 @@ export class PhysXMeshShape extends PhysXShape implements IMeshShape {
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
   ): PhysXMeshShape | null {
-    const pxMesh = PhysXMeshShape._cookMesh(physXPhysics._physX, positions, indices, isConvex, cookingFlags);
+    const pxMesh = PhysXMeshShape._cookMesh(api, positions, indices, isConvex, cookingFlags);
     if (!pxMesh) return null;
 
-    const api = physXPhysics._physX;
     const shape = pxMesh.isConvex
       ? api._pxCreateConvexMesh(uniqueID, material._pxMaterial, pxMesh.handle, scale.x, scale.y, scale.z)
       : api._pxCreateTriangleMesh(uniqueID, material._pxMaterial, pxMesh.handle, scale.x, scale.y, scale.z);

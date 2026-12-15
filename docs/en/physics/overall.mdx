@@ -45,7 +45,7 @@ For custom loading (such as mini-game subpackages, `WXWebAssembly`, or a preload
 
 ## Backend Notes
 
-PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise uses the standard build. Startup loads one JavaScript loader and its matching WASM binary, about 2.3 MiB for the standard build or 2.8 MiB for SIMD before compression.
+PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise uses the standard build. Startup loads one JavaScript loader and its matching WASM binary, about 1.7 MiB for the standard build or 2.2 MiB for SIMD before compression.
 
 | Feature                        | physics-physx |
 | ------------------------------ | ------------- |

@@ -21,7 +21,6 @@ import { PhysXCharacterController } from "./PhysXCharacterController";
 import { PhysXHingeJoint } from "./joint/PhysXHingeJoint";
 import { PhysXJoint } from "./joint/PhysXJoint";
 import { PhysXSpringJoint } from "./joint/PhysXSpringJoint";
-import { PhysXPhysics } from "./PhysXPhysics";
 
 /**
  * Simulates actors and runs scene queries through PhysX.
@@ -43,8 +42,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   // Both endpoints count live events. Only the smaller collider ID stores the pair.
   private _triggerPairs: Record<number, TriggerPairs> = Object.create(null);
 
-  constructor(physXPhysics: PhysXPhysics) {
-    const physX = physXPhysics._physX;
+  constructor(physX: PhysXApi) {
     this._physX = physX;
     // Resolve HEAP* views through getters so WASM memory growth never leaves stale detached views.
     this._castResult = {

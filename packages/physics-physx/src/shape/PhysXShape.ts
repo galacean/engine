@@ -13,6 +13,7 @@ export class PhysXShape implements IBoxShape, ISphereShape, ICapsuleShape {
     /** @internal */ readonly _pxShape: PxShapeHandle,
     /** @internal */ readonly _id: number
   ) {}
+
   setLocalPose(p: Vector3, q: Quaternion): void {
     this._physX._pxShapeSetLocalPose(this._pxShape, p.x, p.y, p.z, q.x, q.y, q.z, q.w);
   }
