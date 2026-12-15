@@ -1,0 +1,28 @@
+docs/en/physics/overall.mdx
+  h_dd004f51a3e5ec 48
+docs/zh/physics/overall.mdx
+  h_dd004f51a3e5ec 48
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 73,111,113,127,183
+packages/physics-physx/src/PhysXPhysicsMaterial.ts
+  h_dd004f51a3e5ec 12,14
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  h_dd004f51a3e5ec 45
+packages/physics-physx/src/joint/PhysXJoint.ts
+  h_dd004f51a3e5ec 47-50
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 15,24
+packages/physics-physx/src/shape/PhysXShape.ts
+  h_dd004f51a3e5ec 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c1d4c2094a0948b6713902da01eeaee196acea8d",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
