@@ -1,0 +1,24 @@
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_2e4e1916a9b3f4::t_9ce279235a501d 7-8,41,160,192,224-234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7437df279e1a4a48fdfc0529d41c74b01ab5aabe",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
