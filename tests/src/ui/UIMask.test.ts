@@ -168,7 +168,6 @@ describe("UIMask core", () => {
     const stencil = vi.spyOn(handler, "drawStencil");
     render(f);
     expect(stencil).toHaveBeenCalledTimes(1);
-    expect(stencil.mock.calls[0][3]).toBe(0b11);
     expect(pixel(f, 32, 64)[0]).toBe(255);
     expect(pixel(f, 48, 64)[0]).toBe(0);
     expect(pixel(f, 96, 64)[0]).toBe(255);

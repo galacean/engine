@@ -93,7 +93,11 @@ export class UIOverlayPass {
         for (let j = 0; j < elements.length; j++) {
           const element = elements[j];
           let mode = getForwardMaskPlan(element);
-          if (mode === UIMaskPassPlan.PreferStencil && multisample) {
+          if (mode === UIMaskPassPlan.PreferStencil && !composite && !multisample) {
+            const draw = element._mask as UIMaskDraw;
+            element._mask = draw.clip.forForward(UIMaskPassPlan.Extended);
+            mode = UIMaskPassPlan.Extended;
+          } else if (mode === UIMaskPassPlan.PreferStencil && multisample) {
             this._flushQueue(context, clipDistance);
             this._prepareSamples(context, elements, j, scene._maskManager.getMaskHandler(MaskType.UI) as UIMaskHandler);
             mode = getForwardMaskPlan(element);
@@ -113,6 +117,7 @@ export class UIOverlayPass {
             } else if (needsLayer) {
               layer = this._getLayer(width, height, 1);
               this._beginLayer(context, layer.target);
+              scene._maskManager.canClearStencil = true;
               macros.enable(Engine._outputSRGBCorrectMacro);
             }
           }

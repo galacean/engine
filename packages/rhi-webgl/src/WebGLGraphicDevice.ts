@@ -128,7 +128,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
   private _scissorEnable: boolean = false;
   private _activeRenderTarget: RenderTarget | null = null;
-  private _activeStencilAttachment?: ReturnType<RenderTarget["_getStencilAttachment"]>;
   private _activeTargetWidth: number = 0;
   private _activeTargetHeight: number = 0;
   private _activeIsFullViewport = false;
@@ -411,10 +410,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         gl.stencilMask(0xff);
         stencilState.writeMask = 0xff;
       }
-      if (this._activeTargetWidth > 0) {
-        const attachment = this._activeStencilAttachment ?? engine._renderContext.screenStencil;
-        attachment.clear(this._scissorEnable ? this._lastScissor : undefined);
-      }
     }
     gl.clear(clearFlag);
   }
@@ -469,7 +464,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
 
     this._activeRenderTarget = renderTarget;
-    this._activeStencilAttachment = renderTarget?._getStencilAttachment(mipLevel);
     this._activeTargetWidth = bufferWidth;
     this._activeTargetHeight = bufferHeight;
 
@@ -830,7 +824,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   private _clearActiveRenderTargetState(): void {
     this._activeRenderTarget = null;
-    this._activeStencilAttachment = undefined;
     this._activeTargetWidth = 0;
     this._activeTargetHeight = 0;
     this._activeIsFullViewport = false;

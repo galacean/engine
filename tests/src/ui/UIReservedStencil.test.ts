@@ -4,7 +4,7 @@ import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@gala
 import { expect, it } from "vitest";
 import { addImage, addMask, createFixture, pixel, render, setSpriteMask } from "./uiMaskFixture";
 
-function stencilShader(name: string, write: boolean): Shader {
+function stencilShader(name: string, write: boolean, reference = 255): Shader {
   const compare = write ? "Always" : "Equal";
   const operation = write ? "Replace" : "Keep";
   return Shader.create(`Shader "${name}" {
@@ -14,7 +14,7 @@ function stencilShader(name: string, write: boolean): Shader {
       DepthState = { WriteEnabled = false; }
       RasterState = { CullMode = CullMode.Off; }
       StencilState = {
-        Enabled = true; ReferenceValue = 255; Mask = 255; WriteMask = ${write ? 255 : 0};
+        Enabled = true; ReferenceValue = ${reference}; Mask = 255; WriteMask = ${write ? 255 : 0};
         CompareFunctionFront = CompareFunction.${compare}; CompareFunctionBack = CompareFunction.${compare};
         PassOperationFront = StencilOperation.${operation}; PassOperationBack = StencilOperation.${operation};
       }
@@ -28,10 +28,10 @@ function stencilShader(name: string, write: boolean): Shader {
   }`)!;
 }
 
-it.each([2, 8])("clips %i Sprite masks without overwriting material stencil bits", async (count) => {
+it.each([2, 8])("clips %i Sprite masks and clears only the low bits assigned to the chain", async (count) => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
   f.ui.getComponent(UICanvas)!.referenceResolutionPerUnit = 100;
-  // Reserve all bits by writing 0xff across the left portion of the receiver.
+  // Pre-fill the left side with stale ones, including each level used by this chain.
   const writer = addImage(f, f.ui, 72, 112, -8);
   writer.setMaterial(new Material(f.engine, stencilShader(`Test/ReservedWriter${count}`, true)));
 
@@ -60,10 +60,11 @@ it.each([2, 8])("clips %i Sprite masks without overwriting material stencil bits
   }
   addImage(f, parent, 120, 120);
 
-  // Read 0xff back through a stencil comparison. This strip crosses both mask halves.
+  // The chain releases the low bits. At eight levels the entire byte is zero everywhere.
+  const remaining = 255 & ~((1 << count) - 1);
   const reader = addImage(f, f.ui, 128, 12);
   reader.entity.transform.setPosition(0, 20, 0);
-  reader.setMaterial(new Material(f.engine, stencilShader(`Test/ReservedReader${count}`, false)));
+  reader.setMaterial(new Material(f.engine, stencilShader(`Test/ReservedReader${count}`, false, remaining)));
   render(f);
 
   expect(pixel(f, 40, 64)[0]).toBe(count === 2 ? 255 : 0);
@@ -77,7 +78,7 @@ it.each([2, 8])("clips %i Sprite masks without overwriting material stencil bits
   }
   expect(pixel(f, 40, 84)[1]).toBe(255);
   expect(pixel(f, 84, 84)[1]).toBe(255);
-  expect(pixel(f, 108, 84)[1]).toBe(0);
+  expect(pixel(f, 108, 84)[1]).toBe(count === 8 ? 255 : 0);
 
   // Text supplies its glyph atlas as separate per-element shader data.
   const text = parent.createChild("text").addComponent(Text);

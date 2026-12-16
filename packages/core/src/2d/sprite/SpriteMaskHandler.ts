@@ -1,4 +1,4 @@
-import { RenderStateElementKey as Key, type RenderStateElementMap } from "../../shader/enums/RenderStateElementKey";
+import type { RenderStateElementMap } from "../../shader/enums/RenderStateElementKey";
 import { maskReadStates, maskWriteStates } from "../../RenderPipeline/MaskRenderStates";
 import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
 import type { MaskDrawState, MaskHandler } from "../../RenderPipeline/MaskManager";
@@ -13,78 +13,34 @@ import type { SpriteMask } from "./SpriteMask";
 import type { SpriteRenderer } from "./SpriteRenderer";
 import type { TextRenderer } from "../text/TextRenderer";
 
-/** @internal Draws the mask union into an available stencil bit or uses the shared byte counter. */
+/** @internal Maintains the overlap count for the active SpriteMask layers. */
 export class SpriteMaskHandler implements MaskHandler {
-  private static readonly _inside = maskReadStates(CompareFunction.LessEqual, 1);
-  private static readonly _outside = maskReadStates(CompareFunction.Greater, 1);
+  private static readonly _inside: MaskDrawState = { stencilStates: maskReadStates(CompareFunction.LessEqual, 1) };
+  private static readonly _outside: MaskDrawState = { stencilStates: maskReadStates(CompareFunction.Greater, 1) };
   private static readonly _increment = maskWriteStates(StencilOperation.IncrementSaturate);
   private static readonly _decrement = maskWriteStates(StencilOperation.DecrementSaturate);
 
   private readonly _incrementQueue = new RenderQueue(RenderQueueType.Transparent);
   private readonly _decrementQueue = new RenderQueue(RenderQueueType.Transparent);
-  private readonly _unionRead = maskReadStates(CompareFunction.Equal, 0, 0);
-  private readonly _unionWrite = maskWriteStates(StencilOperation.Replace);
-  private _unionBit = 0;
   private _preMaskLayer = SpriteMaskLayer.Nothing;
   readonly masks = new Set<SpriteMask>();
-  private readonly _state: MaskDrawState = {};
 
-  prepare(context: RenderContext, element: RenderElement, _passIndex: number, available: number): MaskDrawState {
+  prepare(_context: RenderContext, element: RenderElement): MaskDrawState {
     const inside =
       (element.component as SpriteRenderer | TextRenderer).maskInteraction === SpriteMaskInteraction.VisibleInsideMask;
-    if (available && available !== 0xff) {
-      const bit = available & -available;
-      this._unionRead[Key.StencilStateMask] = bit;
-      this._unionRead[Key.StencilStateReferenceValue] = inside ? bit : 0;
-      this._state.stencilBits = bit;
-      this._state.renderStates = this._unionRead;
-    } else {
-      // With no free bit, the counter shares the material's stencil byte.
-      this._state.stencilBits = context.hasStencil ? 0xff : 0;
-      this._state.renderStates = inside ? SpriteMaskHandler._inside : SpriteMaskHandler._outside;
-    }
-    return this._state;
+    return inside ? SpriteMaskHandler._inside : SpriteMaskHandler._outside;
   }
 
-  drawStencil(context: RenderContext, stage: string, element: RenderElement, bits: number): void {
-    const layer = (element.component as SpriteRenderer | TextRenderer).maskLayer;
-    if (this._preMaskLayer === layer) return;
-    if (bits === 0xff) {
-      this._setLayer(context, stage, layer);
-    } else {
-      this._clearUnion(context);
-      this._unionBit = bits;
-      this._unionWrite[Key.StencilStateReferenceValue] = this._unionWrite[Key.StencilStateWriteMask] = bits;
-      for (const mask of this.masks) {
-        if (mask.influenceLayers & layer) this._queueMask(mask, this._incrementQueue);
-      }
-      this._drawQueue(context, stage, this._incrementQueue, this._unionWrite);
-      this._preMaskLayer = layer;
-    }
+  drawStencil(context: RenderContext, stage: string, element: RenderElement): void {
+    this._setLayer(context, stage, (element.component as SpriteRenderer | TextRenderer).maskLayer);
   }
 
   clearStencil(context: RenderContext, stage: string): void {
-    if (this._unionBit) {
-      this._clearUnion(context);
-      this.resetStencil();
-    } else {
-      this._setLayer(context, stage, SpriteMaskLayer.Nothing);
-    }
+    this._setLayer(context, stage, SpriteMaskLayer.Nothing);
   }
 
   resetStencil(): void {
     this._preMaskLayer = SpriteMaskLayer.Nothing;
-    this._unionBit = 0;
-  }
-
-  private _clearUnion(context: RenderContext): void {
-    const bit = this._unionBit;
-    if (!bit) return;
-    const engine = context.camera.engine;
-    const gl = engine._hardwareRenderer.gl;
-    gl.stencilMask(bit);
-    engine._lastRenderState.stencilState.writeMask = bit;
-    gl.clear(gl.STENCIL_BUFFER_BIT);
   }
 
   private _setLayer(context: RenderContext, stage: string, layer: SpriteMaskLayer): void {

@@ -1,14 +1,4 @@
-import {
-  Camera,
-  CameraClearFlags,
-  Material,
-  RenderTarget,
-  SpriteMask,
-  SpriteMaskInteraction,
-  SpriteRenderer,
-  Texture2D,
-  TextureFormat
-} from "@galacean/engine-core";
+import { Camera, CameraClearFlags, Material, RenderTarget, Texture2D, TextureFormat } from "@galacean/engine-core";
 import { Vector4 } from "@galacean/engine-math";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode } from "@galacean/engine-ui";
@@ -75,10 +65,9 @@ it("preserves material stencil across target aliases and a partial stencil clear
   render(f);
   colorB.getPixelBuffer(28, 64, 1, 1, pixel);
   expect([...pixel]).toEqual([0, 0, 0, 255]);
-  expect(targetA._getStencilAttachment().getWriteMask()).toBe(0);
 });
 
-it.each(["mip", "viewport"])("borrows stencil in a newly cleared %s and preserves neighboring data", async (change) => {
+it.each(["mip", "viewport"])("clips inside a %s and preserves high bits and neighboring data", async (change) => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
   const { engine, root } = f;
   const camera = root.findByName("camera")!.getComponent(Camera)!;
@@ -87,17 +76,6 @@ it.each(["mip", "viewport"])("borrows stencil in a newly cleared %s and preserve
   target.autoGenerateMipmaps = false;
   camera.renderTarget = target;
 
-  const mask = root.createChild().addComponent(SpriteMask);
-  mask.entity.transform.setPosition(64, 64, 0);
-  mask.sprite = f.sprite;
-  mask.width = mask.height = 32;
-  const receiver = root.createChild().addComponent(SpriteRenderer);
-  receiver.entity.transform.setPosition(64, 64, 0);
-  receiver.sprite = f.sprite;
-  receiver.width = receiver.height = 120;
-  receiver.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
-  receiver.color.set(0, 1, 0, 1);
-  receiver.enabled = false;
   const writer = addImage(f, f.ui, 256, 256);
   const stencilMaterial = (value: number, read = false) => {
     const op = read ? "CompareFunction.Equal" : "StencilOperation.Replace";
@@ -107,14 +85,16 @@ it.each(["mip", "viewport"])("borrows stencil in a newly cleared %s and preserve
     return new Material(engine, createCustomShader(`Test/StencilView/${change}/${value}/${read}`, false, "", block));
   };
   writer.setMaterial(stencilMaterial(127));
-  receiver.priority = 1;
   render(f);
 
+  const outer = setSpriteMask(addMask(f.ui, 48, 48), f.sprite);
+  const inner = setSpriteMask(addMask(outer.entity, 32, 32), f.sprite);
+  const receiver = addImage(f, inner.entity, 120, 120);
+  receiver.color.set(0, 1, 0, 1);
   const mip = change === "mip" ? 1 : 0;
   if (mip) camera.clearFlags = CameraClearFlags.ColorDepth;
   else camera.viewport.set(0.5, 0, 0.5, 1);
   writer.setMaterial(stencilMaterial(128));
-  receiver.enabled = true;
   camera.render(undefined, mip);
   const sample = (x: number, channel: number) => {
     const rgba = new Uint8Array(4);
@@ -123,12 +103,6 @@ it.each(["mip", "viewport"])("borrows stencil in a newly cleared %s and preserve
   };
   expect([sample(mip ? 32 : 96, 1), sample(mip ? 12 : 72, 1)]).toEqual([255, 0]);
 
-  const attachment = target._getStencilAttachment(mip);
-  if (!mip) {
-    // Only the right half was cleared. A viewport crossing its edge still sees the whole-attachment reservation.
-    expect(attachment.getWriteMask(new Vector4(80, 16, 16, 32))).toBe(128);
-    expect(attachment.getWriteMask(new Vector4(48, 16, 32, 32))).toBe(255);
-  }
   receiver.enabled = false;
   camera.viewport.set(0, 0, 1, 1);
   camera.clearFlags = CameraClearFlags.ColorDepth;
@@ -139,10 +113,6 @@ it.each(["mip", "viewport"])("borrows stencil in a newly cleared %s and preserve
       bitPattern === 127 ? [mip ? 0 : 255, 0] : [mip ? 255 : 0, 255]
     );
   }
-  writer.enabled = false;
-  camera.clearFlags = CameraClearFlags.All;
-  camera.render(undefined, mip);
-  expect(attachment.getWriteMask(new Vector4(80 >> mip, 16 >> mip, 16 >> mip, 32 >> mip))).toBe(0);
 });
 
 it("keeps uploaded stencil separate from another mip and a multisample renderbuffer", async () => {

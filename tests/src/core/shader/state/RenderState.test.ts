@@ -169,54 +169,31 @@ describe("RenderState per-property priority", () => {
   describe("StencilState", () => {
     const depth = new DepthState();
 
-    it("hands off zero-only operations without reserving cleared bits", () => {
+    it("hands off reachable writes, including zero, independently on each face", () => {
       const state = new StencilState();
-      state.writeMask = 0x81;
-      for (const operation of [StencilOperation.Zero, StencilOperation.Replace]) {
-        state.passOperationFront = operation;
-        expect(state._getWriteMask(depth, true)).toBe(0x81);
-        expect(state._getWriteMask(depth, true, true)).toBe(0);
-      }
-      for (const [reference, bits] of [
-        [128.5, 0x80],
-        [-1, 0],
-        [256, 0x81],
-        [0x100000001, 1]
-      ]) {
-        state.referenceValue = reference;
-        expect(state._getWriteMask(depth, true)).toBe(0x81);
-        expect(state._getWriteMask(depth, true, true)).toBe(bits);
-      }
-      state.referenceValue = 0;
-      state.zFailOperationBack = StencilOperation.Invert;
-      expect(state._getWriteMask(depth, true, true)).toBe(0x81);
-    });
-
-    it("ignores unreachable operations independently on each face", () => {
-      const state = new StencilState();
-      state.referenceValue = 0x80;
       state.compareFunctionBack = CompareFunction.Never;
       state.failOperationFront = StencilOperation.Invert;
       state.passOperationBack = state.zFailOperationBack = StencilOperation.Invert;
-      expect(state._getWriteMask(depth, true)).toBe(0);
-      expect(state._getWriteMask(depth, true, true)).toBe(0);
-      state.failOperationBack = StencilOperation.Replace;
-      expect(state._getWriteMask(depth, true)).toBe(0xff);
-      expect(state._getWriteMask(depth, true, true)).toBe(0x80);
-      state.compareFunctionFront = CompareFunction.Equal;
-      expect(state._getWriteMask(depth, true, true)).toBe(0xff);
+      expect(state._canWrite(depth, true)).toBe(false);
+      state.failOperationBack = StencilOperation.Zero;
+      expect(state._canWrite(depth, true)).toBe(true);
+      state.writeMask = 0;
+      expect(state._canWrite(depth, true)).toBe(false);
     });
 
     it("keeps both possible outcomes when the depth attachment is unknown", () => {
       const state = new StencilState();
       const depth = new DepthState();
       depth.compareFunction = CompareFunction.Never;
-      state.referenceValue = 1;
       state.passOperationFront = StencilOperation.Invert;
+      expect(state._canWrite(depth, true)).toBe(false);
+      expect(state._canWrite(depth, false)).toBe(true);
+      expect(state._canWrite(depth, undefined)).toBe(true);
+      state.passOperationFront = StencilOperation.Keep;
       state.zFailOperationBack = StencilOperation.Replace;
-      expect(state._getWriteMask(depth, true, true)).toBe(1);
-      expect(state._getWriteMask(depth, false, true)).toBe(0xff);
-      expect(state._getWriteMask(depth, undefined, true)).toBe(0xff);
+      expect(state._canWrite(depth, true)).toBe(true);
+      expect(state._canWrite(depth, false)).toBe(false);
+      expect(state._canWrite(depth, undefined)).toBe(true);
     });
 
     it("applies a temporary stencil read mask and restores the material mask", () => {

@@ -2,12 +2,10 @@ import { GraphicsResource } from "../asset/GraphicsResource";
 import { Engine } from "../Engine";
 import { IPlatformRenderTarget } from "../renderingHardwareInterface";
 import { RenderBufferDepthFormat } from "./enums/RenderBufferDepthFormat";
-import { Texture2D } from "./Texture2D";
 import { TextureFormat } from "./enums/TextureFormat";
 import { Texture } from "./Texture";
 import { TextureCube } from "./TextureCube";
 import { TextureUtils } from "./TextureUtils";
-import { StencilAttachment } from "./StencilAttachment";
 
 /**
  * The render target used for off-screen rendering.
@@ -23,7 +21,6 @@ export class RenderTarget extends GraphicsResource {
   /** @internal */
   _depthFormat: TextureFormat | null = null;
 
-  private readonly _stencilRenderBuffer = new StencilAttachment();
   private _autoGenerateMipmaps: boolean = true;
   private _width: number;
   private _height: number;
@@ -83,19 +80,6 @@ export class RenderTarget extends GraphicsResource {
    */
   get antiAliasing(): number {
     return this._antiAliasing;
-  }
-
-  /** @internal Single-sample targets can share the same texture image. MSAA draws use a private renderbuffer. */
-  _getStencilAttachment(mipLevel: number = 0): StencilAttachment {
-    const texture = this._depthTexture;
-    if (
-      texture instanceof Texture2D &&
-      TextureUtils.getStencilBits(texture.format) &&
-      Math.min(this._antiAliasing, this.engine._hardwareRenderer.capability.maxAntiAliasing) <= 1
-    ) {
-      return texture._getStencilAttachment(mipLevel);
-    }
-    return this._stencilRenderBuffer;
   }
 
   /**
@@ -288,7 +272,6 @@ export class RenderTarget extends GraphicsResource {
    * @internal
    */
   override _rebuild(): void {
-    this._stencilRenderBuffer.clear();
     this._platformRenderTarget = this._engine._hardwareRenderer.createPlatformRenderTarget(this);
     this._engine._renderingStatistics._textureMemory += this._memorySize;
   }

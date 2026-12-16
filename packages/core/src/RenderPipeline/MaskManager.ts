@@ -10,9 +10,8 @@ import { MaskType } from "./enums/MaskType";
 
 /** @internal Overrides consumed immediately by the receiver draw. */
 export interface MaskDrawState {
-  /** Physical bits used by the handler on this attachment. Omit for a shader-only draw. */
-  stencilBits?: number;
-  renderStates?: RenderStateElementMap;
+  /** Stencil receivers override the material test. Shader-only draws leave it intact. */
+  stencilStates?: RenderStateElementMap;
   shaderData?: ShaderData;
   shaderMacro?: ShaderMacro;
   /** Equal keys promise identical mask uniforms for consecutive draws of the same program. */
@@ -24,14 +23,9 @@ export interface MaskDrawState {
 /** @internal One instance per scene and renderer mask type. */
 export interface MaskHandler {
   /** Select the draw state without writing to the attachment. Return false to skip this pass. */
-  prepare(
-    context: RenderContext,
-    element: RenderElement,
-    passIndex: number,
-    availableStencilBits: number
-  ): MaskDrawState | false | undefined;
+  prepare(context: RenderContext, element: RenderElement, passIndex: number): MaskDrawState | false | undefined;
   /** The previous stencil owner has released the attachment before this call. */
-  drawStencil(context: RenderContext, stage: string, element: RenderElement, bits: number): void;
+  drawStencil(context: RenderContext, stage: string, element: RenderElement, canClearStencil: boolean): void;
   /** Undo this handler's writes while its attachment and viewport are still bound. */
   clearStencil(context: RenderContext, stage: string): void;
   /** Forget transient state when the caller discards the stencil contents. */
@@ -51,6 +45,8 @@ export function registerMaskHandler(type: MaskType, create: (engine: Engine) => 
 export class MaskManager {
   private readonly _handlers = new Map<MaskType, MaskHandler>();
   private _stencilOwner?: MaskHandler;
+  /** Only a view that cleared stencil and has no material writes can use a full clear. */
+  canClearStencil = false;
 
   constructor(private readonly _engine: Engine) {}
 
@@ -76,17 +72,15 @@ export class MaskManager {
     const type = element.component._maskType;
     if (type !== MaskType.None) {
       const handler = this.getMaskHandler(type);
-      const availableBits =
-        ((1 << Math.min(context.stencilBits, 8)) - 1) & ~context.stencilAttachment.getWriteMask(context.pixelViewport);
-      const prepared = handler.prepare(context, element, passIndex, availableBits);
+      const prepared = handler.prepare(context, element, passIndex);
       if (prepared === false) return false;
       draw = prepared;
-      if (draw?.stencilBits) {
+      if (draw?.stencilStates && context.hasStencil) {
         if (this._stencilOwner !== handler) {
           this._releaseStencil(context, stage);
           this._stencilOwner = handler;
         }
-        handler.drawStencil(context, stage, element, draw.stencilBits);
+        handler.drawStencil(context, stage, element, this.canClearStencil);
         return draw;
       }
     }
@@ -97,27 +91,30 @@ export class MaskManager {
 
   /** Ordinary draws and shader-clipped draws both use their material's stencil state. */
   _prepareMaterialStencil(context: RenderContext, stage: string, pass: ShaderPass, data: ShaderData): void {
-    if (!this._stencilOwner) return;
+    if (!this._stencilOwner && !this.canClearStencil) return;
     const { stencilState: state, depthState } = pass._renderState;
     const bindings = pass._renderStateDataMap;
     const enabled = bindings[RenderStateElementKey.StencilStateEnabled];
     if (!(enabled ? data.getFloat(enabled) : state.enabled)) return;
     state._applyShaderDataValue(bindings, data);
-    if (!state._getReadMask()) {
-      if (!state.writeMask) return;
+    let writes = false;
+    if (state.writeMask) {
       depthState._applyShaderDataValue(bindings, data);
-      if (!state._getWriteMask(depthState, context.hasDepth)) return;
+      writes = state._canWrite(depthState, context.hasDepth);
     }
-    this._releaseStencil(context, stage);
+    if (writes || state._canRead()) this._releaseStencil(context, stage);
+    if (writes) this.canClearStencil = false;
   }
 
   /** Finish while the retained attachment and its view are still bound. */
   _finishMasks(context: RenderContext, stage: string): void {
     this._releaseStencil(context, stage);
+    this.canClearStencil = false;
     for (const handler of this._handlers.values()) handler.endView?.();
   }
 
   _discardMaskStencil(): void {
+    this.canClearStencil = false;
     this._stencilOwner?.resetStencil();
     this._stencilOwner = undefined;
   }
@@ -128,11 +125,12 @@ export class MaskManager {
     this._handlers.clear();
   }
 
-  private _releaseStencil(context: RenderContext, stage: string): void {
+  /** Flush before a target switch that preserves the current view. */
+  _releaseStencil(context: RenderContext, stage: string): void {
     const owner = this._stencilOwner;
     if (!owner) return;
     this._stencilOwner = undefined;
-    if (context.stencilAttachment.getWriteMask(context.pixelViewport)) {
+    if (!this.canClearStencil) {
       owner.clearStencil(context, stage);
     } else {
       // This view owns every nonzero bit in its viewport.

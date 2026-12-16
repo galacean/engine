@@ -8,7 +8,6 @@ import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Shader, ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
 import { RenderTarget, TextureCubeFace, TextureFormat } from "../texture";
-import { StencilAttachment } from "../texture/StencilAttachment";
 import { TextureUtils } from "../texture/TextureUtils";
 
 /**
@@ -52,9 +51,6 @@ export class RenderContext {
   get hasStencil(): boolean {
     return this.stencilBits > 0;
   }
-
-  readonly screenStencil = new StencilAttachment(0xff);
-  stencilAttachment: StencilAttachment = this.screenStencil;
 
   flipProjection: boolean | null = false;
   viewMatrix: Matrix;
@@ -101,7 +97,6 @@ export class RenderContext {
     const rhi = engine._hardwareRenderer;
     rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
 
-    this.stencilAttachment = destination?._getStencilAttachment(mipLevel) ?? this.screenStencil;
     const bufferWidth = destination
       ? destination.width >> mipLevel
       : (rhi.getMainFrameBufferWidth?.() ?? rhi.gl.drawingBufferWidth);
@@ -119,8 +114,6 @@ export class RenderContext {
     this.stencilBits = destination
       ? TextureUtils.getStencilBits(destination._depthFormat)
       : (rhi.getMainFrameBufferStencilBits?.() ?? 0);
-    // The application or XR compositor may have written any bit since the last bind.
-    if (!destination && this.hasStencil) this.screenStencil.markWritten(0xff);
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);

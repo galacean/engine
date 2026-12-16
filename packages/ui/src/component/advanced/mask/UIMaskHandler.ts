@@ -48,13 +48,12 @@ function snappedEdge(edge: number, pixels: number): number {
   return (2 * boundary) / pixels - 1;
 }
 
-/** @internal Selects the shader variant or renders the UI chain into its granted stencil bits. */
+/** @internal Selects the shader variant or renders the UI chain using one stencil bit per level. */
 export class UIMaskHandler implements MaskHandler {
   private readonly _read = maskReadStates(CompareFunction.Equal, 0, 0);
   private readonly _write = maskWriteStates(StencilOperation.Replace, 0, 0);
-  private readonly _stencilDraw: MaskDrawState = { renderStates: this._read };
-  private readonly _bitPlanes: (ResolvedUIMask | undefined)[] = [];
-  private _activeBits = 0;
+  private readonly _stencilDraw: MaskDrawState = { stencilStates: this._read };
+  private _activePlanes?: readonly ResolvedUIMask[];
   private _quad?: ModelMesh;
   private _stencilUniforms?: ShaderData;
   private _extended?: UIMaskShaderData;
@@ -70,12 +69,7 @@ export class UIMaskHandler implements MaskHandler {
     ));
   }
 
-  prepare(
-    context: RenderContext,
-    element: RenderElement,
-    passIndex: number,
-    available: number
-  ): MaskDrawState | false | undefined {
+  prepare(context: RenderContext, element: RenderElement, passIndex: number): MaskDrawState | false | undefined {
     const mask = element._mask as UIMaskDraw | undefined;
     if (!mask) return;
     const mode = mask.passPlans?.[passIndex] ?? mask.forwardPlan;
@@ -103,27 +97,13 @@ export class UIMaskHandler implements MaskHandler {
       return draw;
     }
     if (mode === UIMaskPassPlan.PreferStencil) {
-      if (!context.hasStencil && !context.camera._globalShaderMacro.isEnable(overlayMacro)) {
+      if (!context.hasStencil) {
         if (!this._warnedAttachment)
           Logger.warn("UI stencil clipping requires a stencil attachment on the camera render target.");
         this._warnedAttachment = true;
         return false;
       }
-      // Assign successive ancestors to the lowest free physical bits.
-      const planes = clip.planes;
-      let rest = available;
-      let depth = 0;
-      while (rest && depth < planes.length) {
-        rest &= rest - 1;
-        depth++;
-      }
-      if (depth === planes.length) {
-        const bits = available ^ rest;
-        this._read[Key.StencilStateMask] = bits;
-        this._read[Key.StencilStateReferenceValue] = bits;
-        this._stencilDraw.stencilBits = bits;
-        return this._stencilDraw;
-      }
+      if (clip.planes.length <= context.stencilBits) return this._stencilDraw;
     }
     const data = (this._extended ??= new UIMaskShaderData(true));
     if (data.draw.uniformKey !== clip) {
@@ -147,12 +127,12 @@ export class UIMaskHandler implements MaskHandler {
   }
 
   clearStencil(context: RenderContext): void {
-    this._drawBits(context, this._activeBits, 0);
+    this._drawBits(context, (1 << this._activePlanes!.length) - 1, 0);
     this.resetStencil();
   }
 
   resetStencil(): void {
-    this._bitPlanes.length = this._activeBits = 0;
+    this._activePlanes = undefined;
   }
 
   endView(): void {
@@ -174,43 +154,37 @@ export class UIMaskHandler implements MaskHandler {
     }
   }
 
-  drawStencil(context: RenderContext, _stage: string, element: RenderElement, bits: number): void {
+  drawStencil(context: RenderContext, _stage: string, element: RenderElement, canClearStencil: boolean): void {
     const { planes } = (element._mask as UIMaskDraw).clip;
-    // Each bit stores one plane's coverage, independent of the other ancestors.
-    let changed = this._activeBits & ~bits;
-    let outside = 0;
-    let rest = bits;
-    for (const plane of planes) {
-      const bit = rest & -rest;
-      if (!(this._activeBits & bit) || this._bitPlanes[bit] !== plane) {
-        changed |= bit;
-        if (plane.outside) outside |= bit;
-        this._bitPlanes[bit] = plane;
-      }
-      rest ^= bit;
+    const previous = this._activePlanes;
+    if (previous === planes) return;
+    // Consecutive chains share their ancestor bits. Clear only the replaced or popped levels.
+    let shared = 0;
+    while (shared < planes.length && previous?.[shared] === planes[shared]) shared++;
+    if (previous || !canClearStencil) {
+      const changed = (1 << Math.max(previous?.length ?? 0, planes.length)) - (1 << shared);
+      if (changed) this._drawBits(context, changed, 0);
     }
-    if (!changed) return;
-    // Overlay layers start with a cleared stencil. Only reused bits and Outside planes need initialization.
-    if (this._activeBits || outside || !context.camera._globalShaderMacro.isEnable(overlayMacro)) {
-      this._drawBits(context, changed, outside);
-    }
-    this._activeBits = bits;
-    for (rest = bits & changed; rest; rest &= rest - 1) {
-      const bit = rest & -rest;
-      this._drawBits(context, bit, bit & ~outside, this._bitPlanes[bit]);
-    }
+    this._activePlanes = planes;
+    this._drawPlanes(context, planes, shared);
   }
 
-  /** Each tile starts at zero. Test Inside bits for one and Outside bits for zero. */
   drawCoverage(context: RenderContext, clip: UIMaskChain, samples: number): void {
+    this._drawPlanes(context, clip.planes, 0, samples);
+  }
+
+  /** Both the camera and coverage tiles test Inside bits for one and Outside bits for zero. */
+  private _drawPlanes(context: RenderContext, planes: readonly ResolvedUIMask[], shared: number, samples = 0): void {
     let reference = 0;
-    let bit = 1;
-    for (const plane of clip.planes) {
-      this._drawBits(context, bit, bit, plane);
-      if (!plane.outside) reference |= bit;
-      bit <<= 1;
+    for (let i = 0; i < planes.length; i++) {
+      const bit = 1 << i;
+      if (i >= shared) this._drawBits(context, bit, bit, planes[i]);
+      if (!planes[i].outside) reference |= bit;
     }
-    this._drawBits(context, bit - 1, reference, undefined, samples);
+    const bits = (1 << planes.length) - 1;
+    this._read[Key.StencilStateMask] = bits;
+    this._read[Key.StencilStateReferenceValue] = reference;
+    if (samples) this._drawBits(context, bits, reference, undefined, samples);
   }
 
   bindCoverage(texture: Texture | null): void {
@@ -257,8 +231,6 @@ export class UIMaskHandler implements MaskHandler {
     if (samples) {
       compileMacros.enable(samplesMacro);
       data.setFloat("renderElement_UISamples", samples);
-      this._read[Key.StencilStateMask] = bits;
-      this._read[Key.StencilStateReferenceValue] = reference;
     }
     if (plane) {
       const overlay = context.camera._globalShaderMacro.isEnable(overlayMacro);

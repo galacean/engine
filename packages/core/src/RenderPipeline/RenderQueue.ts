@@ -208,7 +208,7 @@ export class RenderQueue {
           component._isFrontFaceInvert(),
           shaderPass._renderStateDataMap,
           material.shaderData,
-          overrideStates ?? mask?.renderStates,
+          overrideStates ?? mask?.stencilStates,
           curElement.shaderData
         );
         // Draw

@@ -1,4 +1,3 @@
-import { StencilAttachment } from "./StencilAttachment";
 import { Engine } from "../Engine";
 import { IPlatformTexture2D } from "../renderingHardwareInterface";
 import { TextureFilterMode } from "./enums/TextureFilterMode";
@@ -12,14 +11,6 @@ import { TextureUtils } from "./TextureUtils";
  * Two-dimensional texture.
  */
 export class Texture2D extends Texture {
-  private _stencilAttachments?: StencilAttachment[];
-
-  /** @internal All framebuffers that attach this mip share its stored stencil values. */
-  _getStencilAttachment(mipLevel: number): StencilAttachment {
-    const attachments = (this._stencilAttachments ??= []);
-    return (attachments[mipLevel] ??= new StencilAttachment());
-  }
-
   /**
    * Create Texture2D.
    * @param engine - Define the engine to use to render this texture
@@ -71,7 +62,6 @@ export class Texture2D extends Texture {
     height?: number
   ): void {
     (this._platformTexture as IPlatformTexture2D).setPixelBuffer(colorBuffer, mipLevel, x, y, width, height);
-    if (TextureUtils.getStencilBits(this.format)) this._getStencilAttachment(mipLevel).markWritten(0xff);
     this._isContentLost = false;
   }
 
@@ -182,7 +172,6 @@ export class Texture2D extends Texture {
    * @internal
    */
   override _rebuild(): void {
-    this._stencilAttachments = undefined;
     this._platformTexture = this._engine._hardwareRenderer.createPlatformTexture2D(this);
     this._engine._renderingStatistics._textureMemory += this._memorySize;
     super._rebuild();

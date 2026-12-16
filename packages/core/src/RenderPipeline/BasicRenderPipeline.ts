@@ -276,6 +276,7 @@ export class BasicRenderPipeline {
     }
 
     const maskManager = scene._maskManager;
+    maskManager.canClearStencil = context.hasStencil && !!(clearFlags & CameraClearFlags.Stencil);
     opaqueQueue.render(context, PipelineStage.Forward);
     alphaTestQueue.render(context, PipelineStage.Forward);
     if (finalClearFlags & CameraClearFlags.Color) {
@@ -288,7 +289,7 @@ export class BasicRenderPipeline {
 
     // Copy opaque texture
     if (camera.opaqueTextureEnabled) {
-      maskManager._finishMasks(context, PipelineStage.Forward);
+      maskManager._releaseStencil(context, PipelineStage.Forward);
       // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
       rhi.finishRenderTarget(
         colorTarget,

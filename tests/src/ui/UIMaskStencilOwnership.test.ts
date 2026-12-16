@@ -5,7 +5,7 @@ import type { UIMaskHandler } from "@galacean/engine-ui/src/component/advanced/m
 import { expect, it, vi } from "vitest";
 import { addImage, addMask, createCustomShader, createFixture, pixel, render, setSpriteMask } from "./uiMaskFixture";
 
-it("preserves material bits while drawing nested Inside and Outside masks in the free bits", async () => {
+it("assigns consecutive low bits to nested Inside and Outside masks and preserves high bits", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
   const writer = addImage(f, f.ui, 120, 120);
   const write = createCustomShader(
@@ -13,7 +13,7 @@ it("preserves material bits while drawing nested Inside and Outside masks in the
     false,
     "",
     `StencilState = {
-      Enabled = true; ReferenceValue = 5; WriteMask = 5;
+      Enabled = true; ReferenceValue = 133; WriteMask = 133;
       CompareFunctionFront = CompareFunction.Always; CompareFunctionBack = CompareFunction.Always;
       PassOperationFront = StencilOperation.Replace; PassOperationBack = StencilOperation.Replace;
     }`
@@ -33,18 +33,17 @@ it("preserves material bits while drawing nested Inside and Outside masks in the
     false,
     "",
     `StencilState = {
-      Enabled = true; ReferenceValue = 5; Mask = 5; WriteMask = 0;
+      Enabled = true; ReferenceValue = 132; Mask = 255; WriteMask = 0;
       CompareFunctionFront = CompareFunction.Equal; CompareFunctionBack = CompareFunction.Equal;
     }`
   );
   reader.setMaterial(new Material(f.engine, read));
-  const handler = f.root.scene!._maskManager.getMaskHandler(MaskType.UI) as UIMaskHandler;
-  const draw = vi.spyOn(handler, "drawStencil");
+  const gl = f.engine._hardwareRenderer.gl;
+  const stencilFunc = vi.spyOn(gl, "stencilFuncSeparate");
   render(f);
 
-  expect(draw).toHaveBeenCalledTimes(1);
-  expect(draw.mock.calls[0][3]).toBe(0b1010);
-  expect(pixel(f, 26, 64)[0]).toBe(255); // material bits survive in the reader's region
+  expect(stencilFunc).toHaveBeenCalledWith(gl.FRONT, gl.EQUAL, 0b01, 0b11);
+  expect(pixel(f, 26, 64)[0]).toBe(255); // 0x85 becomes 0x84 after releasing levels 0 and 1
   expect(pixel(f, 64, 64)[0]).toBe(0); // Outside mask cuts a hole
   expect(pixel(f, 88, 64)[0]).toBe(255); // Inside × Outside ring
   expect(pixel(f, 104, 64)[0]).toBe(0); // beyond Inside
@@ -104,4 +103,31 @@ it("gives each scene its own UI handler and releases its stencil geometry on des
   scene.destroy();
   expect(quad.destroyed).toBe(true);
   expect(buffer.destroyed).toBe(true);
+});
+
+it("reuses a popped level for an Outside sibling without leaking its previous Inside mask", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace);
+  const outer = setSpriteMask(addMask(f.ui, 112, 100), f.sprite);
+  const parent = setSpriteMask(addMask(outer.entity, 100, 100), f.sprite);
+  const left = setSpriteMask(addMask(parent.entity, 32, 100), f.sprite);
+  left.entity.transform.setPosition(-24, 0, 0);
+  addImage(f, left.entity, 128, 128);
+  addImage(f, parent.entity, 128, 128).color.set(0, 1, 0, 1);
+  const right = setSpriteMask(addMask(parent.entity, 32, 100), f.sprite);
+  right.entity.transform.setPosition(24, 0, 0);
+  right.mode = UIMaskMode.VisibleOutside;
+  addImage(f, right.entity, 128, 128).color.set(0, 0, 1, 1);
+  const gl = f.engine._hardwareRenderer.gl;
+  const stencilFunc = vi.spyOn(gl, "stencilFuncSeparate");
+  render(f);
+  expect(
+    stencilFunc.mock.calls.filter(([face, func]) => face === gl.FRONT && func === gl.EQUAL).map((call) => call.slice(2))
+  ).toEqual([
+    [7, 7],
+    [3, 3],
+    [3, 7]
+  ]);
+  expect(pixel(f, 40, 64)[2]).toBe(255);
+  expect(pixel(f, 88, 64)[1]).toBe(255);
+  expect(pixel(f, 120, 64)[2]).toBe(0);
 });

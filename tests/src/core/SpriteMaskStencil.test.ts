@@ -47,7 +47,7 @@ const attachments = [
 ];
 
 it.each(attachments)(
-  "preserves material bits while clipping Inside and Outside at %i× with attachment format %i",
+  "restores the original stencil count after Inside and Outside draws at %i× with attachment format %i",
   async (samples, format) => {
     const hasDepth = format !== TextureFormat.Stencil;
     const engine = await WebGLEngine.create({
@@ -92,14 +92,15 @@ it.each(attachments)(
         return rgba;
       };
       writer.enabled = reader.enabled = false;
-      const reference = new Map<SpriteMaskInteraction, Uint8Array>();
-      for (const mode of [SpriteMaskInteraction.VisibleInsideMask, SpriteMaskInteraction.VisibleOutsideMask]) {
-        receiver.maskInteraction = mode;
-        reference.set(mode, render());
-      }
+      const modes = [SpriteMaskInteraction.VisibleInsideMask, SpriteMaskInteraction.VisibleOutsideMask];
       const center = (size * (size / 2) + size / 2) * 4;
-      expect(reference.get(SpriteMaskInteraction.VisibleInsideMask)![center]).toBe(255);
-      expect(reference.get(SpriteMaskInteraction.VisibleOutsideMask)![center]).toBe(0);
+      for (const mode of modes) {
+        receiver.maskInteraction = mode;
+        const pixels = render();
+        expect([pixels[center], pixels[0]]).toEqual(
+          mode === SpriteMaskInteraction.VisibleInsideMask ? [255, 0] : [0, 255]
+        );
+      }
       const write = material(
         engine,
         "DepthDependentWriter",
@@ -122,7 +123,7 @@ it.each(attachments)(
         [0x80, 0xff, 1, CompareFunction.Always],
         [0x01, 0xff, 1, hasDepth ? CompareFunction.Never : CompareFunction.Less]
       ]) {
-        // Only the reachable operation writes the reference bit. Invert would reserve the whole byte.
+        // Reachable Replace writes a nonzero base count across the viewport.
         const failsDepth = hasDepth && depthEnabled && depthCompare === CompareFunction.Never;
         write.shaderData.setInt("writerPass", failsDepth ? StencilOperation.Invert : StencilOperation.Replace);
         write.shaderData.setInt("writerZFail", failsDepth ? StencilOperation.Replace : StencilOperation.Invert);
@@ -141,9 +142,11 @@ it.each(attachments)(
         camera.clearFlags = CameraClearFlags.All;
         writer.enabled = receiver.enabled = true;
         reader.enabled = false;
-        for (const [mode, expected] of reference) {
+        // The legacy counter tests the whole byte. A nonzero base also counts as inside.
+        for (const mode of modes) {
           receiver.maskInteraction = mode;
-          expect(render()).toEqual(expected);
+          const expected = mode === SpriteMaskInteraction.VisibleInsideMask ? 255 : 0;
+          expect(render().every((value, i) => i % 4 !== 0 || value === expected)).toBe(true);
         }
         // An ordinary stencil reader observes the exact application byte, both before and after view teardown.
         reader.enabled = true;
