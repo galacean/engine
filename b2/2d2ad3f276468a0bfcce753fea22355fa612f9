@@ -1,0 +1,28 @@
+packages/core/src/Entity.ts
+  h_dd004f51a3e5ec 9,827
+packages/core/src/physics/collider/Collider.ts
+  h_dd004f51a3e5ec 78-79,378,497-506,519-523,525
+  h_dd004f51a3e5ec 291,316,347,379-380,507-508,524,527
+tests/src/core/Transform.test.ts
+  h_dd004f51a3e5ec 207-223
+packages/core/src/Transform.ts
+  h_dd004f51a3e5ec 664,666-670,695,716-717,737,756,773,790,799,802-803,859,878
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 23,649-719,739-753
+  h_dd004f51a3e5ec 720-738
+tests/src/ui/UITransform.test.ts
+  h_dd004f51a3e5ec 17-46
+packages/ui/src/component/UITransform.ts
+  h_dd004f51a3e5ec 245,386,388,391,393,406,410-411,414-422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b22d2ad3f276468a0bfcce753fea22355fa612f9",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
