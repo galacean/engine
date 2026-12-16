@@ -55,11 +55,19 @@ export class Entity extends EngineObject {
    * @internal
    */
   static _traverseSetOwnerScene(entity: Entity, scene: Scene | null | undefined): void {
-    entity._scene = scene;
     const children = entity._children;
     for (let i = children.length - 1; i >= 0; i--) {
       this._traverseSetOwnerScene(children[i], scene);
     }
+
+    // A sibling's onDisable can move this subtree before its queued scene callbacks run.
+    if (entity._scene) {
+      const components = entity._components;
+      for (let i = 0, n = components.length; i < n; i++) {
+        components[i]._disableInScene();
+      }
+    }
+    entity._scene = scene;
   }
 
   /**
@@ -752,8 +760,8 @@ export class Entity extends EngineObject {
     const activeChangedComponents = this._activeChangedComponents!;
     for (let i = 0, length = activeChangedComponents.length; i < length; ++i) {
       const component = activeChangedComponents[i];
-      // Skip components whose scene was already cleared by an earlier callback's removeChild
-      if (!isActive && !component._entity._scene) continue;
+      // Earlier callbacks can destroy a component awaiting activation or detach a subtree awaiting deactivation.
+      if (isActive ? component.destroyed : !component._entity._scene) continue;
       component._setActive(isActive, activeChangeFlag);
     }
     this._scene!._componentsManager.putActiveChangedTempList(activeChangedComponents);

@@ -666,6 +666,32 @@ describe("Entity", async () => {
       expect(entity.children.length).eq(0);
     });
 
+    it("does not reactivate a script destroyed earlier in the same batch", () => {
+      const root = new Entity(engine);
+      root.addComponent(
+        class extends Script {
+          onAwake() {
+            sibling.enabled = true;
+          }
+        }
+      );
+      const sibling = root.addComponent(
+        class extends Script {
+          onUpdate = vi.fn();
+          onEnable() {
+            this.destroy();
+          }
+        }
+      );
+      sibling.enabled = false;
+
+      scene.addRootEntity(root);
+      engine.update();
+      expect(sibling.destroyed).toBe(true);
+      expect(sibling.onUpdate).not.toHaveBeenCalled();
+      root.destroy();
+    });
+
     it("addChildAfterDestroy", () => {
       class DestroyScript extends Script {
         onDisable(): void {}
@@ -695,7 +721,52 @@ describe("Entity", async () => {
     });
   });
 
-  describe("removeChild during onDisable", () => {
+  describe("hierarchy changes during onDisable", () => {
+    it.each(["addChild", "addRootEntity", "removeChild", "destroy"])(
+      "stops updating a subtree in its old scene after %s during onDisable",
+      (operation) => {
+        const destination = new Scene(engine);
+        engine.sceneManager.addScene(destination);
+        const room = scene.createRootEntity();
+        const item = room.createChild();
+        const script = item.createChild().addComponent(
+          class extends Script {
+            onUpdate = vi.fn();
+          }
+        );
+        // Siblings deactivate in reverse order, so the item is still registered here.
+        room.createChild().addComponent(
+          class extends Script {
+            onDisable() {
+              if (operation === "addChild") destination.createRootEntity().addChild(item);
+              else if (operation === "addRootEntity") destination.addRootEntity(item);
+              else if (operation === "removeChild") room.removeChild(item);
+              else item.destroy();
+            }
+          }
+        );
+
+        try {
+          room.isActive = false;
+          destination.isActive = false;
+          engine.update();
+          expect(script.onUpdate).not.toHaveBeenCalled();
+
+          if (operation === "destroy") return;
+          if (operation === "removeChild") destination.addRootEntity(item);
+          destination.isActive = true;
+          scene.isActive = false;
+          engine.update();
+          expect(script.onUpdate).toHaveBeenCalledOnce();
+        } finally {
+          scene.isActive = true;
+          room.destroy();
+          item.destroy();
+          destination.destroy();
+        }
+      }
+    );
+
     it("should not crash when removing children during parent's onDisable", () => {
       // Issue #2947: Entity._scene is null in _onDisableInScene when child removed during parent's onDisable
       //

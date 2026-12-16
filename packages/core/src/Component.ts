@@ -42,10 +42,7 @@ export class Component extends EngineObject {
             this._onEnableInScene();
           }
         } else {
-          if (this._phasedActiveInScene) {
-            this._phasedActiveInScene = false;
-            this._onDisableInScene();
-          }
+          this._disableInScene();
         }
       }
       if (this._entity.isActiveInHierarchy) {
@@ -111,6 +108,16 @@ export class Component extends EngineObject {
   /**
    * @internal
    */
+  _disableInScene(): void {
+    if (this._phasedActiveInScene) {
+      this._phasedActiveInScene = false;
+      this._onDisableInScene();
+    }
+  }
+
+  /**
+   * @internal
+   */
   _setActive(value: boolean, activeChangeFlag: ActiveChangeFlag): void {
     const entity = this._entity;
 
@@ -121,11 +128,8 @@ export class Component extends EngineObject {
           this._phasedActiveInScene = true;
           this._onEnableInScene();
         }
-      } else {
-        if (this._phasedActiveInScene && !(entity._isActiveInScene && this._enabled)) {
-          this._phasedActiveInScene = false;
-          this._onDisableInScene();
-        }
+      } else if (!(entity._isActiveInScene && this._enabled)) {
+        this._disableInScene();
       }
     }
 
@@ -178,10 +182,8 @@ export class Component extends EngineObject {
     super._onDestroy();
     const entity = this._entity;
     entity._removeComponent(this);
-    if (this._enabled) {
-      entity._isActiveInScene && this._onDisableInScene();
-      entity._isActiveInHierarchy && this._onDisable();
-    }
+    this._disableInScene();
+    if (this._enabled && entity._isActiveInHierarchy) this._onDisable();
   }
 }
 
