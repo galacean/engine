@@ -175,6 +175,7 @@ export class PhysicsScene {
 
   private _bodies: Rigidbody[] = [];
   private _bodyOrderDirty = false;
+  private _reparentVersion = 0;
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
   private _pendingMassUpdates: Rigidbody[] = [];
@@ -781,11 +782,15 @@ export class PhysicsScene {
   _syncColliders(): void {
     // Apply Rigidbody poses first, then Collider ownership and relative poses.
     const dirtyBodies = this._dirtyBodies;
+    const reparentVersion = this._scene._reparentVersion;
+    const checkOrder = this._reparentVersion !== reparentVersion;
     while (dirtyBodies.length) {
       const body = dirtyBodies.pop()!;
       body._dirtyIndex = -1;
+      if (checkOrder) this._checkBodyOrder(body);
       body._syncPose();
     }
+    if (checkOrder) this._reparentVersion = reparentVersion;
     const dirtyColliders = this._dirtyColliders;
     while (dirtyColliders.length) {
       const collider = dirtyColliders.pop()!;
@@ -848,25 +853,9 @@ export class PhysicsScene {
    */
   _syncBodyPose(body: Rigidbody): void {
     PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    // Other dirty bodies still need to observe the same reparenting.
+    if (this._reparentVersion !== this._scene._reparentVersion) this._checkBodyOrder(body);
     body._syncPose();
-  }
-
-  /**
-   * @internal
-   */
-  _checkBodyOrder(body: Rigidbody): void {
-    // Reorder writeback when a dirty body now sits below a later-indexed ancestor body.
-    const bodyIndex = body._bodyIndex;
-    if (this._bodyOrderDirty || bodyIndex === this._bodies.length - 1) return;
-    let parent = body.entity.parent;
-    while (parent) {
-      const ancestor = parent.getComponent(Rigidbody);
-      if (ancestor && ancestor._bodyIndex !== -1) {
-        this._bodyOrderDirty = ancestor._bodyIndex > bodyIndex;
-        return;
-      }
-      parent = parent.parent;
-    }
   }
 
   /**
@@ -932,6 +921,21 @@ export class PhysicsScene {
     this._bodies[index] = body;
     body._bodyIndex = index;
     this._nativePhysicsScene.setBodyPoseSlot(index, actor);
+  }
+
+  private _checkBodyOrder(body: Rigidbody): void {
+    // Reorder writeback when a dirty body now sits below a later-indexed ancestor body.
+    const bodyIndex = body._bodyIndex;
+    if (this._bodyOrderDirty || bodyIndex === this._bodies.length - 1) return;
+    let parent = body.entity.parent;
+    while (parent) {
+      const ancestor = parent.getComponent(Rigidbody);
+      if (ancestor && ancestor._bodyIndex !== -1) {
+        this._bodyOrderDirty = ancestor._bodyIndex > bodyIndex;
+        return;
+      }
+      parent = parent.parent;
+    }
   }
 
   private _sortBodies(): void {

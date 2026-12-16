@@ -653,7 +653,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   _syncPose(): void {
     const actor = this._nativeActor!;
-    this._registeredScene!.physics._checkBodyOrder(this);
     const transform = this.entity.transform;
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;

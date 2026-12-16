@@ -16,6 +16,7 @@ import {
 } from "@galacean/engine-core";
 import { Ray, Vector3, Quaternion } from "@galacean/engine-math";
 import { type IPhysicsScene, type ITriggerEvent } from "@galacean/engine-design";
+import { UITransform } from "@galacean/engine-ui";
 import { WebGLEngine } from "@galacean/engine";
 import { vi, describe, beforeAll, beforeEach, afterAll, expect, it, afterEach } from "vitest";
 
@@ -434,6 +435,106 @@ describe("Physics Test", () => {
         expect(() => (physics.fixedTimeStep = invalid)).toThrow(/positive, normal Float32/);
         expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
       }
+    });
+
+    describe("rigidbody writeback order", () => {
+      let root: Entity;
+      const step = () => physicsScene._update(physicsScene.fixedTimeStep);
+
+      beforeEach(() => {
+        root = enginePhysX.sceneManager.activeScene.createRootEntity();
+      });
+
+      afterEach(() => {
+        vi.restoreAllMocks();
+        root.destroy();
+      });
+
+      it("skips order checks for fixed hierarchies and sorting for unrelated reparenting", () => {
+        const branch = root.createChild();
+        const moving = branch.createChild();
+        moving.addComponent(Rigidbody).isKinematic = true;
+        root.createChild().addComponent(Rigidbody).isKinematic = true;
+        const decoration = root.createChild();
+        step();
+
+        const check = vi.spyOn(physicsScene as any, "_checkBodyOrder");
+        const sort = vi.spyOn(physicsScene as any, "_sortBodies");
+        for (let i = 0; i < 8; i++) {
+          moving.transform.position.x++;
+          step();
+        }
+        expect(check).not.toHaveBeenCalled();
+        branch.addChild(decoration);
+        step();
+        expect(sort).not.toHaveBeenCalled();
+      });
+
+      it("does not count moving into or out of an inactive pool as active reparenting", () => {
+        const pool = root.createChild();
+        pool.isActive = false;
+        const item = root.createChild();
+        item.addComponent(Rigidbody);
+        const scene = enginePhysX.sceneManager.activeScene;
+        const version = scene._reparentVersion;
+        pool.addChild(item);
+        root.addChild(item);
+        expect(scene._reparentVersion).toBe(version);
+      });
+
+      function createMovingParent() {
+        const parent = root.createChild();
+        const body = parent.addComponent(Rigidbody);
+        body.useGravity = false;
+        body.linearVelocity.set(6, 0, 0);
+        return parent;
+      }
+
+      it("propagates a UI ancestor's reparenting to a plain Transform body", () => {
+        const branch = root.createChild();
+        const child = branch.createChild();
+        branch.addComponent(UITransform);
+        child.transform.setPosition(3, 0, 0);
+        child.addComponent(Rigidbody).useGravity = false;
+        const parent = createMovingParent();
+        step();
+
+        parent.addChild(branch);
+        step();
+        expect(child.transform.worldPosition.x).toBeCloseTo(3.1, 4);
+      });
+
+      it("reorders bodies even when pose edits already dirtied the subtree before reparenting", () => {
+        const branch = root.createChild();
+        const child = branch.createChild();
+        child.addComponent(Rigidbody).useGravity = false;
+        const parent = createMovingParent();
+        step();
+
+        branch.transform.setPosition(1, 0, 0);
+        branch.transform.setRotation(0, 0, 30);
+        branch.transform.setScale(2, 1, 1);
+        parent.addChild(branch);
+        step();
+        expect(child.transform.worldPosition.x).toBeCloseTo(1.1, 4);
+      });
+
+      it.each([0, 1])("checks both siblings when move() consumes sibling %i before the batch", (index) => {
+        const branch = root.createChild();
+        // Only the first sibling precedes the new parent and can reveal the ordering violation.
+        const first = branch.createChild().addComponent(Rigidbody);
+        const parent = createMovingParent();
+        const second = branch.createChild().addComponent(Rigidbody);
+        first.isKinematic = second.isKinematic = true;
+        step();
+
+        parent.addChild(branch);
+        const bodies = [first, second];
+        bodies[index].move(new Vector3(5, 0, 0));
+        step();
+        expect(bodies[index].entity.transform.worldPosition.x).toBeCloseTo(5, 4);
+        expect(bodies[1 - index].entity.transform.worldPosition.x).toBeCloseTo(0.1, 4);
+      });
     });
 
     it("keeps nested rigidbody poses independent after reparenting, disabling a body, and changing scenes", () => {

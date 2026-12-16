@@ -701,6 +701,9 @@ export class Entity extends EngineObject {
         }
         inActiveChangeFlag && this._processInActive(inActiveChangeFlag);
 
+        // Only a subtree that stays active in the same scene can gain ancestors without reactivation.
+        if (parentScene && oldScene === parentScene && this._isActiveInScene) parentScene._reparentVersion++;
+
         if (oldScene !== parentScene) {
           Entity._traverseSetOwnerScene(this, parentScene);
         }
