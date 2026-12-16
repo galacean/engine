@@ -8,6 +8,7 @@ import {
   parseValidatedShaderPass,
   ShaderCoreInfo,
   ShaderSourceParser,
+  type ShaderTargetParser,
   validateInvariantTargets,
   type ChunkOutputCache,
   type IncludeMap
@@ -30,7 +31,7 @@ export class ShaderPrecompiler {
   private readonly _chunkOutputCache: ChunkOutputCache = new Map();
   private readonly _sourceParserObjectPool = new ParserObjectPool();
   private readonly _parserObjectPool = new ParserObjectPool();
-  private readonly _validatedParser = createValidatedShaderTargetParser(this._parserObjectPool);
+  private _validatedParser?: ShaderTargetParser;
 
   /**
    * Replaces the logical include registry used by offline compilation.
@@ -72,13 +73,14 @@ export class ShaderPrecompiler {
             };
           }
 
+          const validatedParser = (this._validatedParser ??= createValidatedShaderTargetParser(this._parserObjectPool));
           const parsed = parseValidatedShaderPass(
             pass.contents,
             this._includeMap,
             this._chunkOutputCache,
             sourceFile,
             this._parserObjectPool,
-            this._validatedParser,
+            validatedParser,
             pass.contentScopeStarts
           );
           const coreInfo =

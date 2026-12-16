@@ -11,6 +11,7 @@ import {
   type ChunkOutputCache,
   ShaderCoreInfo,
   ShaderSourceParser,
+  type ShaderTargetParser,
   validateInvariantTargets
 } from "@galacean/engine-shader-parser/internal";
 import type { ParsedShaderPass } from "@galacean/engine-shader-parser/shared";
@@ -28,7 +29,7 @@ export class ShaderCompiler {
   private readonly _chunkOutputCache: ChunkOutputCache = new Map();
   private readonly _sourceParserObjectPool = new ParserObjectPool();
   private readonly _parserObjectPool = new ParserObjectPool();
-  private readonly _runtimeParser = createRuntimeShaderTargetParser(this._parserObjectPool);
+  private _runtimeParser?: ShaderTargetParser;
 
   /**
    * Replaces the `#include` lookup table and clears the derived chunk cache.
@@ -71,13 +72,14 @@ export class ShaderCompiler {
     sourceFile?: string,
     sourceScopeStarts?: readonly number[]
   ): IShaderProgramSource | undefined {
+    const runtimeParser = (this._runtimeParser ??= createRuntimeShaderTargetParser(this._parserObjectPool));
     const parsed = parseRuntimeShaderPass(
       source,
       this._includeMap,
       this._chunkOutputCache,
       sourceFile,
       this._parserObjectPool,
-      this._runtimeParser,
+      runtimeParser,
       sourceScopeStarts
     );
     const coreInfo =
