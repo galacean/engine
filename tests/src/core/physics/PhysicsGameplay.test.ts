@@ -47,15 +47,6 @@ class PhysicsGameplayMeshLoader extends Loader<ModelMesh> {
   }
 }
 
-Loader.registerClass("Rigidbody", Rigidbody);
-Loader.registerClass("BoxCollider", BoxCollider);
-Loader.registerClass("CharacterController", CharacterController);
-Loader.registerClass("MeshCollider", MeshCollider);
-Loader.registerClass("FixedJoint", FixedJoint);
-Loader.registerClass("HingeJoint", HingeJoint);
-Loader.registerClass("JointLimits", JointLimits);
-Loader.registerClass("JointMotor", JointMotor);
-
 describe("Physics gameplay integration", () => {
   let engine: WebGLEngine;
   let scene: Scene;

@@ -62,7 +62,7 @@ export class PhysXShape implements IBoxShape, ISphereShape, ICapsuleShape {
       out?.copyFrom(point);
       return 0;
     }
-    out?.set(heap[offset], heap[offset + 1], heap[offset + 2]);
+    out?.copyFromArray(heap, offset);
     return Math.sqrt(squaredDistance);
   }
 

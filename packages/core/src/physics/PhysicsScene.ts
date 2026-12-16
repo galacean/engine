@@ -45,15 +45,16 @@ export class PhysicsScene {
   static _clearPools(): void {
     PhysicsScene._raycastHitPool.length = 0;
   }
+
   private static _snapshotReceivers(
     events: readonly ITriggerEvent[],
     first: number,
-    count: number,
+    endExclusive: number,
     out: (Rigidbody | Collider)[],
     offset: number
-  ): void {
+  ): number {
     const objects = Engine._physicalObjectsMap;
-    for (let i = first; i < count; i++, offset += 4) {
+    for (let i = first; i < endExclusive; i++, offset += 4) {
       const event = events[i];
       const collider0 = objects[event.shape0Id];
       const collider1 = objects[event.shape1Id];
@@ -62,6 +63,7 @@ export class PhysicsScene {
       out[offset + 2] = collider1;
       out[offset + 3] = collider1._attachedBody ?? collider1;
     }
+    return offset;
   }
 
   private static _firstTriggerStayScript(scripts: DisorderedArray<Script>): number {
@@ -142,8 +144,8 @@ export class PhysicsScene {
     outHitResult.entity = collider.entity;
     outHitResult.collider = collider;
     outHitResult.distance = hits[offset + 1];
-    outHitResult.point.set(hits[offset + 2], hits[offset + 3], hits[offset + 4]);
-    outHitResult.normal.set(hits[offset + 5], hits[offset + 6], hits[offset + 7]);
+    outHitResult.point.copyFromArray(hits, offset + 2);
+    outHitResult.normal.copyFromArray(hits, offset + 5);
   }
 
   private static _finishCast(hits: PhysicsQueryResult | undefined, outHitResult?: HitResult): boolean {
@@ -962,8 +964,8 @@ export class PhysicsScene {
 
     // A callback can change the owner of a collider in a later event of this step.
     const receivers = this._dispatchReceivers;
-    PhysicsScene._snapshotReceivers(triggerEvents, firstTrigger, triggerCount, receivers, 0);
-    PhysicsScene._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, (triggerCount - firstTrigger) * 4);
+    const contactOffset = PhysicsScene._snapshotReceivers(triggerEvents, firstTrigger, triggerCount, receivers, 0);
+    PhysicsScene._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, contactOffset);
 
     let offset = 0;
     for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {

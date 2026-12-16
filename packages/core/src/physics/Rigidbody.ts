@@ -810,13 +810,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   private _readMassProperty(inertia: boolean): IDynamicActor | null {
     const actor = this._getSyncedActor();
-    if (actor) {
-      PhysicsUtils.copySilent(
-        inertia
-          ? (this._inertiaTensor ??= this._createMassVector(true))
-          : (this._centerOfMass ??= this._createMassVector(false)),
-        inertia ? actor.getInertiaTensor(Rigidbody._tempVec0) : actor.getCenterOfMass(Rigidbody._tempVec0)
-      );
+    if (!actor) return null;
+    if (inertia) {
+      this._inertiaTensor ??= this._createMassVector(true);
+      PhysicsUtils.copySilent(this._inertiaTensor, actor.getInertiaTensor(Rigidbody._tempVec0));
+    } else {
+      this._centerOfMass ??= this._createMassVector(false);
+      PhysicsUtils.copySilent(this._centerOfMass, actor.getCenterOfMass(Rigidbody._tempVec0));
     }
     return actor;
   }

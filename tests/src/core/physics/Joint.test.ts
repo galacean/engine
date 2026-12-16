@@ -11,7 +11,6 @@ import {
   RigidbodyConstraints,
   BoxCollider,
   Engine,
-  Loader,
   PhysicsMaterial,
   Scene,
   Script
@@ -1059,10 +1058,6 @@ describe("Joint", function () {
   it.each([true, false])(
     "loads manual connectedAnchor from an active Scene regardless of prop order (connectedAnchorFirst=%s)",
     async function (connectedAnchorFirst) {
-      Loader.registerClass("BoxCollider", BoxCollider);
-      Loader.registerClass("Rigidbody", Rigidbody);
-      Loader.registerClass("FixedJoint", FixedJoint);
-
       const connectedJointProps = connectedAnchorFirst
         ? {
             connectedAnchor: { x: 2, y: -2, z: 0 },
