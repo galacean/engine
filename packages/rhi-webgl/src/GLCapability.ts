@@ -260,6 +260,9 @@ export class GLCapability {
       colorBufferHalfFloat,
       textureFilterAnisotropic
     } = GLCapabilityType;
+    cap.set(GLCapabilityType.sampleVariables, !!requireExtension(GLCapabilityType.sampleVariables));
+    const clip = requireExtension(GLCapabilityType.clipCullDistance);
+    cap.set(GLCapabilityType.clipCullDistance, !!clip && this.rhi.gl.getParameter(clip.MAX_CLIP_DISTANCES_WEBGL) >= 8);
     cap.set(textureNorm16, !!requireExtension(textureNorm16));
     cap.set(textureFloatLinear, !!requireExtension(textureFloatLinear));
     cap.set(colorBufferFloat, !!requireExtension(colorBufferFloat));

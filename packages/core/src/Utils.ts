@@ -1,6 +1,26 @@
-import { Matrix } from "@galacean/engine-math";
+import { Matrix, type Vector4 } from "@galacean/engine-math";
 
 export class Utils {
+  /** @internal Convert a normalized viewport to the integer rectangle passed to WebGL. */
+  static _getPixelViewport(
+    viewport: Vector4,
+    width: number,
+    height: number,
+    flipY: boolean | null,
+    out: Vector4
+  ): void {
+    // Recover integer edges after normalization (e.g. 29 / 100 * 100), while truncating fractional viewports.
+    const epsX = 4 * Number.EPSILON * width;
+    const epsY = 4 * Number.EPSILON * height;
+    const h = viewport.w * height;
+    out.set(
+      truncatePixel(viewport.x * width, epsX),
+      truncatePixel(flipY ? viewport.y * height : height - viewport.y * height - h, epsY),
+      Math.trunc(viewport.z * width + epsX),
+      Math.trunc(h + epsY)
+    );
+  }
+
   /**
    * Fast remove an element from array.
    * @param array - Array
@@ -290,3 +310,7 @@ const rePropName = RegExp(
     "(?=(?:\\.|\\[\\])(?:\\.|\\[\\]|$))",
   "g"
 );
+
+function truncatePixel(value: number, epsilon: number): number {
+  return Math.trunc(value < 0 ? value - epsilon : value + epsilon);
+}

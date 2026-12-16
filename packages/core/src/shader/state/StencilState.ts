@@ -1,11 +1,12 @@
 import { DataObject } from "../../base/DataObject";
 import type { IHardwareRenderer } from "../../renderingHardwareInterface";
-import { RenderStateElementMap } from "../../BasicResources";
+import type { RenderStateElementMap } from "../enums/RenderStateElementKey";
 import { ShaderData } from "../ShaderData";
 import { ShaderProperty } from "../ShaderProperty";
 import { CompareFunction } from "../enums/CompareFunction";
 import { RenderStateElementKey } from "../enums/RenderStateElementKey";
 import { StencilOperation } from "../enums/StencilOperation";
+import type { DepthState } from "./DepthState";
 import { RenderState } from "./RenderState";
 
 /**
@@ -82,6 +83,33 @@ export class StencilState extends DataObject {
   zFailOperationFront: StencilOperation = StencilOperation.Keep;
   /** specifying the function to use for back face when the stencil test passes, but the depth test fails. */
   zFailOperationBack: StencilOperation = StencilOperation.Keep;
+
+  /** @internal Whether the result of either face's resolved stencil test depends on the attachment. */
+  _canRead(): boolean {
+    const { Always, Never } = CompareFunction;
+    const { compareFunctionFront: front, compareFunctionBack: back } = this;
+    return !!(this.mask & 0xff) && ((front !== Always && front !== Never) || (back !== Always && back !== Never));
+  }
+
+  /** @internal Only reachable writes require a handoff, including writes of zero. */
+  _canWrite(depth: DepthState, hasDepth: boolean | undefined): boolean {
+    if (!(this.writeMask & 0xff)) return false;
+    const { Always, Never } = CompareFunction;
+    const depthCompare = depth.enabled && hasDepth !== false ? depth.compareFunction : Always;
+    // Without a depth attachment the pass operation runs, even when the configured test is Never.
+    const canPass = depthCompare !== Never || hasDepth === undefined;
+    const canFail = depthCompare !== Always;
+    return (
+      (this.compareFunctionFront !== Always && this.failOperationFront !== StencilOperation.Keep) ||
+      (this.compareFunctionBack !== Always && this.failOperationBack !== StencilOperation.Keep) ||
+      (this.compareFunctionFront !== Never &&
+        ((canPass && this.passOperationFront !== StencilOperation.Keep) ||
+          (canFail && this.zFailOperationFront !== StencilOperation.Keep))) ||
+      (this.compareFunctionBack !== Never &&
+        ((canPass && this.passOperationBack !== StencilOperation.Keep) ||
+          (canFail && this.zFailOperationBack !== StencilOperation.Keep)))
+    );
+  }
 
   /**
    * @internal
@@ -173,6 +201,8 @@ export class StencilState extends DataObject {
     if (customStates) {
       const enabledState = customStates[RenderStateElementKey.StencilStateEnabled];
       enabledState !== undefined && (enabled = <boolean>enabledState);
+      const maskState = customStates[RenderStateElementKey.StencilStateMask];
+      maskState !== undefined && (mask = <number>maskState);
       const writeMaskState = customStates[RenderStateElementKey.StencilStateWriteMask];
       writeMaskState !== undefined && (writeMask = <number>writeMaskState);
       const referenceValueState = customStates[RenderStateElementKey.StencilStateReferenceValue];

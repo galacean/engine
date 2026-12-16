@@ -11,12 +11,14 @@ import {
   ShaderData,
   ShaderDataGroup,
   ShaderProperty,
+  SpriteMaskLayer,
   SubFont,
   TextHorizontalAlignment,
   TextUtils,
   TextVerticalAlignment,
   Texture2D,
   Vector3,
+  Vector4,
   ignoreClone
 } from "@galacean/engine";
 import { CanvasRenderMode } from "../../enums/CanvasRenderMode";
@@ -28,6 +30,8 @@ import { UITransform, UITransformModifyFlags } from "../UITransform";
  * UI component used to render text.
  */
 export class Text extends UIRenderer implements ITextRenderer {
+  private _maskLayer = SpriteMaskLayer.Layer0;
+
   private static _textTextureProperty = ShaderProperty.getByName("renderElement_TextTexture");
   private static _worldPositions = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
   private static _charRenderInfos: CharRenderInfo[] = [];
@@ -195,9 +199,7 @@ export class Text extends UIRenderer implements ITextRenderer {
     }
   }
 
-  /**
-   * The mask layer the sprite renderer belongs to.
-   */
+  /** @deprecated Use UIMask for hierarchical UI clipping. */
   get maskLayer(): number {
     return this._maskLayer;
   }
@@ -294,6 +296,14 @@ export class Text extends UIRenderer implements ITextRenderer {
     }
   }
 
+  override _getRenderBounds(out: BoundingBox): BoundingBox | null {
+    if (this._isTextNoVisible()) return null;
+    this._syncLocalData();
+    if (!this._textChunks.length) return null;
+    BoundingBox.transform(this._localBounds, this._transformEntity!.transform.worldMatrix, out);
+    return out;
+  }
+
   protected override _updateBounds(worldBounds: BoundingBox): void {
     const transform = <UITransform>this._transformEntity!.transform;
     const { x: width, y: height } = transform.size;
@@ -303,21 +313,12 @@ export class Text extends UIRenderer implements ITextRenderer {
     BoundingBox.transform(worldBounds, this._transformEntity!.transform.worldMatrix, worldBounds);
   }
 
-  protected override _render(context): void {
+  protected override _render(context, renderElements = this._getRootCanvas()!._renderElements): void {
     if (this._isTextNoVisible()) {
       return;
     }
 
-    if (this._isContainDirtyFlag(DirtyFlag.SubFont)) {
-      this._resetSubFont();
-      this._setDirtyFlagFalse(DirtyFlag.SubFont);
-    }
-
-    const canvas = this._getRootCanvas()!;
-    if (this._isContainDirtyFlag(DirtyFlag.LocalPositionBounds)) {
-      this._updateLocalData();
-      this._setDirtyFlagFalse(DirtyFlag.LocalPositionBounds);
-    }
+    this._syncLocalData();
 
     if (this._isContainDirtyFlag(DirtyFlag.WorldPosition)) {
       this._updatePosition();
@@ -332,9 +333,6 @@ export class Text extends UIRenderer implements ITextRenderer {
     const engine = context.camera.engine;
     const textRenderElementPool = engine._textRenderElementPool;
     const material = this.getMaterial()!;
-    const renderElements = canvas._renderElements;
-    const priority = canvas.sortOrder;
-    const distanceForSort = canvas._sortDistance;
     const textChunks = this._textChunks;
     const subShader = material.shader.subShaders[0];
     for (let i = 0, n = textChunks.length; i < n; ++i) {
@@ -344,8 +342,6 @@ export class Text extends UIRenderer implements ITextRenderer {
       renderElement.set(this, material, subChunk.chunk.primitive, subChunk.subMesh, texture, subChunk, shaderData);
       shaderData.setTexture(Text._textTextureProperty, texture);
       renderElement.subShader = subShader;
-      renderElement.priority = priority;
-      renderElement.distanceForSort = distanceForSort;
       renderElements.push(renderElement);
     }
   }
@@ -421,6 +417,18 @@ export class Text extends UIRenderer implements ITextRenderer {
     }
   }
 
+  private _syncLocalData(): void {
+    if (this._isContainDirtyFlag(DirtyFlag.SubFont)) {
+      this._resetSubFont();
+      this._setDirtyFlagFalse(DirtyFlag.SubFont);
+    }
+
+    if (this._isContainDirtyFlag(DirtyFlag.LocalPositionBounds)) {
+      this._updateLocalData();
+      this._setDirtyFlagFalse(DirtyFlag.LocalPositionBounds);
+    }
+  }
+
   private _updateLocalData(): void {
     const pixelsPerResolution = Engine._pixelsPerUnit / this._getRootCanvas()!.referenceResolutionPerUnit;
     const { min, max } = this._localBounds;
@@ -474,7 +482,6 @@ export class Text extends UIRenderer implements ITextRenderer {
           break;
       }
 
-      let firstLine = -1;
       let minX = Number.MAX_SAFE_INTEGER;
       let minY = Number.MAX_SAFE_INTEGER;
       let maxX = Number.MIN_SAFE_INTEGER;
@@ -484,10 +491,6 @@ export class Text extends UIRenderer implements ITextRenderer {
         if (lineWidth > 0) {
           const line = lines[i];
           let startX = 0;
-          let firstRow = -1;
-          if (firstLine < 0) {
-            firstLine = i;
-          }
           switch (horizontalAlignment) {
             case TextHorizontalAlignment.Left:
               startX = -halfRendererWidth;
@@ -503,7 +506,6 @@ export class Text extends UIRenderer implements ITextRenderer {
             const char = line[j];
             const charInfo = charFont._getCharInfo(char)!;
             if (charInfo.h > 0) {
-              firstRow < 0 && (firstRow = j);
               const charRenderInfo = (charRenderInfos[renderElementCount++] = charRenderInfoPool.get());
               const { localPositions } = charRenderInfo;
               charRenderInfo.texture = charFont._getTextureByIndex(charInfo.index)!;
@@ -514,9 +516,9 @@ export class Text extends UIRenderer implements ITextRenderer {
               const top = (startY + ascent + offsetHeight) * pixelsPerUnitReciprocal;
               const bottom = (startY - descent + offsetHeight) * pixelsPerUnitReciprocal;
               localPositions.set(left, top, right, bottom);
-              i === firstLine && (maxY = Math.max(maxY, top));
+              maxY = Math.max(maxY, top);
               minY = Math.min(minY, bottom);
-              j === firstRow && (minX = Math.min(minX, left));
+              minX = Math.min(minX, left);
               maxX = Math.max(maxX, right);
             }
             startX += charInfo.xAdvance + characterSpacing;
@@ -524,7 +526,7 @@ export class Text extends UIRenderer implements ITextRenderer {
         }
         startY -= lineHeight;
       }
-      if (firstLine < 0) {
+      if (renderElementCount === 0) {
         min.set(0, 0, 0);
         max.set(0, 0, 0);
       } else {

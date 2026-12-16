@@ -1,0 +1,124 @@
+import { BoundingBox, type BoundingFrustum, Matrix, Ray, Vector2, Vector3, Vector4 } from "@galacean/engine";
+
+const vertex = new Vector4();
+const axisX = new Vector3();
+const axisY = new Vector3();
+const normal = new Vector3();
+const offset = new Vector3();
+
+/** Intersect using only the world XY basis so a flattened Z scale still supports picking. */
+function intersectRayXYBasis(ray: Ray, world: Matrix, outLocal: Vector3): number | null {
+  const e = world.elements;
+  axisX.set(e[0], e[1], e[2]);
+  axisY.set(e[4], e[5], e[6]);
+  Vector3.cross(axisX, axisY, normal);
+  const det = normal.lengthSquared();
+  const denominator = Vector3.dot(ray.direction, normal);
+  if (!(det > 0) || denominator === 0) return null;
+
+  offset.set(ray.origin.x - e[12], ray.origin.y - e[13], ray.origin.z - e[14]);
+  const t = -Vector3.dot(offset, normal) / denominator;
+  const d = ray.direction;
+  offset.set(offset.x + t * d.x, offset.y + t * d.y, offset.z + t * d.z);
+  const dx = Vector3.dot(axisX, offset);
+  const dy = Vector3.dot(axisY, offset);
+  const xy = Vector3.dot(axisX, axisY);
+  outLocal.set((axisY.lengthSquared() * dx - xy * dy) / det, (axisX.lengthSquared() * dy - xy * dx) / det, 0);
+  return t;
+}
+
+export function intersectRayXYPlane(
+  ray: Ray,
+  world: Matrix,
+  minDistance: number,
+  maxDistance: number,
+  outLocal: Vector3,
+  outNormal: Vector3,
+  vp: Matrix | undefined,
+  outScreen: Vector4
+): number | null {
+  const t = intersectRayXYBasis(ray, world, outLocal);
+  if (t === null) return null;
+  if (vp) {
+    Vector3.transformToVec4(ray.getPoint(t, offset), vp, outScreen);
+    if (!(outScreen.w > 0 && Math.abs(outScreen.z) <= outScreen.w)) return null;
+  } else if (!(t >= minDistance && t <= maxDistance)) {
+    return null;
+  }
+  const e = world.elements;
+  const sign = normal.x * e[8] + normal.y * e[9] + normal.z * e[10] < 0 ? 1 : -1;
+  Vector3.scale(normal, sign / normal.length(), outNormal);
+  return t;
+}
+
+/** A shared translation and independent nonzero XY scales preserve rectangle overlap. */
+export function preservesWorldXYOverlap(vp: Matrix): boolean {
+  const e = vp.elements;
+  return (
+    e[0] !== 0 &&
+    e[5] !== 0 &&
+    e[15] > 0 &&
+    e[1] === 0 &&
+    e[4] === 0 &&
+    e[8] === 0 &&
+    e[9] === 0 &&
+    e[3] === 0 &&
+    e[7] === 0 &&
+    e[11] === 0
+  );
+}
+
+/** A view with independent clip axes has six world-axis limits. Use the camera's normalized planes. */
+export function getAxisAlignedFrustumBounds(frustum: BoundingFrustum, out: BoundingBox): BoundingBox {
+  const { left, right, bottom, top, near, far } = frustum;
+  const x1 = -left.distance / left.normal.x,
+    x2 = -right.distance / right.normal.x;
+  const y1 = -bottom.distance / bottom.normal.y,
+    y2 = -top.distance / top.normal.y;
+  const z1 = -near.distance / near.normal.z,
+    z2 = -far.distance / far.normal.z;
+  out.min.set(Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2));
+  out.max.set(Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2));
+  return out;
+}
+
+/** All corners have nonpositive clip W when the corner furthest in its gradient does. */
+export function isBehindEye(box: BoundingBox, vp: Matrix): boolean {
+  const { min, max } = box;
+  const e = vp.elements;
+  const x = e[3] >= 0 ? max.x : min.x;
+  const y = e[7] >= 0 ? max.y : min.y;
+  const z = e[11] >= 0 ? max.z : min.z;
+  return x * e[3] + y * e[7] + z * e[11] + e[15] <= 0;
+}
+
+/** Project a box or planar quad. Depth crossings conservatively cover the viewport. */
+export function projectBox(box: BoundingBox, matrix: Matrix, clipDepth: boolean, out: Vector4): boolean {
+  const { min, max } = box;
+  out.set(Infinity, Infinity, -Infinity, -Infinity);
+  let allOut = 7,
+    anyOut = 0;
+  const count = min.z === max.z ? 4 : 8;
+  for (let i = 0; i < count; i++) {
+    vertex.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1);
+    Vector4.transform(vertex, matrix, vertex);
+    const { x, y, z, w } = vertex;
+    const code = clipDepth ? (w <= 0 ? 1 : 0) | (w + z < 0 ? 2 : 0) | (w - z < 0 ? 4 : 0) : 0;
+    allOut &= code;
+    anyOut |= code;
+    if (!anyOut)
+      out.set(Math.min(out.x, x / w), Math.min(out.y, y / w), Math.max(out.z, x / w), Math.max(out.w, y / w));
+  }
+  if (allOut) out.set(Infinity, Infinity, -Infinity, -Infinity);
+  else if (anyOut) out.set(-1, -1, 1, 1);
+  return !anyOut;
+}
+
+export function projectBounds(box: BoundingBox, vp: Matrix | null, out: Vector4, origin?: Vector2): void {
+  if (vp) projectBox(box, vp, true, out);
+  else {
+    const x = origin?.x ?? 0,
+      y = origin?.y ?? 0;
+    out.set(box.min.x - x, box.min.y - y, box.max.x - x, box.max.y - y);
+  }
+}

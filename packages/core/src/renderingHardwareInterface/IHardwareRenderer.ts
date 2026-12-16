@@ -61,6 +61,13 @@ export interface IHardwareRenderer {
   createPlatformRenderTarget(target: RenderTarget): IPlatformRenderTarget;
   createPlatformTransformFeedback(): IPlatformTransformFeedback;
   createPlatformTransformFeedbackPrimitive(): IPlatformTransformFeedbackPrimitive;
+  /** Size of the main framebuffer when it may differ from the drawing buffer. */
+  getMainFrameBufferWidth?(): number;
+  getMainFrameBufferHeight?(): number;
+  /** Stencil capacity of the current main framebuffer, including external framebuffers. */
+  getMainFrameBufferStencilBits?(): number;
+  /** Raster sample count of the current main framebuffer, with 1 for single-sample rendering. */
+  getMainFrameBufferSamples?(): number;
   activeRenderTarget(
     target: RenderTarget | null,
     viewport: Vector4,
@@ -88,6 +95,7 @@ export interface IHardwareRenderer {
   copyRenderTargetToSubTexture(source: RenderTarget | null, texture: Texture2D, viewport: Vector4): void;
   viewport(x: number, y: number, width: number, height: number): void;
   scissor(x: number, y: number, width: number, height: number): void;
+  setClipDistanceEnabled?(enabled: boolean): void;
   activeTexture(textureID: number): void;
   bindTexture(texture: IPlatformTexture): void;
   bindUniformBufferBase(bindingPoint: number, buffer: IPlatformBuffer): void;

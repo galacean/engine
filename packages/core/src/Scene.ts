@@ -66,7 +66,7 @@ export class Scene extends EngineObject {
   /** @internal */
   _componentsManager: ComponentsManager = new ComponentsManager();
   /** @internal */
-  _maskManager: MaskManager = new MaskManager();
+  _maskManager: MaskManager = new MaskManager(this._engine);
   /** @internal */
   _isActiveInEngine: boolean = false;
   /** @internal */

@@ -1,3 +1,4 @@
+import { Utils } from "../Utils";
 import { Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
@@ -6,7 +7,8 @@ import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy"
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Shader, ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
-import { RenderTarget, TextureCubeFace } from "../texture";
+import { RenderTarget, TextureCubeFace, TextureFormat } from "../texture";
+import { TextureUtils } from "../texture/TextureUtils";
 
 /**
  * @internal
@@ -24,6 +26,8 @@ export class RenderContext {
   private static _flipYProjectionMatrix = new Matrix();
   private static _flipYViewProjectionMatrix = new Matrix();
 
+  /** Pixel bounds of the viewport on the bound target. */
+  readonly pixelViewport = new Vector4(0, 0, 1, 1);
   private _projectionParams: Vector4 = new Vector4();
 
   camera: Camera;
@@ -32,6 +36,21 @@ export class RenderContext {
   replacementShader: Shader | null;
   replacementTag: ShaderTagKey | null | undefined;
   replacementFailureStrategy: ReplacementFailureStrategy | null;
+
+  /** Whether the bound target has a depth attachment, when known. */
+  hasDepth: boolean | undefined;
+  /** Stencil capacity of the bound target. */
+  stencilBits = 0;
+  /** Whether the bound target has a single coverage sample per pixel. */
+  get singleSampleTarget(): boolean {
+    return this.targetSamples === 1;
+  }
+
+  targetSamples = 0;
+
+  get hasStencil(): boolean {
+    return this.stencilBits > 0;
+  }
 
   flipProjection: boolean | null = false;
   viewMatrix: Matrix;
@@ -69,13 +88,32 @@ export class RenderContext {
   setRenderTarget(
     destination: RenderTarget | null,
     viewport: Vector4,
-    mipLevel?: number,
+    mipLevel = 0,
     faceIndex?: TextureCubeFace,
     colorLoadAction?: RenderBufferLoadAction
   ) {
     const engine = this.camera.engine;
+    // WebGL can present into an external framebuffer (e.g. XR) with its own dimensions.
     const rhi = engine._hardwareRenderer;
     rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
+
+    const bufferWidth = destination
+      ? destination.width >> mipLevel
+      : (rhi.getMainFrameBufferWidth?.() ?? rhi.gl.drawingBufferWidth);
+    const bufferHeight = destination
+      ? destination.height >> mipLevel
+      : (rhi.getMainFrameBufferHeight?.() ?? rhi.gl.drawingBufferHeight);
+    Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, this.flipProjection, this.pixelViewport);
+    this.targetSamples = destination
+      ? (destination._platformRenderTarget.samples ??
+        Math.min(destination.antiAliasing, rhi.capability.maxAntiAliasing))
+      : (rhi.getMainFrameBufferSamples?.() ?? 0);
+    this.hasDepth = destination
+      ? destination._depthFormat != null && destination._depthFormat !== TextureFormat.Stencil
+      : undefined;
+    this.stencilBits = destination
+      ? TextureUtils.getStencilBits(destination._depthFormat)
+      : (rhi.getMainFrameBufferStencilBits?.() ?? 0);
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);

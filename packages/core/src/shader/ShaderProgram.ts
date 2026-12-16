@@ -40,10 +40,12 @@ export class ShaderProgram implements IPlatformShaderProgram {
     cameraData: ShaderData | undefined,
     rendererData: ShaderData | undefined,
     materialData: ShaderData | undefined,
-    renderElementData: ShaderData | undefined
+    renderElementData: ShaderData | undefined,
+    maskData?: ShaderData
   ): ShaderPropertyValueType | undefined {
     let value: ShaderPropertyValueType | undefined;
     if (renderElementData && (value = renderElementData._propertyValueMap[id]) != null) return value;
+    if (maskData && (value = maskData._propertyValueMap[id]) != null) return value;
     if (rendererData && (value = rendererData._propertyValueMap[id]) != null) return value;
     if (materialData && (value = materialData._propertyValueMap[id]) != null) return value;
     if (cameraData && (value = cameraData._propertyValueMap[id]) != null) return value;
@@ -117,6 +119,29 @@ export class ShaderProgram implements IPlatformShaderProgram {
     this.uploadTextures(uniformBlock, shaderData);
   }
 
+  /** Upload only the active element uniforms. Element values take precedence over the mask. */
+  uploadRenderElement(element: ShaderData, mask?: ShaderData): void {
+    const block = this.renderElementUniformBlock;
+    if (!mask) {
+      this.uploadAll(block, element);
+      return;
+    }
+    const values = element._propertyValueMap;
+    const defaults = mask._propertyValueMap;
+    const { constUniforms, textureUniforms } = block;
+    for (let i = 0, n = constUniforms.length; i < n; i++) {
+      const uniform = constUniforms[i];
+      const id = uniform.propertyId;
+      const value = values[id] ?? defaults[id];
+      if (value != null) uniform.applyFunc(uniform, value);
+    }
+    for (let i = 0, n = textureUniforms.length; i < n; i++) {
+      const uniform = textureUniforms[i];
+      const id = uniform.propertyId;
+      this._uploadTexture(uniform, values[id] ?? defaults[id]);
+    }
+  }
+
   /**
    * Upload constant shader data in shader uniform block.
    * @param uniformBlock - shader Uniform block
@@ -158,7 +183,8 @@ export class ShaderProgram implements IPlatformShaderProgram {
     cameraData: ShaderData | undefined,
     rendererData: ShaderData | undefined,
     materialData: ShaderData | undefined,
-    renderElementData: ShaderData | undefined
+    renderElementData: ShaderData | undefined,
+    maskData?: ShaderData
   ): void {
     const { constUniforms, textureUniforms } = this.multiGroupUniformBlock;
     for (let i = 0, n = constUniforms.length; i < n; i++) {
@@ -169,7 +195,8 @@ export class ShaderProgram implements IPlatformShaderProgram {
         cameraData,
         rendererData,
         materialData,
-        renderElementData
+        renderElementData,
+        maskData
       );
       value != null && uniform.applyFunc(uniform, value);
     }
@@ -181,7 +208,8 @@ export class ShaderProgram implements IPlatformShaderProgram {
         cameraData,
         rendererData,
         materialData,
-        renderElementData
+        renderElementData,
+        maskData
       );
       this._uploadTexture(uniform, value);
     }

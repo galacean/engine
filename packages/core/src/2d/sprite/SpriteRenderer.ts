@@ -2,6 +2,7 @@ import { BoundingBox, Color, MathUtil } from "@galacean/engine-math";
 import { Entity } from "../../Entity";
 import { VertexMergeBatcher } from "../../RenderPipeline/VertexMergeBatcher";
 import { PrimitiveChunkManager } from "../../RenderPipeline/PrimitiveChunkManager";
+import { MaskType } from "../../RenderPipeline/enums/MaskType";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
 import { SubPrimitiveChunk } from "../../RenderPipeline/SubPrimitiveChunk";
 import { RenderElement } from "../../RenderPipeline/RenderElement";
@@ -30,6 +31,9 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
   /** @internal */
   @ignoreClone
   _subChunk: SubPrimitiveChunk;
+
+  private _maskLayer = SpriteMaskLayer.Layer0;
+  private _maskInteraction = SpriteMaskInteraction.None;
 
   @ignoreClone
   private _drawMode: SpriteDrawMode;
@@ -284,6 +288,11 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
     super._onClone(target);
     target.sprite = this._sprite;
     target.drawMode = this._drawMode;
+  }
+
+  /** @internal */
+  override get _maskType(): MaskType {
+    return this._maskInteraction === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
   }
 
   /**

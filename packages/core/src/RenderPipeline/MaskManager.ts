@@ -1,167 +1,141 @@
-import { SpriteMask } from "../2d";
+import type { Vector4 } from "@galacean/engine-math";
+import type { RenderStateElementMap } from "../shader/enums/RenderStateElementKey";
+import type { Engine } from "../Engine";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
-import { SpriteMaskLayer } from "../enums/SpriteMaskLayer";
-import { Material } from "../material";
-import { CompareFunction, ShaderProperty } from "../shader";
-import { RenderQueueType } from "../shader/enums/RenderQueueType";
-import { StencilOperation } from "../shader/enums/StencilOperation";
-import { DisorderedArray } from "../utils/DisorderedArray";
-import { RenderContext } from "./RenderContext";
-import { RenderQueue } from "./RenderQueue";
-import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
+import type { ShaderData, ShaderMacro, ShaderPass } from "../shader";
+import { RenderStateElementKey } from "../shader/enums/RenderStateElementKey";
+import type { RenderContext } from "./RenderContext";
+import type { RenderElement } from "./RenderElement";
+import { MaskType } from "./enums/MaskType";
 
-/**
- * @internal
- */
+/** @internal Overrides consumed immediately by the receiver draw. */
+export interface MaskDrawState {
+  /** Stencil receivers override the material test. Shader-only draws leave it intact. */
+  stencilStates?: RenderStateElementMap;
+  shaderData?: ShaderData;
+  shaderMacro?: ShaderMacro;
+  /** Equal keys promise identical mask uniforms for consecutive draws of the same program. */
+  uniformKey?: object;
+  /** Limit this draw to the region represented in the handler's coverage texture. */
+  scissor?: Vector4;
+}
+
+/** @internal One instance per scene and renderer mask type. */
+export interface MaskHandler {
+  /** Select the draw state without writing to the attachment. Return false to skip this pass. */
+  prepare(context: RenderContext, element: RenderElement, passIndex: number): MaskDrawState | false | undefined;
+  /** The previous stencil owner has released the attachment before this call. */
+  drawStencil(context: RenderContext, stage: string, element: RenderElement, canClearStencil: boolean): void;
+  /** Undo this handler's writes while its attachment and viewport are still bound. */
+  clearStencil(context: RenderContext, stage: string): void;
+  /** Forget transient state when the caller discards the stencil contents. */
+  resetStencil(): void;
+  endView?(): void;
+  destroy?(): void;
+}
+
+const factories = new Map<MaskType, (engine: Engine) => MaskHandler>();
+
+/** @internal */
+export function registerMaskHandler(type: MaskType, create: (engine: Engine) => MaskHandler): void {
+  factories.set(type, create);
+}
+
+/** @internal Dispatches mask draws and arbitrates material and mask access to the bound stencil attachment. */
 export class MaskManager {
-  private static _stencilEnabledProp = ShaderProperty.getByName("stencilEnabled");
-  private static _stencilWriteMaskProp = ShaderProperty.getByName("stencilWriteMask");
-  private static _stencilMaskProp = ShaderProperty.getByName("stencilMask");
-  private static _stencilCompareFunctionFrontProp = ShaderProperty.getByName("stencilCompareFunctionFront");
-  private static _stencilCompareFunctionBackProp = ShaderProperty.getByName("stencilCompareFunctionBack");
-  private static _stencilPassOperationFrontProp = ShaderProperty.getByName("stencilPassOperationFront");
-  private static _stencilPassOperationBackProp = ShaderProperty.getByName("stencilPassOperationBack");
-  private static _stencilFailOperationFrontProp = ShaderProperty.getByName("stencilFailOperationFront");
-  private static _stencilFailOperationBackProp = ShaderProperty.getByName("stencilFailOperationBack");
-  private static _stencilZFailOperationFrontProp = ShaderProperty.getByName("stencilZFailOperationFront");
-  private static _stencilZFailOperationBackProp = ShaderProperty.getByName("stencilZFailOperationBack");
+  private readonly _handlers = new Map<MaskType, MaskHandler>();
+  private _stencilOwner?: MaskHandler;
+  /** Only a view that cleared stencil and has no material writes can use a full clear. */
+  canClearStencil = false;
 
-  private static _maskIncrementRenderQueue: RenderQueue;
-  private static _maskDecrementRenderQueue: RenderQueue;
+  constructor(private readonly _engine: Engine) {}
 
-  static getMaskIncrementRenderQueue(): RenderQueue {
-    return (MaskManager._maskIncrementRenderQueue ||= new RenderQueue(RenderQueueType.Transparent));
-  }
-
-  static getMaskDecrementRenderQueue(): RenderQueue {
-    return (MaskManager._maskDecrementRenderQueue ||= new RenderQueue(RenderQueueType.Transparent));
-  }
-
-  hasStencilWritten = false;
-
-  private _preMaskLayer = SpriteMaskLayer.Nothing;
-  private _allSpriteMasks = new DisorderedArray<SpriteMask>();
-
-  addSpriteMask(mask: SpriteMask): void {
-    mask._maskIndex = this._allSpriteMasks.length;
-    this._allSpriteMasks.add(mask);
-  }
-
-  removeSpriteMask(mask: SpriteMask): void {
-    const replaced = this._allSpriteMasks.deleteByIndex(mask._maskIndex);
-    replaced && (replaced._maskIndex = mask._maskIndex);
-    mask._maskIndex = -1;
-  }
-
-  drawMask(context: RenderContext, pipelineStageTagValue: string, maskLayer: SpriteMaskLayer): void {
-    const incrementMaskQueue = MaskManager.getMaskIncrementRenderQueue();
-    const decrementMaskQueue = MaskManager.getMaskDecrementRenderQueue();
-
-    this._buildMaskRenderElement(maskLayer, incrementMaskQueue, decrementMaskQueue);
-
-    const batcherManager = context.camera.engine._batcherManager;
-    incrementMaskQueue.batch(batcherManager);
-    batcherManager.uploadBuffer();
-    incrementMaskQueue.render(context, pipelineStageTagValue, RenderQueueMaskType.Increment);
-    incrementMaskQueue.clear();
-    decrementMaskQueue.batch(batcherManager);
-    batcherManager.uploadBuffer();
-    decrementMaskQueue.render(context, pipelineStageTagValue, RenderQueueMaskType.Decrement);
-    decrementMaskQueue.clear();
-  }
-
-  clearMask(context: RenderContext, pipelineStageTagValue: string): void {
-    const preMaskLayer = this._preMaskLayer;
-    if (preMaskLayer !== SpriteMaskLayer.Nothing) {
-      if (this.hasStencilWritten) {
-        const decrementMaskQueue = MaskManager.getMaskDecrementRenderQueue();
-        const masks = this._allSpriteMasks;
-        for (let i = 0, n = masks.length; i < n; i++) {
-          const mask = masks.get(i);
-          mask.influenceLayers & preMaskLayer && decrementMaskQueue.pushRenderElement(mask._renderElement);
-        }
-
-        const batcherManager = context.camera.engine._batcherManager;
-        decrementMaskQueue.batch(batcherManager);
-        batcherManager.uploadBuffer();
-        decrementMaskQueue.render(context, pipelineStageTagValue, RenderQueueMaskType.Decrement);
-        decrementMaskQueue.clear();
-      } else {
-        const engine = context.camera.engine;
-        engine._hardwareRenderer.clearRenderTarget(engine, CameraClearFlags.Stencil, null);
-      }
-
-      this._preMaskLayer = SpriteMaskLayer.Nothing;
+  getMaskHandler(type: MaskType): MaskHandler {
+    let handler = this._handlers.get(type);
+    if (!handler) {
+      const create = factories.get(type);
+      if (!create) throw new Error(`No mask handler registered for type ${type}`);
+      handler = create(this._engine);
+      this._handlers.set(type, handler);
     }
+    return handler;
   }
 
-  isStencilWritten(material: Material): boolean {
-    const data = material.shaderData;
-    if (!data.getFloat(MaskManager._stencilEnabledProp)) return false;
-    if ((data.getFloat(MaskManager._stencilWriteMaskProp) ?? 0xff) === 0) return false;
+  _prepareMask(
+    context: RenderContext,
+    stage: string,
+    element: RenderElement,
+    pass: ShaderPass,
+    passIndex: number
+  ): MaskDrawState | false | undefined {
+    let draw: MaskDrawState | undefined;
+    const type = element.component._maskType;
+    if (type !== MaskType.None) {
+      const handler = this.getMaskHandler(type);
+      const prepared = handler.prepare(context, element, passIndex);
+      if (prepared === false) return false;
+      draw = prepared;
+      if (draw?.stencilStates && context.hasStencil) {
+        if (this._stencilOwner !== handler) {
+          this._releaseStencil(context, stage);
+          this._stencilOwner = handler;
+        }
+        handler.drawStencil(context, stage, element, this.canClearStencil);
+        return draw;
+      }
+    }
 
-    const keep = StencilOperation.Keep;
-    const passFront = data.getFloat(MaskManager._stencilPassOperationFrontProp);
-    if (passFront !== undefined && passFront !== keep) return true;
-    const passBack = data.getFloat(MaskManager._stencilPassOperationBackProp);
-    if (passBack !== undefined && passBack !== keep) return true;
-    const failFront = data.getFloat(MaskManager._stencilFailOperationFrontProp);
-    if (failFront !== undefined && failFront !== keep) return true;
-    const failBack = data.getFloat(MaskManager._stencilFailOperationBackProp);
-    if (failBack !== undefined && failBack !== keep) return true;
-    const zFailFront = data.getFloat(MaskManager._stencilZFailOperationFrontProp);
-    if (zFailFront !== undefined && zFailFront !== keep) return true;
-    const zFailBack = data.getFloat(MaskManager._stencilZFailOperationBackProp);
-    if (zFailBack !== undefined && zFailBack !== keep) return true;
-    return false;
+    this._prepareMaterialStencil(context, stage, pass, element.material.shaderData);
+    return draw;
   }
 
-  isReadStencil(material: Material): boolean {
-    const data = material.shaderData;
-    if (!data.getFloat(MaskManager._stencilEnabledProp)) return false;
-    if ((data.getFloat(MaskManager._stencilMaskProp) ?? 0xff) === 0) return false;
+  /** Ordinary draws and shader-clipped draws both use their material's stencil state. */
+  _prepareMaterialStencil(context: RenderContext, stage: string, pass: ShaderPass, data: ShaderData): void {
+    if (!this._stencilOwner && !this.canClearStencil) return;
+    const { stencilState: state, depthState } = pass._renderState;
+    const bindings = pass._renderStateDataMap;
+    const enabled = bindings[RenderStateElementKey.StencilStateEnabled];
+    if (!(enabled ? data.getFloat(enabled) : state.enabled)) return;
+    state._applyShaderDataValue(bindings, data);
+    let writes = false;
+    if (state.writeMask) {
+      depthState._applyShaderDataValue(bindings, data);
+      writes = state._canWrite(depthState, context.hasDepth);
+    }
+    if (writes || state._canRead()) this._releaseStencil(context, stage);
+    if (writes) this.canClearStencil = false;
+  }
 
-    const always = CompareFunction.Always;
-    const never = CompareFunction.Never;
-    const cmpFront = data.getFloat(MaskManager._stencilCompareFunctionFrontProp);
-    if (cmpFront !== undefined && cmpFront !== always && cmpFront !== never) return true;
-    const cmpBack = data.getFloat(MaskManager._stencilCompareFunctionBackProp);
-    if (cmpBack !== undefined && cmpBack !== always && cmpBack !== never) return true;
-    return false;
+  /** Finish while the retained attachment and its view are still bound. */
+  _finishMasks(context: RenderContext, stage: string): void {
+    this._releaseStencil(context, stage);
+    this.canClearStencil = false;
+    for (const handler of this._handlers.values()) handler.endView?.();
+  }
+
+  _discardMaskStencil(): void {
+    this.canClearStencil = false;
+    this._stencilOwner?.resetStencil();
+    this._stencilOwner = undefined;
   }
 
   destroy(): void {
-    const allSpriteMasks = this._allSpriteMasks;
-    allSpriteMasks.length = 0;
-    allSpriteMasks.garbageCollection();
+    this._discardMaskStencil();
+    for (const handler of this._handlers.values()) handler.destroy?.();
+    this._handlers.clear();
   }
 
-  private _buildMaskRenderElement(
-    curMaskLayer: SpriteMaskLayer,
-    incrementMaskQueue: RenderQueue,
-    decrementMaskQueue: RenderQueue
-  ): void {
-    const preMaskLayer = this._preMaskLayer;
-    if (preMaskLayer !== curMaskLayer) {
-      const masks = this._allSpriteMasks;
-      const commonLayer = preMaskLayer & curMaskLayer;
-      const reduceLayer = preMaskLayer & ~curMaskLayer;
-      const maskElements = masks._elements;
-      for (let i = 0, n = masks.length; i < n; i++) {
-        const mask = maskElements[i];
-        const influenceLayers = mask.influenceLayers;
-
-        if (influenceLayers & commonLayer) {
-          continue;
-        }
-
-        if (influenceLayers & curMaskLayer) {
-          incrementMaskQueue.pushRenderElement(mask._renderElement);
-        } else if (influenceLayers & reduceLayer) {
-          decrementMaskQueue.pushRenderElement(mask._renderElement);
-        }
-      }
-      this._preMaskLayer = curMaskLayer;
+  /** Flush before a target switch that preserves the current view. */
+  _releaseStencil(context: RenderContext, stage: string): void {
+    const owner = this._stencilOwner;
+    if (!owner) return;
+    this._stencilOwner = undefined;
+    if (!this.canClearStencil) {
+      owner.clearStencil(context, stage);
+    } else {
+      // This view owns every nonzero bit in its viewport.
+      this._engine._hardwareRenderer.clearRenderTarget(this._engine, CameraClearFlags.Stencil, null);
+      owner.resetStencil();
     }
   }
 }

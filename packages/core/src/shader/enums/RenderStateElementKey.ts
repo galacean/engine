@@ -62,3 +62,6 @@ export enum RenderStateElementKey {
   /** Render queue type key. */
   RenderQueueType = 28
 }
+
+/** @internal Only the supplied render-state elements override the material. */
+export type RenderStateElementMap = Partial<Record<RenderStateElementKey, number | boolean>>;

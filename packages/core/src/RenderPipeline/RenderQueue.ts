@@ -1,14 +1,12 @@
-import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
-import { BasicResources, RenderStateElementMap } from "../BasicResources";
 import { Utils } from "../Utils";
-import { RenderQueueType, Shader } from "../shader";
+import { RenderQueueType } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
-import { RenderElement } from "./RenderElement";
-import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
+import type { RenderElement } from "./RenderElement";
+import type { RenderStateElementMap } from "../shader/enums/RenderStateElementKey";
 
 /**
  * @internal
@@ -31,6 +29,7 @@ export class RenderQueue {
   readonly elements = new Array<RenderElement>();
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
+  private readonly _compileMacros = new ShaderMacroCollection();
 
   constructor(public renderQueueType: RenderQueueType) {}
 
@@ -47,11 +46,8 @@ export class RenderQueue {
     batcherManager.batch(this.elements, this.batchedElements);
   }
 
-  render(
-    context: RenderContext,
-    pipelineStageTagValue: string,
-    maskType: RenderQueueMaskType = RenderQueueMaskType.No
-  ): void {
+  /** A mask geometry draw supplies its own transient states and bypasses receiver dispatch. */
+  render(context: RenderContext, pipelineStageTagValue: string, overrideStates?: RenderStateElementMap): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
     if (length === 0) {
@@ -65,7 +61,8 @@ export class RenderQueue {
     const rhi = engine._hardwareRenderer;
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
-    const needMaskType = maskType !== RenderQueueMaskType.No;
+    let scissor: typeof context.pixelViewport | undefined;
+    let previousMaskKey: object | undefined;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -82,33 +79,14 @@ export class RenderQueue {
         }
       }
 
-      // Resolve mask render states
-      const maskInteraction = component._maskInteraction;
-      const needMaskInteraction = maskInteraction !== SpriteMaskInteraction.None;
-      let customStates: RenderStateElementMap | null = null;
-
-      if (needMaskType) {
-        customStates = BasicResources.getMaskTypeRenderStates(maskType);
-      } else {
-        if (needMaskInteraction) {
-          maskManager.drawMask(context, pipelineStageTagValue, component._maskLayer);
-          customStates = BasicResources.getMaskInteractionRenderStates(maskInteraction);
-        } else {
-          maskManager.isReadStencil(material) && maskManager.clearMask(context, pipelineStageTagValue);
-        }
-        maskManager.isStencilWritten(material) && (maskManager.hasStencilWritten = true);
-      }
-
-      const { shaderData: renderElementShaderData } = curElement;
       const shaderPasses = curElement.subShader.passes;
       const { shaderData: rendererData, instanceId: rendererId } = component;
       const { shaderData: materialData, instanceId: materialId } = material;
 
-      // Build compile macros
-      const compileMacros = Shader._compileMacros;
+      // Build compile macros once per element using this queue's own scratch collection so nested mask draws cannot clobber it.
+      const compileMacros = this._compileMacros;
       ShaderMacroCollection.unionCollection(component._globalShaderMacro, materialData._macroCollection, compileMacros);
       ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
-
       if (isInstanced) {
         compileMacros.enable(InstanceBuffer.gpuInstanceMacro);
       }
@@ -120,17 +98,37 @@ export class RenderQueue {
         }
 
         const renderState = shaderPass._renderState;
-        if (!needMaskType) {
+        if (!overrideStates) {
           const passQueueType = renderState._getRenderQueueByShaderData(shaderPass._renderStateDataMap, materialData);
           if (passQueueType !== renderQueueType) {
             continue;
           }
         }
 
+        const mask = overrideStates
+          ? undefined
+          : maskManager._prepareMask(context, pipelineStageTagValue, curElement, shaderPass, j);
+        if (mask === false) continue;
+        const rect = mask?.scissor;
+        if (rect !== scissor) {
+          const r = rect ?? context.pixelViewport;
+          rhi.scissor(r.x, r.y, r.z, r.w);
+          scissor = rect;
+        }
+
+        const maskMacro = mask?.shaderMacro;
+        const addedMaskMacro = maskMacro != null && !compileMacros.isEnable(maskMacro);
+        if (addedMaskMacro) compileMacros.enable(maskMacro);
         const program = shaderPass._getShaderProgram(engine, compileMacros);
+        if (addedMaskMacro) compileMacros.disable(maskMacro);
         if (!program.isValid) {
           continue;
         }
+
+        const maskData = mask?.shaderData;
+        const renderElementShaderData = curElement.shaderData ?? maskData;
+        const maskFallback = curElement.shaderData && maskData;
+        const maskKey = curElement.shaderData ? undefined : mask?.uniformKey;
 
         const switchProgram = program.bind();
         const switchRenderCount = renderCount !== program._uploadRenderCount;
@@ -145,7 +143,7 @@ export class RenderQueue {
           program.uploadAll(program.rendererUniformBlock, rendererData);
           program._uploadRendererId = isInstanced ? -1 : rendererId;
           program.uploadAll(program.materialUniformBlock, materialData);
-          renderElementShaderData && program.uploadAll(program.renderElementUniformBlock, renderElementShaderData);
+          renderElementShaderData && program.uploadRenderElement(renderElementShaderData, maskFallback);
           // UnGroup textures should upload default value, texture uint maybe change by logic of texture bind
           program.uploadUnGroupTextures();
           program._uploadSceneId = sceneId;
@@ -185,14 +183,24 @@ export class RenderQueue {
             program.uploadTextures(program.materialUniformBlock, materialData);
           }
 
-          renderElementShaderData && program.uploadAll(program.renderElementUniformBlock, renderElementShaderData);
+          if (renderElementShaderData && (!maskKey || maskKey !== previousMaskKey || switchProgram)) {
+            program.uploadRenderElement(renderElementShaderData, maskFallback);
+          }
 
           // We only consider switchProgram case, because UnGroup texture's value is always default
           if (switchProgram) {
             program.uploadUnGroupTextures();
           }
         }
-        program.uploadMultiGroupUniforms(sceneData, cameraData, rendererData, materialData, renderElementShaderData);
+        previousMaskKey = maskKey;
+        program.uploadMultiGroupUniforms(
+          sceneData,
+          cameraData,
+          rendererData,
+          materialData,
+          renderElementShaderData,
+          maskFallback
+        );
 
         // Apply render state
         renderState._applyStates(
@@ -200,10 +208,9 @@ export class RenderQueue {
           component._isFrontFaceInvert(),
           shaderPass._renderStateDataMap,
           material.shaderData,
-          customStates,
-          renderElementShaderData
+          overrideStates ?? mask?.stencilStates,
+          curElement.shaderData
         );
-
         // Draw
         const layout = program._instanceLayout;
         if (isInstanced && layout) {
@@ -227,6 +234,10 @@ export class RenderQueue {
       }
     }
 
+    if (scissor) {
+      const r = context.pixelViewport;
+      rhi.scissor(r.x, r.y, r.z, r.w);
+    }
     this.rendererUpdateFlag = ContextRendererUpdateFlag.None;
   }
 

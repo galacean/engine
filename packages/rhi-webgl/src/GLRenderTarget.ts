@@ -13,6 +13,8 @@ import { WebGLGraphicDevice } from "./WebGLGraphicDevice";
  * The render target in WebGL platform is used for off-screen rendering.
  */
 export class GLRenderTarget implements IPlatformRenderTarget {
+  samples = 1;
+
   /** @internal */
   _oriDrawBuffers: GLenum[];
   /** @internal */
@@ -310,6 +312,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     }
 
     this._checkFrameBuffer();
+    this.samples = gl.getParameter(gl.SAMPLES) || 1;
     this._rhi._bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
   }
