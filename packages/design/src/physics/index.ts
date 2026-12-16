@@ -6,6 +6,7 @@ export type { IPhysicsActor } from "./IPhysicsActor";
 export { PhysicsEventState } from "./IPhysicsEvents";
 export type { IContactEvent, IPhysicsEvents, ITriggerEvent } from "./IPhysicsEvents";
 export type { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
+export type { IPhysicsMesh } from "./IPhysicsMesh";
 export type { IPhysicsScene, PhysicsBodyPoses, PhysicsQueryResult } from "./IPhysicsScene";
 export * from "./enums/index";
 export * from "./joints/index";

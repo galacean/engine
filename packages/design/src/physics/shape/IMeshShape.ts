@@ -1,5 +1,5 @@
 import { Vector3 } from "@galacean/engine-math";
-import { MeshColliderCookingFlag } from "../enums/MeshColliderCookingFlag";
+import { IPhysicsMesh } from "../IPhysicsMesh";
 import { IPhysicsShape } from "./IPhysicsShape";
 
 /**
@@ -7,19 +7,11 @@ import { IPhysicsShape } from "./IPhysicsShape";
  */
 export interface IMeshShape extends IPhysicsShape {
   /**
-   * Update mesh data and scale without changing the geometry type.
-   * @param positions - Unscaled vertices in mesh-local space
-   * @param indices - Triangle indices, or null for a convex mesh
-   * @param cookingFlags - Cooking flags
+   * Replace the referenced cooked mesh and apply scale without changing the geometry type.
+   * @param mesh - Cooked physics mesh with the same convex/triangle kind as this shape
    * @param scale - Absolute world scale
-   * @returns Whether cooking succeeded. A cooking failure preserves the previous geometry.
    */
-  setMeshData(
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
-    cookingFlags: MeshColliderCookingFlag,
-    scale: Vector3
-  ): boolean;
+  setMesh(mesh: IPhysicsMesh, scale: Vector3): void;
 
   /**
    * Change the scale without cooking new mesh data.
