@@ -1,0 +1,14 @@
+packages/core/src/Transform.ts
+  h_dd004f51a3e5ec 699,727,730,732,746-753,854,856
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9f3aad4b555d3c14ea721f85c64295eb89e59f9f",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}
