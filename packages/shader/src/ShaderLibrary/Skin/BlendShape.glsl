@@ -5,7 +5,8 @@
 	#ifdef RENDERER_BLENDSHAPE_USE_TEXTURE
 		mediump sampler2DArray renderer_BlendShapeTexture;
 		ivec3 renderer_BlendShapeTextureInfo;
-		float renderer_BlendShapeWeights[RENDERER_BLENDSHAPE_COUNT];
+		vec4 renderer_BlendShapeWeights[(RENDERER_BLENDSHAPE_COUNT + 1) / 2];
+		int renderer_BlendShapeActiveCount;
 
 		vec3 getBlendShapeVertexElement(int blendShapeIndex, int vertexElementIndex){			
 			int y = vertexElementIndex / renderer_BlendShapeTextureInfo.y;
@@ -36,25 +37,22 @@
 	){
 		#ifdef RENDERER_BLENDSHAPE_USE_TEXTURE	
     		int vertexOffset = gl_VertexID * renderer_BlendShapeTextureInfo.x;
-    		for(int i = 0; i < RENDERER_BLENDSHAPE_COUNT; i++){
-    			int vertexElementOffset = vertexOffset;
-    			float weight = renderer_BlendShapeWeights[i];
-    			// Warnning: Multiplying by 0 creates weird precision issues, causing rendering anomalies in Ace2 Android13
-    			if(weight != 0.0){
-    				position.xyz += getBlendShapeVertexElement(i, vertexElementOffset) * weight;
-    
-    				#if defined( RENDERER_HAS_NORMAL ) && defined( RENDERER_BLENDSHAPE_HAS_NORMAL )
-    					vertexElementOffset += 1;
-    					normal += getBlendShapeVertexElement(i, vertexElementOffset) * weight;
-    				#endif
-    
-    				#if defined( RENDERER_HAS_TANGENT ) && defined(RENDERER_BLENDSHAPE_HAS_TANGENT)
-    					vertexElementOffset += 1;
-    					tangent.xyz += getBlendShapeVertexElement(i, vertexElementOffset) * weight;
-    				#endif
-    			}
-    
-    		}
+			for (int i = 0; i < renderer_BlendShapeActiveCount; i++) {
+				vec4 pair = renderer_BlendShapeWeights[i >> 1];
+				vec2 indexWeight = (i & 1) == 0 ? pair.xy : pair.zw;
+				int shapeIndex = int(indexWeight.x);
+				float weight = indexWeight.y;
+				int vertexElementOffset = vertexOffset;
+				position.xyz += getBlendShapeVertexElement(shapeIndex, vertexElementOffset) * weight;
+				#if defined(RENDERER_HAS_NORMAL) && defined(RENDERER_BLENDSHAPE_HAS_NORMAL)
+					vertexElementOffset += 1;
+					normal += getBlendShapeVertexElement(shapeIndex, vertexElementOffset) * weight;
+				#endif
+				#if defined(RENDERER_HAS_TANGENT) && defined(RENDERER_BLENDSHAPE_HAS_TANGENT)
+					vertexElementOffset += 1;
+					tangent.xyz += getBlendShapeVertexElement(shapeIndex, vertexElementOffset) * weight;
+				#endif
+			}
     	#else
     		position.xyz += attributes.POSITION_BS0 * renderer_BlendShapeWeights[0];
     		position.xyz += attributes.POSITION_BS1 * renderer_BlendShapeWeights[1];

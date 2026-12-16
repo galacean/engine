@@ -24,6 +24,7 @@ export class BlendShapeManager {
   private static _blendShapeNormalMacro = ShaderMacro.getByName("RENDERER_BLENDSHAPE_HAS_NORMAL");
   private static _blendShapeTangentMacro = ShaderMacro.getByName("RENDERER_BLENDSHAPE_HAS_TANGENT");
 
+  private static _blendShapeActiveCountProperty = ShaderProperty.getByName("renderer_BlendShapeActiveCount");
   private static _blendShapeWeightsProperty = ShaderProperty.getByName("renderer_BlendShapeWeights");
   private static _blendShapeTextureProperty = ShaderProperty.getByName("renderer_BlendShapeTexture");
   private static _blendShapeTextureInfoProperty = ShaderProperty.getByName("renderer_BlendShapeTextureInfo");
@@ -101,35 +102,50 @@ export class BlendShapeManager {
    * @internal
    */
   _updateShaderData(shaderData: ShaderData, skinnedMeshRenderer: SkinnedMeshRenderer): void {
-    let blendShapeCount = this._blendShapeCount;
+    const blendShapeCount = this._blendShapeCount;
     if (blendShapeCount > 0) {
       shaderData.enableMacro(BlendShapeManager._blendShapeMacro);
       if (this._useTextureMode()) {
         shaderData.enableMacro(BlendShapeManager._blendShapeTextureMacro);
         shaderData.setTexture(BlendShapeManager._blendShapeTextureProperty, this._vertexTexture);
         shaderData.setVector3(BlendShapeManager._blendShapeTextureInfoProperty, this._dataTextureInfo);
-        shaderData.setFloatArray(BlendShapeManager._blendShapeWeightsProperty, skinnedMeshRenderer.blendShapeWeights);
+        const pairCount = (blendShapeCount + 1) >> 1;
+        const packedFloatCount = pairCount * 4;
+        let packed = skinnedMeshRenderer._condensedBlendShapeWeights;
+        if (!packed || packed.length !== packedFloatCount) {
+          packed = skinnedMeshRenderer._condensedBlendShapeWeights = new Float32Array(packedFloatCount);
+        }
+        const weights = skinnedMeshRenderer.blendShapeWeights;
+        let writeOffset = 0;
+        for (let i = 0, n = Math.min(weights.length, blendShapeCount); i < n; i++) {
+          const weight = weights[i];
+          if (weight !== 0) {
+            packed[writeOffset++] = i;
+            packed[writeOffset++] = weight;
+          }
+        }
+        shaderData.setFloatArray(BlendShapeManager._blendShapeWeightsProperty, packed);
+        shaderData.setInt(BlendShapeManager._blendShapeActiveCountProperty, writeOffset >> 1);
         shaderData.enableMacro("RENDERER_BLENDSHAPE_COUNT", blendShapeCount.toString());
-        this._uniformOccupiesCount = blendShapeCount + 1;
+        this._uniformOccupiesCount = pairCount + 2;
       } else {
         const maxBlendCount = this._getVertexBufferModeSupportCount();
         if (blendShapeCount > maxBlendCount) {
           let condensedBlendShapeWeights = skinnedMeshRenderer._condensedBlendShapeWeights;
-          if (!condensedBlendShapeWeights) {
+          if (!condensedBlendShapeWeights || condensedBlendShapeWeights.length !== maxBlendCount) {
             condensedBlendShapeWeights = new Float32Array(maxBlendCount);
             skinnedMeshRenderer._condensedBlendShapeWeights = condensedBlendShapeWeights;
           }
           this._filterCondensedBlendShapeWeights(skinnedMeshRenderer.blendShapeWeights, condensedBlendShapeWeights);
           shaderData.setFloatArray(BlendShapeManager._blendShapeWeightsProperty, condensedBlendShapeWeights);
           this._modelMesh._primitive.enableVAO = false;
-          blendShapeCount = maxBlendCount;
         } else {
           shaderData.setFloatArray(BlendShapeManager._blendShapeWeightsProperty, skinnedMeshRenderer.blendShapeWeights);
           this._modelMesh._primitive.enableVAO = true;
         }
         shaderData.disableMacro(BlendShapeManager._blendShapeTextureMacro);
         shaderData.disableMacro("RENDERER_BLENDSHAPE_COUNT");
-        this._uniformOccupiesCount = blendShapeCount;
+        this._uniformOccupiesCount = maxBlendCount;
       }
 
       if (this._useBlendNormal) {
@@ -143,6 +159,10 @@ export class BlendShapeManager {
         shaderData.disableMacro(BlendShapeManager._blendShapeTangentMacro);
       }
     } else {
+      this._uniformOccupiesCount = 0;
+      shaderData.disableMacro(BlendShapeManager._blendShapeTextureMacro);
+      shaderData.disableMacro(BlendShapeManager._blendShapeNormalMacro);
+      shaderData.disableMacro(BlendShapeManager._blendShapeTangentMacro);
       shaderData.disableMacro(BlendShapeManager._blendShapeMacro);
       shaderData.disableMacro("RENDERER_BLENDSHAPE_COUNT");
     }
