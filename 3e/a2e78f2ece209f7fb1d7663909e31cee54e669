@@ -1,51 +1,51 @@
 e2e/package.json
-  s_2e4e1916a9b3f4::t_e590974552fce4 4
+  s_2e4e1916a9b3f4::t_661429ef8f58e1 4
 examples/package.json
-  s_2e4e1916a9b3f4::t_6c97ae31736e35 3
+  s_2e4e1916a9b3f4::t_5013353bb03960 3
 package.json
-  s_2e4e1916a9b3f4::t_e1643f2d04b59f 3
+  s_2e4e1916a9b3f4::t_f91afce5f7d00e 3
 packages/core/package.json
-  s_2e4e1916a9b3f4::t_059220450199a8 3
+  s_2e4e1916a9b3f4::t_b69e85e2506227 3
 packages/design/package.json
-  s_2e4e1916a9b3f4::t_eba05df219d0b5 3
+  s_2e4e1916a9b3f4::t_ac6ef7005d8833 3
 packages/galacean/package.json
-  s_2e4e1916a9b3f4::t_f791e789a8d966 3
+  s_2e4e1916a9b3f4::t_9e5d704d575dfb 3
 packages/loader/package.json
-  s_2e4e1916a9b3f4::t_e917322425fe66 3
+  s_2e4e1916a9b3f4::t_36fc0d55bdf205 3
 packages/math/package.json
-  s_2e4e1916a9b3f4::t_67f94d93bae270 3
+  s_2e4e1916a9b3f4::t_e4e39999586851 3
 packages/physics-physx/package.json
-  s_2e4e1916a9b3f4::t_80f507a54dfd47 3
+  s_2e4e1916a9b3f4::t_cc86ea131ff8c0 3
 packages/rhi-null/package.json
-  s_2e4e1916a9b3f4::t_501b461602f4b9 3
+  s_2e4e1916a9b3f4::t_09339fd592cba5 3
 packages/rhi-webgl/package.json
-  s_2e4e1916a9b3f4::t_c5b7b8a9f23573 3
+  s_2e4e1916a9b3f4::t_0b0d9ebef2e064 3
 packages/shader-analyzer/package.json
-  s_2e4e1916a9b3f4::t_a52b1571f93d07 3
+  s_2e4e1916a9b3f4::t_c531916b70c018 3
 packages/shader-compiler/package.json
-  s_2e4e1916a9b3f4::t_397040ce04717a 3
+  s_2e4e1916a9b3f4::t_89e99f1dd23a36 3
 packages/shader-parser/package.json
-  s_2e4e1916a9b3f4::t_51695413a9f682 3
+  s_2e4e1916a9b3f4::t_19af5a049e1f50 3
 packages/shader/package.json
-  s_2e4e1916a9b3f4::t_b206eb1e33b43a 3
+  s_2e4e1916a9b3f4::t_0df057b208d3d7 3
 packages/spine-core-3.8/package.json
-  s_2e4e1916a9b3f4::t_0e82096cfe403f 3
+  s_2e4e1916a9b3f4::t_57399fdd3fb17d 3
 packages/spine-core-4.2/package.json
-  s_2e4e1916a9b3f4::t_3fef85ba1d10a2 3
+  s_2e4e1916a9b3f4::t_b18c27ab0d64a9 3
 packages/spine/package.json
-  s_2e4e1916a9b3f4::t_18869f476bc450 3
+  s_2e4e1916a9b3f4::t_167bb79523d5be 3
 packages/ui/package.json
-  s_2e4e1916a9b3f4::t_0e7ce18a180bab 3
+  s_2e4e1916a9b3f4::t_f299f41dfb8ba1 3
 packages/xr-webxr/package.json
-  s_2e4e1916a9b3f4::t_05eccea46b796a 3
+  s_2e4e1916a9b3f4::t_83168661a2af9b 3
 packages/xr/package.json
-  s_2e4e1916a9b3f4::t_cc3e04975c2e4d 3
+  s_2e4e1916a9b3f4::t_96a4408211bd20 3
 tests/package.json
-  s_2e4e1916a9b3f4::t_5a3c9c198ff164 4
+  s_2e4e1916a9b3f4::t_8fb87c2f4aba90 4
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.7",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "3ea2e78f2ece209f7fb1d7663909e31cee54e669",
   "prompts": {},
   "humans": {
