@@ -75,6 +75,8 @@ export class Collider extends Component {
   @ignoreClone
   private _attachedActor: IPhysicsActor | null;
   @ignoreClone
+  private _watchedAncestors: Entity | Entity[] | null = null;
+  @ignoreClone
   private _staticActor: IPhysicsActor | null;
   @ignoreClone
   private _rejectedBodyId = 0;
@@ -250,8 +252,6 @@ export class Collider extends Component {
     this._dirtyFlags = 0;
 
     const transform = this.entity.transform;
-    // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
-    void transform.worldMatrix;
     const needsFullSync = !this._attachedActor || (flags & ColliderDirtyFlags.Full) !== 0;
     let targetBody = this._attachedBody;
     // onDisable can query a shape before the reparenting notification reaches it.
@@ -261,8 +261,9 @@ export class Collider extends Component {
       targetBody = this._findRigidbody();
     }
 
-    const syncGeometry = needsFullSync || this._geometryDirty;
-    if (syncGeometry && targetBody && !targetBody.isKinematic && !this._supportsDynamicBody()) {
+    // Read scale before rejection so reparenting can trigger another ownership check.
+    const worldScale = needsFullSync || this._geometryDirty ? transform.lossyWorldScale : null;
+    if (worldScale && targetBody && !targetBody.isKinematic && !this._supportsDynamicBody()) {
       if (this._rejectedBodyId !== targetBody.instanceId) {
         this._rejectedBodyId = targetBody.instanceId;
         console.error(
@@ -275,9 +276,7 @@ export class Collider extends Component {
 
     if (this._attachedActor && this._attachedBody !== targetBody) this._detach();
     const previousShape = this._native;
-    const shape = syncGeometry
-      ? this._syncNativeShape(Collider._getAbsoluteScale(transform.lossyWorldScale))
-      : previousShape;
+    const shape = worldScale ? this._syncNativeShape(Collider._getAbsoluteScale(worldScale)) : previousShape;
     if (!shape) return this._detach();
 
     const replaced = shape !== previousShape;
@@ -285,8 +284,10 @@ export class Collider extends Component {
     let targetActor = this._attachedActor;
     if (targetBody) targetActor ??= targetBody._getNativeActor();
     else if (needsFullSync || flags & ColliderDirtyFlags.ActorPose) targetActor = this._syncStaticActor(transform);
+    if (needsFullSync) this._clearStaleAncestors(targetBody?.entity);
     if (!targetActor || (syncPose && !this._syncShapePose(shape, targetBody))) {
-      this._detach();
+      // Keep ancestor listeners so a local pose correction can reattach the shape.
+      this._detachActor();
     } else if (!this._attachedActor) {
       targetActor.addShape(shape);
       if (targetBody) targetBody._attachCollider(this);
@@ -309,15 +310,8 @@ export class Collider extends Component {
    * @internal
    */
   _detach(): void {
-    const actor = this._attachedActor;
-    if (actor) {
-      actor.removeShape(this._native!);
-      const body = this._attachedBody;
-      if (body) body._detachCollider(this);
-      else this._registeredScene!.physics._nativePhysicsScene.removeActor(actor);
-      this._attachedActor = null;
-      this._attachedBody = null;
-    }
+    this._clearStaleAncestors();
+    this._detachActor();
   }
 
   /**
@@ -339,6 +333,7 @@ export class Collider extends Component {
    * @internal
    */
   _onBodyDestroyed(): void {
+    this._clearStaleAncestors();
     this._attachedActor = null;
     this._attachedBody = null;
     this._markDirty(ColliderDirtyFlags.Full);
@@ -369,7 +364,9 @@ export class Collider extends Component {
     // Reparenting also invalidates world scale.
     else if (flags & TransformModifyFlags.WorldScale) this._markDirty(ColliderDirtyFlags.Full);
     else if (!this._attachedBody) this._markDirty(ColliderDirtyFlags.ActorPose);
-    else if (this._attachedBody.entity !== this.entity) this._markDirty(ColliderDirtyFlags.ShapePose);
+    else if (flags & TransformModifyFlags.LocalMatrix && this._attachedBody.entity !== this.entity) {
+      this._markDirty(ColliderDirtyFlags.ShapePose);
+    }
   }
 
   protected _setGeometryDirty(): void {
@@ -465,6 +462,18 @@ export class Collider extends Component {
     this._material = null;
   }
 
+  private _detachActor(): void {
+    const actor = this._attachedActor;
+    if (actor) {
+      actor.removeShape(this._native!);
+      const body = this._attachedBody;
+      if (body) body._detachCollider(this);
+      else this._registeredScene!.physics._nativePhysicsScene.removeActor(actor);
+      this._attachedActor = null;
+      this._attachedBody = null;
+    }
+  }
+
   private _syncStaticActor(transform: Transform): IPhysicsActor | null {
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
@@ -486,6 +495,24 @@ export class Collider extends Component {
     return actor;
   }
 
+  private _clearStaleAncestors(actor?: Entity): void {
+    const watched = this._watchedAncestors;
+    if (!watched) return;
+    if (Array.isArray(watched)) {
+      if (actor) {
+        let parent = this.entity.parent;
+        let i = 0;
+        while (i < watched.length && parent === watched[i]) parent = watched[i++].parent;
+        if (i === watched.length && parent === actor) return;
+      }
+      for (let i = 0; i < watched.length; i++) watched[i]._updateFlagManager.removeListener(this._onPoseChanged);
+    } else {
+      if (actor && watched === this.entity.parent && watched.parent === actor) return;
+      watched._updateFlagManager.removeListener(this._onPoseChanged);
+    }
+    this._watchedAncestors = null;
+  }
+
   private _syncShapePose(shape: IPhysicsShape, body: Rigidbody | null): boolean {
     const entity = this.entity;
     const actorEntity = body?.entity ?? entity;
@@ -495,9 +522,18 @@ export class Collider extends Component {
       ? Collider._tempRotation.copyFrom(localRotation)
       : Collider._tempRotation.set(0, 0, 0, 1);
     // Carry the local center through the same transforms as a child placed at that point.
+    const subscribe = !this._watchedAncestors;
     let current = entity;
     while (current !== actorEntity) {
+      if (subscribe && current !== entity) {
+        current._updateFlagManager.addListener(this._onPoseChanged);
+        const watched = this._watchedAncestors;
+        if (!watched) this._watchedAncestors = current;
+        else if (Array.isArray(watched)) watched.push(current);
+        else this._watchedAncestors = [watched, current];
+      }
       const transform = current.transform;
+      // Reading each local matrix re-arms local notifications up to, but excluding, the body.
       Vector3.transformToVec3(position, transform.localMatrix, position);
       Quaternion.multiply(transform.rotationQuaternion, rotation, rotation);
       current = current.parent!;
