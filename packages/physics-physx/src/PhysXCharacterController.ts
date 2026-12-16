@@ -122,7 +122,7 @@ export class PhysXCharacterController implements ICharacterController {
   }
 
   destroy(): void {
-    this._scene._removeShape(this._id);
+    this._scene._clearShapeTriggers(this._id);
     this._physX._pxControllerRelease(this._pxController);
   }
 }

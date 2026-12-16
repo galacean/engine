@@ -90,7 +90,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       );
       if (ids) {
         const { values, offset, length } = ids;
-        for (let i = offset, end = offset + length; i < end; i++) this._removeShape(values[i]);
+        for (let i = offset, end = offset + length; i < end; i++) this._clearShapeTriggers(values[i]);
       }
     }
   }
@@ -112,17 +112,20 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 
   update(elapsedTime: number): IPhysicsEvents {
-    this._physicsEvents.contactEventCount = 0;
-    const header = this._physX._pxSceneStep(this._pxScene, elapsedTime) >>> 2;
-    if (header) this._readEvents(header);
     const physicsEvents = this._physicsEvents;
+    physicsEvents.contactEventCount = 0;
+    const header = this._physX._pxSceneStep(this._pxScene, elapsedTime);
+    if (header) this._readEvents(header);
     const triggerEvents = physicsEvents.triggerEvents;
     const active = this._activeTriggers;
     let count = 0;
     for (let i = 0; i < active.length; ) {
       const event = active[i];
       triggerEvents[count++] = event;
-      if ((event.state = event._pendingState) === PhysicsEventState.Exit) {
+      const state = event._pendingState;
+      event.state = state;
+      if (state === PhysicsEventState.Exit) {
+        // Only _readEvents borrows from the pool, so this exit stays valid until the next step.
         this._retireTrigger(event, i);
       } else {
         event._pendingState = PhysicsEventState.Stay;
@@ -320,7 +323,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   /**
    * @internal
    */
-  _removeShape(id: number): void {
+  _clearShapeTriggers(id: number): void {
     // Detaching from an actor ends its overlaps without an exit callback.
     if (!this._triggerPairs[id]) return;
     const active = this._activeTriggers;
@@ -333,7 +336,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   /**
    * @internal
    */
-  _replaceShape(id: number): void {
+  _markShapeTriggersExiting(id: number): void {
     // A same-actor replacement exits unless PhysX rediscovers the overlap next step.
     if (!this._triggerPairs[id]) return;
     const active = this._activeTriggers;
@@ -381,15 +384,17 @@ export class PhysXPhysicsScene implements IPhysicsScene {
 
   private _readEvents(header: number): void {
     const heap: Uint32Array = this._physX.HEAPU32;
-    const start = heap[header];
-    const end = start + heap[header + 1];
-    const contacts = heap[header + 2];
-    for (let i = start; i < end; i += 5) {
+    const index = header >>> 2;
+    const eventStart = heap[index];
+    const eventEnd = eventStart + heap[index + 1];
+    const contactFloatBase = heap[index + 2];
+    // Each event occupies five Uint32s: type, two shape IDs, contact count and relative Float32 offset.
+    for (let i = eventStart; i < eventEnd; i += 5) {
       const type = heap[i];
       const first = heap[i + 1];
       const second = heap[i + 2];
       if (type < SceneEventType.TriggerBegin) {
-        this._bufferContactEvent(first, second, heap[i + 3], contacts + heap[i + 4], type);
+        this._bufferContactEvent(first, second, heap[i + 3], contactFloatBase + heap[i + 4], type);
       } else if (type === SceneEventType.TriggerBegin) {
         this._beginTrigger(first, second);
       } else if (type === SceneEventType.TriggerEnd) {

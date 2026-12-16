@@ -663,6 +663,32 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(hit.collider).toBe(collider);
   });
 
+  it("keeps a failed cook latched across trigger changes until the mesh is refreshed", () => {
+    const cook = watchCooking(false);
+    const mesh = createCubeMesh(engine);
+    const indices = mesh.getIndices()!;
+    mesh.setIndices(new Uint16Array([0, 0, 0]));
+    const collider = addMesh(false, mesh);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const ray = rayAt(0);
+    expect(physics.raycast(ray)).toBe(false);
+    expect(cook).toHaveBeenCalledOnce();
+
+    for (const repair of [false, true]) {
+      if (repair) mesh.setIndices(indices);
+      collider.isTrigger = true;
+      expect(physics.raycast(ray)).toBe(false);
+      collider.isTrigger = false;
+      expect(physics.raycast(ray)).toBe(false);
+      expect(cook).toHaveBeenCalledOnce();
+    }
+
+    collider.mesh = null;
+    collider.mesh = mesh;
+    expect(physics.raycast(ray)).toBe(true);
+    expect(cook).toHaveBeenCalledTimes(2);
+  });
+
   it.each([false, true])(
     "excludes geometry when native mesh cooking fails, then recovers when replaced (convex=%s)",
     (convex) => {

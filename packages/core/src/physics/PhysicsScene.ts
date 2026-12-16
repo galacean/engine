@@ -36,7 +36,6 @@ export class PhysicsScene {
   private static readonly _tempRotation = new Quaternion();
   private static _castDistance = Number.MAX_VALUE;
   private static _castLayerMask = Layer.Everything;
-  private static _castOrientation = PhysicsScene._identityQuaternion;
   private static readonly _scriptIndexSetter = (element: Script, index: number) => {
     element._entityScriptsIndex = index;
   };
@@ -142,24 +141,6 @@ export class PhysicsScene {
     return outResult;
   }
 
-  private static _parseOrientedCastArgs(
-    orientationOrDistanceOrResult?: Quaternion | number | HitResult,
-    distanceOrLayerMaskOrResult?: number | Layer | HitResult,
-    layerMaskOrResult?: Layer | HitResult,
-    outHitResult?: HitResult
-  ): HitResult | undefined {
-    if (orientationOrDistanceOrResult instanceof Quaternion || orientationOrDistanceOrResult === undefined) {
-      PhysicsScene._castOrientation = orientationOrDistanceOrResult ?? PhysicsScene._identityQuaternion;
-      return PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult);
-    }
-    PhysicsScene._castOrientation = PhysicsScene._identityQuaternion;
-    return PhysicsScene._parseCastArgs<HitResult>(
-      orientationOrDistanceOrResult,
-      distanceOrLayerMaskOrResult,
-      layerMaskOrResult as HitResult | undefined
-    );
-  }
-
   private static _writeHitResult(hits: Readonly<Float64Array>, offset: number, outHitResult: HitResult): void {
     const collider = Engine._physicalObjectsMap[hits[offset]];
     outHitResult.entity = collider.entity;
@@ -198,7 +179,7 @@ export class PhysicsScene {
   private _bodyOrderDirty = false;
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
-  private _pendingBodyUpdates: Rigidbody[] = [];
+  private _pendingMassUpdates: Rigidbody[] = [];
   private _collision: Collision;
   private _dispatchReceivers: (Rigidbody | Collider)[] = [];
 
@@ -474,21 +455,22 @@ export class PhysicsScene {
     center: Vector3,
     halfExtents: Vector3,
     direction: Vector3,
-    orientationOrDistanceOrResult?: Quaternion | number | HitResult,
+    orientationOrDistanceOrResult: Quaternion | number | HitResult = PhysicsScene._identityQuaternion,
     distanceOrLayerMaskOrResult?: number | Layer | HitResult,
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    const hitResult = PhysicsScene._parseOrientedCastArgs(
-      orientationOrDistanceOrResult,
-      distanceOrLayerMaskOrResult,
-      layerMaskOrResult,
-      outHitResult
-    );
+    const hasOrientation = orientationOrDistanceOrResult instanceof Quaternion;
+    const orientation = hasOrientation ? orientationOrDistanceOrResult : PhysicsScene._identityQuaternion;
+    const hitResult = hasOrientation
+      ? PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult)
+      : PhysicsScene._parseCastArgs<HitResult>(
+          orientationOrDistanceOrResult,
+          distanceOrLayerMaskOrResult,
+          layerMaskOrResult as HitResult | undefined
+        );
     const distance = PhysicsScene._castDistance;
     const mask = PhysicsScene._castLayerMask;
-    const orientation = PhysicsScene._castOrientation;
-    PhysicsScene._castOrientation = PhysicsScene._identityQuaternion;
 
     const normalizedDirection = PhysicsScene._tempDirection;
     let hits: PhysicsQueryResult | undefined;
@@ -657,21 +639,22 @@ export class PhysicsScene {
     radius: number,
     height: number,
     direction: Vector3,
-    orientationOrDistanceOrResult?: Quaternion | number | HitResult,
+    orientationOrDistanceOrResult: Quaternion | number | HitResult = PhysicsScene._identityQuaternion,
     distanceOrLayerMaskOrResult?: number | Layer | HitResult,
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    const hitResult = PhysicsScene._parseOrientedCastArgs(
-      orientationOrDistanceOrResult,
-      distanceOrLayerMaskOrResult,
-      layerMaskOrResult,
-      outHitResult
-    );
+    const hasOrientation = orientationOrDistanceOrResult instanceof Quaternion;
+    const orientation = hasOrientation ? orientationOrDistanceOrResult : PhysicsScene._identityQuaternion;
+    const hitResult = hasOrientation
+      ? PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult)
+      : PhysicsScene._parseCastArgs<HitResult>(
+          orientationOrDistanceOrResult,
+          distanceOrLayerMaskOrResult,
+          layerMaskOrResult as HitResult | undefined
+        );
     const distance = PhysicsScene._castDistance;
     const mask = PhysicsScene._castLayerMask;
-    const orientation = PhysicsScene._castOrientation;
-    PhysicsScene._castOrientation = PhysicsScene._identityQuaternion;
 
     const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
     const normalizedDirection = PhysicsScene._tempDirection;
@@ -782,11 +765,11 @@ export class PhysicsScene {
       componentsManager.callScriptOnPhysicsUpdate();
       if (!scene.isActive) return;
       this._syncColliders();
-      const pendingBodies = this._pendingBodyUpdates;
-      while (pendingBodies.length) {
-        const body = pendingBodies.pop()!;
-        body._pendingUpdateIndex = -1;
-        body._prepareSimulation();
+      const pendingMassUpdates = this._pendingMassUpdates;
+      while (pendingMassUpdates.length) {
+        const body = pendingMassUpdates.pop()!;
+        body._massUpdateIndex = -1;
+        body._syncMass();
       }
       const events = nativePhysicsScene.update(fixedTimeStep);
       this._writeBackPoses();
@@ -843,15 +826,15 @@ export class PhysicsScene {
    */
   _removeRigidbody(body: Rigidbody): void {
     PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
-    PhysicsScene._removeIndexed(this._pendingBodyUpdates, body, "_pendingUpdateIndex");
+    PhysicsScene._removeIndexed(this._pendingMassUpdates, body, "_massUpdateIndex");
     const bodies = this._bodies;
     const last = bodies.pop()!;
     if (last !== body) {
-      this._setBodySlot(body._index, last);
+      this._setBodySlot(body._bodyIndex, last);
       this._checkBodyOrder(last);
     }
     this._nativePhysicsScene.setBodyPoseSlot(bodies.length, null);
-    body._index = -1;
+    body._bodyIndex = -1;
     this._nativePhysicsScene.removeActor(body._getNativeActor());
   }
 
@@ -875,13 +858,13 @@ export class PhysicsScene {
    */
   _checkBodyOrder(body: Rigidbody): void {
     // Reorder writeback when a dirty body now sits below a later-indexed ancestor body.
-    const bodyIndex = body._index;
+    const bodyIndex = body._bodyIndex;
     if (this._bodyOrderDirty || bodyIndex === this._bodies.length - 1) return;
     let parent = body.entity.parent;
     while (parent) {
       const ancestor = parent.getComponent(Rigidbody);
-      if (ancestor && ancestor._index !== -1) {
-        this._bodyOrderDirty = ancestor._index > bodyIndex;
+      if (ancestor && ancestor._bodyIndex !== -1) {
+        this._bodyOrderDirty = ancestor._bodyIndex > bodyIndex;
         return;
       }
       parent = parent.parent;
@@ -891,8 +874,8 @@ export class PhysicsScene {
   /**
    * @internal
    */
-  _queueBodyUpdate(body: Rigidbody): void {
-    if (body._pendingUpdateIndex === -1) body._pendingUpdateIndex = this._pendingBodyUpdates.push(body) - 1;
+  _queueMassUpdate(body: Rigidbody): void {
+    if (body._massUpdateIndex === -1) body._massUpdateIndex = this._pendingMassUpdates.push(body) - 1;
   }
 
   /**
@@ -928,7 +911,7 @@ export class PhysicsScene {
     const bodies = this._bodies;
     const count = bodies.length;
     let first = 0;
-    while (first < count && bodies[first].isKinematic && bodies[first]._poseSynced) first++;
+    while (first < count && bodies[first].isKinematic && bodies[first]._canSkipWriteBack) first++;
     if (first === count) return;
 
     const position = PhysicsScene._tempPosition;
@@ -938,7 +921,7 @@ export class PhysicsScene {
       const body = bodies[i];
       const bodyOffset = offset + i * 8;
       const sleeping = values[bodyOffset + 7] !== 0;
-      if (body._poseSynced && (sleeping || body.isKinematic)) continue;
+      if (body._canSkipWriteBack && (sleeping || body.isKinematic)) continue;
       position.copyFromArray(values, bodyOffset);
       rotation.copyFromArray(values, bodyOffset + 3);
       this._writingBackBody = body;
@@ -949,7 +932,7 @@ export class PhysicsScene {
 
   private _setBodySlot(index: number, body: Rigidbody, actor = body._getNativeActor()): void {
     this._bodies[index] = body;
-    body._index = index;
+    body._bodyIndex = index;
     this._nativePhysicsScene.setBodyPoseSlot(index, actor);
   }
 
@@ -963,8 +946,8 @@ export class PhysicsScene {
       let parent = body.entity.parent;
       while (parent) {
         const ancestor = parent.getComponent(Rigidbody);
-        if (ancestor && ancestor._index !== -1) {
-          const index = ancestor._index;
+        if (ancestor && ancestor._bodyIndex !== -1) {
+          const index = ancestor._bodyIndex;
           if (index < i) break;
           this._setBodySlot(index, body);
           this._setBodySlot(i, ancestor);

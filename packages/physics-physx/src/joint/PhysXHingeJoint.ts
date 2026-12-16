@@ -41,7 +41,7 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
     }
     this._setLocalPose(0, this._anchor, axisRotationQuaternion);
     this._updateConnectedRotation();
-    this.setConnectedAnchor(this._connectedAnchor);
+    this._setLocalPose(1, this._connectedAnchor, this._connectedAxisRotationQuaternion);
   }
 
   override setAnchor(value: Vector3): void {

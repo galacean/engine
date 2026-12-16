@@ -1166,6 +1166,23 @@ describe("Rigidbody", function () {
     expect(boxCollider.isSleeping()).true;
   });
 
+  it("wakes only the remaining body when disabling a sleeping joint peer", () => {
+    const owner = rootEntity.createChild();
+    const joint = owner.addComponent(FixedJoint);
+    const body = owner.getComponent(Rigidbody)!;
+    const peer = rootEntity.createChild().addComponent(Rigidbody);
+    joint.connectedBody = peer;
+    body.sleep();
+    peer.sleep();
+    expect(body.isSleeping()).toBe(true);
+    expect(peer.isSleeping()).toBe(true);
+
+    const wake = vi.spyOn(peer["_nativeActor"]!, "wakeUp");
+    peer.enabled = false;
+    expect(body.isSleeping()).toBe(false);
+    expect(wake).not.toHaveBeenCalled();
+  });
+
   it("wakeUp", function () {
     const box = addBox(new Vector3(2, 2, 2), true, new Vector3(0, 0, 0));
     const boxCollider = box.getComponent(Rigidbody);

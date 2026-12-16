@@ -99,7 +99,9 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set automaticConnectedAnchor(value: boolean) {
-    if (value || this._automaticConnectedAnchor) this._applyAnchorMode(value);
+    this._automaticConnectedAnchor = value;
+    const nativeJoint = this._nativeJoint;
+    if (value && nativeJoint && this._syncConnectedFrame(nativeJoint, false)) this._wakeBodies();
   }
 
   /**
@@ -168,8 +170,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   constructor(entity: Entity) {
     super(entity);
     this._bodyInfo.anchor._onValueChanged = this._onAnchorChanged.bind(this);
-    this._applyAnchorMode = this._applyAnchorMode.bind(this);
-    this._connectedBodyInfo.anchor._onValueChanged = this._applyAnchorMode;
+    this._connectedBodyInfo.anchor._onValueChanged = this._onConnectedAnchorChanged.bind(this);
 
     this._onSelfTransformChanged = this._onSelfTransformChanged.bind(this);
     this._onConnectedTransformChanged = this._onConnectedTransformChanged.bind(this);
@@ -236,8 +237,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     this._bodyInfo.nativeAnchor.set(0, 0, 0);
     this._connectedBodyInfo.nativeAnchor.set(0, 0, 0);
     this._syncAnchor(nativeJoint, this._bodyInfo);
-    const rotation = this._solveConnectedFrame();
-    this._syncAnchor(nativeJoint, this._connectedBodyInfo, rotation);
+    this._syncConnectedFrame(nativeJoint, true);
     this._syncNative();
     if (!replacing) this._wakeBodies();
   }
@@ -322,7 +322,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     this._connectedBody = body;
   }
 
-  private _solveConnectedFrame(updateRotation = true): Quaternion {
+  private _syncConnectedFrame(nativeJoint: IJoint, updateRotation: boolean): boolean {
     const body = this._connectedBody;
     const automatic = this._automaticConnectedAnchor;
     const position = Joint._tempVector3;
@@ -349,30 +349,24 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
       PhysicsUtils.copySilent(this._connectedBodyInfo.anchor, point);
     }
-    return rotation;
+    return this._syncAnchor(nativeJoint, this._connectedBodyInfo, updateRotation ? rotation : undefined);
   }
 
   private _onAnchorChanged(): void {
     PhysicsUtils.validateFiniteVectorF32(this._bodyInfo.anchor, "Joint anchor");
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._syncAnchor(nativeJoint, this._bodyInfo)) {
-      if (this._automaticConnectedAnchor) {
-        this._solveConnectedFrame(false);
-        this._syncAnchor(nativeJoint, this._connectedBodyInfo);
-      }
+      if (this._automaticConnectedAnchor) this._syncConnectedFrame(nativeJoint, false);
       this._wakeBodies();
     }
   }
 
   /** Writing the connected anchor selects manual mode. */
-  private _applyAnchorMode(automatic = false): void {
-    if (!automatic) PhysicsUtils.validateFiniteVectorF32(this._connectedBodyInfo.anchor, "Joint connectedAnchor");
-    this._automaticConnectedAnchor = automatic;
+  private _onConnectedAnchorChanged(): void {
+    PhysicsUtils.validateFiniteVectorF32(this._connectedBodyInfo.anchor, "Joint connectedAnchor");
+    this._automaticConnectedAnchor = false;
     const nativeJoint = this._nativeJoint;
-    if (nativeJoint) {
-      if (automatic) this._solveConnectedFrame(false);
-      if (this._syncAnchor(nativeJoint, this._connectedBodyInfo)) this._wakeBodies();
-    }
+    if (nativeJoint && this._syncAnchor(nativeJoint, this._connectedBodyInfo)) this._wakeBodies();
   }
 
   private _onSelfTransformChanged(type: TransformModifyFlags): void {
@@ -400,12 +394,9 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
       scaled.copyFrom(anchor);
     }
     const actual = info.nativeAnchor;
-    if (!PhysicsUtils.isFiniteVectorF32(scaled)) {
-      if (!rotation) return false;
-    } else {
-      if (!rotation && !PhysicsUtils.differsF32(scaled, actual)) return false;
-      actual.copyFrom(scaled);
-    }
+    const valid = PhysicsUtils.isFiniteVectorF32(scaled);
+    if (!rotation && (!valid || !PhysicsUtils.differsF32(scaled, actual))) return false;
+    if (valid) actual.copyFrom(scaled);
     if (self) nativeJoint.setAnchor(actual);
     else nativeJoint.setConnectedAnchor(actual, rotation);
     return true;

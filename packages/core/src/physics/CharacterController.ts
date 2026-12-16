@@ -2,7 +2,7 @@ import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterControlle
 import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Entity } from "../Entity";
-import { Collider, ColliderDirtyFlags } from "./collider/Collider";
+import { Collider } from "./collider/Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 
@@ -14,7 +14,7 @@ import { Rigidbody } from "./Rigidbody";
  */
 export class CharacterController extends Collider {
   private static readonly _tempWorldPosition = new Vector3();
-  private static readonly _tempUpDirection = new Vector3();
+  private static readonly _tempVector = new Vector3();
 
   /** Compare the world position at the native controller's Float64 precision. */
   private static _positionDiffers(a: Vector3, b: Vector3): boolean {
@@ -193,26 +193,24 @@ export class CharacterController extends Collider {
     const capsulePosition = CharacterController._tempWorldPosition;
     let center = this.center;
     if (PhysicsUtils.hasNonZeroComponents(center)) {
-      Vector3.transformNormal(center, worldMatrix, capsulePosition);
-      center = capsulePosition;
+      Vector3.transformNormal(center, worldMatrix, CharacterController._tempVector);
+      center = CharacterController._tempVector;
     }
     const poseChanged =
       !controller ||
       CharacterController._positionDiffers(center, this._syncedCenter) ||
       CharacterController._positionDiffers(position, this._syncedWorldPosition);
     if (poseChanged) {
-      // Destructure before mutating capsulePosition since non-zero center aliases it.
-      const { x: centerX, y: centerY, z: centerZ } = center;
-      capsulePosition.set(position.x + centerX, position.y + centerY, position.z + centerZ);
+      Vector3.add(position, center, capsulePosition);
       if (!PhysicsUtils.isFiniteVectorF32(capsulePosition)) return this._detach();
-      this._syncedCenter.set(centerX, centerY, centerZ);
+      this._syncedCenter.copyFrom(center);
       this._syncedWorldPosition.copyFrom(position);
     }
 
-    const upDirection = CharacterController._tempUpDirection;
+    const upDirection = CharacterController._tempVector;
     if (!Vector3.normalize(this._upDirection, upDirection)) return this._detach();
     const absScale = Collider._getAbsoluteScale(lossyScale);
-    if (!controller || this._dirtyFlags & ColliderDirtyFlags.Geometry || this._scaleChanged(absScale)) {
+    if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
       const radius = this._radius * Math.max(absScale.x, absScale.z);
       const scaledHeight = this._height * absScale.y;
       if (!PhysicsUtils.isValidPositiveFloat32(radius) || !Number.isFinite(Math.fround(scaledHeight))) {
@@ -235,12 +233,12 @@ export class CharacterController extends Collider {
           slopeLimit: this._slopeLimit,
           position: capsulePosition
         });
-      } else {
-        controller.setCapsule(radius, halfHeight, stepOffset);
+        this._geometryDirty = false;
+        return;
       }
+      controller.setCapsule(radius, halfHeight, stepOffset);
+      this._geometryDirty = false;
     }
-    this._dirtyFlags = 0;
-    if (!controller) return;
     if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
       controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
     }

@@ -28,7 +28,9 @@ export class MeshCollider extends Collider {
   @ignoreClone
   private _nativeConvex = false;
   @ignoreClone
-  private _rejection = MeshSyncRejection.None;
+  private _cookFailed = false;
+  @ignoreClone
+  private _triggerRejected = false;
 
   /**
    * The mesh used for collision detection, or null to remove the shape.
@@ -110,7 +112,7 @@ export class MeshCollider extends Collider {
    */
   override _detach(): void {
     super._detach();
-    if (!this._mesh || this._dirtyFlags & ColliderDirtyFlags.Geometry) this._destroyNative();
+    if (!this._mesh || this._geometryDirty) this._destroyNative();
   }
 
   protected override _supportsDynamicBody(): boolean {
@@ -122,7 +124,7 @@ export class MeshCollider extends Collider {
       this._isTrigger = value;
       const convexShape = this._nativeConvex ? this._native : null;
       convexShape?.setIsTrigger(value);
-      if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Ownership);
+      if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Full);
       this._attachedBody?._markMassDirty();
     }
   }
@@ -130,25 +132,25 @@ export class MeshCollider extends Collider {
   protected override _syncNativeShape(scale: Vector3): IPhysicsShape | null {
     if (!this._mesh) return null;
     if (!this._convex && this._isTrigger) {
-      if (this._rejection !== MeshSyncRejection.TriggerOnNonConvex) {
-        this._rejection = MeshSyncRejection.TriggerOnNonConvex;
+      if (!this._triggerRejected) {
+        this._triggerRejected = true;
         console.error("MeshCollider: isTrigger is only supported when convex is true.");
       }
       return null;
     }
-    if (this._rejection === MeshSyncRejection.TriggerOnNonConvex) this._rejection = MeshSyncRejection.None;
+    this._triggerRejected = false;
     return super._syncNativeShape(scale);
   }
 
   protected override _syncGeometry(previous: IMeshShape | null, scale: Vector3): IMeshShape | null {
-    if (!MeshCollider._isValidScale(scale) || this._rejection === MeshSyncRejection.CookFailed) return null;
-    if (previous && !(this._dirtyFlags & ColliderDirtyFlags.Geometry)) {
+    if (!MeshCollider._isValidScale(scale) || this._cookFailed) return null;
+    if (previous && !this._geometryDirty) {
       previous.setScale(scale);
       return previous;
     }
     const updated = this._cook(previous, this._mesh!, scale);
     if (!updated) {
-      this._rejection = MeshSyncRejection.CookFailed;
+      this._cookFailed = true;
       return null;
     }
     this._nativeConvex = this._convex;
@@ -161,7 +163,8 @@ export class MeshCollider extends Collider {
   }
 
   private _markMeshDirty(): void {
-    this._rejection = MeshSyncRejection.None;
+    this._cookFailed = false;
+    this._triggerRejected = false;
     this._setGeometryDirty();
   }
 
@@ -210,10 +213,4 @@ export class MeshCollider extends Collider {
     value && this._addResourceReferCount(value, 1);
     this._mesh = value;
   }
-}
-
-const enum MeshSyncRejection {
-  None = 0,
-  TriggerOnNonConvex = 1,
-  CookFailed = 2
 }

@@ -27,14 +27,14 @@ export class PhysXActor<T extends PxActorHandle = PxActorHandle> implements IPhy
 
   removeShape(shape: PhysXShape): void {
     this._physX._pxActorDetach(this._pxActor, shape._pxShape);
-    this._scene?._removeShape(shape._id);
+    this._scene?._clearShapeTriggers(shape._id);
   }
 
   replaceShape(previousShape: PhysXShape, newShape: PhysXShape): void {
     this._physX._pxActorAttach(this._pxActor, newShape._pxShape);
     this._physX._pxActorDetach(this._pxActor, previousShape._pxShape);
     // Keep trigger overlaps tied to this collider ID across shape replacement.
-    this._scene?._replaceShape(newShape._id);
+    this._scene?._markShapeTriggersExiting(newShape._id);
   }
 
   setWorldTransform(position: Vector3, rotation: Quaternion): void {

@@ -79,7 +79,8 @@ export class CapsuleCollider extends Collider {
     }
     if (this._direction !== value) {
       this._direction = value;
-      this._markDirty(ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose);
+      this._geometryDirty = true;
+      this._markDirty(ColliderDirtyFlags.ShapePose);
     }
   }
 
