@@ -91,10 +91,6 @@ export class PhysicsScene {
     return events.length;
   }
 
-  private static _addDirty<T extends { _dirtyIndex: number }>(list: T[], item: T): void {
-    if (item._dirtyIndex === -1) item._dirtyIndex = list.push(item) - 1;
-  }
-
   private static _removeIndexed<K extends string>(list: Record<K, number>[], item: Record<K, number>, key: K): void {
     const index = item[key];
     if (index !== -1) {
@@ -760,12 +756,12 @@ export class PhysicsScene {
     const scene = this._scene;
     const componentsManager = scene._componentsManager;
     const nativePhysicsScene = this._nativePhysicsScene;
+    const pendingMassUpdates = this._pendingMassUpdates;
     for (let i = 0; i < step; i++) {
       if (!scene.isActive) return;
       componentsManager.callScriptOnPhysicsUpdate();
       if (!scene.isActive) return;
       this._syncColliders();
-      const pendingMassUpdates = this._pendingMassUpdates;
       while (pendingMassUpdates.length) {
         const body = pendingMassUpdates.pop()!;
         body._massUpdateIndex = -1;
@@ -808,7 +804,7 @@ export class PhysicsScene {
    * @internal
    */
   _markColliderDirty(collider: Collider): void {
-    PhysicsScene._addDirty(this._dirtyColliders, collider);
+    if (collider._dirtyIndex === -1) collider._dirtyIndex = this._dirtyColliders.push(collider) - 1;
   }
 
   /**
@@ -818,7 +814,7 @@ export class PhysicsScene {
     this._nativePhysicsScene.addActor(actor);
     this._setBodySlot(this._bodies.length, body, actor);
     if (body.entity._children.length > 0) this._bodyOrderDirty = true;
-    PhysicsScene._addDirty(this._dirtyBodies, body);
+    this._markBodyDirty(body);
   }
 
   /**
@@ -842,7 +838,7 @@ export class PhysicsScene {
    * @internal
    */
   _markBodyDirty(body: Rigidbody): void {
-    PhysicsScene._addDirty(this._dirtyBodies, body);
+    if (body._dirtyIndex === -1) body._dirtyIndex = this._dirtyBodies.push(body) - 1;
   }
 
   /**
