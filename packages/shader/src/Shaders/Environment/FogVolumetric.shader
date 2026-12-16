@@ -216,80 +216,35 @@ Shader "Environment/FogVolumetric" {
       }
 
       #ifdef FOG_VL_DIRECT_LIGHT
-        #ifdef FOG_VL_DIRECT_SHADOW
-          mat4 scene_ShadowMatrices[SCENE_SHADOW_CASCADED_COUNT + 1];
-          vec4 scene_ShadowSplitSpheres[4];
-          vec4 scene_ShadowInfo;
-          mediump sampler2DShadow scene_ShadowMap;
+        mat4 scene_ShadowMatrices[SCENE_SHADOW_CASCADED_COUNT + 1];
+        vec4 scene_ShadowSplitSpheres[4];
+        vec4 scene_ShadowInfo;
+        mediump sampler2DShadow scene_ShadowMap;
 
-          mediump int computeVolumetricCascade(vec3 posWS) {
-            vec3 d0 = posWS - scene_ShadowSplitSpheres[0].xyz;
-            vec3 d1 = posWS - scene_ShadowSplitSpheres[1].xyz;
-            vec3 d2 = posWS - scene_ShadowSplitSpheres[2].xyz;
-            vec3 d3 = posWS - scene_ShadowSplitSpheres[3].xyz;
-            mediump vec4 cmp = vec4(
-              dot(d0, d0) < scene_ShadowSplitSpheres[0].w,
-              dot(d1, d1) < scene_ShadowSplitSpheres[1].w,
-              dot(d2, d2) < scene_ShadowSplitSpheres[2].w,
-              dot(d3, d3) < scene_ShadowSplitSpheres[3].w
-            );
-            cmp.yzw = clamp(cmp.yzw - cmp.xyz, 0.0, 1.0);
-            return 4 - int(dot(cmp, vec4(4.0, 3.0, 2.0, 1.0)));
-          }
+        mediump int computeVolumetricCascade(vec3 posWS) {
+          vec3 d0 = posWS - scene_ShadowSplitSpheres[0].xyz;
+          vec3 d1 = posWS - scene_ShadowSplitSpheres[1].xyz;
+          vec3 d2 = posWS - scene_ShadowSplitSpheres[2].xyz;
+          vec3 d3 = posWS - scene_ShadowSplitSpheres[3].xyz;
+          mediump vec4 cmp = vec4(
+            dot(d0, d0) < scene_ShadowSplitSpheres[0].w,
+            dot(d1, d1) < scene_ShadowSplitSpheres[1].w,
+            dot(d2, d2) < scene_ShadowSplitSpheres[2].w,
+            dot(d3, d3) < scene_ShadowSplitSpheres[3].w
+          );
+          cmp.yzw = clamp(cmp.yzw - cmp.xyz, 0.0, 1.0);
+          return 4 - int(dot(cmp, vec4(4.0, 3.0, 2.0, 1.0)));
+        }
 
-          float sampleVolumetricShadow(vec3 posWS, vec3 scPos) {
-            if (scPos.z > 0.0 && scPos.z < 1.0 && scPos.x > 0.0 && scPos.x < 1.0 && scPos.y > 0.0 && scPos.y < 1.0) {
-              float rawShadow = textureLod(scene_ShadowMap, scPos, 0.0);
-              vec3 camToPos = posWS - camera_Position;
-              float fade = saturate(dot(camToPos, camToPos) * scene_ShadowInfo.z + scene_ShadowInfo.w);
-              return mix(1.0, mix(rawShadow, 1.0, fade), scene_ShadowInfo.x);
-            }
-            return 1.0;
+        float sampleVolumetricShadow(vec3 posWS, vec3 scPos) {
+          if (scPos.z > 0.0 && scPos.z < 1.0 && scPos.x > 0.0 && scPos.x < 1.0 && scPos.y > 0.0 && scPos.y < 1.0) {
+            float rawShadow = textureLod(scene_ShadowMap, scPos, 0.0);
+            vec3 camToPos = posWS - camera_Position;
+            float fade = saturate(dot(camToPos, camToPos) * scene_ShadowInfo.z + scene_ShadowInfo.w);
+            return mix(1.0, mix(rawShadow, 1.0, fade), scene_ShadowInfo.x);
           }
-        #endif
-        #ifdef SCENE_CLOUD_SHADOW
-          sampler2D scene_CloudDirectionCache;
-          vec4 scene_CloudShadowOrigin;
-          vec4 scene_CloudShadowSunDir;
-          vec4 scene_CloudLayerParams;
-
-          float sampleVolumetricCloudShadow(vec3 positionWS) {
-            float strength = scene_CloudShadowOrigin.w;
-            float ready = scene_CloudLayerParams.w;
-            if (strength <= 1e-4 || ready < 0.5) {
-              return 1.0;
-            }
-            vec3 sunDir = scene_CloudShadowSunDir.xyz;
-            if (sunDir.y <= 1e-3) {
-              return 1.0 - strength;
-            }
-            float planetR = scene_CloudLayerParams.x;
-            float cloudBase = scene_CloudLayerParams.y;
-            vec3 origin = scene_CloudShadowOrigin.xyz;
-            vec3 center = vec3(origin.x, -planetR, origin.z);
-            vec3 oc = positionWS - center;
-            float r = planetR + cloudBase;
-            float b = dot(oc, sunDir);
-            float c = dot(oc, oc) - r * r;
-            float disc = b * b - c;
-            if (disc < 0.0) {
-              return 1.0;
-            }
-            float hitDist = max(-b + sqrt(disc), 0.0);
-            vec3 cloudPoint = positionWS + sunDir * hitDist;
-            vec3 relDir = cloudPoint - origin;
-            if (relDir.y <= 1e-3) {
-              return 1.0;
-            }
-            vec3 relRay = normalize(relDir);
-            vec2 octD = relRay.xz / max(abs(relRay.x) + max(relRay.y, 0.0) + abs(relRay.z), 1e-5);
-            vec2 uv = vec2(octD.x + octD.y, octD.x - octD.y) * 0.5 + 0.5;
-            float halfTexel = 0.5 * scene_CloudShadowSunDir.w;
-            uv = clamp(uv, vec2(halfTexel), vec2(1.0 - halfTexel));
-            float cloudAlpha = texture2D(scene_CloudDirectionCache, uv).a;
-            return clamp(1.0 - cloudAlpha * strength, 0.0, 1.0);
-          }
-        #endif
+          return 1.0;
+        }
       #endif
 
       #ifdef FOG_VL_LOCAL_LIGHTS
@@ -355,7 +310,7 @@ Shader "Environment/FogVolumetric" {
 
         vec3 globalAmbientColor = evalGlobalFogAmbientColor(rayDir);
 
-        // Primary raymarch: global 3D fog extinction + ambient/sky + directional CSM & cloud shafts
+        // Primary raymarch: global 3D fog extinction + ambient/sky + directional CSM shafts
         {
           float span = tEnd - tStart;
           float dt = span / float(VL_DIR_STEPS);
@@ -366,15 +321,13 @@ Shader "Environment/FogVolumetric" {
           #ifdef FOG_VL_DIRECT_LIGHT
             float sunCos = dot(rayDir, material_SunDirG.xyz);
             float globalSunPhase = cornetteShanksPhase(sunCos, g);
-            #ifdef FOG_VL_DIRECT_SHADOW
-              #if SCENE_SHADOW_CASCADED_COUNT == 1
-                vec3 scPos = (scene_ShadowMatrices[0] * vec4(posWS, 1.0)).xyz;
-                vec3 scStep = (scene_ShadowMatrices[0] * vec4(stepVec, 0.0)).xyz;
-              #else
-                int prevCascade = -1;
-                vec3 scPos = vec3(0.0);
-                vec3 scStep = vec3(0.0);
-              #endif
+            #if SCENE_SHADOW_CASCADED_COUNT == 1
+              vec3 scPos = (scene_ShadowMatrices[0] * vec4(posWS, 1.0)).xyz;
+              vec3 scStep = (scene_ShadowMatrices[0] * vec4(stepVec, 0.0)).xyz;
+            #else
+              int prevCascade = -1;
+              vec3 scPos = vec3(0.0);
+              vec3 scStep = vec3(0.0);
             #endif
           #endif
 
@@ -395,23 +348,16 @@ Shader "Environment/FogVolumetric" {
             if (sigmaG > 1e-6) {
               float shadow = 1.0;
               #ifdef FOG_VL_DIRECT_LIGHT
-                #if defined(FOG_VL_DIRECT_SHADOW) || defined(SCENE_CLOUD_SHADOW)
-                  #ifdef FOG_VL_DIRECT_SHADOW
-                    #if SCENE_SHADOW_CASCADED_COUNT > 1
-                      int cascade = computeVolumetricCascade(posWS);
-                      if (cascade != prevCascade) {
-                        prevCascade = cascade;
-                        mat4 shadowMat = scene_ShadowMatrices[cascade];
-                        scPos = (shadowMat * vec4(posWS, 1.0)).xyz;
-                        scStep = (shadowMat * vec4(stepVec, 0.0)).xyz;
-                      }
-                    #endif
-                    shadow = sampleVolumetricShadow(posWS, scPos);
-                  #endif
-                  #ifdef SCENE_CLOUD_SHADOW
-                    shadow *= sampleVolumetricCloudShadow(posWS);
-                  #endif
+                #if SCENE_SHADOW_CASCADED_COUNT > 1
+                  int cascade = computeVolumetricCascade(posWS);
+                  if (cascade != prevCascade) {
+                    prevCascade = cascade;
+                    mat4 shadowMat = scene_ShadowMatrices[cascade];
+                    scPos = (shadowMat * vec4(posWS, 1.0)).xyz;
+                    scStep = (shadowMat * vec4(stepVec, 0.0)).xyz;
+                  }
                 #endif
+                shadow = sampleVolumetricShadow(posWS, scPos);
               #endif
 
               float stepExtG = uniformGlobalHeight ? uniformStepExtG : exp(-sigmaG * dt);
@@ -425,12 +371,10 @@ Shader "Environment/FogVolumetric" {
                 totalScatter += globalAmbientColor * deltaG;
               }
 
-              // Directional sun volumetric shafts in global medium (CSM shadows and/or volumetric cloud shadows)
+              // Directional sun volumetric shafts in global medium (CSM shadows)
               #ifdef FOG_VL_DIRECT_LIGHT
-                #if defined(FOG_VL_DIRECT_SHADOW) || defined(SCENE_CLOUD_SHADOW)
-                  float farFade = 1.0 - smoothstep(fadeStart, maxDist, t);
-                  totalScatter += material_SunScatterColor.rgb * (transShaft * shadow * globalSunPhase * farFade * (1.0 - stepExtG));
-                #endif
+                float farFade = 1.0 - smoothstep(fadeStart, maxDist, t);
+                totalScatter += material_SunScatterColor.rgb * (transShaft * shadow * globalSunPhase * farFade * (1.0 - stepExtG));
               #endif
 
               transGlobal = nextRawG;
@@ -447,14 +391,12 @@ Shader "Environment/FogVolumetric" {
               sigmaGCur *= heightDecayStep;
             }
             #ifdef FOG_VL_DIRECT_LIGHT
-              #ifdef FOG_VL_DIRECT_SHADOW
-                #if SCENE_SHADOW_CASCADED_COUNT == 1
+              #if SCENE_SHADOW_CASCADED_COUNT == 1
+                scPos += scStep;
+              #else
+                if (prevCascade >= 0) {
                   scPos += scStep;
-                #else
-                  if (prevCascade >= 0) {
-                    scPos += scStep;
-                  }
-                #endif
+                }
               #endif
             #endif
           }
