@@ -786,28 +786,32 @@ export class Quaternion implements IClone<Quaternion>, ICopy<QuaternionLike, Qua
   }
 
   private _toYawPitchRoll(out: Vector3): void {
-    // http://www.euclideanspace.com/maths/geometry/rotations/conversions/quaternionToEuler/
     const { _x: x, _y: y, _z: z, _w: w } = this;
-    const xx = x * x;
-    const yy = y * y;
-    const zz = z * z;
-    const ww = w * w;
-    const unit = xx + yy + zz + ww;
-    const test = 2 * (x * w - y * z);
-    // The yaw terms are cos(pitch) * (sin(yaw), cos(yaw)) scaled by unit, so their length is
-    // unit * cos(pitch). Taking pitch from atan2 keeps it accurate right up to the gimbal lock,
-    // where asin(test / unit) would lose precision or need an early snap to +-90 degrees.
-    const yawSin = 2.0 * (z * x + y * w);
-    const yawCos = zz + ww - yy - xx;
-    const cosPitch = Math.hypot(yawSin, yawCos);
-    if (cosPitch <= 1e-8 * unit) {
-      out._x = Math.atan2(2.0 * (w * y - x * z), xx + ww - yy - zz);
-      out._y = test > 0 ? Math.PI / 2 : -Math.PI / 2;
+    // A = a + ib and B = c + id encode half the difference and sum of yaw and roll.
+    const a = w + x;
+    const b = y - z;
+    const c = w - x;
+    const d = y + z;
+    const plus = a * a + b * b;
+    const minus = c * c + d * d;
+    // The squared length ratio is tan^2(distance to the pole / 2).
+    // Allow about 2e-7 rad for roundoff from Float32 matrix round trips.
+    const poleRatioSquared = 1e-14;
+    if (plus <= poleRatioSquared * minus || minus <= poleRatioSquared * plus) {
+      out._x = Math.atan2(2 * (w * y - x * z), x * x + w * w - y * y - z * z);
+      out._y = plus > minus ? Math.PI / 2 : -Math.PI / 2;
       out._z = 0;
     } else {
-      out._x = Math.atan2(yawSin, yawCos);
-      out._y = Math.atan2(test, cosPitch);
-      out._z = Math.atan2(2.0 * (x * y + z * w), yy + ww - zz - xx);
+      // (|A| + |B|) / 2 is |q| * cos(pitch / 2), so the atan argument is tan(pitch / 2).
+      // Factoring first avoids subtracting large squared terms to recover a tiny cosine.
+      const scaledCosHalf = 0.5 * (Math.sqrt(plus) + Math.sqrt(minus));
+      const ad = a * d;
+      const bc = b * c;
+      const ac = a * c;
+      const bd = b * d;
+      out._x = Math.atan2(ad + bc, ac - bd);
+      out._y = 2 * Math.atan((x * w - y * z) / (scaledCosHalf * scaledCosHalf));
+      out._z = Math.atan2(ad - bc, ac + bd);
     }
   }
 }

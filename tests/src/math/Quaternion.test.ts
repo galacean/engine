@@ -216,6 +216,45 @@ describe("Quaternion test", () => {
     }
   });
 
+  it("toYawPitchRoll round trips the rotation on both sides of both poles", () => {
+    const q = new Quaternion();
+    const back = new Quaternion();
+    const ypr = new Vector3();
+    for (const pole of [Math.PI / 2, -Math.PI / 2]) {
+      for (const offset of [2.1e-7, -2.1e-7, 1e-9, -1e-9]) {
+        Quaternion.rotationYawPitchRoll(0.3, pole + offset, 0.2, q);
+        q.toYawPitchRoll(ypr);
+        Quaternion.rotationYawPitchRoll(ypr.x, ypr.y, ypr.z, back);
+        // q and -q are the same rotation
+        const dot = Math.min(1, Math.abs(Quaternion.dot(q, back)));
+        expect(2 * Math.acos(dot)).to.be.lessThan(1e-7);
+      }
+    }
+  });
+
+  it("toEuler of a decomposed Float32 matrix keeps roll at zero near a pole", () => {
+    const deg = Math.PI / 180;
+    const rotation = new Quaternion();
+    const matrix = new Matrix();
+    const translation = new Vector3();
+    const scale = new Vector3();
+    const decomposed = new Quaternion();
+    const euler = new Vector3();
+    const edited = new Quaternion();
+    const expected = new Quaternion();
+    for (const pitch of [90, -90]) {
+      Quaternion.rotationEuler(pitch * deg, 56 * deg, 0, rotation);
+      Matrix.affineTransformation(new Vector3(2, 3, 4), rotation, new Vector3(1, 2, 3), matrix);
+      matrix.decompose(translation, decomposed, scale);
+      decomposed.toEuler(euler);
+      // Edit only the pitch, the way transform.rotation.x = 60 does
+      Quaternion.rotationEuler(Math.sign(pitch) * 60 * deg, euler.y, euler.z, edited);
+      Quaternion.rotationEuler(Math.sign(pitch) * 60 * deg, 56 * deg, 0, expected);
+      const dot = Math.min(1, Math.abs(Quaternion.dot(edited, expected)));
+      expect(2 * Math.acos(dot)).to.be.lessThan(1e-6 * deg);
+    }
+  });
+
   it("static toEuler", () => {
     const a = new Quaternion();
     Quaternion.rotationEuler(0, Math.PI / 3, 0, a);
