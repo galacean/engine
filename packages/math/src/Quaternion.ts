@@ -786,7 +786,20 @@ export class Quaternion implements IClone<Quaternion>, ICopy<QuaternionLike, Qua
   }
 
   private _toYawPitchRoll(out: Vector3): void {
-    const { _x: x, _y: y, _z: z, _w: w } = this;
+    const { _x, _y, _z, _w } = this;
+    // The angles do not depend on the length of q, so scale it to a largest component of 1 first.
+    // This keeps the squared sums below from overflowing or underflowing for very long or short q.
+    const scale = Math.max(Math.abs(_x), Math.abs(_y), Math.abs(_z), Math.abs(_w));
+    if (scale === 0) {
+      out._x = 0;
+      out._y = 0;
+      out._z = 0;
+      return;
+    }
+    const x = _x / scale;
+    const y = _y / scale;
+    const z = _z / scale;
+    const w = _w / scale;
     // A = a + ib and B = c + id encode half the difference and sum of yaw and roll.
     const a = w + x;
     const b = y - z;

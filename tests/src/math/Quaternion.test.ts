@@ -255,6 +255,21 @@ describe("Quaternion test", () => {
     }
   });
 
+  it("toYawPitchRoll does not depend on the length of the quaternion", () => {
+    const expected = new Quaternion(0.5, 0, 0, 1).toYawPitchRoll(new Vector3());
+    const ypr = new Vector3();
+    for (const s of [1e-300, 1e-90, 1e80, 1e154, 1e300]) {
+      new Quaternion(0.5 * s, 0, 0, s).toYawPitchRoll(ypr);
+      expect(ypr.x).to.be.closeTo(expected.x, 1e-12);
+      expect(ypr.y).to.be.closeTo(expected.y, 1e-12);
+      expect(ypr.z).to.be.closeTo(expected.z, 1e-12);
+    }
+    new Quaternion(0, 0, 0, 0).toYawPitchRoll(ypr);
+    expect(ypr.x).to.eq(0);
+    expect(ypr.y).to.eq(0);
+    expect(ypr.z).to.eq(0);
+  });
+
   it("static toEuler", () => {
     const a = new Quaternion();
     Quaternion.rotationEuler(0, Math.PI / 3, 0, a);
