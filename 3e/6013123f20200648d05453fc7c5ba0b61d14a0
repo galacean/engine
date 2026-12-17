@@ -1,75 +1,75 @@
 packages/core/src/mesh/SkinnedMeshRenderer.ts
   h_ddbf152d31b140 185-187,195-196,198
-  s_824aaacca9b3a9::t_d9fd348f434225 197,203,205
+  s_824aaacca9b3a9::t_d96777705d3de6 197,203,205
 packages/core/src/postProcess/FinalPass.ts
   s_382c0e14515947::t_d0fb397eba2809 26
-  s_bf8b81e4301a1d::t_420bd7fc373d7d 25,27-28,48-49,51,62-63,65,71-72,75-80
+  s_bf8b81e4301a1d::t_2e21011d727ce7 25,27-28,48-49,51,62-63,65,71-72,75-80
 packages/core/src/2d/sprite/Sprite.ts
-  s_824aaacca9b3a9::t_cb1d02e0b84210 269
+  s_824aaacca9b3a9::t_8ae916bb6cff0b 269
 packages/core/src/Camera.ts
-  s_bf8b81e4301a1d::t_9c375f1b336e91 615-617,644
+  s_bf8b81e4301a1d::t_19a0c3e1e437ec 615-617,644
 packages/core/src/Component.ts
-  s_824aaacca9b3a9::t_af71c0e76732d9 2,156-167,169-171
+  s_824aaacca9b3a9::t_55ddd3ebe330ba 2,156-167,169-171
 packages/core/src/Entity.ts
-  s_824aaacca9b3a9::t_09481643f61996 127-131,136-137,463,477-490,493-507,509-516,518,521,529,550-551,553,560
+  s_824aaacca9b3a9::t_39b91e783dbbee 127-131,136-137,463,477-490,493-507,509-516,518,521,529,550-551,553,560
 packages/core/src/RenderPipeline/BasicRenderPipeline.ts
-  s_bf8b81e4301a1d::t_71540c808a2f79 74-83,124-125,143,194,196,202-210,300,306
+  s_bf8b81e4301a1d::t_347ee61a4e6955 74-83,124-125,143,194,196,202-210,300,306
 packages/core/src/RenderPipeline/DepthOnlyPass.ts
-  s_824aaacca9b3a9::t_3b2e33df674326 18-20,23,47,51-52
+  s_824aaacca9b3a9::t_8f562d43f36d26 18-20,23,47,51-52
 packages/core/src/RenderPipeline/OpaqueTexturePass.ts
-  s_bf8b81e4301a1d::t_be12690a57a7bd 3,15-16,18-19,41-42,45-47
+  s_bf8b81e4301a1d::t_066d6d1546db95 3,15-16,18-19,41-42,45-47
 packages/core/src/RenderPipeline/PipelinePass.ts
-  s_824aaacca9b3a9::t_c8dc33284a7192 8,12,14,16
+  s_824aaacca9b3a9::t_9b196918310f1e 8,12,14,16
 packages/core/src/RenderPipeline/RenderTargetPool.ts
-  s_824aaacca9b3a9::t_512b5e678a0047 122,127
+  s_824aaacca9b3a9::t_47d29c65498479 122,127
 packages/core/src/asset/ReferResource.ts
-  s_824aaacca9b3a9::t_deef100adfa699 87-89,91,120-124,132,134-135
+  s_824aaacca9b3a9::t_59dcb507acf0b1 87-89,91,120-124,132,134-135
 packages/core/src/audio/AudioSource.ts
-  s_824aaacca9b3a9::t_e8a8c49dc463fd 45-46
+  s_824aaacca9b3a9::t_65210280fed134 45-46
 packages/core/src/clone/CloneUtil.ts
-  s_824aaacca9b3a9::t_2ffbc4b9df20c4 68-79,82,87-88,91
+  s_824aaacca9b3a9::t_94709a905f58ee 68-79,82,87-88,91
 packages/core/src/clone/ComponentCloner.ts
-  s_824aaacca9b3a9::t_a142e2ce4467a3 16,25
+  s_824aaacca9b3a9::t_40eddbed5daa6e 16,25
 packages/core/src/graphic/Mesh.ts
-  s_824aaacca9b3a9::t_8e2e82717b3a1f 172
+  s_824aaacca9b3a9::t_0f4d5a8c28e0c3 172
 packages/core/src/graphic/Primitive.ts
-  s_824aaacca9b3a9::t_ba0d1bdb04df2b 131-138,162-167
+  s_824aaacca9b3a9::t_4b452af7e82c9e 131-138,162-167
 packages/core/src/lighting/AmbientLight.ts
-  s_824aaacca9b3a9::t_e3935b67b3cfff 172-175,179
+  s_824aaacca9b3a9::t_b60fedba1486b1 172-175,179
 packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
-  s_bf8b81e4301a1d::t_e4b108f8a42d51 17,51,53-55,132,149,152,154-162
+  s_bf8b81e4301a1d::t_d109b33966b24f 17,51,53-55,132,149,152,154-162
 packages/core/src/material/Material.ts
-  s_824aaacca9b3a9::t_363a89ece29c11 77-81,85
+  s_824aaacca9b3a9::t_99caeb83501388 77-81,85
 packages/core/src/particle/ParticleGenerator.ts
-  s_824aaacca9b3a9::t_a59beefa67d08c 200,503,663,691,725-726,754,759-760,764,766,778,785-786,858,864-866,868-869,873-880,882,1468
+  s_824aaacca9b3a9::t_08535ae9846f5c 200,503,663,691,725-726,754,759-760,764,766,778,785-786,858,864-866,868-869,873-880,882,1468
 packages/core/src/postProcess/PostProcess.ts
-  s_824aaacca9b3a9::t_a35cbc9bd045d3 2-4,12,24,97,114,137-146,153,156-162
+  s_824aaacca9b3a9::t_faa42ad2cac6a1 2-4,12,24,97,114,137-146,153,156-162
 packages/core/src/postProcess/PostProcessEffect.ts
-  s_824aaacca9b3a9::t_d09d04eb6ad016 1,3,8,10,12-13,42-46,51,53-69,72,74
+  s_824aaacca9b3a9::t_b2c7ba850faefe 1,3,8,10,12-13,42-46,51,53-69,72,74
 packages/core/src/postProcess/PostProcessEffectParameter.ts
-  s_824aaacca9b3a9::t_f470e91c8ff62a 2-4,46-50,110-135,143-157
+  s_824aaacca9b3a9::t_a14660f2c58749 2-4,46-50,110-135,143-157
 packages/core/src/postProcess/PostProcessUberPass.ts
-  s_bf8b81e4301a1d::t_8887c7c721f3c2 82-83
+  s_bf8b81e4301a1d::t_27706b8b60fd3d 82-83
 packages/core/src/postProcess/effects/BloomEffect.ts
-  s_824aaacca9b3a9::t_8db83c25d5a966 69,71
+  s_824aaacca9b3a9::t_715c383a2a8ee6 69,71
 packages/core/src/shadow/CascadedShadowCasterPass.ts
-  s_824aaacca9b3a9::t_0f48116fb4ddb6 10,58,72-76,82-95,259-260
+  s_824aaacca9b3a9::t_57d65afeb2369f 10,58,72-76,82-95,259-260
 packages/core/src/trail/TrailRenderer.ts
-  s_824aaacca9b3a9::t_d8c1080ea18a2a 324-327,342,395,401
+  s_824aaacca9b3a9::t_42e0be7a3315ef 324-327,342,395,401
 packages/loader/src/prefab/PrefabParser.ts
-  s_824aaacca9b3a9::t_554ee010cd431f 2,32-39
+  s_824aaacca9b3a9::t_11fcfb794f16ae 2,32-39
 packages/loader/src/prefab/PrefabResource.ts
-  s_824aaacca9b3a9::t_76cb947edd82db 32
+  s_824aaacca9b3a9::t_7277e58b050a84 32
 packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
-  s_824aaacca9b3a9::t_aeef755461a4f0 69-74,284
+  s_824aaacca9b3a9::t_7e0f540ceaf666 69-74,284
 tests/src/core/postProcess/PostProcess.test.ts
-  s_bf8b81e4301a1d::t_4f26dbe6fcef2a 223-225,237,240,243
+  s_bf8b81e4301a1d::t_a9c832304c4606 223-225,237,240,243
 tests/src/core/postProcess/PostProcessGC.test.ts
-  s_bf8b81e4301a1d::t_039f0df78132d6 1-822
+  s_bf8b81e4301a1d::t_5320a16b09fef7 1-822
 tests/src/loader/PrefabResource.test.ts
-  s_824aaacca9b3a9::t_fe1b33cb9516d2 3-15,188-260,304,318
+  s_824aaacca9b3a9::t_eaf928978b65c9 3-15,188-260,304,318
 tests/src/loader/SceneFormatV2.test.ts
-  s_bf8b81e4301a1d::t_c5ee421da48f0f 3,22,552-583
+  s_bf8b81e4301a1d::t_d3a5851273b3ac 3,22,552-583
 ---
 {
   "schema_version": "authorship/3.0.0",
