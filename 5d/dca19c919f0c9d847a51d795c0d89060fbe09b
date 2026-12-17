@@ -1,0 +1,16 @@
+packages/core/src/physics/collider/Collider.ts
+  h_dd004f51a3e5ec 264,279,289-290,314,465-476
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 685,689,782-805
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5ddca19c919f0c9d847a51d795c0d89060fbe09b",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

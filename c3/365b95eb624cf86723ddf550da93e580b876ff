@@ -1,0 +1,91 @@
+packages/core/src/Camera.ts
+  s_2e4e1916a9b3f4::t_18fc00416a83c1 89-90,92,95,97,935,937
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_2e4e1916a9b3f4::t_4386367bd15e80 13-14,58-59,94-97,140-176,358
+packages/core/src/Scene.ts
+  s_2e4e1916a9b3f4::t_2c8541fe8619f2 407-408
+packages/core/src/environment/Atmosphere.ts
+  s_2e4e1916a9b3f4::t_e9b2232fe515d6 1-173
+packages/core/src/environment/AtmospherePass.ts
+  s_2e4e1916a9b3f4::t_6cc53e03aa4232 1-562
+packages/core/src/environment/Environment.ts
+  s_2e4e1916a9b3f4::t_d782b03779cc18 2-6,8-9,12-13,16-18,27-36,38,88,91-203,207-212
+packages/core/src/environment/SkyIBLPass.ts
+  s_2e4e1916a9b3f4::t_23c390bdb2a4f4 1-333
+packages/core/src/environment/VolumetricCloud.ts
+  s_2e4e1916a9b3f4::t_8f6f1886edb080 1-144
+packages/core/src/environment/VolumetricCloudPass.ts
+  s_2e4e1916a9b3f4::t_7e8fa142169856 1-394
+packages/core/src/environment/VolumetricCloudResources.ts
+  s_2e4e1916a9b3f4::t_8d1060e53b3080 1-293
+packages/core/src/environment/enums/EnvironmentQuality.ts
+  s_2e4e1916a9b3f4::t_ae932bf781a35c 1-11
+packages/core/src/environment/index.ts
+  s_2e4e1916a9b3f4::t_3b195dfa2d5bcc 8-10
+packages/core/src/index.ts
+  s_2e4e1916a9b3f4::t_b8536f3d28a79e 59
+packages/core/src/lighting/AmbientLight.ts
+  s_2e4e1916a9b3f4::t_101cc8745e177b 1,8-10,18,23-24,40-41,45-76,86,159,210-211,215-247,266-267
+packages/core/src/lighting/DirectLight.ts
+  s_2e4e1916a9b3f4::t_b0be63c8d6236b 1,30-40,44-55
+packages/core/src/lighting/enums/AmbientLightSource.ts
+  s_2e4e1916a9b3f4::t_8b92f12f543941 1-9
+packages/core/src/lighting/index.ts
+  s_2e4e1916a9b3f4::t_a44d32fa9583b6 2
+packages/core/src/shader/BuiltinShaders.ts
+  s_2e4e1916a9b3f4::t_57f7322fa709fe 30-32
+packages/galacean/src/ShaderPool.ts
+  s_2e4e1916a9b3f4::t_f18b0334880875 28-31,73-76
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  s_2e4e1916a9b3f4::t_93f1be0c799af3 6-11,171-173,191-194
+packages/shader/src/ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl
+  s_2e4e1916a9b3f4::t_95b9ae09af4822 52-56,83-91
+packages/shader/src/ShaderLibrary/Environment/AtmosphereCommon.glsl
+  s_2e4e1916a9b3f4::t_39181b38d89679 1-234
+packages/shader/src/ShaderLibrary/Environment/CloudShadow.glsl
+  s_2e4e1916a9b3f4::t_f432a39b73793e 1-61
+packages/shader/src/ShaderLibrary/Lighting/Light.glsl
+  s_2e4e1916a9b3f4::t_f3000de3e6f0dc 129-162
+packages/shader/src/ShaderLibrary/PBR/ForwardPassPBR.glsl
+  s_2e4e1916a9b3f4::t_239b1f060b0dbf 21-26,127-129
+packages/shader/src/ShaderLibrary/PBR/LightDirectPBR.glsl
+  s_2e4e1916a9b3f4::t_f8767c0853a895 99-108
+packages/shader/src/ShaderLibrary/PBR/LightIndirectPBR.glsl
+  s_2e4e1916a9b3f4::t_7d1e9f01238b0f 42-44
+packages/shader/src/ShaderLibrary/index.ts
+  s_2e4e1916a9b3f4::t_2fe5a237f91389 12-13,76-77
+packages/shader/src/Shaders/Environment/Atmosphere.shader
+  s_2e4e1916a9b3f4::t_d6702388e0fd5e 1-264
+packages/shader/src/Shaders/Environment/SkyIBL.shader
+  s_2e4e1916a9b3f4::t_07d84ef80511ea 1-229
+packages/shader/src/Shaders/Environment/VolumetricCloud.shader
+  s_2e4e1916a9b3f4::t_7116f22adbe8a1 1-339
+packages/shader/src/Shaders/Sky/SkyProcedural.shader
+  s_2e4e1916a9b3f4::t_0551e405bcca33 41-101,352
+packages/shader/src/Shaders/Unlit.shader
+  s_2e4e1916a9b3f4::t_4bdc187c50c049 66-68,83,86-88,130,135-138,161-164
+packages/shader/src/Shaders/index.ts
+  s_2e4e1916a9b3f4::t_e3d02b92a3dcc5 14,16-17,50,52-53
+tests/src/core/EnvironmentAtmosphere.test.ts
+  s_2e4e1916a9b3f4::t_d7b1c0fe1ed3c7 1-574
+tests/src/core/EnvironmentSkyIBL.test.ts
+  s_2e4e1916a9b3f4::t_19c92c5437a7c0 1-421
+tests/src/core/EnvironmentVolumetricCloud.test.ts
+  s_2e4e1916a9b3f4::t_b3578da321e397 1-336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c3365b95eb624cf86723ddf550da93e580b876ff",
+  "prompts": {},
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

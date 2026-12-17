@@ -1,0 +1,54 @@
+packages/physics-physx/libs/physx.release.js
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.mjs
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.simd.js
+  h_dd004f51a3e5ec 1
+packages/physics-physx/libs/physx.release.simd.mjs
+  h_dd004f51a3e5ec 1
+packages/physics-physx/src/PhysXActor.ts
+  h_dd004f51a3e5ec 1,10,15,18-19,21,25,30,36-37,43-52,56
+packages/physics-physx/src/PhysXApi.ts
+  h_dd004f51a3e5ec 1-336
+packages/physics-physx/src/PhysXCharacterController.ts
+  h_dd004f51a3e5ec 1,21-22,28-55,60,75-77,84,88,92,96,100-101,109,113,117,121,126
+packages/physics-physx/src/PhysXDynamicActor.ts
+  h_dd004f51a3e5ec 1,9,11-14,18,22,26-27,31,35-36,40,44,48,52-53,57-58,62,66,70,74,78,82,86,90,95,99,103-105,109,118,122,126-143
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 1,29,63-64,79-82,89-92,107-108,117,124,136-140,160,170-173,177,251
+packages/physics-physx/src/PhysXPhysicsMaterial.ts
+  h_dd004f51a3e5ec 1,10-11,13,15-24,28,32,36,40,44,48
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  h_dd004f51a3e5ec 1-2,30-31,48,71-73,77,82,87,93,97,101,105,110,115,138,142,147-148,164-165,188-189,218-219,244-245,272-273,292,305-306,326,330,333,335,338,341,376,384,444,467
+packages/physics-physx/src/joint/PhysXHingeJoint.ts
+  h_dd004f51a3e5ec 1,5,11,23-24,42,48,57,62,66,70-71,79-80,89-92,96,100,104,108,112
+packages/physics-physx/src/joint/PhysXJoint.ts
+  h_dd004f51a3e5ec 1,8,15-19,23,28,32,36,40-44,48
+packages/physics-physx/src/joint/PhysXSpringJoint.ts
+  h_dd004f51a3e5ec 1,4,10-12,16,20,24,28,32
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 1,25,28-32,36,41,45,48-50,61-70,75,80,107-111,125,127-130,132,141,145,156,159-162,165
+packages/physics-physx/src/shape/PhysXShape.ts
+  h_dd004f51a3e5ec 1,4,11-17,20-21,25,29,33,36-37,41,45,49,63
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 247,272,361,374,1229-1230,1362,1600-1603,1638
+tests/src/core/physics/MeshCollider.test.ts
+  h_dd004f51a3e5ec 112,156,424,470,708,716,854,865,884,895,1190,1197,1274
+tests/src/core/physics/PhysXRuntime.test.ts
+  h_dd004f51a3e5ec 99-131
+tests/src/core/physics/PhysicsScene.test.ts
+  h_dd004f51a3e5ec 535-536,1171-1172,1174-1177,1180
+tests/src/core/physics/Rigidbody.test.ts
+  h_dd004f51a3e5ec 184-186,2231,2240-2241,2253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a93c0b23b38b1e65f4c3b2ced15e42f65e43eedd",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

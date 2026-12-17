@@ -1,0 +1,29 @@
+docs/en/physics/collider/overview.mdx
+  s_5d7fecb1bf88c4::t_84a9a482084aec 91
+docs/zh/physics/collider/overview.mdx
+  s_5d7fecb1bf88c4::t_5dc3cb55738f56 91
+packages/design/src/physics/IPhysics.ts
+  s_5d7fecb1bf88c4::t_928039034d9a05 6,80-96,98,102
+packages/design/src/physics/index.ts
+  s_5d7fecb1bf88c4::t_bd4490596dbed3 9
+packages/design/src/physics/shape/IMeshShape.ts
+  s_5d7fecb1bf88c4::t_bb5ae68c0190d8 2,10-11,14
+tests/src/core/physics/PhysicsMaterial.test.ts
+  s_5d7fecb1bf88c4::t_25cffbc14059c9 127,229,237-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b0c5f23884565b1f29422cdde07951772cca98a4",
+  "prompts": {},
+  "sessions": {
+    "s_5d7fecb1bf88c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274d9-e565-7b53-894c-0b5c99485fdf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

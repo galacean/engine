@@ -1,0 +1,35 @@
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  s_142762a3217ada::t_888f7ab1c67ecb 7,13,23-25,33-34,37,40,82-87,92,112-115,117,119,121-124,129-148,170,181,195,214-316,365-367,410,462-465,508-510,518-521,530-533,540-542,546-547,549-553,695,710
+packages/core/src/Camera.ts
+  s_142762a3217ada::t_888f7ab1c67ecb 80-81
+packages/core/src/RenderPipeline/CullingResults.ts
+  s_142762a3217ada::t_888f7ab1c67ecb 4,15-16,28-29
+packages/core/src/enums/DepthTextureMode.ts
+  s_142762a3217ada::t_888f7ab1c67ecb 7,9-11
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_142762a3217ada::t_888f7ab1c67ecb 110-112,144,382-385,395,404,407,410,414-418,423-424,434-442,471-480
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_142762a3217ada::t_888f7ab1c67ecb 34-35,71,89-92
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  s_142762a3217ada::t_888f7ab1c67ecb 2,5,12-13,23-26,43,53,85-94,101-114
+  s_142762a3217ada::t_da3d49fc811ee4 115-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "08ddb751399375d5b1db2d65d4dab238a2164943",
+  "prompts": {},
+  "sessions": {
+    "s_142762a3217ada": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a1-3dc7-7100-8a0c-c43764de4c35",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_888f7ab1c67ecb": 21
+  }
+}

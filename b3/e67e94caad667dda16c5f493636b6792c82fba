@@ -1,0 +1,16 @@
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  h_dd004f51a3e5ec 46-51,71-73,121-130,163,165-176,180-183,185,187-210,212
+tests/src/core/Animator.test.ts
+  h_dd004f51a3e5ec 12,14,27,35,2264-2499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b3e67e94caad667dda16c5f493636b6792c82fba",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

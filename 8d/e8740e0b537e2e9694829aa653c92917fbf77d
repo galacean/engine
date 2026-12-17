@@ -1,0 +1,45 @@
+packages/core/src/Entity.ts
+  h_dd004f51a3e5ec 9,830
+  s_4b0197a48c015b::t_05ec99ccf60549 704-706
+packages/core/src/physics/collider/Collider.ts
+  h_dd004f51a3e5ec 78-79,264,279,289-290,313,314,336,367,465-476,498,499-501,502-507,508-509,510,511-514,516,525,528,529-532,534
+  h_dd004f51a3e5ec 368-369,515,533,536
+tests/src/core/Transform.test.ts
+  h_dd004f51a3e5ec 190-254,255-272,290-296,297,298,299-300,301-308
+packages/core/src/Transform.ts
+  h_dd004f51a3e5ec 8-10,285,294-296,629-630,664,666-670,695,713-722,723,726,727,728,732,738,741,742-749,750,806,825,846-851,853-856,861-862
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 23,649-674,675-684,685,686-688,689,690-703,704-706,707,708-713,714-715,716,717-718,719-721,722-723,724-753,754-781,782-805,806-822,842-856
+  h_dd004f51a3e5ec 823-841
+tests/src/ui/UITransform.test.ts
+  h_dd004f51a3e5ec 17-46
+packages/ui/src/component/UITransform.ts
+  h_dd004f51a3e5ec 245,386,388,391,393,406,410-411,414-422
+packages/core/src/Scene.ts
+  s_4b0197a48c015b::t_2cb6148205fc73 76-77
+packages/core/src/physics/PhysicsScene.ts
+  s_4b0197a48c015b::t_05804f941bbab7 178,785-786,790,793,856-857,926-927,929-932,935-940
+tests/src/core/physics/PhysicsScene.test.ts
+  s_4b0197a48c015b::t_abfcc5f7c80c35 19,440-539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8de8740e0b537e2e9694829aa653c92917fbf77d",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_4b0197a48c015b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278cd-45af-7080-b93d-8d5dc7df1f65",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

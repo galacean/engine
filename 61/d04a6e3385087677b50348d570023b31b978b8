@@ -1,0 +1,18 @@
+packages/core/src/Transform.ts
+  h_dd004f51a3e5ec 8-10,285,633-634,739-749,751,754,769
+tests/src/core/Transform.test.ts
+  h_dd004f51a3e5ec 190-254
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 703,711-712,716-717
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "61d04a6e3385087677b50348d570023b31b978b8",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

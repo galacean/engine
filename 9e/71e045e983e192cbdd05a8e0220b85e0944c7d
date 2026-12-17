@@ -1,0 +1,52 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_142762a3217ada::t_2a389b7f57c2a9 399
+  s_142762a3217ada::t_d98ecedff82586 390,402,405,409
+packages/shader/src/ShaderLibrary/Pipeline/DepthPrepass.glsl
+  s_142762a3217ada::t_5dcc2ba22a1712 49-55,59-61,64-66,68-71,73,75,83,86,88,109,113-115
+  s_142762a3217ada::t_d88a4849de99bb 30,37-46,56,84-85,87,89-90,94-102,118,120-122,125,127-129
+  s_142762a3217ada::t_6d7c2c1b1e2292 47-48,116-117
+packages/core/src/enums/DepthTextureMode.ts
+  s_142762a3217ada::t_2a389b7f57c2a9 10-13
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  s_142762a3217ada::t_2a389b7f57c2a9 4
+tests/src/shader-compiler/ShaderCompiler.test.ts
+  s_142762a3217ada::t_a68f99fe7d99b0 386-395,405,409-410
+  s_142762a3217ada::t_75dda326eb2dcd 398,401
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  s_142762a3217ada::t_15737e448e79a3 265,272-278,281-283
+  s_142762a3217ada::t_75dda326eb2dcd 263,269-271,279-280,289,291,293-294
+  s_142762a3217ada::t_6d817fb5bfdb2c 2,11,25-26,245-246,250,285-288,290,292,295-301
+  s_142762a3217ada::t_c8cfac6be8fe6f 247,251-257,261-262,284
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  s_142762a3217ada::t_d88a4849de99bb 4-8,69,82,84,96
+  s_142762a3217ada::t_5dcc2ba22a1712 39-41,43,47-48,51,56,61
+  s_142762a3217ada::t_75dda326eb2dcd 37
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_142762a3217ada::t_2a389b7f57c2a9 86-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9e71e045e983e192cbdd05a8e0220b85e0944c7d",
+  "prompts": {},
+  "sessions": {
+    "s_142762a3217ada": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273a1-3dc7-7100-8a0c-c43764de4c35",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_15737e448e79a3": 26,
+    "t_2a389b7f57c2a9": 26,
+    "t_5dcc2ba22a1712": 26,
+    "t_6d817fb5bfdb2c": 26,
+    "t_75dda326eb2dcd": 26,
+    "t_a68f99fe7d99b0": 26,
+    "t_bd1a540e2ff007": 21,
+    "t_d88a4849de99bb": 26
+  }
+}

@@ -1,0 +1,65 @@
+packages/core/src/physics/PhysicsScene.ts
+  s_4468721c2cf420::t_7151b3a5b3de1e 791,793,853,936,953
+packages/core/src/physics/Rigidbody.ts
+  s_81b1ce506f2e42::t_e91bfbab09e740 260,271,277,288,294,306,581-605
+packages/core/src/physics/collider/Collider.ts
+  s_4468721c2cf420::t_670681c2d681ef 125,138,408
+packages/core/src/physics/joint/Joint.ts
+  s_4468721c2cf420::t_34d0e72a32fa10 109,124,273-274
+packages/core/src/physics/joint/JointMotor.ts
+  s_4468721c2cf420::t_56f97679ede703 51
+packages/core/src/physics/joint/SpringJoint.ts
+  s_4468721c2cf420::t_e3a4f23ec21238 49
+packages/design/src/physics/IDynamicActor.ts
+  s_4468721c2cf420::t_46ec3394d3e0bb 5-28,114,120,126
+packages/design/src/physics/IPhysics.ts
+  s_4468721c2cf420::t_e7e3f5651bac47 3,25-27,29
+packages/design/src/physics/IPhysicsEvents.ts
+  s_81b1ce506f2e42::t_eb6f2002afb296 29
+packages/design/src/physics/IPhysicsScene.ts
+  s_4468721c2cf420::t_4b70ec84d88d1c 33-35,69,72,219,233,240,243,270
+packages/design/src/physics/index.ts
+  s_4468721c2cf420::t_acf278d1813851 3
+packages/design/src/physics/joints/IJoint.ts
+  s_4468721c2cf420::t_3973f89544e2fe 22,27
+packages/design/src/physics/shape/IPhysicsShape.ts
+  s_4468721c2cf420::t_ff514f4b385990 21
+packages/physics-physx/src/PhysXPhysics.ts
+  s_81b1ce506f2e42::t_19bb75e296a9fa 4,89-101,105-119
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_4468721c2cf420::t_a43aaf94f73eac 116,138-141,312,316
+tests/src/core/physics/Joint.test.ts
+  s_4468721c2cf420::t_07e808e6551f96 665-695
+tests/src/core/physics/PhysXRuntime.test.ts
+  s_4468721c2cf420::t_53643a105504d4 1,25,208,236
+tests/src/core/physics/Rigidbody.test.ts
+  s_4468721c2cf420::t_1ef59bfa49bf1c 2254,2257,2281
+tests/src/core/physics/fixtures/dynamicActorOptions.ts
+  s_4468721c2cf420::t_98957915afc874 1-20
+tests/src/core/physics/fixtures/physxModuleWorker.ts
+  s_4468721c2cf420::t_dfbd4c40b4489d 1,16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bded5944f541d95b57dd7c1434a76ba66adbb3c9",
+  "prompts": {},
+  "sessions": {
+    "s_4468721c2cf420": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274c8-fab2-7a12-96a8-4be2fab2be65",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_81b1ce506f2e42": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26638-4e91-7780-b23e-8521a6c46b6c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

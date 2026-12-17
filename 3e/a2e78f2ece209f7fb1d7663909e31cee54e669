@@ -1,59 +1,68 @@
 e2e/package.json
-  s_2e4e1916a9b3f4::t_3af145666d0bbe 4
+  s_2e4e1916a9b3f4::t_634359738fa4e1 4
 examples/package.json
-  s_2e4e1916a9b3f4::t_c616f37b148e36 3
+  s_2e4e1916a9b3f4::t_0b60d84c92ee1f 3
 package.json
-  s_2e4e1916a9b3f4::t_ef32ac806234f3 3
+  s_2e4e1916a9b3f4::t_33e5ce34c0dbff 3
 packages/core/package.json
-  s_2e4e1916a9b3f4::t_45310bedba7c62 3
+  s_2e4e1916a9b3f4::t_6a61c3216fd1cf 3
 packages/design/package.json
-  s_2e4e1916a9b3f4::t_f3846a7350b6a5 3
+  s_2e4e1916a9b3f4::t_32ba0b8ef36906 3
 packages/galacean/package.json
-  s_2e4e1916a9b3f4::t_0a8aa3f360daba 3
+  s_2e4e1916a9b3f4::t_fa4ae0b19590f9 3
 packages/loader/package.json
-  s_2e4e1916a9b3f4::t_54ec2d137c73ba 3
+  s_2e4e1916a9b3f4::t_4429333c6e6e1e 3
 packages/math/package.json
-  s_2e4e1916a9b3f4::t_6d9bc2f347cc48 3
+  s_2e4e1916a9b3f4::t_a7f40d201f0b59 3
 packages/physics-physx/package.json
-  s_2e4e1916a9b3f4::t_5eec6260a3fe92 3
+  s_2e4e1916a9b3f4::t_3999d0983d301e 3
 packages/rhi-null/package.json
-  s_2e4e1916a9b3f4::t_abfe7caae89729 3
+  s_2e4e1916a9b3f4::t_4913b5c1b076d3 3
 packages/rhi-webgl/package.json
-  s_2e4e1916a9b3f4::t_a2235469721f90 3
+  s_2e4e1916a9b3f4::t_8f522228dbef81 3
 packages/shader-analyzer/package.json
-  s_2e4e1916a9b3f4::t_cf4200d9f50fdc 3
+  s_2e4e1916a9b3f4::t_09fa36cbf11dfa 3
 packages/shader-compiler/package.json
-  s_2e4e1916a9b3f4::t_885809274fa4bd 3
+  s_2e4e1916a9b3f4::t_caeda44e3b5cf4 3
 packages/shader-parser/package.json
-  s_2e4e1916a9b3f4::t_25fd2fe629279e 3
+  s_2e4e1916a9b3f4::t_3098360969eca2 3
 packages/shader/package.json
-  s_2e4e1916a9b3f4::t_fd53c87029953b 3
+  s_2e4e1916a9b3f4::t_4f1eb6af901407 3
 packages/spine-core-3.8/package.json
-  s_2e4e1916a9b3f4::t_8d024fa460f8d2 3
+  s_2e4e1916a9b3f4::t_eb60a92b99fc61 3
 packages/spine-core-4.2/package.json
-  s_2e4e1916a9b3f4::t_c2247a192e1fb4 3
+  s_2e4e1916a9b3f4::t_1450f6c7480ec8 3
 packages/spine/package.json
-  s_2e4e1916a9b3f4::t_a067e330604beb 3
+  s_2e4e1916a9b3f4::t_b0222737457b4a 3
 packages/ui/package.json
-  s_2e4e1916a9b3f4::t_d0e83c3f8a1d45 3
+  s_2e4e1916a9b3f4::t_b5877344ce9678 3
 packages/xr-webxr/package.json
-  s_2e4e1916a9b3f4::t_eb27ec8ac2cb5d 3
+  s_2e4e1916a9b3f4::t_151a2629095c14 3
 packages/xr/package.json
-  s_2e4e1916a9b3f4::t_6e0a4156108e75 3
+  s_2e4e1916a9b3f4::t_bb3a01bccc28fe 3
 tests/package.json
-  s_2e4e1916a9b3f4::t_78d043324a38b6 4
+  s_2e4e1916a9b3f4::t_e5c43627112d96 4
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.7",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "3ea2e78f2ece209f7fb1d7663909e31cee54e669",
   "prompts": {},
   "humans": {
     "h_171a11afaf879a": {
       "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
     },
+    "h_79b10db07e6052": {
+      "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
     "h_bd4dd7d663e619": {
       "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
     }
   },
   "sessions": {

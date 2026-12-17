@@ -1,0 +1,47 @@
+packages/core/src/physics/CharacterController.ts
+  s_4b0197a48c015b::t_014154b5f1c805 5,215,241
+packages/core/src/physics/Rigidbody.ts
+  s_4b0197a48c015b::t_e1c87af393e080 345,727,764
+packages/core/src/physics/collider/CapsuleCollider.ts
+  s_4b0197a48c015b::t_7859e4cad460b6 82-83
+packages/core/src/physics/collider/Collider.ts
+  s_4b0197a48c015b::t_d57efa30cd1a90 68,73-74,231,250-251,255-256,258-267,276,285-288,290-291,294-295,297,299-301,344,370,376-377,394,401,524-526
+packages/core/src/physics/collider/MeshCollider.ts
+  s_4b0197a48c015b::t_62ed4df1c71b86 130,142,162
+docs/en/physics/collider/overview.mdx
+  s_5d7fecb1bf88c4::t_84a9a482084aec 91
+docs/zh/physics/collider/overview.mdx
+  s_5d7fecb1bf88c4::t_5dc3cb55738f56 91
+packages/design/src/physics/IPhysics.ts
+  s_5d7fecb1bf88c4::t_928039034d9a05 6,80-96,98,102
+packages/design/src/physics/index.ts
+  s_5d7fecb1bf88c4::t_bd4490596dbed3 9
+packages/design/src/physics/shape/IMeshShape.ts
+  s_5d7fecb1bf88c4::t_bb5ae68c0190d8 2,10-11,14
+tests/src/core/physics/PhysicsMaterial.test.ts
+  s_5d7fecb1bf88c4::t_25cffbc14059c9 127,229,237-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f3ef10ecf553ac0e576476f97df244439303ee2f",
+  "prompts": {},
+  "sessions": {
+    "s_4b0197a48c015b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278cd-45af-7080-b93d-8d5dc7df1f65",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_5d7fecb1bf88c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274d9-e565-7b53-894c-0b5c99485fdf",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

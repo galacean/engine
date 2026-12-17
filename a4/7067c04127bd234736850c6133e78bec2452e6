@@ -1,0 +1,48 @@
+packages/core/src/physics/collider/Collider.ts
+  s_9ba2250838ed4e::t_4df3c4ae981920 249-250
+  s_9ba2250838ed4e::t_d57999412bf43d 276,278,280-283,466
+  s_9ba2250838ed4e::t_2fa715f85efe81 55-59,65,195-198,212,222,256,268,274-275,279,284,292,298-299,310,330-331,359,363-364,385,394,416,420-421,427-428,450,458-465,467-468,517
+packages/core/src/physics/joint/Joint.ts
+  s_9ba2250838ed4e::t_d7faaf895afb24 265-267
+  s_9ba2250838ed4e::t_0874db0ca627c9 31-32,54,138,143-144,153,158-159,182,215,225-226,232,302
+packages/core/src/physics/Rigidbody.ts
+  s_9ba2250838ed4e::t_d7faaf895afb24 216,218,231-232,237,343,362,534,540,570,612,620,640-641,698,729,746,749
+  s_9ba2250838ed4e::t_b8da900aeb51a7 121,129,138,146,163,178,181,193-194,199,213,750,761,764,769-770,785-786,805,808-809,812,822,850-859
+packages/core/src/physics/CharacterController.ts
+  s_9ba2250838ed4e::t_a9ae0321022329 146,158
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_a5800dcd331afc 69,77-78,88-89,296,344,481,537,662,690,712,739,767,782,837,932,963-964,968,972,1012-1013
+packages/core/src/physics/collider/MeshCollider.ts
+  s_9ba2250838ed4e::t_fc1cd2972a93f8 106,118,125,128
+packages/core/src/physics/collider/PlaneCollider.ts
+  s_9ba2250838ed4e::t_9d3868dc44c6f1 26,32
+packages/core/src/postProcess/PostProcessManager.ts
+  s_9ba2250838ed4e::t_3e3559a1e72851 90
+tests/src/core/physics/Collider.test.ts
+  s_9ba2250838ed4e::t_e7989e71cae074 250,274,284,364,377,1051,1055,1232,1364,1372,1602,1614,1640,1649
+tests/src/core/physics/MeshCollider.test.ts
+  s_9ba2250838ed4e::t_48049679405927 155,162,893,923,1300,1308
+tests/src/core/physics/Rigidbody.test.ts
+  s_9ba2250838ed4e::t_d3ec1c5e760cea 123,287,1774,1781,2257,2337,2369,2453,2592-2593
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a47067c04127bd234736850c6133e78bec2452e6",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4df3c4ae981920": 85,
+    "t_d57999412bf43d": 87,
+    "t_d7faaf895afb24": 89
+  }
+}
