@@ -50,6 +50,9 @@ Shader "Sky/SkyProcedural" {
         };
 
         mat4 camera_VPMat;
+        #if CAMERA_FOG_MODE != 0
+          vec3 camera_Position;
+        #endif
 
         Varyings SkyProceduralVertex(Attributes attributes) {
           Varyings varyings;
@@ -96,7 +99,11 @@ Shader "Sky/SkyProcedural" {
             }
           #endif
 
-          gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
+          vec4 finalColor = vec4(max(col, vec3(0.0)), 1.0);
+          #if CAMERA_FOG_MODE != 0
+            finalColor = applySkyFog(finalColor, rayDir, camera_Position.y);
+          #endif
+          gl_FragColor = finalColor;
         }
       #else
 
