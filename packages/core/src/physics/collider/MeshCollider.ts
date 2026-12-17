@@ -47,7 +47,7 @@ export class MeshCollider extends Collider {
     if (this._mesh === value) return;
     if (value?.destroyed) throw new Error("The mesh has been destroyed.");
     this._setMesh(value);
-    if (!this._registeredScene) this._destroyNative();
+    if (!this._phasedActiveInScene) this._destroyNative();
     this._markMeshDirty();
   }
 

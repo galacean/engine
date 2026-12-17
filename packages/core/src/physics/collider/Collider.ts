@@ -6,7 +6,6 @@ import { DependentMode, dependentComponents } from "../../ComponentsDependencies
 import { Engine } from "../../Engine";
 import { Entity } from "../../Entity";
 import { Layer } from "../../Layer";
-import type { Scene } from "../../Scene";
 import { Transform, TransformModifyFlags } from "../../Transform";
 import { PhysicsMaterial } from "../PhysicsMaterial";
 import { PhysicsUtils } from "../PhysicsUtils";
@@ -60,8 +59,6 @@ export class Collider extends Component {
   /** The native shape, created from the current fields when first needed. */
   @ignoreClone
   protected _native: IPhysicsShape | null;
-  @ignoreClone
-  protected _registeredScene: Scene | null;
   /** Index of the single collision layer. */
   protected _collisionLayerIndex = 0;
   @ignoreClone
@@ -207,7 +204,7 @@ export class Collider extends Component {
       console.warn("Collider.getClosestPoint requires a finite point.");
       return -1;
     }
-    this._registeredScene?.physics._syncColliders();
+    if (this._phasedActiveInScene) this.scene!.physics._syncColliders();
     return this._getVolumeDistance(point, outClosestPoint);
   }
 
@@ -224,9 +221,6 @@ export class Collider extends Component {
    * @internal
    */
   override _onEnableInScene(): void {
-    // An earlier onEnable in the same batch can already have destroyed this collider.
-    if (this.destroyed) return;
-    this._registeredScene = this.scene!;
     Engine._physicalObjectsMap[this._id] = this;
     this._markDirty(ColliderDirtyFlags.Full);
   }
@@ -235,10 +229,7 @@ export class Collider extends Component {
    * @internal
    */
   override _onDisableInScene(): void {
-    const scene = this._registeredScene;
-    if (!scene) return;
-    scene.physics._removeCollider(this);
-    this._registeredScene = null;
+    this.scene!.physics._removeCollider(this);
     delete Engine._physicalObjectsMap[this._id];
   }
 
@@ -253,13 +244,7 @@ export class Collider extends Component {
     // Reading the world matrix re-arms transform change notifications that are only sent from a clean state
     void transform.worldMatrix;
     const needsFullSync = !this._attachedActor || (flags & ColliderDirtyFlags.Full) !== 0;
-    let targetBody = this._attachedBody;
-    // onDisable can query a shape before the reparenting notification reaches it.
-    if (!this.entity._isActiveInScene) {
-      if (this._findRigidbody() !== targetBody) return;
-    } else if (needsFullSync) {
-      targetBody = this._findRigidbody();
-    }
+    const targetBody = needsFullSync ? this._findRigidbody() : this._attachedBody;
 
     const syncGeometry = needsFullSync || this._geometryDirty;
     if (syncGeometry && targetBody && !targetBody.isKinematic && !this._supportsDynamicBody()) {
@@ -290,7 +275,7 @@ export class Collider extends Component {
     } else if (!this._attachedActor) {
       targetActor.addShape(shape);
       if (targetBody) targetBody._attachCollider(this);
-      else this._registeredScene!.physics._nativePhysicsScene.addActor(targetActor);
+      else this.scene!.physics._nativePhysicsScene.addActor(targetActor);
       this._attachedActor = targetActor;
       this._attachedBody = targetBody;
     } else if (replaced) {
@@ -314,7 +299,7 @@ export class Collider extends Component {
       actor.removeShape(this._native!);
       const body = this._attachedBody;
       if (body) body._detachCollider(this);
-      else this._registeredScene!.physics._nativePhysicsScene.removeActor(actor);
+      else this.scene!.physics._nativePhysicsScene.removeActor(actor);
       this._attachedActor = null;
       this._attachedBody = null;
     }
@@ -325,7 +310,7 @@ export class Collider extends Component {
    */
   _markDirty(flags: number): void {
     this._dirtyFlags |= flags;
-    this._registeredScene?.physics._markColliderDirty(this);
+    if (this._phasedActiveInScene) this.scene!.physics._markColliderDirty(this);
   }
 
   /**
@@ -374,7 +359,7 @@ export class Collider extends Component {
 
   protected _setGeometryDirty(): void {
     this._geometryDirty = true;
-    this._registeredScene?.physics._markColliderDirty(this);
+    if (this._phasedActiveInScene) this.scene!.physics._markColliderDirty(this);
   }
 
   protected _getLocalRotation?(): Quaternion | null;
@@ -455,8 +440,6 @@ export class Collider extends Component {
   protected override _onDestroy(): void {
     this._center._onValueChanged = null;
     super._onDestroy();
-    // An earlier onDisable can destroy this collider before its scene unregistration runs.
-    this._onDisableInScene();
     this.entity._updateFlagManager.removeListener(this._onPoseChanged);
     this._destroyNative();
     this._staticActor?.destroy();

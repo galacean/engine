@@ -4,7 +4,6 @@ import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { Component } from "../../Component";
 import { DependentMode, dependentComponents } from "../../ComponentsDependencies";
 import { Entity } from "../../Entity";
-import type { Scene } from "../../Scene";
 import { TransformModifyFlags } from "../../Transform";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import type { ICloneHook } from "../../clone/ICloneHook";
@@ -33,8 +32,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _torque = Infinity;
   @ignoreClone
   private _automaticConnectedAnchor = true;
-  @ignoreClone
-  private _registeredScene: Scene | null;
 
   /**
    * The connected Rigidbody, or null to constrain against the world.
@@ -181,8 +178,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * @internal
    */
   override _onEnableInScene(): void {
-    if (this.destroyed) return;
-    this._registeredScene = this.scene!;
     this.entity.getComponent(Rigidbody)!._attachJoint(this);
     this._syncActiveJoint();
   }
@@ -191,8 +186,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * @internal
    */
   override _onDisableInScene(): void {
-    if (!this._registeredScene) return;
-    this._registeredScene = null;
     this.entity.getComponent(Rigidbody)!._detachJoint(this);
     this._destroyNativeJoint();
   }
@@ -220,8 +213,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * @internal
    */
   _syncActiveJoint(): void {
-    const scene = this._registeredScene;
-    if (!scene) return;
+    if (!this._phasedActiveInScene) return;
+    const scene = this.scene!;
     const actor = this.entity.getComponent(Rigidbody)!._getRegisteredActor(scene);
     const connectedBody = this._connectedBody;
     const connectedActor = connectedBody?._getRegisteredActor(scene) ?? null;
@@ -246,7 +239,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     this._bodyInfo.anchor._onValueChanged = null;
     this._connectedBodyInfo.anchor._onValueChanged = null;
     super._onDestroy();
-    this._onDisableInScene();
     this.entity._updateFlagManager.removeListener(this._onSelfTransformChanged);
     this._trackConnectedBody(null);
   }

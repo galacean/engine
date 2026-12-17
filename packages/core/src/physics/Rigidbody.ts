@@ -46,8 +46,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   @ignoreClone
   _canSkipWriteBack = false;
   @ignoreClone
-  private _registeredScene: Scene | null;
-  @ignoreClone
   private _massDirty = false;
   @ignoreClone
   private _nativeActor: IDynamicActor | null;
@@ -319,7 +317,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (this._useGravity !== value) {
       this._useGravity = value;
       this._nativeActor?.setUseGravity(value);
-      if (value && this._registeredScene) this.wakeUp();
+      if (value) this.wakeUp();
     }
   }
 
@@ -376,7 +374,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (prev !== value) {
       this._constraints = value;
       this._nativeActor?.setConstraints(value);
-      if ((prev & ~value) !== 0 && this._registeredScene) this.wakeUp();
+      if ((prev & ~value) !== 0) this.wakeUp();
     }
   }
 
@@ -467,8 +465,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   move(positionOrRotation: Vector3 | Quaternion, rotation?: Quaternion): void {
     if (!this._isKinematic) throw new Error("Rigidbody.move requires a kinematic body.");
-    const scene = this._registeredScene;
-    if (!scene) return;
+    if (this._bodyIndex === -1) return;
+    const scene = this.scene!;
     // Teleport pending transform edits first so the move starts from the current pose
     if (this._dirtyIndex !== -1) scene.physics._syncBodyPose(this);
     const actor = this._nativeActor!;
@@ -485,7 +483,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   sleep(): void {
     if (this._isKinematic) return;
-    if (this._registeredScene) {
+    if (this._bodyIndex !== -1) {
       this._getSyncedActor()!.sleep();
     } else {
       const actor = this._nativeActor;
@@ -500,7 +498,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * Returns whether the body is registered in the physics scene and sleeping.
    */
   isSleeping(): boolean {
-    return !!this._registeredScene && this._nativeActor!.isSleeping();
+    return this._bodyIndex !== -1 && this._nativeActor!.isSleeping();
   }
 
   /**
@@ -508,7 +506,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   wakeUp(): void {
     this._canSkipWriteBack = false;
-    if (this._registeredScene && !this._isKinematic) this._nativeActor!.wakeUp();
+    if (this._phasedActiveInScene && !this._isKinematic) this._nativeActor?.wakeUp();
   }
 
   /**
@@ -530,14 +528,11 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @internal
    */
   override _onEnableInScene(): void {
-    // An earlier onEnable in the same activation batch can destroy this body.
-    if (this.destroyed) return;
     const scene = this.scene!;
     const hadActor = !!this._nativeActor;
     const actor = this._getNativeActor();
     this._detachOrphanedColliders();
     scene.physics._addRigidbody(this, actor);
-    this._registeredScene = scene;
     if (this._massDirty) scene.physics._queueMassUpdate(this);
     if (hadActor) this.wakeUp();
     this._syncJoints();
@@ -548,26 +543,23 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @internal
    */
   override _onDisableInScene(): void {
-    const scene = this._registeredScene;
-    if (!scene) return;
-    this._registeredScene = null;
     this._syncJoints();
     if (!this.destroyed) this._detachOrphanedColliders();
-    scene.physics._removeRigidbody(this);
+    this.scene!.physics._removeRigidbody(this);
   }
 
   /**
    * @internal
    */
   _getRegisteredActor(scene: Scene): IDynamicActor | null {
-    return this._registeredScene === scene ? this._nativeActor : null;
+    return this._phasedActiveInScene && this.scene === scene ? this._nativeActor : null;
   }
 
   /**
    * @internal
    */
   _getWorldPose(position: Vector3, rotation: Quaternion): void {
-    if (this._dirtyIndex !== -1) this._registeredScene!.physics._syncBodyPose(this);
+    if (this._dirtyIndex !== -1) this.scene!.physics._syncBodyPose(this);
     this._nativeActor!.getWorldTransform(position, rotation);
   }
 
@@ -653,7 +645,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   _syncPose(): void {
     const actor = this._nativeActor!;
-    this._registeredScene!.physics._checkBodyOrder(this);
+    this.scene!.physics._checkBodyOrder(this);
     const transform = this.entity.transform;
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
@@ -718,8 +710,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (this._centerOfMass) this._centerOfMass._onValueChanged = null;
     if (this._inertiaTensor) this._inertiaTensor._onValueChanged = null;
     super._onDestroy();
-    // During onDisable the Entity can already be inactive while this actor is still registered.
-    this._onDisableInScene();
     this.entity._updateFlagManager.removeListener(this._onTransformChanged);
     const joints = this._joints;
     if (joints) {
@@ -771,7 +761,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   private _queueMassUpdate(): void {
     this._massDirty = true;
-    this._registeredScene?.physics._queueMassUpdate(this);
+    if (this._bodyIndex !== -1) this.scene!.physics._queueMassUpdate(this);
   }
 
   private _createVelocity(angular: boolean): Vector3 {
@@ -825,19 +815,18 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * Submits scene Collider edits, including those on disabled bodies, before consuming any pending mass change.
    */
   private _getSyncedActor(): IDynamicActor | null {
-    const scene = this._registeredScene ?? (this.entity._isActiveInScene ? this.scene : null);
-    scene?.physics._syncColliders();
+    if (this.entity._isActiveInScene) this.scene!.physics._syncColliders();
     if (this._massDirty && this._nativeActor) this._syncMass();
     return this._nativeActor;
   }
 
   private _getForceActor(): IDynamicActor | null {
-    return this._registeredScene && !this._isKinematic ? this._getSyncedActor() : null;
+    return this._bodyIndex !== -1 && !this._isKinematic ? this._getSyncedActor() : null;
   }
 
   private _onTransformChanged(): void {
-    const physics = this._registeredScene?.physics;
-    if (!physics) return;
+    if (this._bodyIndex === -1) return;
+    const physics = this.scene!.physics;
     const writer = physics._writingBackBody;
     if (writer === this) return;
     if (writer) {

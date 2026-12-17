@@ -155,7 +155,7 @@ export class CharacterController extends Collider {
    * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if inactive or no collision is reported.
    */
   move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag {
-    this._registeredScene?.physics._syncColliders();
+    if (this._phasedActiveInScene) this.scene!.physics._syncColliders();
     const controller = this._controller;
     if (!controller) return ControllerCollisionFlag.None;
     const position = CharacterController._tempWorldPosition;
@@ -220,7 +220,7 @@ export class CharacterController extends Collider {
       const halfHeight = Math.max(0, scaledHeight * 0.5 - radius);
       const stepOffset = Math.min(this._stepOffset, Math.max(scaledHeight, 2 * radius));
       if (!controller) {
-        this._controller = this._registeredScene!.physics._nativePhysicsScene.createCharacterController({
+        this._controller = this.scene!.physics._nativePhysicsScene.createCharacterController({
           uniqueID: this._id,
           material: this._getNativeMaterial(),
           radius,
