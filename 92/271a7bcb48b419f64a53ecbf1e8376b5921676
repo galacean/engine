@@ -1,8 +1,8 @@
 world/demos/seed-world/src/planning/spatial/PlanningStartupTemplate.ts
+  s_a975bf164e8b11::t_05f4c357d6b174 55-57
   s_a975bf164e8b11::t_3a44023768ed11 53
   s_a975bf164e8b11::t_c3cd7d69d22991 54
-  s_a975bf164e8b11::t_05f4c357d6b174 55-57
-  s_a975bf164e8b11::t_cf9bfa7fa62813 58-60
+  s_a975bf164e8b11::t_571341e6e31cb6 58-60
 ---
 {
   "schema_version": "authorship/3.0.0",
