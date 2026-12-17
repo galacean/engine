@@ -1,56 +1,61 @@
 e2e/package.json
-  h_bd4dd7d663e619 4
+  s_2e4e1916a9b3f4::t_4c457d610c5331 4
 examples/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_8de81f86fe4c0c 3
 package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_2a9768b45ff8fc 3
 packages/core/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_b11c37eed683de 3
 packages/design/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_d3413e8367a9ae 3
 packages/galacean/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_33b40474bec245 3
 packages/loader/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_aba7b34996ce7f 3
 packages/math/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_666d5c69c44c72 3
 packages/physics-physx/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_2868e894442a59 3
 packages/rhi-null/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_800bc2f2441b67 3
 packages/rhi-webgl/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_37f753e2a981ad 3
 packages/shader-analyzer/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_84ee0415a353b0 3
 packages/shader-compiler/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_c2aa183e74eebb 3
 packages/shader-parser/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_95e23e6129954e 3
 packages/shader/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_c80d5c96b49bec 3
 packages/spine-core-3.8/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_8ac7ebe955f5a6 3
 packages/spine-core-4.2/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_7275d12f0a172b 3
 packages/spine/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_c114bebbd7c0b1 3
 packages/ui/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_032f25f6e2c12a 3
 packages/xr-webxr/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_6e00c8baee2665 3
 packages/xr/package.json
-  h_bd4dd7d663e619 3
+  s_2e4e1916a9b3f4::t_e579ebc9caa585 3
 tests/package.json
-  h_bd4dd7d663e619 4
+  s_2e4e1916a9b3f4::t_175f80b9d23782 4
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.7",
   "base_commit_sha": "697c14a778deadcc463c7b403f5da6330d591457",
   "prompts": {},
-  "humans": {
-    "h_bd4dd7d663e619": {
-      "author": "chenmo.gl <chenmo.gl@antgroup.com>"
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
     }
   }
 }

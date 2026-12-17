@@ -1,0 +1,14 @@
+tests/src/core/RenderPipeline/CopyDepthPass.test.ts
+  h_171a11afaf879a 387-405,407-413,415,417-422,747-757,759,763-764,767,770,772,779,788,943,976-977,979,1006-1012,1014-1025,1027-1029,1031-1034,1037,1157-1163,1165-1176,1178-1184,1257-1286,1289,1320,1324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3f9cc8a162b5cad7ebc05a193be19c18ce27e166",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

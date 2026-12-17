@@ -1,0 +1,75 @@
+examples/environment-bay/views.json
+  s_2e4e1916a9b3f4::t_8dedffab3500b2 58-59,67-71,74,79,81-83,130-131,133-137
+  s_2e4e1916a9b3f4::t_c5f2b46eb9e914 60-62,64-66,72,75,77,84-85,87-115,117-129,143-145,318-320,322-326,331-332,335-337,343-345,347,351-353,368,375-376
+  s_2e4e1916a9b3f4::t_be52e4a6c40795 73,76,78,138-142,342
+examples/environment-bay/art/pavilion.py
+  s_2e4e1916a9b3f4::t_4dac4789b10d59 1-2,6,203,273-280,413-478,480-484
+  s_2e4e1916a9b3f4::t_3cdc114ce21cdf 479
+examples/environment-bay/scene.js
+  s_2e4e1916a9b3f4::t_8dedffab3500b2 10,42,144,147-148,376-379,387,413,472,550,630
+  s_2e4e1916a9b3f4::t_c5f2b46eb9e914 11-18,184-189,564,608-612
+  s_2e4e1916a9b3f4::t_be52e4a6c40795 66,480,488-492,518,520,616
+  s_2e4e1916a9b3f4::t_2f07617c9b201b 137
+  s_2e4e1916a9b3f4::t_372fac863f0227 597
+  s_2e4e1916a9b3f4::t_c10a1466e6ec8f 191,607
+  s_2e4e1916a9b3f4::t_8567755d26cf24 179,183,190,192-194
+examples/environment-bay/art/valley.py
+  s_2e4e1916a9b3f4::t_90a3ed98d3353a 95,144-146,148,198-214,220,222-224,243,275
+  s_2e4e1916a9b3f4::t_c10a1466e6ec8f 53,58-59,61,127-129,150,167,172,225-231,242,257
+  s_2e4e1916a9b3f4::t_bd967fa944546d 215-219,221,247,249-250,254-256,274
+  s_2e4e1916a9b3f4::t_3c96ab453d23e5 1-3,5-52,54-57,60,62-94,96-104,123-126,130,134-136,138-143,147,149,151-155,157-160,162-163,165,173-180,188-191,194-197,232-234,236-238,240-241,244-246,248,251-253,258-273,276-279,281-287,290-291
+  s_2e4e1916a9b3f4::t_c81243b651a4cc 4,161,168-169,181-187,192-193
+  s_2e4e1916a9b3f4::t_2f07617c9b201b 170-171,288-289,292-321
+  s_2e4e1916a9b3f4::t_353eb217942649 166,280
+  s_2e4e1916a9b3f4::t_e6cf8f6f512956 105-122,131-133,137,156,164,235,239
+examples/environment-bay/README.md
+  s_2e4e1916a9b3f4::t_6fa97cf599289e 3,7,18,20,24-25,28-37,53-62,66
+examples/environment-bay/app.js
+  s_2e4e1916a9b3f4::t_c5f2b46eb9e914 150-152
+  s_2e4e1916a9b3f4::t_be52e4a6c40795 71
+  s_2e4e1916a9b3f4::t_8dedffab3500b2 158,420
+examples/environment-bay/art/lamps.py
+  s_2e4e1916a9b3f4::t_4dac4789b10d59 18
+examples/environment-bay/art/rime.py
+  s_2e4e1916a9b3f4::t_507c2d44fa3cd0 1-26,29-86,88-94,96,103-113,115-124,127,129-139
+  s_2e4e1916a9b3f4::t_042b21eb63dcc0 27-28,87,95,97-102,114,125-126,128
+examples/environment-bay/art/polyhaven.py
+  s_2e4e1916a9b3f4::t_661ed86faf9176 1-30,34-45
+  s_2e4e1916a9b3f4::t_33701a303bf1c6 31-33
+examples/environment-bay/art/layout.py
+  s_2e4e1916a9b3f4::t_1fc76b601595bc 3,18,50-52,138-139,151-152,155,270,273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7659a9f08599316c2b9ffc22e9b04ce1c8baced9",
+  "prompts": {},
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2f07617c9b201b": 19,
+    "t_353eb217942649": 18,
+    "t_372fac863f0227": 18,
+    "t_3c96ab453d23e5": 18,
+    "t_4dac4789b10d59": 19,
+    "t_507c2d44fa3cd0": 18,
+    "t_661ed86faf9176": 18,
+    "t_6fa97cf599289e": 19,
+    "t_8dedffab3500b2": 18,
+    "t_90a3ed98d3353a": 19,
+    "t_bd967fa944546d": 19,
+    "t_be52e4a6c40795": 19,
+    "t_c10a1466e6ec8f": 19,
+    "t_c5f2b46eb9e914": 19,
+    "t_c81243b651a4cc": 18,
+    "t_e6cf8f6f512956": 18
+  }
+}

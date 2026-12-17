@@ -1,0 +1,45 @@
+packages/shader/src/ShaderLibrary/Environment/FogVolumetricCommon.glsl
+  h_171a11afaf879a 34-37,39-63,72-76
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  s_7a5b883b032428::t_2e739c0a4d9795 385-388,391-393,401-403,446-447,449-451,453,624-629,704
+  h_171a11afaf879a 20,140,158-173,176,183-216,336,339,343,355-359,370-377,381-382,395,397-400,404-413,416-420,423-425,427-441,454-457,461,463,488-490,493-494,497-504,507,509,512,515,546-548,551-552,555-560,569-570,572,581,644-645,693,698,700,702-703,705,707-708,710
+  s_7a5b883b032428::t_d7df5ffb953d9c 630-631
+  h_171a11afaf879a 217,344,351-354,366-369,421-422,484-487,495-496,511,542-545,553-554,567-568,573,577,582-583,587,601,608,613,637,646-647,653,657,667,685,694-695,699,709,712
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 2,6,10,20,44,228-271,276-288,295,301-303,305,307,338-341
+  h_171a11afaf879a 293,296,299-300,306,310,314,342-343,352
+packages/core/src/Camera.ts
+  h_171a11afaf879a 49-54
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 2,17,27-28,68-69,109,116-117,119-121,126-128,130,133-134,149,153-154,347,355-356,522,532-543,545-546
+  h_171a11afaf879a 102,110,115,129,131,137-140,148,155-158,318,331-333,335-336,344,357,372-374,380,382-383,394,418,426,434-436,456-457,460-464,477,482,493,502,504,507,516,519,544,547-558
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 10-22,46-51,53-56,58-61,63-66,68-69,71-82,90,94-98,175-203
+  h_171a11afaf879a 52,166,204-218
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 85
+  h_171a11afaf879a 309,314
+tests/src/core/environment/VolumetricFog3D.test.ts
+  h_171a11afaf879a 1-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bf0fce1ca1b484be57cf762c477b0ed840241d59",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_7a5b883b032428": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631d-c6a1-77f3-a30f-fcbd0f1ffa9f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

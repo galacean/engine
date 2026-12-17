@@ -78,14 +78,6 @@
       },
       "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
     },
-    "s_2f40e5c8e374c9": {
-      "agent_id": {
-        "tool": "codex",
-        "id": "01a1eee1-36fa-7af2-a3dd-6053d27116ab",
-        "model": "gpt-6.2-astra"
-      },
-      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
-    },
     "s_400c2d1e050e6a": {
       "agent_id": {
         "tool": "codex",
@@ -131,14 +123,6 @@
         "tool": "codex",
         "id": "01a1e4bd-1ddc-7323-99f3-afa41a65394a",
         "model": "gpt-6.1-sol"
-      },
-      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
-    },
-    "s_8bf9055786777f": {
-      "agent_id": {
-        "tool": "codex",
-        "id": "01a1ee96-b5bc-70f0-80d2-77de3948a671",
-        "model": "gpt-6.2-astra"
       },
       "human_author": "星翊 <sunmingming.smm@antgroup.com>"
     },
@@ -221,14 +205,6 @@
         "model": "gpt-6.1-sol"
       },
       "human_author": "星翊 <sunmingming.smm@antgroup.com>"
-    },
-    "s_d0855e4575d176": {
-      "agent_id": {
-        "tool": "codex",
-        "id": "01a1ed64-1b78-7210-8d93-3cc4ed5d350e",
-        "model": "gpt-6.2-astra"
-      },
-      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
     },
     "s_da48a1c3cefcb7": {
       "agent_id": {

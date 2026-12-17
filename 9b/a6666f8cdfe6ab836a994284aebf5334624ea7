@@ -1,0 +1,35 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 334-339,341-343,345-348
+  h_171a11afaf879a 1,40-41,318,322-333,340,344,349-390,392-394,397-400,405
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 480,526
+  s_2e4e1916a9b3f4::t_95a91477933f7c 481,525,527,529-533
+packages/core/src/Camera.ts
+  h_171a11afaf879a 751
+  s_2e4e1916a9b3f4::t_e7da99eb5eee35 749,753
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_2e4e1916a9b3f4::t_9ebbdd2768d1c8 28-29
+tests/src/core/RenderPipeline/CopyDepthPass.test.ts
+  s_2e4e1916a9b3f4::t_8a6a511b992626 4,19,520-521,757-1046
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ba6666f8cdfe6ab836a994284aebf5334624ea7",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}
