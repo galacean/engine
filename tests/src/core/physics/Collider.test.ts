@@ -247,7 +247,7 @@ describe("Collider", () => {
     const hit = new HitResult();
     const ray = new Ray(new Vector3(2.75, 4, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray, hit) && hit.collider === box).toBe(true);
-    const geometryWrites = vi.spyOn(box["_native"]["_physX"], "_pxShapeSetBox");
+    const geometryWrites = vi.spyOn(box["_nativeShape"]["_physX"], "_pxShapeSetBox");
 
     const bodyEntity = root.createChild();
     bodyEntity.transform.setPosition(10, 0, 0);
@@ -271,7 +271,7 @@ describe("Collider", () => {
     const ray = new Ray(new Vector3(0, 0, -3), new Vector3(0, 0, 1));
     expect(physics.raycast(ray, 5)).toBe(true);
     const inertia = body.inertiaTensor.x;
-    const shape = box["_native"]!;
+    const shape = box["_nativeShape"]!;
     const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
     const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
 
@@ -281,7 +281,7 @@ describe("Collider", () => {
     }
 
     expect(body.inertiaTensor.x).toBe(inertia);
-    expect(box["_native"]).toBe(shape);
+    expect(box["_nativeShape"]).toBe(shape);
     expect(geometryWrites).not.toHaveBeenCalled();
     expect(massRebuilds).not.toHaveBeenCalled();
     box.size.set(2, 2, 2);
@@ -361,7 +361,7 @@ describe("Collider", () => {
     box.size = new Vector3(2, 4, 6);
     expect(box.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(4);
     expectPoint(closest, 1, 0, 0);
-    const geometryWrites = vi.spyOn(box["_native"]["_physX"], "_pxShapeSetBox");
+    const geometryWrites = vi.spyOn(box["_nativeShape"]["_physX"], "_pxShapeSetBox");
     root.transform.setScale(2, 1, 1);
     box.size.set(4, 2, 2);
     expect(box.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(1);
@@ -374,7 +374,7 @@ describe("Collider", () => {
     const closest = new Vector3();
     sphere.radius = 0.5;
     expect(sphere.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(4.5);
-    const geometryWrites = vi.spyOn(sphere["_native"]["_physX"], "_pxShapeSetSphere");
+    const geometryWrites = vi.spyOn(sphere["_nativeShape"]["_physX"], "_pxShapeSetSphere");
     root.transform.setScale(2, 1, 1);
     sphere.radius = 2;
     expect(sphere.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(1);
@@ -1048,11 +1048,11 @@ describe("Collider", () => {
       expect(capsule.getClosestPoint(new Vector3(-5, 5, 0), new Vector3())).toBeCloseTo(4, 4);
 
       // Decreasing height below 2 * radius reuses the sphere shape in-place without recreating it
-      const spherePxShape = (capsule["_native"] as any)._pxShape;
+      const spherePxShape = (capsule["_nativeShape"] as any)._pxShape;
       capsule.height = 0.5;
       expect(physics.raycast(verticalRay, hit)).toBe(true);
       expect(hit.distance).toBeCloseTo(4, 4);
-      expect((capsule["_native"] as any)._pxShape).toBe(spherePxShape);
+      expect((capsule["_nativeShape"] as any)._pxShape).toBe(spherePxShape);
 
       // Increasing height above 2 * radius restores a full capsule
       capsule.height = 4;
@@ -1229,7 +1229,7 @@ describe("Collider", () => {
       const hit = new HitResult();
 
       expect(physics.raycast(ray, hit)).toBe(true);
-      const api = (capsule["_native"] as any)._physX;
+      const api = (capsule["_nativeShape"] as any)._physX;
       const setGeometrySpy = vi.spyOn(api, "_pxShapeSetCapsule");
 
       // Same-frame transition: (X, scale=(1,1,1)) -> (Y, scale=(0,1,1)) stays valid
@@ -1361,7 +1361,7 @@ describe("Collider", () => {
       const box = child.addComponent(BoxCollider);
       expect(physics.raycast(downwardRay(0), hit) && hit.collider === box).toBe(true);
       const inertia = body.inertiaTensor.x;
-      const shape = box["_native"]!;
+      const shape = box["_nativeShape"]!;
       const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
       const massSpy = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
       for (let i = 1; i <= 90; i++) {
@@ -1369,7 +1369,7 @@ describe("Collider", () => {
         expect(physics.raycast(downwardRay(0), hit) && hit.collider === box).toBe(true);
       }
       expect(body.inertiaTensor.x).toBe(inertia);
-      expect(box["_native"]).toBe(shape);
+      expect(box["_nativeShape"]).toBe(shape);
       expect(geometryWrites).not.toHaveBeenCalled();
       expect(massSpy).not.toHaveBeenCalled();
 
@@ -1599,7 +1599,7 @@ describe("Collider", () => {
         expectHit();
 
         const inertia = body.inertiaTensor.x;
-        const shape = collider["_native"]!;
+        const shape = collider["_nativeShape"]!;
         const geometryWrites = vi.spyOn(
           shape["_physX"],
           setup === "child-mesh" ? "_pxShapeSetConvexMesh" : "_pxShapeSetBox"
@@ -1611,7 +1611,7 @@ describe("Collider", () => {
           expectHit();
         }
         expect(body.inertiaTensor.x).toBe(inertia);
-        expect(collider["_native"]).toBe(shape);
+        expect(collider["_nativeShape"]).toBe(shape);
         expect(geometryWrites).not.toHaveBeenCalled();
         expect(poseWrites).not.toHaveBeenCalled();
         expect(massRebuilds).not.toHaveBeenCalled();
@@ -1637,7 +1637,7 @@ describe("Collider", () => {
         expectHit();
 
         const inertia = body.inertiaTensor.x;
-        const shape = box["_native"]!;
+        const shape = box["_nativeShape"]!;
         const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
         const poseWrites = vi.spyOn(shape, "setLocalPose");
         const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
@@ -1646,7 +1646,7 @@ describe("Collider", () => {
           expectHit();
         }
         expect(body.inertiaTensor.x).toBe(inertia);
-        expect(box["_native"]).toBe(shape);
+        expect(box["_nativeShape"]).toBe(shape);
         expect(geometryWrites).not.toHaveBeenCalled();
         expect(poseWrites).not.toHaveBeenCalled();
         expect(massRebuilds).not.toHaveBeenCalled();

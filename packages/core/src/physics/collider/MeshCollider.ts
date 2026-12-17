@@ -103,7 +103,7 @@ export class MeshCollider extends Collider {
   /**
    * @internal
    */
-  override _nativeSupportsDynamicBody(): boolean {
+  override _nativeShapeSupportsDynamicBody(): boolean {
     return this._nativeConvex;
   }
 
@@ -115,17 +115,17 @@ export class MeshCollider extends Collider {
     if (!this._mesh || this._geometryDirty) this._destroyNative();
   }
 
-  protected override _supportsDynamicBody(): boolean {
+  protected override _geometrySupportsDynamicBody(): boolean {
     return this._convex || !this._mesh;
   }
 
   protected override _setIsTrigger(value: boolean): void {
     if (this._isTrigger !== value) {
       this._isTrigger = value;
-      const convexShape = this._nativeConvex ? this._native : null;
+      const convexShape = this._nativeConvex ? this._nativeShape : null;
       convexShape?.setIsTrigger(value);
       if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Full);
-      this._attachedBody?._markMassDirty();
+      this._attachedBody?._markAutomaticMassDirty();
     }
   }
 

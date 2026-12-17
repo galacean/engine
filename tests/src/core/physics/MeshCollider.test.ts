@@ -152,14 +152,14 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     };
     expectHit();
     const inertia = body.inertiaTensor.x;
-    const shape = mesh["_native"]!;
+    const shape = mesh["_nativeShape"]!;
     const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetConvexMesh");
     for (const angle of [11.1, 0]) {
       child.transform.setRotation(0, angle, 0);
       expectHit();
     }
     expect(body.inertiaTensor.x).toBe(inertia);
-    expect(mesh["_native"]).toBe(shape);
+    expect(mesh["_nativeShape"]).toBe(shape);
     expect(geometryWrites).not.toHaveBeenCalled();
   });
 
@@ -890,7 +890,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
 
       expect(original.refCount).toBe(0);
       expect(releaseSpy).toHaveBeenCalledExactlyOnceWith(cook.mock.results[0].value);
-      expect(collider["_native"]).toBeNull();
+      expect(collider["_nativeShape"]).toBeNull();
 
       collider.enabled = true;
       collider.mesh = createCubeMesh(engine, 2);
@@ -920,7 +920,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
 
       expect(original.refCount).toBe(0);
       expect(releaseSpy).toHaveBeenCalledExactlyOnceWith(cook.mock.results[0].value);
-      expect(collider["_native"]).toBeNull();
+      expect(collider["_nativeShape"]).toBeNull();
       engine.resourceManager.gc();
       expect(original.destroyed).toBe(true);
 
@@ -1297,7 +1297,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const hit = new HitResult();
     expect(physics.raycast(rayAt(0, 8), hit) && hit.collider === collider).toBe(true);
     const inertia = body.inertiaTensor.x;
-    const shape = collider["_native"]!;
+    const shape = collider["_nativeShape"]!;
     const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetConvexMesh");
     const massSpy = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
     for (let i = 1; i <= 90; i++) {
@@ -1305,7 +1305,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       expect(physics.raycast(rayAt(0, 8), hit) && hit.collider === collider).toBe(true);
     }
     expect(body.inertiaTensor.x).toBe(inertia);
-    expect(collider["_native"]).toBe(shape);
+    expect(collider["_nativeShape"]).toBe(shape);
     expect(geometryWrites).not.toHaveBeenCalled();
     expect(massSpy).not.toHaveBeenCalled();
     bodyEntity.transform.setScale(4, 4, 4);

@@ -118,7 +118,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @throws When any component is not a finite Float32.
    */
   get linearVelocity(): Vector3 {
-    const velocity = (this._linearVelocity ??= this._createVelocity(false));
+    const velocity = (this._linearVelocity ??= this._createVelocity(VelocityType.Linear));
     const actor = this._nativeActor;
     if (actor) PhysicsUtils.copySilent(velocity, actor.getLinearVelocity(Rigidbody._tempVec0));
     return velocity;
@@ -126,7 +126,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   set linearVelocity(value: Vector3) {
     PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody linearVelocity");
-    (this._linearVelocity ??= this._createVelocity(false)).copyFrom(value);
+    (this._linearVelocity ??= this._createVelocity(VelocityType.Linear)).copyFrom(value);
   }
 
   /**
@@ -135,7 +135,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @throws When any component is not a finite Float32.
    */
   get angularVelocity(): Vector3 {
-    const velocity = (this._angularVelocity ??= this._createVelocity(true));
+    const velocity = (this._angularVelocity ??= this._createVelocity(VelocityType.Angular));
     const actor = this._nativeActor;
     if (actor) PhysicsUtils.copySilent(velocity, actor.getAngularVelocity(Rigidbody._tempVec0));
     return velocity;
@@ -143,7 +143,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   set angularVelocity(value: Vector3) {
     PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody angularVelocity");
-    (this._angularVelocity ??= this._createVelocity(true)).copyFrom(value);
+    (this._angularVelocity ??= this._createVelocity(VelocityType.Angular)).copyFrom(value);
   }
 
   /**
@@ -160,7 +160,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     }
     if (this._mass !== value) {
       this._mass = value;
-      this._nativeActor && this._queueMassUpdate();
+      this._nativeActor && this._markMassDirty();
     }
   }
 
@@ -175,10 +175,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   set automaticCenterOfMass(value: boolean) {
     if (this._automaticCenterOfMass !== value) {
       if (value) {
-        if (this._nativeActor) this._queueMassUpdate();
+        if (this._nativeActor) this._markMassDirty();
         else PhysicsUtils.copySilent(this._centerOfMass, Vector3._zero);
       } else {
-        this._readMassProperty(false);
+        this._readMassProperty(MassProperty.CenterOfMass);
       }
       this._automaticCenterOfMass = value;
     }
@@ -190,13 +190,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @throws When any component is not a finite Float32.
    */
   get centerOfMass(): Vector3 {
-    this._automaticCenterOfMass && this._readMassProperty(false);
-    return (this._centerOfMass ??= this._createMassVector(false));
+    this._automaticCenterOfMass && this._readMassProperty(MassProperty.CenterOfMass);
+    return (this._centerOfMass ??= this._createMassVector(MassProperty.CenterOfMass));
   }
 
   set centerOfMass(value: Vector3) {
     PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody centerOfMass");
-    (this._centerOfMass ??= this._createMassVector(false)).copyFrom(value);
+    (this._centerOfMass ??= this._createMassVector(MassProperty.CenterOfMass)).copyFrom(value);
   }
 
   /**
@@ -210,11 +210,12 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   set automaticInertiaTensor(value: boolean) {
     if (this._automaticInertiaTensor !== value) {
       if (value) {
-        if (this._nativeActor) this._queueMassUpdate();
+        if (this._nativeActor) this._markMassDirty();
         else PhysicsUtils.copySilent(this._inertiaTensor, Vector3._one);
       } else {
+        const actor = this._readMassProperty(MassProperty.InertiaTensor);
         // Reapply the diagonal along the body axes instead of the computed principal axes.
-        this._readMassProperty(true)?.setMassProperties(undefined, undefined, this._inertiaTensor);
+        actor?.setMassProperties(undefined, undefined, this._inertiaTensor);
       }
       this._automaticInertiaTensor = value;
     }
@@ -227,13 +228,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * @throws When any component is negative or not a finite Float32.
    */
   get inertiaTensor(): Vector3 {
-    this._automaticInertiaTensor && this._readMassProperty(true);
-    return (this._inertiaTensor ??= this._createMassVector(true));
+    this._automaticInertiaTensor && this._readMassProperty(MassProperty.InertiaTensor);
+    return (this._inertiaTensor ??= this._createMassVector(MassProperty.InertiaTensor));
   }
 
   set inertiaTensor(value: Vector3) {
     Rigidbody._validateInertiaTensor(value);
-    (this._inertiaTensor ??= this._createMassVector(true)).copyFrom(value);
+    (this._inertiaTensor ??= this._createMassVector(MassProperty.InertiaTensor)).copyFrom(value);
   }
 
   /**
@@ -339,7 +340,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
         const colliders = this._attachedColliders;
         for (let i = colliders.length - 1; i >= 0; i--) {
           const collider = colliders[i];
-          if (!collider._nativeSupportsDynamicBody()) {
+          if (!collider._nativeShapeSupportsDynamicBody()) {
             collider._detach();
             collider._markDirty(ColliderDirtyFlags.Full);
           }
@@ -358,7 +359,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       }
       if (!value) this.wakeUp();
       // Revisit the hierarchy so excluded shapes rejoin on kinematic or re-evaluate dynamic constraints.
-      this._markCollidersDirty();
+      this._markColliderOwnershipDirty();
     }
   }
 
@@ -530,13 +531,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   override _onEnableInScene(): void {
     const scene = this.scene!;
     const hadActor = !!this._nativeActor;
-    const actor = this._getNativeActor();
+    const actor = this._getOrCreateNativeActor();
     this._detachOrphanedColliders();
     scene.physics._addRigidbody(this, actor);
     if (this._massDirty) scene.physics._queueMassUpdate(this);
     if (hadActor) this.wakeUp();
     this._syncJoints();
-    this._markCollidersDirty();
+    this._markColliderOwnershipDirty();
   }
 
   /**
@@ -566,7 +567,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /**
    * @internal
    */
-  _getNativeActor(): IDynamicActor {
+  _getOrCreateNativeActor(): IDynamicActor {
     let actor = this._nativeActor;
     if (!actor) {
       const transform = this.entity.transform;
@@ -608,7 +609,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   _attachCollider(collider: Collider): void {
     this._attachedColliders.push(collider);
-    if (!collider.isTrigger) this._markMassDirty();
+    if (!collider.isTrigger) this._markAutomaticMassDirty();
   }
 
   /**
@@ -616,7 +617,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   _detachCollider(collider: Collider): void {
     Utils.removeFromArray(this._attachedColliders, collider);
-    if (!collider.isTrigger) this._markMassDirty();
+    if (!collider.isTrigger) this._markAutomaticMassDirty();
   }
 
   /**
@@ -636,8 +637,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /**
    * @internal
    */
-  _markMassDirty(): void {
-    if (this._automaticCenterOfMass || this._automaticInertiaTensor) this._queueMassUpdate();
+  _markAutomaticMassDirty(): void {
+    if (this._automaticCenterOfMass || this._automaticInertiaTensor) this._markMassDirty();
   }
 
   /**
@@ -694,7 +695,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       const colliders = this._attachedColliders;
       for (let i = 0, n = colliders.length; i < n; i++) {
         const collider = colliders[i];
-        if (!collider.isTrigger && !collider._nativeSupportsDynamicBody()) {
+        if (!collider.isTrigger && !collider._nativeShapeSupportsDynamicBody()) {
           computeAutomatic = false;
           break;
         }
@@ -725,7 +726,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       this._nativeActor = null;
     }
     // Owned and excluded Colliders find their new owner on the next sync
-    this._markCollidersDirty();
+    this._markColliderOwnershipDirty();
   }
 
   private _detachOrphanedColliders(): void {
@@ -742,10 +743,11 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
 
   private _syncJoints(): void {
     const joints = this._joints;
-    if (joints) for (let i = joints.length - 1; i >= 0; i--) joints[i]._syncActiveJoint();
+    if (joints) for (let i = joints.length - 1; i >= 0; i--) joints[i]._rebuildNativeJoint();
   }
 
-  private _markCollidersDirty(entity = this.entity): void {
+  // Recheck ownership for new or previously excluded shapes. Skip shapes already attached to this body.
+  private _markColliderOwnershipDirty(entity = this.entity): void {
     if (!entity._isActiveInScene) return;
     const body = entity.getComponent(Rigidbody);
     if (body && body !== this) return;
@@ -756,15 +758,16 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
         component._attachedBody !== this &&
         component._markDirty(ColliderDirtyFlags.Full);
     }
-    for (let i = 0, n = children.length; i < n; i++) this._markCollidersDirty(children[i]);
+    for (let i = 0, n = children.length; i < n; i++) this._markColliderOwnershipDirty(children[i]);
   }
 
-  private _queueMassUpdate(): void {
+  private _markMassDirty(): void {
     this._massDirty = true;
     if (this._bodyIndex !== -1) this.scene!.physics._queueMassUpdate(this);
   }
 
-  private _createVelocity(angular: boolean): Vector3 {
+  private _createVelocity(type: VelocityType): Vector3 {
+    const angular = type === VelocityType.Angular;
     const velocity = new Vector3();
     velocity._onValueChanged = () => {
       PhysicsUtils.validateFiniteVectorF32(
@@ -779,7 +782,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     return velocity;
   }
 
-  private _createMassVector(inertia: boolean): Vector3 {
+  private _createMassVector(property: MassProperty): Vector3 {
+    const inertia = property === MassProperty.InertiaTensor;
     const vector = inertia ? new Vector3(1, 1, 1) : new Vector3();
     vector._onValueChanged = () => {
       if (inertia) {
@@ -798,14 +802,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   /**
    * Read the computed center of mass or inertia tensor silently after flushing pending Collider edits.
    */
-  private _readMassProperty(inertia: boolean): IDynamicActor | null {
+  private _readMassProperty(property: MassProperty): IDynamicActor | null {
     const actor = this._getSyncedActor();
     if (!actor) return null;
-    if (inertia) {
-      this._inertiaTensor ??= this._createMassVector(true);
+    if (property === MassProperty.InertiaTensor) {
+      this._inertiaTensor ??= this._createMassVector(MassProperty.InertiaTensor);
       PhysicsUtils.copySilent(this._inertiaTensor, actor.getInertiaTensor(Rigidbody._tempVec0));
     } else {
-      this._centerOfMass ??= this._createMassVector(false);
+      this._centerOfMass ??= this._createMassVector(MassProperty.CenterOfMass);
       PhysicsUtils.copySilent(this._centerOfMass, actor.getCenterOfMass(Rigidbody._tempVec0));
     }
     return actor;
@@ -815,7 +819,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    * Submits scene Collider edits, including those on disabled bodies, before consuming any pending mass change.
    */
   private _getSyncedActor(): IDynamicActor | null {
-    if (this.entity._isActiveInScene) this.scene!.physics._syncColliders();
+    if (this.entity._isActiveInScene) this.scene!.physics._syncBodiesAndColliders();
     if (this._massDirty && this._nativeActor) this._syncMass();
     return this._nativeActor;
   }
@@ -842,4 +846,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     }
     if (this._dirtyIndex === -1) physics._markBodyDirty(this);
   }
+}
+
+const enum VelocityType {
+  Linear,
+  Angular
+}
+
+const enum MassProperty {
+  CenterOfMass,
+  InertiaTensor
 }

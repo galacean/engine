@@ -28,8 +28,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _connectedBodyInfo = new JointBodyInfo();
   @ignoreClone
   private _connectedBody: Rigidbody | null = null;
-  private _force = Infinity;
-  private _torque = Infinity;
+  private _breakForce = Infinity;
+  private _breakTorque = Infinity;
   @ignoreClone
   private _automaticConnectedAnchor = true;
 
@@ -51,7 +51,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
     if (value !== this._connectedBody) {
       this._trackConnectedBody(value);
-      this._syncActiveJoint();
+      this._rebuildNativeJoint();
     }
   }
 
@@ -135,13 +135,13 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * The maximum force the joint can apply before breaking. Defaults to Infinity.
    */
   get breakForce(): number {
-    return this._force;
+    return this._breakForce;
   }
 
   set breakForce(value: number) {
     PhysicsUtils.validateNonNegativeFloat32(value, "Joint breakForce", true);
-    if (value !== this._force) {
-      this._force = value;
+    if (value !== this._breakForce) {
+      this._breakForce = value;
       this._syncBreakForce();
     }
   }
@@ -150,13 +150,13 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * The maximum torque the joint can apply before breaking. Defaults to Infinity.
    */
   get breakTorque(): number {
-    return this._torque;
+    return this._breakTorque;
   }
 
   set breakTorque(value: number) {
     PhysicsUtils.validateNonNegativeFloat32(value, "Joint breakTorque", true);
-    if (value !== this._torque) {
-      this._torque = value;
+    if (value !== this._breakTorque) {
+      this._breakTorque = value;
       this._syncBreakForce();
     }
   }
@@ -179,7 +179,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    */
   override _onEnableInScene(): void {
     this.entity.getComponent(Rigidbody)!._attachJoint(this);
-    this._syncActiveJoint();
+    this._rebuildNativeJoint();
   }
 
   /**
@@ -212,7 +212,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   /**
    * @internal
    */
-  _syncActiveJoint(): void {
+  _rebuildNativeJoint(): void {
     if (!this._phasedActiveInScene) return;
     const scene = this.scene!;
     const actor = this.entity.getComponent(Rigidbody)!._getRegisteredActor(scene);
@@ -222,16 +222,14 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
     const replacing = !!this._nativeJoint;
     if (replacing) this._destroyNativeJoint();
-    const nativeJoint = (this._nativeJoint = this._createJoint(
-      scene.physics._nativePhysicsScene,
-      actor,
-      connectedActor
-    ));
+    const nativeJoint = this._createJoint(scene.physics._nativePhysicsScene, actor, connectedActor);
+    this._nativeJoint = nativeJoint;
     this._bodyInfo.nativeAnchor.set(0, 0, 0);
     this._connectedBodyInfo.nativeAnchor.set(0, 0, 0);
     this._syncAnchor(nativeJoint, this._bodyInfo);
     this._syncConnectedFrame(nativeJoint, true);
     this._syncNative();
+    // Destroying the previous joint already woke the bodies.
     if (!replacing) this._wakeBodies();
   }
 
@@ -264,7 +262,9 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const connected = this._connectedBodyInfo;
     if (connected.massScale !== 1) nativeJoint.setConnectedMassScale?.(connected.massScale);
     if (body.massScale !== 1) nativeJoint.setMassScale?.(body.massScale);
-    if (this._force !== Infinity || this._torque !== Infinity) nativeJoint.setBreakForce(this._force, this._torque);
+    if (this._breakForce !== Infinity || this._breakTorque !== Infinity) {
+      nativeJoint.setBreakForce(this._breakForce, this._breakTorque);
+    }
   }
 
   /** Apply an authored parameter to a live constraint, then wake its bodies. */
@@ -299,7 +299,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _syncBreakForce(): void {
     const joint = this._nativeJoint;
     if (joint) {
-      joint.setBreakForce(this._force, this._torque);
+      joint.setBreakForce(this._breakForce, this._breakTorque);
       this._wakeBodies();
     }
   }

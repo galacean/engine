@@ -143,7 +143,7 @@ export class CharacterController extends Collider {
    */
   constructor(entity: Entity) {
     super(entity);
-    this._upDirection._onValueChanged = this._onPoseChanged;
+    this._upDirection._onValueChanged = this._onShapePoseChanged;
   }
 
   /**
@@ -155,7 +155,7 @@ export class CharacterController extends Collider {
    * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if inactive or no collision is reported.
    */
   move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag {
-    if (this._phasedActiveInScene) this.scene!.physics._syncColliders();
+    if (this._phasedActiveInScene) this.scene!.physics._syncBodiesAndColliders();
     const controller = this._controller;
     if (!controller) return ControllerCollisionFlag.None;
     const position = CharacterController._tempWorldPosition;

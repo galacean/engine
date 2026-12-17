@@ -120,7 +120,7 @@ describe("Rigidbody", function () {
           else transform.setRotation(0, 180 * step, 0);
           const x = moving ? 3 * step : 0;
           expect(hitsBoxAtX(box, x + (moving || step === 2 ? 2 : -2))).toBe(true);
-          body._getNativeActor().getWorldTransform(position, rotation);
+          body._getOrCreateNativeActor().getWorldTransform(position, rotation);
           expect(position.x).toBeCloseTo(x);
           expect(Math.abs(rotation.y)).toBeCloseTo(moving || step === 2 ? 0 : 1);
         }
@@ -284,7 +284,7 @@ describe("Rigidbody", function () {
       body.useGravity = false;
       physics._update(physics.fixedTimeStep);
 
-      const actor = body._getNativeActor();
+      const actor = body._getOrCreateNativeActor();
       const setMassProperties = vi.spyOn(actor, "setMassProperties");
       const updateMassAndInertia = vi.spyOn(actor, "updateMassAndInertia");
       const manual = mode !== "automatic";
@@ -1771,14 +1771,14 @@ describe("Rigidbody", function () {
 
     const other = addBox(new Vector3(1, 1, 1), true, new Vector3(20, 0, 0));
     const physics = entity.scene.physics;
-    const syncColliders = vi.spyOn(physics, "_syncColliders");
+    const syncBodiesAndColliders = vi.spyOn(physics, "_syncBodiesAndColliders");
     const updateMass = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
     child.transform.position.x = 3;
     other.transform.position.x = 25;
     const rotation = new Quaternion().rotateZ(Math.PI / 2);
     body.move(new Vector3(10, 0, 0));
     body.move(rotation);
-    expect(syncColliders).not.toHaveBeenCalled();
+    expect(syncBodiesAndColliders).not.toHaveBeenCalled();
     expect(updateMass).not.toHaveBeenCalled();
 
     const hit = new HitResult();
@@ -2254,7 +2254,7 @@ describe("Rigidbody", function () {
     physics._update(physics.fixedTimeStep);
     expect(setActor).not.toHaveBeenCalled();
 
-    const movedActor = bodies[2]._getNativeActor() as any;
+    const movedActor = bodies[2]._getOrCreateNativeActor() as any;
     bodies[0].destroy();
     physics._update(physics.fixedTimeStep);
     expect(setActor).toHaveBeenNthCalledWith(1, nativeScene._pxScene, 0, movedActor._pxActor);
@@ -2334,7 +2334,7 @@ describe("Rigidbody", function () {
     body.angularVelocity = new Vector3(0, 1, 0);
 
     physics._update(physics.fixedTimeStep);
-    const setWorldTransform = vi.spyOn(body._getNativeActor(), "setWorldTransform");
+    const setWorldTransform = vi.spyOn(body._getOrCreateNativeActor(), "setWorldTransform");
     try {
       physics._update(physics.fixedTimeStep);
       expect(setWorldTransform).not.toHaveBeenCalled();
@@ -2366,7 +2366,7 @@ describe("Rigidbody", function () {
     childBody.linearVelocity = new Vector3(1, 0, 0);
 
     physics._update(physics.fixedTimeStep);
-    const setChildWorldTransform = vi.spyOn(childBody._getNativeActor(), "setWorldTransform");
+    const setChildWorldTransform = vi.spyOn(childBody._getOrCreateNativeActor(), "setWorldTransform");
     const syncChildPose = vi.spyOn(childBody, "_syncPose");
     try {
       physics._update(physics.fixedTimeStep);
@@ -2450,7 +2450,7 @@ describe("Rigidbody", function () {
     // The Float32 body-to-mass transforms lose the 9-unit offset at this scale without waking the body.
     sleeping.centerOfMass.x = 1e9;
     const nativePosition = new Vector3();
-    sleeping._getNativeActor().getWorldTransform(nativePosition, new Quaternion());
+    sleeping._getOrCreateNativeActor().getWorldTransform(nativePosition, new Quaternion());
     driver.move(new Vector3(20, 0, 0));
     physics._update(physics.fixedTimeStep);
 
@@ -2589,8 +2589,8 @@ describe("Rigidbody", function () {
     const d = makeBody("body-d", 30);
     physics._update(physics.fixedTimeStep);
 
-    const spyA = vi.spyOn(a.body._getNativeActor(), "updateMassAndInertia");
-    const spies = [b, c, d].map(({ body }) => vi.spyOn(body._getNativeActor(), "updateMassAndInertia"));
+    const spyA = vi.spyOn(a.body._getOrCreateNativeActor(), "updateMassAndInertia");
+    const spies = [b, c, d].map(({ body }) => vi.spyOn(body._getOrCreateNativeActor(), "updateMassAndInertia"));
 
     // Reading A's inertia should leave the other dirty bodies queued.
     a.collider.size.set(2, 2, 2);
