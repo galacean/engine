@@ -1,31 +1,31 @@
 e2e/case/camera-ssao.ts
-  s_bf8b81e4301a1d::t_00af97802e2063 41
+  s_bf8b81e4301a1d::t_03f5df7781e08f 41
 packages/core/src/Camera.ts
-  s_bf8b81e4301a1d::t_6e6b03b1b402e8 22,50,135-136,401-420
+  s_bf8b81e4301a1d::t_ada6cbf6e10cc0 22,50,135-136,401-420
 packages/core/src/RenderPipeline/BasicRenderPipeline.ts
-  s_bf8b81e4301a1d::t_60dd6820d01b0c 105-106,108-109,194,197-198
+  s_bf8b81e4301a1d::t_d62f4d909e39f6 105-106,108-109,194,197-198
 packages/core/src/Scene.ts
-  s_bf8b81e4301a1d::t_727bf092af98bf 60-61,63
+  s_bf8b81e4301a1d::t_588b47528fc5c5 60-61,63
 packages/core/src/env-probe/CubeProbe.ts
-  s_bf8b81e4301a1d::t_06156bea9e7817 30-40
+  s_bf8b81e4301a1d::t_5c19ac8e01fcf8 30-40
 packages/core/src/lighting/ambientOcclusion/AmbientOcclusion.ts
-  s_bf8b81e4301a1d::t_6416f3d2fa3b4b 51
+  s_bf8b81e4301a1d::t_8ff74165236b06 51
 packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
-  s_bf8b81e4301a1d::t_56342b772a8c7d 149,151
+  s_bf8b81e4301a1d::t_7f44d6418aaf16 149,151
 packages/loader/src/SceneLoader.ts
-  s_bf8b81e4301a1d::t_862124870eae86 5,155-165
+  s_bf8b81e4301a1d::t_c677fea31bc135 5,155-165
 packages/loader/src/schema/SceneSchema.ts
-  s_bf8b81e4301a1d::t_e1bf8d2157c004 49
+  s_bf8b81e4301a1d::t_f4d21a64d9d3f1 49
 packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
-  s_bf8b81e4301a1d::t_a950e7f8f79667 418,466
+  s_bf8b81e4301a1d::t_ae7adecca56a00 418,466
 packages/shader/src/ShaderLibrary/PBR/LightIndirectFunctions.glsl
-  s_bf8b81e4301a1d::t_8fdaee789e63b2 38,44
+  s_bf8b81e4301a1d::t_52e645f7f38ad3 38,44
 tests/src/core/Camera.test.ts
-  s_bf8b81e4301a1d::t_31bb6d74bd96a1 4,7-9,148-223
+  s_bf8b81e4301a1d::t_9d0f6c02bf29ce 4,7-9,148-223
 tests/src/core/postProcess/PostProcessGC.test.ts
-  s_bf8b81e4301a1d::t_403f3f809ddc09 718,730
+  s_bf8b81e4301a1d::t_2641e4a6a33d8d 718,730
 tests/src/loader/SceneFormatV2.test.ts
-  s_bf8b81e4301a1d::t_fa495572eb0c26 4,553-576,1390
+  s_bf8b81e4301a1d::t_49d69ea0b3805f 4,553-576,1390
 ---
 {
   "schema_version": "authorship/3.0.0",
