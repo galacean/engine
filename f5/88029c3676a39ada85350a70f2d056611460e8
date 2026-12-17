@@ -1,9 +1,9 @@
 packages/core/src/env-probe/CubeProbe.ts
-  s_bf8b81e4301a1d::t_1aeb3ef9779236 32-34,36-39
+  s_bf8b81e4301a1d::t_ac4f201c0bb467 32-34,36-39
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "f588029c3676a39ada85350a70f2d056611460e8",
   "prompts": {},
   "humans": {
