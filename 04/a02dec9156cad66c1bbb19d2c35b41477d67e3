@@ -3,6 +3,7 @@ packages/core/src/env-probe/CubeProbe.ts
   s_bf8b81e4301a1d::t_1aeb3ef9779236 31,33-34,36,37-38
   s_bf8b81e4301a1d::t_ac4f201c0bb467 31,33-34,36,37-38
   s_bf8b81e4301a1d::t_bd9140fc6db00f 31,33-34,36,37-38
+  s_bf8b81e4301a1d::t_566cd92d1f9ccb 31,33-34,36,37-38
 ---
 {
   "schema_version": "authorship/3.0.0",
