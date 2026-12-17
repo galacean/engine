@@ -228,6 +228,26 @@ describe("Rigidbody", function () {
     expect(boxCollider.angularVelocity.y).toBeCloseTo(Math.PI / 8, 6);
   });
 
+  it("syncs edits on the free axis after writing back a horizontally aligned body", () => {
+    const parent = rootEntity.createChild();
+    parent.addComponent(UITransform);
+    const entity = parent.createChild();
+    const transform = entity.transform as UITransform;
+    transform.horizontalAlignment = HorizontalAlignmentMode.Center;
+    const collider = entity.addComponent(BoxCollider);
+    const body = entity.addComponent(Rigidbody);
+    body.useGravity = false;
+    body.linearVelocity.set(0, 120, 0);
+
+    const physics = engine.sceneManager.activeScene.physics;
+    physics._update(physics.fixedTimeStep);
+    // Reading worldPosition here would clear the layout's dirty flag and mask a missed notification.
+    transform.position.y = 5;
+    const hit = new HitResult();
+    expect(physics.raycast(new Ray(new Vector3(0, 5, -2), new Vector3(0, 0, 1)), 4, hit)).toBe(true);
+    expect(hit.collider).toBe(collider);
+  });
+
   it("keeps the simulated pose when alignment rederives the Entity's position", () => {
     const parent = rootEntity.createChild();
     parent.addComponent(UITransform);

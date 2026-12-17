@@ -17,6 +17,7 @@ import { PhysicsUtils } from "./PhysicsUtils";
  * @remarks Each Entity can have one Rigidbody. It owns colliders on its Entity and descendants up to the next
  * Rigidbody. Setting `enabled` to false removes those shapes from simulation and queries while preserving their `enabled` values.
  * Removing it lets the next ancestor Rigidbody take ownership, or makes the shapes static if there is no ancestor body.
+ * Disable UI alignment on axes driven by physics. Otherwise layout can keep the Entity in place while its collider moves.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
@@ -54,9 +55,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   @ignoreClone
   private _joints: Joint[] | null;
   @ignoreClone
-  private _nativePosition: Vector3;
+  private _lastTransformPosition: Vector3;
   @ignoreClone
-  private _nativeRotation: Quaternion;
+  private _lastTransformRotation: Quaternion;
 
   private _linearDamping = 0;
   private _angularDamping = 0.05;
@@ -598,8 +599,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
         sleepThreshold: this._sleepThreshold,
         solverIterations: this._solverIterations
       });
-      this._nativePosition = position.clone();
-      this._nativeRotation = rotation.clone();
+      this._lastTransformPosition = position.clone();
+      this._lastTransformRotation = rotation.clone();
     }
     return actor;
   }
@@ -650,12 +651,12 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     const transform = this.entity.transform;
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
-    const nativePosition = this._nativePosition;
-    const nativeRotation = this._nativeRotation;
-    if (PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) {
+    const lastPosition = this._lastTransformPosition;
+    const lastRotation = this._lastTransformRotation;
+    if (PhysicsUtils.poseDiffersF32(position, rotation, lastPosition, lastRotation)) {
       this._canSkipWriteBack = false;
-      nativePosition.copyFrom(position);
-      nativeRotation.copyFrom(rotation);
+      lastPosition.copyFrom(position);
+      lastRotation.copyFrom(rotation);
       actor.setWorldTransform(position, rotation);
     }
   }
@@ -665,17 +666,20 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   _writeBack(position: Vector3, rotation: Quaternion, sleeping: boolean): void {
     const transform = this.entity.transform;
-    const worldPosition = transform.worldPosition;
-    const positionChanged = PhysicsUtils.differsF32(position, worldPosition);
-    if (positionChanged) transform.worldPosition = position;
-    const worldRotation = transform.worldRotationQuaternion;
-    const rotationChanged = PhysicsUtils.rotationDiffersF32(rotation, worldRotation);
-    if (rotationChanged) transform.worldRotationQuaternion = rotation;
+    let worldPosition = transform.worldPosition;
+    if (PhysicsUtils.differsF32(position, worldPosition)) {
+      transform.worldPosition = position;
+      // Layout can recompute the position. Read it back so the next edit also triggers a change notification.
+      worldPosition = transform.worldPosition;
+    }
+    this._lastTransformPosition.copyFrom(worldPosition);
 
-    // A constrained Transform such as UITransform can publish a different pose from the one the actor supplied.
-    const changed = positionChanged || rotationChanged;
-    this._nativePosition.copyFrom(changed ? transform.worldPosition : worldPosition);
-    this._nativeRotation.copyFrom(changed ? transform.worldRotationQuaternion : worldRotation);
+    let worldRotation = transform.worldRotationQuaternion;
+    if (PhysicsUtils.rotationDiffersF32(rotation, worldRotation)) {
+      transform.worldRotationQuaternion = rotation;
+      worldRotation = transform.worldRotationQuaternion;
+    }
+    this._lastTransformRotation.copyFrom(worldRotation);
     this._canSkipWriteBack = this._isKinematic || sleeping;
   }
 
