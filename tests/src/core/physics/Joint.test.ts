@@ -902,8 +902,7 @@ describe("Joint", function () {
     expect(deferredBox.getComponent(Rigidbody)).toBeNull();
   });
 
-  // TODO(core): Core can activate a joint already destroyed by an earlier onEnable.
-  it.skip.each([false, true])("destroys a queued joint during activation (remove body=%s)", (removeBody) => {
+  it.each([false, true])("destroys a queued joint during activation (remove body=%s)", (removeBody) => {
     const host = new Entity(engine);
     host.addComponent(
       class extends Script {
@@ -926,8 +925,7 @@ describe("Joint", function () {
     }
   });
 
-  // TODO(core): Core skips scene removal if onDisable detaches the host before the joint is processed.
-  it.skip("releases a joint destroyed while its deactivating host leaves the hierarchy", () => {
+  it("releases a joint destroyed while its deactivating host leaves the hierarchy", () => {
     const parent = rootEntity.createChild();
     const host = parent.createChild();
     const body = host.addComponent(Rigidbody);

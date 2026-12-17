@@ -673,6 +673,74 @@ describe("Entity", async () => {
       expect(entity.children.length).eq(0);
     });
 
+    it("does not reactivate a script destroyed earlier in the same batch", () => {
+      const root = new Entity(engine);
+      const calls: string[] = [];
+      root.addComponent(
+        class extends Script {
+          onAwake() {
+            sibling.enabled = true;
+          }
+        }
+      );
+      const sibling = root.addComponent(
+        class extends Script {
+          onUpdate = vi.fn();
+          onAwake() {
+            calls.push("awake");
+          }
+          onEnable() {
+            calls.push("enable");
+            this.destroy();
+          }
+          onDisable() {
+            calls.push("disable");
+          }
+        }
+      );
+      sibling.enabled = false;
+
+      scene.addRootEntity(root);
+      sibling.enabled = false;
+      sibling.enabled = true;
+      engine.update();
+      expect(calls).toEqual(["awake", "enable", "disable"]);
+      expect(sibling.destroyed).toBe(true);
+      expect(sibling.onUpdate).not.toHaveBeenCalled();
+      root.destroy();
+    });
+
+    it("stops activation when onAwake destroys the activating root", () => {
+      const root = new Entity(engine);
+      const calls: string[] = [];
+      root.addComponent(
+        class extends Script {
+          onAwake() {
+            this.entity.destroy();
+          }
+          onEnable() {
+            calls.push("enable");
+          }
+          onDisable() {
+            calls.push("disable");
+          }
+          onDestroy() {
+            calls.push("destroy");
+          }
+        }
+      );
+      root.addComponent(
+        class extends Script {
+          onAwake() {
+            calls.push("late awake");
+          }
+        }
+      );
+      scene.addRootEntity(root);
+      expect(calls).toEqual(["destroy"]);
+      expect(root.scene).toBeNull();
+    });
+
     it("addChildAfterDestroy", () => {
       class DestroyScript extends Script {
         onDisable(): void {}
@@ -702,18 +770,54 @@ describe("Entity", async () => {
     });
   });
 
-  describe("removeChild during onDisable", () => {
-    it("should not crash when removing children during parent's onDisable", () => {
-      // Issue #2947: Entity._scene is null in _onDisableInScene when child removed during parent's onDisable
-      //
-      // Entity tree: root → A → [B, C, D]
-      // A has a script that removes all children in onDisable
-      // B, C, D each have Script components
-      // When root.removeChild(A), the two-phase batched approach causes:
-      //   Phase 1: sets A/B/C/D._isActiveInScene = false, collects all components
-      //   Phase 2: fires callbacks — A's onDisable removes B/C/D, clearing their _scene,
-      //            then B/C/D's _onDisableInScene tries to access this.scene._componentsManager → crash
+  describe("hierarchy changes during onDisable", () => {
+    it.each(["addChild", "addRootEntity", "removeChild", "destroy"])(
+      "stops updating a subtree in its old scene after %s during onDisable",
+      (operation) => {
+        const destination = new Scene(engine);
+        engine.sceneManager.addScene(destination);
+        const room = scene.createRootEntity();
+        const item = room.createChild();
+        const script = item.createChild().addComponent(
+          class extends Script {
+            onUpdate = vi.fn();
+          }
+        );
+        // The driver runs before the item's own onDisable.
+        room.createChild().addComponent(
+          class extends Script {
+            onDisable() {
+              if (operation === "addChild") destination.createRootEntity().addChild(item);
+              else if (operation === "addRootEntity") destination.addRootEntity(item);
+              else if (operation === "removeChild") room.removeChild(item);
+              else item.destroy();
+            }
+          }
+        );
 
+        try {
+          room.isActive = false;
+          destination.isActive = false;
+          engine.update();
+          expect(script.onUpdate).not.toHaveBeenCalled();
+
+          if (operation === "destroy") return;
+          if (operation === "removeChild") destination.addRootEntity(item);
+          destination.isActive = true;
+          scene.isActive = false;
+          engine.update();
+          expect(script.onUpdate).toHaveBeenCalledOnce();
+        } finally {
+          scene.isActive = true;
+          room.destroy();
+          item.destroy();
+          destination.destroy();
+        }
+      }
+    );
+
+    it("should not crash when removing children during parent's onDisable", () => {
+      // Regression for #2947. Removing a child clears its scene, so unregister it before the callback.
       const root = scene.createRootEntity("root");
 
       const A = new Entity(engine, "A");
@@ -751,8 +855,7 @@ describe("Entity", async () => {
     it("should not crash when sibling removes another sibling during onDisable", () => {
       // Entity tree: root → A → [B, C, D]
       // D's onDisable removes sibling C
-      // With deferred callbacks, D fires first (children-first + reverse), then C's callback
-      // should be skipped since C's _scene was cleared by D's removeChild
+      // D runs before C, but both have already been unregistered.
 
       const root = scene.createRootEntity("root");
 
@@ -786,35 +889,37 @@ describe("Entity", async () => {
       }).not.toThrow();
     });
 
-    it("should throw when child tries to removeChild its deactivating parent (reentrant)", () => {
-      // Entity tree: root → A → B
-      // B's onDisable tries to remove parent A — triggers reentrant _processInActive which should throw
-
-      const root = scene.createRootEntity("root");
-
-      const A = new Entity(engine, "A");
-      root.addChild(A);
-
-      const B = new Entity(engine, "B");
-      A.addChild(B);
-
-      class ReentrantScript extends Script {
-        onDisable() {
-          root.removeChild(this.entity.parent);
+    it("finishes deactivation when a child detaches the parent during onDisable", () => {
+      const root = scene.createRootEntity();
+      const parent = root.createChild();
+      const onDisable = vi.fn();
+      parent.addComponent(
+        class extends Script {
+          onDisable = onDisable;
         }
-      }
-      B.addComponent(ReentrantScript);
+      );
+      parent.createChild().addComponent(
+        class extends Script {
+          onDisable() {
+            root.removeChild(parent);
+          }
+        }
+      );
 
-      expect(() => {
-        A.isActive = false;
-      }).toThrow();
+      parent.isActive = false;
+      expect(parent.scene).toBeNull();
+      expect(parent.parent).toBeNull();
+      expect(onDisable).toHaveBeenCalledOnce();
+      parent.destroy();
+      expect(onDisable).toHaveBeenCalledOnce();
+      root.destroy();
     });
 
     it("should not crash when setting sibling isActive=false during onDisable", () => {
       // Entity tree: root → A → [B, C]
       // B's onDisable sets C.isActive = false
       // C's _isActiveInScene is already false from Phase 1, so _processInActive is skipped
-      // Phase 2 still triggers C's callback normally via _phasedActiveInScene
+      // The queued hierarchy callback still runs once.
 
       const root = scene.createRootEntity("root");
 

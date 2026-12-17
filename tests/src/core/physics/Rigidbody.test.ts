@@ -2035,8 +2035,7 @@ describe("Rigidbody", function () {
     expect(body.centerOfMass.x).toBe(3);
   });
 
-  // TODO(core): Core can move the entity before unregistering its body from the old scene.
-  it.skip("reads the updated actor pose when an earlier onDisable moves its entity across scenes", () => {
+  it("reads the updated actor pose when an earlier onDisable moves its entity across scenes", () => {
     const otherScene = new Scene(engine);
     engine.sceneManager.addScene(otherScene);
     try {
@@ -2120,8 +2119,7 @@ describe("Rigidbody", function () {
     expect(hit.point.y).toBeCloseTo(5.5, 2);
   });
 
-  // TODO(core): Core tries to unregister a body destroyed before its first activation.
-  it.skip("keeps a body destroyed by an earlier onEnable callback out of simulation", () => {
+  it("keeps a body destroyed by an earlier onEnable callback out of simulation", () => {
     const entity = new Entity(engine);
     entity.transform.position.y = 10;
     entity.addComponent(
@@ -2141,8 +2139,7 @@ describe("Rigidbody", function () {
     expect(entity.transform.worldPosition.y).toBe(10);
   });
 
-  // TODO(core): Core dispatches scene removal after onDisable has already destroyed the actor.
-  it.skip("releases the registered actor when an earlier onDisable callback destroys the body", () => {
+  it("releases the registered actor when an earlier onDisable callback destroys the body", () => {
     const entity = rootEntity.createChild();
     entity.addComponent(
       class extends Script {
@@ -2161,7 +2158,7 @@ describe("Rigidbody", function () {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it("applies sleep() during entity deactivation without deferring sleep to re-activation", () => {
+  it("treats the body as unregistered during onDisable without deferring sleep to reactivation", () => {
     const physics = engine.sceneManager.activeScene.physics;
     const deactEntity = rootEntity.createChild("deact-sleep");
     deactEntity.addComponent(BoxCollider);
@@ -2177,7 +2174,7 @@ describe("Rigidbody", function () {
     const deactBody = deactEntity.addComponent(Rigidbody);
     deactBody.useGravity = false;
     deactEntity.isActive = false;
-    expect(sleptInDisable).toBe(true);
+    expect(sleptInDisable).toBe(false);
 
     deactEntity.isActive = true;
     physics._update(physics.fixedTimeStep);
