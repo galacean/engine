@@ -1,12 +1,15 @@
 import { ISphereShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
+import { ignoreClone } from "../../clone/CloneDecorators";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Collider } from "./Collider";
+import { Collider, ColliderDirtyFlags } from "./Collider";
 
 /**
  * A sphere-shaped collider.
  */
 export class SphereCollider extends Collider {
+  @ignoreClone
+  private _nativeRadius = 0;
   private _radius = 0.5;
 
   /**
@@ -23,15 +26,17 @@ export class SphereCollider extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "SphereCollider radius");
     if (this._radius !== value) {
       this._radius = value;
-      this._setGeometryDirty();
+      this._markDirty(ColliderDirtyFlags.Geometry);
     }
   }
 
   protected override _syncGeometry(shape: ISphereShape | null, scale: Vector3): ISphereShape | null {
     const radius = this._radius * Math.max(scale.x, scale.y, scale.z);
+    if (shape && Math.fround(radius) === this._nativeRadius) return shape;
     if (!PhysicsUtils.isValidPositiveFloat32(radius)) return null;
-    if (!shape) return this.engine._nativePhysics!.createSphereShape(this._id, radius, this._getNativeMaterial());
-    shape.setRadius(radius);
-    return shape;
+    if (shape) shape.setRadius(radius);
+    else shape = this.engine._nativePhysics!.createSphereShape(this._id, radius, this._getNativeMaterial());
+    this._nativeRadius = Math.fround(radius);
+    return this._commitGeometry(shape);
   }
 }

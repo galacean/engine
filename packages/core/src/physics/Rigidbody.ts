@@ -1,14 +1,17 @@
-import { IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
+import { IDynamicActor, IPhysicsShape, RigidbodyConstraints } from "@galacean/engine-design";
 import { MathUtil, Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import type { ICloneHook } from "../clone/ICloneHook";
 import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
 import { Entity } from "../Entity";
+import { EntityModifyFlags } from "../enums/EntityModifyFlags";
 import type { Scene } from "../Scene";
 import { Transform } from "../Transform";
 import { Utils } from "../Utils";
 import { Collider, ColliderDirtyFlags } from "./collider/Collider";
+import { OwnerType } from "./enums/OwnerType";
+import type { IColliderOwner } from "./interface/IColliderOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
 
@@ -20,7 +23,10 @@ import { PhysicsUtils } from "./PhysicsUtils";
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
-export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
+export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColliderOwner {
+  /** @internal */
+  readonly _ownerType = OwnerType.Rigidbody;
+
   private static readonly _tempVec0 = new Vector3();
 
   private static _validateInertiaTensor(value: Vector3): void {
@@ -335,15 +341,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (this._isKinematic !== value) {
       const actor = this._nativeActor;
       this._canSkipWriteBack = false;
-      if (!value) {
-        // Detach attached native kinematic-only shapes before clearing eKINEMATIC on the actor
-        const colliders = this._attachedColliders;
-        for (let i = colliders.length - 1; i >= 0; i--) {
-          const collider = colliders[i];
-          if (!collider._nativeShapeSupportsDynamicBody()) {
-            collider._detach();
-            collider._markDirty(ColliderDirtyFlags.Full);
-          }
+      // Remove kinematic-only shapes before switching to dynamic. Keep their colliders for reattachment.
+      const colliders = this._attachedColliders;
+      for (let i = 0, n = colliders.length; i < n; i++) {
+        const collider = colliders[i];
+        if (!collider._nativeShapeSupportsDynamicBody()) {
+          if (!value) collider._detachShape();
+          collider._markDirty(ColliderDirtyFlags.Attachment);
         }
       }
       actor?.setMotionState(value, this._useCCD);
@@ -358,8 +362,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
         if (angular) PhysicsUtils.copySilent(angular, actor.getAngularVelocity(Rigidbody._tempVec0));
       }
       if (!value) this.wakeUp();
-      // Revisit the hierarchy so excluded shapes rejoin on kinematic or re-evaluate dynamic constraints.
-      this._markColliderOwnershipDirty();
     }
   }
 
@@ -537,7 +539,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
     if (this._massDirty) scene.physics._queueMassUpdate(this);
     if (hadActor) this.wakeUp();
     this._syncJoints();
-    this._markColliderOwnershipDirty();
+    this.entity._dispatchModify(EntityModifyFlags.RigidbodyChanged, this.entity);
   }
 
   /**
@@ -609,15 +611,40 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
    */
   _attachCollider(collider: Collider): void {
     this._attachedColliders.push(collider);
-    if (!collider.isTrigger) this._markAutomaticMassDirty();
+    collider._owner = this;
+    collider._attachedRigidbody = this;
   }
 
   /**
    * @internal
    */
   _detachCollider(collider: Collider): void {
-    Utils.removeFromArray(this._attachedColliders, collider);
+    if (!this.destroyed) Utils.removeFromArray(this._attachedColliders, collider);
+    collider._owner = null;
+    collider._attachedRigidbody = null;
+  }
+
+  /** @internal */
+  _canAttachShape(collider: Collider): boolean {
+    return this._isKinematic || collider._supportsDynamicBody();
+  }
+
+  /** @internal */
+  _attachShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
+    if (previous) return this._nativeActor!.replaceShape(previous, shape);
+    this._getOrCreateNativeActor().addShape(shape);
+    collider._isShapeAttached = true;
     if (!collider.isTrigger) this._markAutomaticMassDirty();
+  }
+
+  /** @internal */
+  _detachShape(collider: Collider, shape: IPhysicsShape): void {
+    // Destroying the actor releases all its shapes in one operation.
+    if (!this.destroyed) {
+      this._nativeActor!.removeShape(shape);
+      if (!collider.isTrigger) this._markAutomaticMassDirty();
+    }
+    collider._isShapeAttached = false;
   }
 
   /**
@@ -698,7 +725,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       const colliders = this._attachedColliders;
       for (let i = 0, n = colliders.length; i < n; i++) {
         const collider = colliders[i];
-        if (!collider.isTrigger && !collider._nativeShapeSupportsDynamicBody()) {
+        if (collider._isShapeAttached && !collider.isTrigger && !collider._nativeShapeSupportsDynamicBody()) {
           computeAutomatic = false;
           break;
         }
@@ -720,26 +747,26 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
       this._joints = null;
       for (let i = joints.length - 1; i >= 0; i--) joints[i]._onBodyDestroyed();
     }
-    const actor = this._nativeActor;
-    if (actor) {
-      const colliders = this._attachedColliders;
-      for (let i = 0, n = colliders.length; i < n; i++) colliders[i]._onBodyDestroyed();
-      colliders.length = 0;
-      actor.destroy();
-      this._nativeActor = null;
+    this._nativeActor?.destroy();
+    this._nativeActor = null;
+    const colliders = this._attachedColliders;
+    for (let i = 0, n = colliders.length; i < n; i++) {
+      const collider = colliders[i];
+      collider._setOwner(null);
+      collider._markDirty(ColliderDirtyFlags.OwnerChanged);
     }
-    // Owned and excluded Colliders find their new owner on the next sync
-    this._markColliderOwnershipDirty();
+    colliders.length = 0;
+    this.entity._dispatchModify(EntityModifyFlags.RigidbodyChanged, this.entity);
   }
 
   private _detachOrphanedColliders(): void {
     const colliders = this._attachedColliders;
     for (let i = colliders.length - 1; i >= 0; i--) {
       const collider = colliders[i];
-      if (collider._findRigidbody() !== this) {
+      if (collider.attachedRigidbody !== this) {
         // A hierarchy change while disabled or before re-entry may belong to another scene.
-        collider._detach();
-        collider._markDirty(ColliderDirtyFlags.Full);
+        collider._setOwner(null);
+        collider._markDirty(ColliderDirtyFlags.OwnerChanged);
       }
     }
   }
@@ -747,21 +774,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody> {
   private _syncJoints(): void {
     const joints = this._joints;
     if (joints) for (let i = joints.length - 1; i >= 0; i--) joints[i]._rebuildNativeJoint();
-  }
-
-  // Recheck ownership for new or previously excluded shapes. Skip shapes already attached to this body.
-  private _markColliderOwnershipDirty(entity = this.entity): void {
-    if (!entity._isActiveInScene) return;
-    const body = entity.getComponent(Rigidbody);
-    if (body && body !== this) return;
-    const { _components: components, children } = entity;
-    for (let i = 0, n = components.length; i < n; i++) {
-      const component = components[i];
-      component instanceof Collider &&
-        component._attachedBody !== this &&
-        component._markDirty(ColliderDirtyFlags.Full);
-    }
-    for (let i = 0, n = children.length; i < n; i++) this._markColliderOwnershipDirty(children[i]);
   }
 
   private _markMassDirty(): void {

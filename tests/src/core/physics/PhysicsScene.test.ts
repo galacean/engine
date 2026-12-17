@@ -1181,6 +1181,44 @@ describe("Physics Test", () => {
       }
     });
 
+    it("releases remaining static actors on scene teardown and lets another scene reuse the shape", () => {
+      const scene = enginePhysX.sceneManager.activeScene;
+      const first = new PhysicsScene(scene);
+      const second = new PhysicsScene(scene);
+      const entity = new Entity(enginePhysX);
+      const collider = entity.addComponent(SphereCollider);
+      const material = physicsBackend.createPhysicsMaterial({
+        staticFriction: 0,
+        dynamicFriction: 0,
+        bounciness: 0,
+        frictionCombine: 0,
+        bounceCombine: 0
+      });
+      const shape = physicsBackend.createSphereShape(collider._id, 1, material);
+      const release = vi.spyOn(physicsBackend._physX, "_pxActorRelease");
+      try {
+        collider._nativeShape = shape;
+        collider._setOwner(first);
+        first._attachShape(collider, shape, null);
+        first._destroy();
+        expect(release).toHaveBeenCalledOnce();
+        expect(collider._owner).toBeNull();
+        expect(collider._isShapeAttached).toBe(false);
+        entity.transform.position.x = 4;
+        collider._setOwner(second);
+        second._attachShape(collider, shape, null);
+        const position = entity.transform.worldPosition;
+        expect(second._nativePhysicsScene.overlapSphereAll(position, 0.1, Layer.Everything)?.length).toBe(1);
+        collider._setOwner(null);
+        second._destroy();
+        expect(release).toHaveBeenCalledTimes(2);
+      } finally {
+        release.mockRestore();
+        entity.destroy();
+        material.destroy();
+      }
+    });
+
     it("native hit buffers preserve all bits of shape IDs", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const native = (scene.physics as any)._nativePhysicsScene as IPhysicsScene;

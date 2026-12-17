@@ -105,6 +105,74 @@ describe("CharacterController", () => {
     }
   }
 
+  it("reports Self only while a native controller exists", () => {
+    expect(controller._owner).toBeNull();
+    const create = vi.spyOn(physics._nativePhysicsScene, "createCharacterController").mockReturnValueOnce(null);
+    update();
+    expect(create).toHaveBeenCalledOnce();
+    expect(controller._owner).toBeNull();
+
+    controller.height = 3;
+    update();
+    expect(controller._owner).toBe(controller);
+    const clone = role.clone();
+    expect(clone.getComponent(CharacterController)!._owner).toBeNull();
+    clone.destroy();
+    const detach = vi.spyOn(controller as any, "_destroyController");
+    controller.enabled = false;
+    expect(detach).toHaveBeenCalledOnce();
+    expect(controller._owner).toBeNull();
+    controller.enabled = true;
+    update();
+    expect(controller._owner).toBe(controller);
+    controller.destroy();
+    expect(controller._owner).toBeNull();
+  });
+
+  it("syncs pose and geometry independently and updates both on scale changes", () => {
+    const geometry = vi.spyOn(controller as any, "_syncCapsuleGeometry");
+    const pose = vi.spyOn(controller as any, "_syncControllerPose");
+    const attach = vi.spyOn(controller as any, "_createController");
+    update();
+    expect(geometry).toHaveBeenCalledOnce();
+    expect(pose).toHaveBeenCalledOnce();
+
+    const native = controller["_controller"]!;
+    const setCapsule = vi.spyOn(native, "setCapsule");
+    const setPosition = vi.spyOn(native, "setPosition");
+    const setUp = vi.spyOn(native, "setUpDirection");
+    geometry.mockClear();
+    pose.mockClear();
+
+    controller.radius = 0.75;
+    controller.height = 4;
+    controller.stepOffset = 0.25;
+    update();
+    expect(geometry).toHaveBeenCalledOnce();
+    expect(pose).not.toHaveBeenCalled();
+    expect(setCapsule).toHaveBeenCalledWith(0.75, 1.25, 0.25);
+    expect(setPosition).not.toHaveBeenCalled();
+    expect(setUp).not.toHaveBeenCalled();
+
+    role.transform.position.x = 3;
+    controller.center.x = 1;
+    controller.upDirection.set(1, 0, 0);
+    update();
+    expect(pose).toHaveBeenCalledOnce();
+    expect(geometry).toHaveBeenCalledOnce();
+    expect(setCapsule).toHaveBeenCalledOnce();
+    expect(setPosition.mock.calls[0][0].x).toBe(4);
+    expect(setUp).toHaveBeenCalledOnce();
+
+    role.transform.scale.x = 2;
+    update();
+    expect(geometry).toHaveBeenCalledTimes(2);
+    expect(pose).toHaveBeenCalledTimes(2);
+    expect(setCapsule).toHaveBeenLastCalledWith(1.5, 0.5, 0.25);
+    expect(setPosition.mock.calls[1][0].x).toBe(5);
+    expect(attach).toHaveBeenCalledOnce();
+  });
+
   it("defaults to inline capsule geometry and standard movement settings", () => {
     const capsule = root.createChild("capsule").addComponent(CharacterController);
     expect(capsule.contactOffset).toBe(0.02);

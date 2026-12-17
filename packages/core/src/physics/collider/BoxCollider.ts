@@ -1,8 +1,9 @@
 import { IBoxShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { Entity } from "../../Entity";
+import { ignoreClone } from "../../clone/CloneDecorators";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Collider } from "./Collider";
+import { Collider, ColliderDirtyFlags } from "./Collider";
 
 /**
  * A box-shaped collider.
@@ -10,6 +11,8 @@ import { Collider } from "./Collider";
 export class BoxCollider extends Collider {
   private static readonly _tempHalfExtents = new Vector3();
 
+  @ignoreClone
+  private readonly _nativeHalfExtents = new Vector3();
   private _size = new Vector3(1, 1, 1);
 
   /**
@@ -31,7 +34,7 @@ export class BoxCollider extends Collider {
    */
   constructor(entity: Entity) {
     super(entity);
-    this._size._onValueChanged = this._setGeometryDirty.bind(this);
+    this._size._onValueChanged = this._markDirty.bind(this, ColliderDirtyFlags.Geometry);
   }
 
   protected override _syncGeometry(shape: IBoxShape | null, scale: Vector3): IBoxShape | null {
@@ -41,10 +44,12 @@ export class BoxCollider extends Collider {
       size.y * scale.y * 0.5,
       size.z * scale.z * 0.5
     );
+    if (shape && !PhysicsUtils.differsF32(extents, this._nativeHalfExtents)) return shape;
     if (!PhysicsUtils.isValidBoxExtents(extents)) return null;
-    if (!shape) return this.engine._nativePhysics!.createBoxShape(this._id, extents, this._getNativeMaterial());
-    shape.setHalfExtents(extents);
-    return shape;
+    if (shape) shape.setHalfExtents(extents);
+    else shape = this.engine._nativePhysics!.createBoxShape(this._id, extents, this._getNativeMaterial());
+    this._nativeHalfExtents.copyFrom(extents);
+    return this._commitGeometry(shape);
   }
 
   protected override _onDestroy(): void {

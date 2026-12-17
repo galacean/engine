@@ -1,7 +1,8 @@
-import { IMeshShape, IPhysicsShape, MeshColliderCookingFlag } from "@galacean/engine-design";
+import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ModelMesh } from "../../mesh/ModelMesh";
+import { PhysicsUtils } from "../PhysicsUtils";
 import { Collider, ColliderDirtyFlags } from "./Collider";
 
 /**
@@ -26,7 +27,11 @@ export class MeshCollider extends Collider {
   private _cookingFlags = MeshColliderCookingFlag.Cleaning | MeshColliderCookingFlag.VertexWelding;
 
   @ignoreClone
+  private readonly _nativeScale = new Vector3();
+  @ignoreClone
   private _nativeConvex = false;
+  @ignoreClone
+  private _cookDirty = false;
   @ignoreClone
   private _cookFailed = false;
   @ignoreClone
@@ -46,9 +51,11 @@ export class MeshCollider extends Collider {
   set mesh(value: ModelMesh | null) {
     if (this._mesh === value) return;
     if (value?.destroyed) throw new Error("The mesh has been destroyed.");
+    const attachmentChanged = !this._convex && (this._mesh === null) !== (value === null);
     this._setMesh(value);
-    if (!this._phasedActiveInScene) this._destroyNative();
-    this._markMeshDirty();
+    // A rejected collider can stay detached without another geometry sync.
+    if (!this._isShapeAttached) this._destroyNative();
+    this._markMeshDirty(attachmentChanged);
   }
 
   /**
@@ -62,7 +69,7 @@ export class MeshCollider extends Collider {
   set convex(value: boolean) {
     if (this._convex === value) return;
     this._convex = value;
-    this._markMeshDirty();
+    this._markMeshDirty(!!this._mesh);
   }
 
   /**
@@ -104,18 +111,19 @@ export class MeshCollider extends Collider {
    * @internal
    */
   override _nativeShapeSupportsDynamicBody(): boolean {
-    return this._nativeConvex;
+    return this._nativeShape ? this._nativeConvex : this._supportsDynamicBody();
   }
 
   /**
    * @internal
    */
-  override _detach(): void {
-    super._detach();
-    if (!this._mesh || this._geometryDirty) this._destroyNative();
+  override _detachShape(): void {
+    super._detachShape();
+    if (!this._mesh || this._cookDirty) this._destroyNative();
   }
 
-  protected override _geometrySupportsDynamicBody(): boolean {
+  /** @internal */
+  override _supportsDynamicBody(): boolean {
     return this._convex || !this._mesh;
   }
 
@@ -124,12 +132,12 @@ export class MeshCollider extends Collider {
       this._isTrigger = value;
       const convexShape = this._nativeConvex ? this._nativeShape : null;
       convexShape?.setIsTrigger(value);
-      if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Full);
-      this._attachedBody?._markAutomaticMassDirty();
+      if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Geometry);
+      this._markAutomaticMassDirty();
     }
   }
 
-  protected override _syncNativeShape(scale: Vector3): IPhysicsShape | null {
+  protected override _syncGeometry(previous: IMeshShape | null, scale: Vector3): IMeshShape | null {
     if (!this._mesh) return null;
     if (!this._convex && this._isTrigger) {
       if (!this._triggerRejected) {
@@ -139,14 +147,12 @@ export class MeshCollider extends Collider {
       return null;
     }
     this._triggerRejected = false;
-    return super._syncNativeShape(scale);
-  }
-
-  protected override _syncGeometry(previous: IMeshShape | null, scale: Vector3): IMeshShape | null {
     if (!MeshCollider._isValidScale(scale) || this._cookFailed) return null;
-    if (previous && !this._geometryDirty) {
+    if (previous && !this._cookDirty) {
+      if (!PhysicsUtils.differsF32(scale, this._nativeScale)) return previous;
       previous.setScale(scale);
-      return previous;
+      this._nativeScale.copyFrom(scale);
+      return this._commitGeometry(previous);
     }
     const updated = this._cook(previous, this._mesh!, scale);
     if (!updated) {
@@ -154,7 +160,9 @@ export class MeshCollider extends Collider {
       return null;
     }
     this._nativeConvex = this._convex;
-    return updated;
+    this._cookDirty = false;
+    this._nativeScale.copyFrom(scale);
+    return this._commitGeometry(updated);
   }
 
   protected override _onDestroy(): void {
@@ -162,10 +170,11 @@ export class MeshCollider extends Collider {
     this._setMesh(null);
   }
 
-  private _markMeshDirty(): void {
+  private _markMeshDirty(attachmentChanged = false): void {
+    this._cookDirty = true;
     this._cookFailed = false;
     this._triggerRejected = false;
-    this._setGeometryDirty();
+    this._markDirty(ColliderDirtyFlags.Geometry | (attachmentChanged ? ColliderDirtyFlags.Attachment : 0));
   }
 
   private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {

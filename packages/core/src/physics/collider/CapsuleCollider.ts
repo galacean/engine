@@ -23,7 +23,9 @@ export class CapsuleCollider extends Collider {
   private _height = 2;
   private _direction = CapsuleColliderDirection.Y;
   @ignoreClone
-  private _nativeIsSphere = false;
+  private _nativeRadius = 0;
+  @ignoreClone
+  private _nativeHalfHeight = 0;
 
   /**
    * The radius of the capsule in the Entity's local space. Finite negative values are clamped to 0.
@@ -38,7 +40,7 @@ export class CapsuleCollider extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "CapsuleCollider radius");
     if (this._radius !== value) {
       this._radius = value;
-      this._setGeometryDirty();
+      this._markDirty(ColliderDirtyFlags.Geometry);
     }
   }
 
@@ -56,7 +58,7 @@ export class CapsuleCollider extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "CapsuleCollider height");
     if (this._height !== value) {
       this._height = value;
-      this._setGeometryDirty();
+      this._markDirty(ColliderDirtyFlags.Geometry);
     }
   }
 
@@ -79,13 +81,13 @@ export class CapsuleCollider extends Collider {
     }
     if (this._direction !== value) {
       this._direction = value;
-      this._geometryDirty = true;
+      this._markDirty(ColliderDirtyFlags.Geometry);
       this._markDirty(ColliderDirtyFlags.ShapePose);
     }
   }
 
   protected override _getLocalRotation(): Quaternion | null {
-    return this._nativeIsSphere ? null : CapsuleCollider._directionRotations[this._direction];
+    return this._nativeHalfHeight === 0 ? null : CapsuleCollider._directionRotations[this._direction];
   }
 
   protected override _syncGeometry(shape: IPhysicsShape | null, scale: Vector3): IPhysicsShape | null {
@@ -114,16 +116,20 @@ export class CapsuleCollider extends Collider {
     const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, this._height * heightScale);
     if (Number.isNaN(halfHeight)) return null;
     const isSphere = halfHeight === 0;
-    if (!shape || this._nativeIsSphere !== isSphere) {
+    if (!shape || (this._nativeHalfHeight === 0) !== isSphere) {
       const material = this._getNativeMaterial();
-      this._nativeIsSphere = isSphere;
       const physics = this.engine._nativePhysics!;
-      return isSphere
+      shape = isSphere
         ? physics.createSphereShape(this._id, radius, material)
         : physics.createCapsuleShape(this._id, radius, halfHeight, material);
+    } else {
+      if (Math.fround(radius) === this._nativeRadius && Math.fround(halfHeight) === this._nativeHalfHeight)
+        return shape;
+      if (isSphere) (shape as ISphereShape).setRadius(radius);
+      else (shape as ICapsuleShape).setDimensions(radius, halfHeight);
     }
-    if (isSphere) (shape as ISphereShape).setRadius(radius);
-    else (shape as ICapsuleShape).setDimensions(radius, halfHeight);
-    return shape;
+    this._nativeRadius = Math.fround(radius);
+    this._nativeHalfHeight = Math.fround(halfHeight);
+    return this._commitGeometry(shape);
   }
 }
