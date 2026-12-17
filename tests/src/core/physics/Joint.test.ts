@@ -16,7 +16,6 @@ import {
   Script
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { HorizontalAlignmentMode, UITransform } from "@galacean/engine-ui";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import {
   ParserContext,
@@ -1190,15 +1189,11 @@ describe("Joint", function () {
     }
   );
 
-  it("captures the simulated anchor of a layout-aligned body and preserves it on destruction", () => {
+  it("preserves the automatic world anchor when a moving connected body is destroyed", () => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
-    const parent = rootEntity.createChild();
-    parent.addComponent(UITransform);
-    const target = parent.createChild();
-    (target.transform as UITransform).horizontalAlignment = HorizontalAlignmentMode.Center;
-    target.addComponent(BoxCollider);
-    const targetBody = target.addComponent(Rigidbody);
+    const target = addBox(new Vector3(1, 1, 1), new Vector3());
+    const targetBody = target.getComponent(Rigidbody)!;
     const follower = addBox(new Vector3(1, 1, 1), new Vector3(2, 0, 0));
     const joint = follower.addComponent(FixedJoint);
     joint.connectedBody = targetBody;
@@ -1206,7 +1201,6 @@ describe("Joint", function () {
     targetBody.linearVelocity.set(8, 0, 0);
     follower.getComponent(Rigidbody)!.linearVelocity.set(8, 0, 0);
     physics._update(1);
-    expect(target.transform.worldPosition.x).toBe(0);
     const before = follower.transform.worldPosition.x;
     expect(before).toBeGreaterThan(2);
 

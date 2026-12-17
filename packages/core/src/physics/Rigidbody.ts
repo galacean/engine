@@ -17,7 +17,6 @@ import { PhysicsUtils } from "./PhysicsUtils";
  * @remarks Each Entity can have one Rigidbody. It owns colliders on its Entity and descendants up to the next
  * Rigidbody. Setting `enabled` to false removes those shapes from simulation and queries while preserving their `enabled` values.
  * Removing it lets the next ancestor Rigidbody take ownership, or makes the shapes static if there is no ancestor body.
- * Disable UI alignment on axes driven by physics. Otherwise layout can keep the Entity in place while its collider moves.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)

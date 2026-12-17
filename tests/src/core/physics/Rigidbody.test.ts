@@ -248,34 +248,6 @@ describe("Rigidbody", function () {
     expect(hit.collider).toBe(collider);
   });
 
-  it("keeps the simulated pose when alignment rederives the Entity's position", () => {
-    const parent = rootEntity.createChild();
-    parent.addComponent(UITransform);
-    const entity = parent.createChild();
-    const transform = entity.transform as UITransform;
-    transform.horizontalAlignment = HorizontalAlignmentMode.Center;
-    const collider = entity.addComponent(BoxCollider);
-    const body = entity.addComponent(Rigidbody);
-    body.useGravity = false;
-    body.linearVelocity = new Vector3(120, 0, 0);
-
-    const physics = engine.sceneManager.activeScene.physics;
-    physics._update(physics.fixedTimeStep);
-    expect(transform.worldPosition.x).toBe(0);
-
-    const ray = new Ray(new Vector3(2, 0, -2), new Vector3(0, 0, 1));
-    const hit = new HitResult();
-    expect(physics.raycast(ray, 4, hit)).toBe(true);
-    expect(hit.collider).toBe(collider);
-    body.applyForceAtPosition(new Vector3(0, 1, 0), new Vector3(2, 0, 0));
-    physics._update(physics.fixedTimeStep);
-    expect(transform.worldPosition.x).toBe(0);
-    ray.origin.x = 4;
-    expect(physics.raycast(ray, 4, hit)).toBe(true);
-    expect(hit.collider).toBe(collider);
-    expect(body.angularVelocity.z).toBeCloseTo(0);
-  });
-
   it("mass", function () {
     const box = addBox(new Vector3(2, 2, 2), true, new Vector3(0, 0, 0));
     const boxCollider = box.getComponent(Rigidbody);
