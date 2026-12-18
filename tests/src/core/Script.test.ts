@@ -1,6 +1,6 @@
 import { Camera, dependentComponents, DependentMode, Entity, Script } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { vi, describe, expect, it } from "vitest";
+import { vi, describe, expect, it, onTestFinished } from "vitest";
 
 describe("Script", () => {
   describe("onEnable/onDisable/onAwake", () => {
@@ -308,6 +308,66 @@ describe("Script", () => {
         expect(script.onDisable).toHaveBeenCalledOnce();
         expect(script.onDestroy).toHaveBeenCalledOnce();
       }, 1000);
+    });
+
+    it.each([false, true])(
+      "awakens a component enabled by an earlier script before onEnable (child=%s)",
+      async (child) => {
+        const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+        onTestFinished(() => engine.destroy());
+        const root = new Entity(engine);
+        const driver = root.addComponent(Script);
+        const target = (child ? root.createChild() : root).addComponent(Script);
+        target.enabled = false;
+        driver.onEnable = () => {
+          target.enabled = true;
+        };
+        const awake = vi.spyOn(target, "onAwake");
+        const enable = vi.spyOn(target, "onEnable");
+
+        engine.sceneManager.activeScene.addRootEntity(root);
+        expect(awake).toHaveBeenCalledOnce();
+        expect(enable).toHaveBeenCalledOnce();
+        expect(awake).toHaveBeenCalledBefore(enable);
+      }
+    );
+
+    it.each([true, false])("stops recursive enabled changes starting with enabled=%s", async (active) => {
+      const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+      onTestFinished(() => engine.destroy());
+      const script = engine.sceneManager.activeScene.createRootEntity().addComponent(Script);
+      script.enabled = !active;
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => error.mockRestore());
+      const calls: boolean[] = [];
+      script.onEnable = script.onDisable = () => {
+        calls.push(script.enabled);
+        if (calls.length < 4) script.enabled = !script.enabled;
+      };
+
+      script.enabled = active;
+      expect(calls).toEqual([active, !active]);
+      expect(script.enabled).toBe(!active);
+      expect(error).toHaveBeenCalledOnce();
+
+      script.onEnable = script.onDisable = () => {};
+      script.enabled = active;
+      expect(script.enabled).toBe(active);
+    });
+
+    it("allows a script to disable itself once when its entity is activated", async () => {
+      const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+      onTestFinished(() => engine.destroy());
+      const root = new Entity(engine);
+      const script = root.addComponent(Script);
+      script.onEnable = () => {
+        script.enabled = false;
+      };
+      const disable = vi.spyOn(script, "onDisable");
+
+      engine.sceneManager.activeScene.addRootEntity(root);
+      expect(disable).toHaveBeenCalledOnce();
+      expect(script.enabled).toBe(false);
     });
 
     it("Enable Disable components", async () => {

@@ -23,6 +23,9 @@ export class Component extends EngineObject {
   @ignoreClone
   private _phasedActive: boolean = false;
 
+  @ignoreClone
+  private _activeCallbackDepth = 0;
+
   private _enabled: boolean = true;
 
   /**
@@ -33,35 +36,21 @@ export class Component extends EngineObject {
   }
 
   set enabled(value: boolean) {
-    if (value !== this._enabled) {
-      this._enabled = value;
-      if (this._entity._isActiveInScene) {
-        if (value) {
-          if (!this._phasedActiveInScene) {
-            this._phasedActiveInScene = true;
-            this._onEnableInScene();
-          }
-        } else {
-          if (this._phasedActiveInScene) {
-            this._phasedActiveInScene = false;
-            this._onDisableInScene();
-          }
-        }
-      }
-      if (this._entity.isActiveInHierarchy) {
-        if (value) {
-          if (!this._phasedActive) {
-            this._phasedActive = true;
-            this._onEnable();
-          }
-        } else {
-          if (this._phasedActive) {
-            this._phasedActive = false;
-            this._onDisable();
-          }
-        }
-      }
+    if (value === this._enabled) return;
+
+    // Allow one reversal, but never re-enter a callback still on the stack.
+    if (this._activeCallbackDepth >= 2) {
+      console.error(`Cannot change enabled while both onEnable and onDisable are running on "${this._entity.name}".`);
+      return;
     }
+
+    this._enabled = value;
+    const entity = this._entity;
+    let flags = ActiveChangeFlag.None;
+    if (entity._isActiveInScene) flags |= ActiveChangeFlag.Scene;
+    // Before Awake, the pending hierarchy pass will deliver the initial onEnable.
+    if (this._awoken && entity._isActiveInHierarchy) flags |= ActiveChangeFlag.Hierarchy;
+    if (flags) this._setActive(value, flags);
   }
 
   /**
@@ -140,17 +129,23 @@ export class Component extends EngineObject {
         // Developer maybe do `isActive = false` in `onAwake` method
         // Enable condition is phased active state is false && current component is active in hierarchy
         if (!this._phasedActive && entity._isActiveInHierarchy && this._enabled) {
-          this._phasedActive = true;
-          this._onEnable();
+          this._setHierarchyActive(true);
         }
       } else {
         // Disable condition is phased active state is true && current component is inActive in hierarchy
         if (this._phasedActive && !(entity._isActiveInHierarchy && this._enabled)) {
-          this._phasedActive = false;
-          this._onDisable();
+          this._setHierarchyActive(false);
         }
       }
     }
+  }
+
+  private _setHierarchyActive(active: boolean): void {
+    this._phasedActive = active;
+    this._activeCallbackDepth++;
+    if (active) this._onEnable();
+    else this._onDisable();
+    this._activeCallbackDepth--;
   }
 
   /**
@@ -176,11 +171,13 @@ export class Component extends EngineObject {
    */
   protected override _onDestroy(): void {
     super._onDestroy();
-    const entity = this._entity;
-    entity._removeComponent(this);
-    if (this._enabled) {
-      entity._isActiveInScene && this._onDisableInScene();
-      entity._isActiveInHierarchy && this._onDisable();
+    this._entity._removeComponent(this);
+    if (this._phasedActiveInScene) {
+      this._phasedActiveInScene = false;
+      this._onDisableInScene();
+    }
+    if (this._phasedActive) {
+      this._setHierarchyActive(false);
     }
   }
 }
