@@ -734,6 +734,71 @@ describe("HingeJoint", function () {
     expect(Math.abs(limitJoint.angle)).toBeGreaterThan(20);
   });
 
+  it("submits only the edited motor parameters and respects a subsequent sleep", () => {
+    const box = addBox(new Vector3(1, 1, 1), new Vector3());
+    const body = box.getComponent(Rigidbody)!;
+    const joint = box.addComponent(HingeJoint);
+    const motor = new JointMotor();
+    joint.motor = motor;
+    joint.useMotor = true;
+    const native = joint["_nativeJoint"]!;
+    const velocity = vi.spyOn(native, "setDriveVelocity");
+    const force = vi.spyOn(native, "setDriveForceLimit");
+    const ratio = vi.spyOn(native, "setDriveGearRatio");
+    const spin = vi.spyOn(native, "setDriveFreeSpin");
+
+    motor.targetVelocity = 1;
+    motor.targetVelocity = 2;
+    motor.targetVelocity = 3;
+    motor.forceLimit = 10;
+    motor.gearRatio = 2;
+    motor.freeSpin = true;
+    expect(velocity.mock.calls).toEqual([[1], [2], [3]]);
+    expect(force).toHaveBeenCalledExactlyOnceWith(10);
+    expect(ratio).toHaveBeenCalledExactlyOnceWith(2);
+    expect(spin).toHaveBeenCalledExactlyOnceWith(true);
+
+    body.sleep();
+    const physics = engine.sceneManager.activeScene.physics;
+    physics._update(physics.fixedTimeStep);
+    expect(body.isSleeping()).toBe(true);
+  });
+
+  it("wakes only hinges using the edited limits and applies stored values on a mode switch", () => {
+    const limits = new JointLimits();
+    limits.min = -25;
+    limits.max = 25;
+    const hard = addBox(new Vector3(1, 1, 1), new Vector3()).addComponent(HingeJoint);
+    const soft = addBox(new Vector3(1, 1, 1), new Vector3(4, 0, 0)).addComponent(HingeJoint);
+    soft.useSpring = true;
+    hard.limits = soft.limits = limits;
+    hard.useLimits = soft.useLimits = true;
+    const hardBody = hard.entity.getComponent(Rigidbody)!;
+    const softBody = soft.entity.getComponent(Rigidbody)!;
+    hardBody.sleep();
+    softBody.sleep();
+
+    limits.stiffness = 3;
+    limits.damping = 1;
+    expect(hardBody.isSleeping()).toBe(true);
+    expect(softBody.isSleeping()).toBe(false);
+    softBody.sleep();
+    limits.contactDistance = 2;
+    expect(hardBody.isSleeping()).toBe(false);
+    expect(softBody.isSleeping()).toBe(true);
+
+    const setSoft = vi.spyOn(hard["_nativeJoint"]!, "setSoftLimit");
+    const setHard = vi.spyOn(soft["_nativeJoint"]!, "setHardLimit");
+    hard.useSpring = true;
+    soft.useSpring = false;
+    expect(setSoft).toHaveBeenCalledExactlyOnceWith(-25, 25, 3, 1);
+    expect(setHard).toHaveBeenCalledExactlyOnceWith(-25, 25, 2);
+
+    limits.max = 30;
+    expect(setSoft).toHaveBeenLastCalledWith(-25, 30, 3, 1);
+    expect(setHard).toHaveBeenLastCalledWith(-25, 30, 2);
+  });
+
   it("wakes sleeping bodies when active HingeJoint constraint parameters change", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));

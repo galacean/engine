@@ -27,7 +27,7 @@ export class JointMotor extends DataObject {
     if (Number.isNaN(value)) throw new Error("JointMotor targetVelocity must not be NaN.");
     if (this._targetVelocity !== value) {
       this._targetVelocity = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointMotorModifyFlags.TargetVelocity);
     }
   }
 
@@ -42,7 +42,7 @@ export class JointMotor extends DataObject {
     PhysicsUtils.validateNonNegativeFloat32(value, "JointMotor forceLimit", true);
     if (this._forceLimit !== value) {
       this._forceLimit = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointMotorModifyFlags.ForceLimit);
     }
   }
 
@@ -61,7 +61,7 @@ export class JointMotor extends DataObject {
     }
     if (this._gearRatio !== value) {
       this._gearRatio = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointMotorModifyFlags.GearRatio);
     }
   }
 
@@ -75,7 +75,16 @@ export class JointMotor extends DataObject {
   set freeSpin(value: boolean) {
     if (this._freeSpin !== value) {
       this._freeSpin = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointMotorModifyFlags.FreeSpin);
     }
   }
+}
+
+/** @internal */
+export const enum JointMotorModifyFlags {
+  TargetVelocity = 0x1,
+  ForceLimit = 0x2,
+  GearRatio = 0x4,
+  FreeSpin = 0x8,
+  All = TargetVelocity | ForceLimit | GearRatio | FreeSpin
 }

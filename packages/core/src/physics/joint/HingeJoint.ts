@@ -4,8 +4,8 @@ import { ignoreClone } from "../../clone/CloneDecorators";
 import { Entity } from "../../Entity";
 import { PhysicsUtils } from "../PhysicsUtils";
 import { Joint } from "./Joint";
-import { JointLimits } from "./JointLimits";
-import { JointMotor } from "./JointMotor";
+import { JointLimitMode, JointLimits } from "./JointLimits";
+import { JointMotor, JointMotorModifyFlags } from "./JointMotor";
 
 /**
  * A joint that allows rotation around one axis.
@@ -102,7 +102,7 @@ export class HingeJoint extends Joint {
   set useSpring(value: boolean) {
     if (this._useSpring !== value) {
       this._useSpring = value;
-      if (this._nativeJoint && this._useLimits && this._limits) this._onLimitsChanged();
+      if (this._nativeJoint && this._useLimits && this._limits) this._onLimitsChanged(JointLimitMode.Both);
     }
   }
 
@@ -191,12 +191,15 @@ export class HingeJoint extends Joint {
     return true;
   }
 
-  private _onMotorChanged(): void {
-    this._syncMotor(this._nativeJoint!, this._jointMotor!);
+  private _onMotorChanged(flags: JointMotorModifyFlags): void {
+    this._syncMotor(this._nativeJoint!, this._jointMotor!, flags);
     this._wakeBodies();
   }
 
-  private _onLimitsChanged(): void {
+  private _onLimitsChanged(affectedModes: JointLimitMode): void {
+    const mode = this._useSpring ? JointLimitMode.Soft : JointLimitMode.Hard;
+    if (!(affectedModes & mode)) return;
+
     this._syncLimits(this._nativeJoint!, this._limits!);
     this._wakeBodies();
   }
@@ -210,7 +213,7 @@ export class HingeJoint extends Joint {
     previous?._updateFlagManager.removeListener(listener);
     if (current) {
       current._updateFlagManager.addListener(listener);
-      if (isMotor) this._syncMotor(nativeJoint, current as JointMotor);
+      if (isMotor) this._syncMotor(nativeJoint, current as JointMotor, JointMotorModifyFlags.All);
       else this._syncLimits(nativeJoint, current as JointLimits);
     }
     if (!!current !== !!previous) {
@@ -220,11 +223,11 @@ export class HingeJoint extends Joint {
     return true;
   }
 
-  private _syncMotor(nativeJoint: IHingeJoint, motor: JointMotor): void {
-    nativeJoint.setDriveVelocity(motor.targetVelocity);
-    nativeJoint.setDriveForceLimit(motor.forceLimit);
-    nativeJoint.setDriveGearRatio(motor.gearRatio);
-    nativeJoint.setDriveFreeSpin(motor.freeSpin);
+  private _syncMotor(nativeJoint: IHingeJoint, motor: JointMotor, flags: JointMotorModifyFlags): void {
+    if (flags & JointMotorModifyFlags.TargetVelocity) nativeJoint.setDriveVelocity(motor.targetVelocity);
+    if (flags & JointMotorModifyFlags.ForceLimit) nativeJoint.setDriveForceLimit(motor.forceLimit);
+    if (flags & JointMotorModifyFlags.GearRatio) nativeJoint.setDriveGearRatio(motor.gearRatio);
+    if (flags & JointMotorModifyFlags.FreeSpin) nativeJoint.setDriveFreeSpin(motor.freeSpin);
   }
 
   private _syncLimits(nativeJoint: IHingeJoint, limits: JointLimits): void {

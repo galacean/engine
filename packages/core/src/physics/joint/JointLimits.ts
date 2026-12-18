@@ -27,7 +27,7 @@ export class JointLimits extends DataObject {
     if (!Number.isFinite(value)) throw new Error("JointLimits max must be finite.");
     if (this._max !== value) {
       this._max = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointLimitMode.Both);
     }
   }
 
@@ -42,7 +42,7 @@ export class JointLimits extends DataObject {
     if (!Number.isFinite(value)) throw new Error("JointLimits min must be finite.");
     if (this._min !== value) {
       this._min = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointLimitMode.Both);
     }
   }
 
@@ -61,7 +61,7 @@ export class JointLimits extends DataObject {
     if (value !== -1) PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits contactDistance");
     if (this._contactDistance !== value) {
       this._contactDistance = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointLimitMode.Hard);
     }
   }
 
@@ -76,7 +76,7 @@ export class JointLimits extends DataObject {
     PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits stiffness");
     if (this._stiffness !== value) {
       this._stiffness = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointLimitMode.Soft);
     }
   }
 
@@ -91,7 +91,14 @@ export class JointLimits extends DataObject {
     PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits damping");
     if (this._damping !== value) {
       this._damping = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointLimitMode.Soft);
     }
   }
+}
+
+/** @internal */
+export const enum JointLimitMode {
+  Hard = 0x1,
+  Soft = 0x2,
+  Both = Hard | Soft
 }
