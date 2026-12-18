@@ -143,7 +143,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
     body.isKinematic = false;
-    expect(collider._attachedOwner).toBeNull();
+    expect(collider._owner).toBeNull();
     expect(physics.raycast(ray)).toBe(false);
     expect(errors).toHaveBeenCalledOnce();
     body.isKinematic = true;
@@ -164,22 +164,22 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     body.isKinematic = true;
     expect(mesh.attachedRigidbody).toBe(body);
     expect(physics.raycast(ray)).toBe(false);
-    expect(mesh._attachedOwner).toBeNull();
+    expect(mesh._owner).toBeNull();
 
     mesh.entity.transform.scale.x = 1;
     expect(physics.raycast(ray)).toBe(true);
-    expect(mesh._attachedOwner).toBe(body);
+    expect(mesh._owner).toBe(body);
   });
 
   it("reports the final convex setting immediately without transferring or cooking on read", () => {
     const body = root.addComponent(Rigidbody);
     const mesh = addMesh(true);
     expect(physics.raycast(rayAt(0))).toBe(true);
-    const detach = vi.spyOn(body, "_detachShape");
+    const detach = vi.spyOn(body, "_removeShape");
     const cook = watchCooking(false);
     mesh.convex = false;
     expect(mesh.attachedRigidbody).toBeNull();
-    expect(mesh._attachedOwner).toBe(body);
+    expect(mesh._owner).toBe(body);
     expect(detach).not.toHaveBeenCalled();
     expect(cook).not.toHaveBeenCalled();
     mesh.convex = true;
@@ -244,26 +244,26 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(physics.raycast(ray)).toBe(true);
     const shape = mesh._nativeShape;
     const body = root.createChild().addComponent(Rigidbody);
-    const attach = vi.spyOn(body, "_attachShape");
+    const attach = vi.spyOn(body, "_addShape");
     const nativeAttach = vi.spyOn(backend._physX, "_pxActorAttach");
     const cook = watchCooking(false);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
     body.entity.addChild(mesh.entity);
     expect(mesh.attachedRigidbody).toBeNull();
-    expect(mesh._attachedOwner).toBe(physics);
+    expect(mesh._owner).toBe(physics);
     expect(physics.raycast(ray)).toBe(false);
-    expect(mesh._attachedOwner).toBeNull();
+    expect(mesh._owner).toBeNull();
     expect(attach).not.toHaveBeenCalled();
     expect(nativeAttach).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalledOnce();
 
     body.isKinematic = true;
     expect(mesh.attachedRigidbody).toBe(body);
-    expect(mesh._attachedOwner).toBeNull();
+    expect(mesh._owner).toBeNull();
     expect(physics.raycast(ray)).toBe(true);
     expect(mesh._nativeShape).toBe(shape);
-    expect(mesh._attachedOwner).toBe(body);
+    expect(mesh._owner).toBe(body);
     expect(nativeAttach).toHaveBeenCalledOnce();
     expect(cook).not.toHaveBeenCalled();
   });
@@ -279,7 +279,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     parent.transform.position.x = 4;
     parent.addChild(mesh.entity);
     expect(physics.raycast(rayAt(4))).toBe(true);
-    expect(mesh._attachedOwner).toBe(body);
+    expect(mesh._owner).toBe(body);
     expect(setScale).not.toHaveBeenCalled();
     parent.transform.scale.x = 2;
     expect(physics.raycast(rayAt(5.5))).toBe(true);

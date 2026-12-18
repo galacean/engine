@@ -806,15 +806,15 @@ export class PhysicsScene implements IShapeOwner {
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
     if (!PhysicsUtils.isValidPose(position, rotation)) return false;
-    // New actors receive their initial pose in _attachShape.
-    if (collider._updateStaticPoseCache(position, rotation) && collider._attachedOwner === this) {
+    // New actors receive their initial pose in _addShape.
+    if (collider._updateStaticPoseCache(position, rotation) && collider._owner === this) {
       this._staticActors.get(collider)!.setWorldTransform(position, rotation);
     }
     return true;
   }
 
   /** @internal */
-  _attachShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
+  _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return this._staticActors.get(collider)!.replaceShape(previous, shape);
 
     // A transferred shape uses its last static pose until the next sync.
@@ -825,17 +825,17 @@ export class PhysicsScene implements IShapeOwner {
     actor.addShape(shape);
     this._nativePhysicsScene.addActor(actor);
     this._staticActors.set(collider, actor);
-    collider._attachedOwner = this;
+    collider._owner = this;
   }
 
   /** @internal */
-  _detachShape(collider: Collider, shape: IPhysicsShape): void {
+  _removeShape(collider: Collider, shape: IPhysicsShape): void {
     const actor = this._staticActors.get(collider)!;
     actor.removeShape(shape);
     this._nativePhysicsScene.removeActor(actor);
     actor.destroy();
     this._staticActors.delete(collider);
-    collider._attachedOwner = null;
+    collider._owner = null;
   }
 
   /**
@@ -943,7 +943,7 @@ export class PhysicsScene implements IShapeOwner {
   _destroy(): void {
     this._dispatchReceivers.length = 0;
     this._gravity._onValueChanged = null;
-    this._staticActors.forEach((_, collider) => collider._detachShape());
+    this._staticActors.forEach((_, collider) => collider._removeShape());
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
   }

@@ -4,9 +4,9 @@ import type { Collider } from "../collider/Collider";
 /** @internal */
 export interface IShapeOwner {
   /** Attach a compatible shape or replace one already attached to this owner. */
-  _attachShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void;
+  _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void;
 
-  _detachShape(collider: Collider, shape: IPhysicsShape): void;
+  _removeShape(collider: Collider, shape: IPhysicsShape): void;
 
   _onShapeChanged?(collider: Collider, type?: ShapeModifyFlags): void;
 }

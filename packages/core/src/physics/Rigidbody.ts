@@ -342,7 +342,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
         const colliders = this._ownedColliders;
         for (let i = colliders.length - 1; i >= 0; i--) {
           const collider = colliders[i];
-          if (!collider._nativeShapeSupportsDynamicBody()) collider._detachShape();
+          if (!collider._nativeShapeSupportsDynamicBody()) collider._removeShape();
         }
       }
       actor?.setMotionState(value, this._useCCD);
@@ -534,7 +534,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     if (hadActor) {
       const colliders = this._ownedColliders;
       for (let i = colliders.length - 1; i >= 0; i--) {
-        if (colliders[i].scene !== scene) colliders[i]._detachShape();
+        if (colliders[i].scene !== scene) colliders[i]._removeShape();
       }
     }
     scene.physics._addRigidbody(this, actor);
@@ -613,23 +613,23 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   }
 
   /** @internal */
-  _attachShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
+  _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return this._nativeActor!.replaceShape(previous, shape);
     this._getOrCreateNativeActor().addShape(shape);
     this._ownedColliders.push(collider);
-    collider._attachedOwner = this;
+    collider._owner = this;
     this._onShapeChanged(collider);
   }
 
   /** @internal */
-  _detachShape(collider: Collider, shape: IPhysicsShape): void {
+  _removeShape(collider: Collider, shape: IPhysicsShape): void {
     // Destroying the actor releases all its shapes in one operation.
     if (!this.destroyed) {
       this._nativeActor!.removeShape(shape);
       Utils.removeFromArray(this._ownedColliders, collider);
       this._onShapeChanged(collider);
     }
-    collider._attachedOwner = null;
+    collider._owner = null;
   }
 
   /** @internal */
@@ -735,7 +735,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     this._nativeActor?.destroy();
     this._nativeActor = null;
     // Reparented colliders can still be attached here until their next sync.
-    for (const collider of this._ownedColliders) collider._attachedOwner = null;
+    for (const collider of this._ownedColliders) collider._owner = null;
     this._ownedColliders.length = 0;
     this.entity._dispatchModify(EntityPhysicsModifyFlags.RigidbodyChanged, this.entity);
   }

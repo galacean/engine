@@ -292,7 +292,7 @@ export class CharacterController extends Collider {
   }
 
   /** @internal */
-  override _detachShape(): void {
+  override _removeShape(): void {
     this._destroyController();
   }
 

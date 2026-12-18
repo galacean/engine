@@ -56,7 +56,7 @@ export class MeshCollider extends Collider {
     const attachmentChanged = !this._convex && (this._mesh === null) !== (value === null);
     this._setMesh(value);
     // A rejected collider can stay detached without another geometry sync.
-    if (!this._attachedOwner) this._destroyNative();
+    if (!this._owner) this._destroyNative();
     this._markMeshDirty(attachmentChanged);
   }
 
@@ -119,8 +119,8 @@ export class MeshCollider extends Collider {
   /**
    * @internal
    */
-  override _detachShape(): void {
-    super._detachShape();
+  override _removeShape(): void {
+    super._removeShape();
     if (!this._mesh || this._cookDirty) this._destroyNative();
   }
 
@@ -135,7 +135,7 @@ export class MeshCollider extends Collider {
       const convexShape = this._nativeConvex ? this._nativeShape : null;
       convexShape?.setIsTrigger(value);
       if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Geometry);
-      this._attachedOwner?._onShapeChanged?.(this, ShapeModifyFlags.IsTrigger);
+      this._owner?._onShapeChanged?.(this, ShapeModifyFlags.IsTrigger);
     }
   }
 

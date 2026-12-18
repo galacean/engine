@@ -679,7 +679,7 @@ describe("Physics gameplay integration", () => {
 
       collider.enabled = false;
       expect(collider.attachedRigidbody).toBeNull();
-      expect(collider._attachedOwner).toBeNull();
+      expect(collider._owner).toBeNull();
       expect(scene.physics.raycast(newRay, 10)).toBe(false);
       collider.enabled = true;
       expect(collider.attachedRigidbody).toBe(body);

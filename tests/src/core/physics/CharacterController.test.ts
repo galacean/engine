@@ -114,7 +114,7 @@ describe("CharacterController", () => {
   });
 
   it("manages its own capsule independently of shape attachment", () => {
-    expect(controller._attachedOwner).toBeNull();
+    expect(controller._owner).toBeNull();
     const create = vi.spyOn(physics._nativePhysicsScene, "createCharacterController").mockReturnValueOnce(null);
     update();
     expect(create).toHaveBeenCalledOnce();
