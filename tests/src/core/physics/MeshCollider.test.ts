@@ -143,13 +143,50 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
     body.isKinematic = false;
-    expect(collider._isShapeAttached).toBe(false);
+    expect(collider._attachedOwner).toBeNull();
     expect(physics.raycast(ray)).toBe(false);
     expect(errors).toHaveBeenCalledOnce();
     body.isKinematic = true;
     expect(physics.raycast(ray)).toBe(true);
     expect(collider._nativeShape).toBe(shape);
     expect(syncGeometry).not.toHaveBeenCalled();
+  });
+
+  it("retries a rejected mesh when its motion mode and scale become valid in separate syncs", () => {
+    const body = root.addComponent(Rigidbody);
+    const mesh = addMesh();
+    const ray = rayAt(0);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(physics.raycast(ray)).toBe(false);
+    expect(errors).toHaveBeenCalledOnce();
+
+    mesh.entity.transform.scale.x = 0;
+    body.isKinematic = true;
+    expect(mesh.attachedRigidbody).toBe(body);
+    expect(physics.raycast(ray)).toBe(false);
+    expect(mesh._attachedOwner).toBeNull();
+
+    mesh.entity.transform.scale.x = 1;
+    expect(physics.raycast(ray)).toBe(true);
+    expect(mesh._attachedOwner).toBe(body);
+  });
+
+  it("reports the final convex setting immediately without transferring or cooking on read", () => {
+    const body = root.addComponent(Rigidbody);
+    const mesh = addMesh(true);
+    expect(physics.raycast(rayAt(0))).toBe(true);
+    const detach = vi.spyOn(body, "_detachShape");
+    const cook = watchCooking(false);
+    mesh.convex = false;
+    expect(mesh.attachedRigidbody).toBeNull();
+    expect(mesh._attachedOwner).toBe(body);
+    expect(detach).not.toHaveBeenCalled();
+    expect(cook).not.toHaveBeenCalled();
+    mesh.convex = true;
+    expect(mesh.attachedRigidbody).toBe(body);
+    expect(physics.raycast(rayAt(0))).toBe(true);
+    expect(detach).not.toHaveBeenCalled();
+    expect(cook).not.toHaveBeenCalled();
   });
 
   it("checks mesh attachment on convexity changes, not resizing, and defers rejected cooks", () => {
@@ -201,6 +238,36 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(physics.raycast(rayAt(6))).toBe(true);
   });
 
+  it("lets the receiving body reject a cached triangle before any native attachment", () => {
+    const mesh = addMesh();
+    const ray = rayAt(0);
+    expect(physics.raycast(ray)).toBe(true);
+    const shape = mesh._nativeShape;
+    const body = root.createChild().addComponent(Rigidbody);
+    const attach = vi.spyOn(body, "_attachShape");
+    const nativeAttach = vi.spyOn(backend._physX, "_pxActorAttach");
+    const cook = watchCooking(false);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    body.entity.addChild(mesh.entity);
+    expect(mesh.attachedRigidbody).toBeNull();
+    expect(mesh._attachedOwner).toBe(physics);
+    expect(physics.raycast(ray)).toBe(false);
+    expect(mesh._attachedOwner).toBeNull();
+    expect(attach).not.toHaveBeenCalled();
+    expect(nativeAttach).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledOnce();
+
+    body.isKinematic = true;
+    expect(mesh.attachedRigidbody).toBe(body);
+    expect(mesh._attachedOwner).toBeNull();
+    expect(physics.raycast(ray)).toBe(true);
+    expect(mesh._nativeShape).toBe(shape);
+    expect(mesh._attachedOwner).toBe(body);
+    expect(nativeAttach).toHaveBeenCalledOnce();
+    expect(cook).not.toHaveBeenCalled();
+  });
+
   it("reuses cooked geometry when changing owners and only updates scale when it changes", () => {
     const cook = watchCooking(true);
     const mesh = addMesh(true);
@@ -212,7 +279,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     parent.transform.position.x = 4;
     parent.addChild(mesh.entity);
     expect(physics.raycast(rayAt(4))).toBe(true);
-    expect(mesh._owner).toBe(body);
+    expect(mesh._attachedOwner).toBe(body);
     expect(setScale).not.toHaveBeenCalled();
     parent.transform.scale.x = 2;
     expect(physics.raycast(rayAt(5.5))).toBe(true);

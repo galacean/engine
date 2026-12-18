@@ -2,8 +2,10 @@ import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ModelMesh } from "../../mesh/ModelMesh";
+import { ColliderDirtyFlags } from "../enums/ColliderDirtyFlags";
+import { ShapeModifyFlags } from "../interface/IShapeOwner";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Collider, ColliderDirtyFlags } from "./Collider";
+import { Collider } from "./Collider";
 
 /**
  * A collider based on a triangle mesh or a convex hull.
@@ -54,7 +56,7 @@ export class MeshCollider extends Collider {
     const attachmentChanged = !this._convex && (this._mesh === null) !== (value === null);
     this._setMesh(value);
     // A rejected collider can stay detached without another geometry sync.
-    if (!this._isShapeAttached) this._destroyNative();
+    if (!this._attachedOwner) this._destroyNative();
     this._markMeshDirty(attachmentChanged);
   }
 
@@ -133,7 +135,7 @@ export class MeshCollider extends Collider {
       const convexShape = this._nativeConvex ? this._nativeShape : null;
       convexShape?.setIsTrigger(value);
       if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Geometry);
-      this._markAutomaticMassDirty();
+      this._attachedOwner?._onShapeChanged?.(this, ShapeModifyFlags.IsTrigger);
     }
   }
 

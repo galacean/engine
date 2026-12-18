@@ -22,6 +22,7 @@ import {
   Script,
   WrapMode
 } from "@galacean/engine-core";
+import { ColliderDirtyFlags } from "@galacean/engine-core/src/physics/enums/ColliderDirtyFlags";
 import { WebGLEngine } from "@galacean/engine";
 import { MathUtil, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -105,28 +106,35 @@ describe("CharacterController", () => {
     }
   }
 
-  it("reports Self only while a native controller exists", () => {
-    expect(controller._owner).toBeNull();
+  it("does not mark a static ActorPose for the controller capsule", () => {
+    expect(controller._dirtyFlags & ColliderDirtyFlags.ActorPose).toBe(0);
+    update();
+    role.transform.position.x = 2;
+    expect(controller._dirtyFlags & ColliderDirtyFlags.Pose).toBe(ColliderDirtyFlags.ShapePose);
+  });
+
+  it("manages its own capsule independently of shape attachment", () => {
+    expect(controller._attachedOwner).toBeNull();
     const create = vi.spyOn(physics._nativePhysicsScene, "createCharacterController").mockReturnValueOnce(null);
     update();
     expect(create).toHaveBeenCalledOnce();
-    expect(controller._owner).toBeNull();
+    expect(controller["_controller"]).toBeNull();
 
     controller.height = 3;
     update();
-    expect(controller._owner).toBe(controller);
+    expect(controller["_controller"]).toBeTruthy();
     const clone = role.clone();
-    expect(clone.getComponent(CharacterController)!._owner).toBeNull();
+    expect(clone.getComponent(CharacterController)!["_controller"]).toBeFalsy();
     clone.destroy();
     const detach = vi.spyOn(controller as any, "_destroyController");
     controller.enabled = false;
     expect(detach).toHaveBeenCalledOnce();
-    expect(controller._owner).toBeNull();
+    expect(controller["_controller"]).toBeNull();
     controller.enabled = true;
     update();
-    expect(controller._owner).toBe(controller);
+    expect(controller["_controller"]).toBeTruthy();
     controller.destroy();
-    expect(controller._owner).toBeNull();
+    expect(controller["_controller"]).toBeNull();
   });
 
   it("syncs pose and geometry independently and updates both on scale changes", () => {

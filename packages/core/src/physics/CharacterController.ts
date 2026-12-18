@@ -2,9 +2,8 @@ import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterControlle
 import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Entity } from "../Entity";
-import { Collider, ColliderDirtyFlags } from "./collider/Collider";
-import { OwnerType } from "./enums/OwnerType";
-import type { IColliderOwner } from "./interface/IColliderOwner";
+import { Collider } from "./collider/Collider";
+import { ColliderDirtyFlags } from "./enums/ColliderDirtyFlags";
 import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
@@ -13,7 +12,7 @@ import { PhysicsUtils } from "./PhysicsUtils";
  * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
  * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
  */
-export class CharacterController extends Collider implements IColliderOwner {
+export class CharacterController extends Collider {
   private static readonly _tempWorldPosition = new Vector3();
   private static readonly _tempVector = new Vector3();
 
@@ -21,9 +20,6 @@ export class CharacterController extends Collider implements IColliderOwner {
   private static _positionDiffers(a: Vector3, b: Vector3): boolean {
     return a.x !== b.x || a.y !== b.y || a.z !== b.z;
   }
-
-  /** @internal */
-  readonly _ownerType = OwnerType.Character;
 
   private _radius = 0.5;
   private _height = 2;
@@ -46,6 +42,10 @@ export class CharacterController extends Collider implements IColliderOwner {
   private _nativeStepOffset = 0;
   @ignoreClone
   private readonly _nativeUpDirection = new Vector3(0, 1, 0);
+
+  protected override get _transformPoseFlag(): ColliderDirtyFlags {
+    return ColliderDirtyFlags.ShapePose;
+  }
 
   /** Always null because character controllers move independently of rigidbodies. */
   override get attachedRigidbody(): null {
@@ -199,9 +199,9 @@ export class CharacterController extends Collider implements IColliderOwner {
    * @internal
    */
   override _sync(): void {
-    const flags = this._controller ? this._dirtyFlags : ColliderDirtyFlags.All;
+    const flags = this._controller ? this._dirtyFlags : ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose;
     if (flags & ColliderDirtyFlags.Geometry && !this._syncCapsuleGeometry()) return this._destroyController();
-    if (flags & ColliderDirtyFlags.Pose && !this._syncControllerPose()) return this._destroyController();
+    if (flags & ColliderDirtyFlags.ShapePose && !this._syncControllerPose()) return this._destroyController();
 
     if (!this._controller) {
       this._createController();
@@ -284,18 +284,21 @@ export class CharacterController extends Collider implements IColliderOwner {
       slopeLimit: this._slopeLimit,
       position: CharacterController._tempWorldPosition
     });
-    if (this._controller) this._owner = this;
   }
 
   /** @internal */
-  _removeCollider(): void {
+  override _updateOwner(): void {
+    // The native controller manages its own capsule independently of the hierarchy.
+  }
+
+  /** @internal */
+  override _detachShape(): void {
     this._destroyController();
   }
 
   private _destroyController(): void {
     const controller = this._controller;
     this._controller = null;
-    this._owner = null;
     controller?.destroy();
   }
 

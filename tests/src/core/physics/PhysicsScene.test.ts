@@ -1198,18 +1198,17 @@ describe("Physics Test", () => {
       const release = vi.spyOn(physicsBackend._physX, "_pxActorRelease");
       try {
         collider._nativeShape = shape;
-        collider._setOwner(first);
         first._attachShape(collider, shape, null);
+        expect(collider._attachedOwner).toBe(first);
         first._destroy();
         expect(release).toHaveBeenCalledOnce();
-        expect(collider._owner).toBeNull();
-        expect(collider._isShapeAttached).toBe(false);
+        expect(collider._attachedOwner).toBeNull();
         entity.transform.position.x = 4;
-        collider._setOwner(second);
         second._attachShape(collider, shape, null);
+        second._syncStaticActorPose(collider);
         const position = entity.transform.worldPosition;
         expect(second._nativePhysicsScene.overlapSphereAll(position, 0.1, Layer.Everything)?.length).toBe(1);
-        collider._setOwner(null);
+        collider._detachShape();
         second._destroy();
         expect(release).toHaveBeenCalledTimes(2);
       } finally {

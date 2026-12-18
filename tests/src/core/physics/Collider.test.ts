@@ -18,6 +18,8 @@ import {
   Script,
   SphereCollider
 } from "@galacean/engine-core";
+import { ColliderDirtyFlags } from "@galacean/engine-core/src/physics/enums/ColliderDirtyFlags";
+import { ShapeModifyFlags } from "@galacean/engine-core/src/physics/interface/IShapeOwner";
 import { Matrix, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { UITransform } from "@galacean/engine-ui";
@@ -196,7 +198,7 @@ describe("Collider", () => {
     }
   });
 
-  it("reads attachedRigidbody before scene entry without registering an owner", () => {
+  it("reports no attachedRigidbody until the collider enters a scene", () => {
     const parent = new Entity(engine);
     try {
       const box = parent.createChild().addComponent(BoxCollider);
@@ -204,20 +206,20 @@ describe("Collider", () => {
       expect(box.attachedRigidbody).toBeNull();
 
       const body = parent.addComponent(Rigidbody);
-      expect(box.attachedRigidbody).toBe(body);
+      expect(box.attachedRigidbody).toBeNull();
       expect(register).not.toHaveBeenCalled();
-      expect(box._owner).toBeNull();
-      expect(body["_ownedColliders"]).toHaveLength(0);
+      expect(box._attachedOwner).toBeNull();
+      expect(body["_attachedColliders"]).toHaveLength(0);
     } finally {
       parent.destroy();
     }
   });
 
-  it.each([true, false])("reads the new owner in a reparent disable callback (script first=%s)", (scriptFirst) => {
+  it.each([true, false])("reports no active owner in a reparent disable callback (script first=%s)", (scriptFirst) => {
     const source = root.addComponent(Rigidbody);
     const destination = root.createChild("inactive parent");
     destination.isActive = false;
-    const target = destination.addComponent(Rigidbody);
+    destination.addComponent(Rigidbody);
     let observed: Rigidbody | null | undefined;
     class ReadOwnerOnDisable extends Script {
       override onDisable(): void {
@@ -231,7 +233,9 @@ describe("Collider", () => {
     expect(box.getClosestPoint(new Vector3(), new Vector3())).toBe(0);
     expect(box.attachedRigidbody).toBe(source);
     destination.addChild(child);
-    expect(observed?.instanceId).toBe(target.instanceId);
+    expect(observed).toBeNull();
+    expect(box.attachedRigidbody).toBeNull();
+    expect(box._attachedOwner).toBeNull();
   });
 
   it.each([
@@ -261,30 +265,33 @@ describe("Collider", () => {
     const api = physics._nativePhysicsScene["_physX"];
     const create = vi.spyOn(api, "_pxCreateStatic");
     const release = vi.spyOn(api, "_pxActorRelease");
-    expect(box._owner).toBeNull();
+    expect(box._attachedOwner).toBeNull();
+    expect(create).not.toHaveBeenCalled();
     update();
-    expect(box._owner).toBe(physics);
+    expect(box._attachedOwner).toBe(physics);
     const first = create.mock.results[0].value;
 
     const body = root.addComponent(Rigidbody);
-    expect(box._owner).toBe(physics);
+    expect(box.attachedRigidbody).toBe(body);
+    expect(box._attachedOwner).toBe(physics);
+    expect(release).not.toHaveBeenCalled();
     update();
-    expect(box._owner).toBe(body);
     expect(release).toHaveBeenCalledWith(first);
+    expect(box._attachedOwner).toBe(body);
     body.enabled = false;
-    expect(box._owner).toBe(body);
+    expect(box._attachedOwner).toBe(body);
     expect(create).toHaveBeenCalledOnce();
 
     body.destroy();
-    expect(box._owner).toBeNull();
-    expect(box._isShapeAttached).toBe(false);
-    expect(box._ownerRigidbody).toBeNull();
+    expect(box._attachedOwner).toBeNull();
+    expect(create).toHaveBeenCalledOnce();
+    expect(box.attachedRigidbody).toBeNull();
     update();
-    expect(box._owner).toBe(physics);
+    expect(box._attachedOwner).toBe(physics);
     expect(create).toHaveBeenCalledTimes(2);
     release.mockClear();
     box.enabled = false;
-    expect(box._owner).toBeNull();
+    expect(box._attachedOwner).toBeNull();
     expect(release).toHaveBeenCalledWith(create.mock.results[1].value);
     box.destroy();
     expect(release).toHaveBeenCalledOnce();
@@ -303,14 +310,14 @@ describe("Collider", () => {
 
     const body = root.addComponent(Rigidbody);
     expect(physics.raycast(ray)).toBe(true);
-    expect(box._owner).toBe(body);
+    expect(box._attachedOwner).toBe(body);
     expect(staticPose).not.toHaveBeenCalled();
 
     root.transform.position.x = 5;
     body.destroy();
     ray.origin.x = 8;
     expect(physics.raycast(ray)).toBe(true);
-    expect(box._owner).toBe(physics);
+    expect(box._attachedOwner).toBe(physics);
     expect(staticPose).toHaveBeenCalledTimes(1);
     expect(box["_nativeShape"]).toBe(shape);
     expect(geometry).not.toHaveBeenCalled();
@@ -318,41 +325,117 @@ describe("Collider", () => {
     expect(writePose).not.toHaveBeenCalled();
   });
 
-  it("switches owners once and releases the old shape before registering with the new owner", () => {
+  it("updates the owner immediately and transfers the shape with pose and geometry at sync", () => {
     const box = root.createChild().addComponent(BoxCollider);
     const body = root.createChild().addComponent(Rigidbody);
     update();
-    expect(physics["_staticActors"].has(box)).toBe(true);
-
     const removeShape = vi.spyOn(physics, "_detachShape");
-    const leave = vi.spyOn(physics, "_removeCollider");
-    const join = vi.spyOn(body, "_addCollider");
-    box._setOwner(body);
-    box._setOwner(body);
-    expect(removeShape).toHaveBeenCalledOnce();
-    expect(leave).toHaveBeenCalledOnce();
-    expect(join).toHaveBeenCalledOnce();
-    expect(removeShape).toHaveBeenCalledBefore(leave);
-    expect(leave).toHaveBeenCalledBefore(join);
+    const attach = vi.spyOn(body, "_attachShape");
+    const pose = vi.spyOn(box, "_syncShapePose");
+    const geometry = vi.spyOn(box as any, "_syncGeometry");
+    const shape = box._nativeShape;
+    box.size.x = 4;
+    box.center.y = 2;
+    body.entity.addChild(box.entity);
+    expect(box.attachedRigidbody).toBe(body);
+    expect(removeShape).not.toHaveBeenCalled();
+    expect(attach).not.toHaveBeenCalled();
+    expect(physics["_staticActors"].has(box)).toBe(true);
+    expect(pose).not.toHaveBeenCalled();
+    expect(geometry).not.toHaveBeenCalled();
+    update();
+    expect(removeShape).toHaveBeenCalledExactlyOnceWith(box, shape);
+    expect(removeShape).toHaveBeenCalledBefore(attach);
+    expect(attach).toHaveBeenCalledExactlyOnceWith(box, shape, null);
     expect(physics["_staticActors"].has(box)).toBe(false);
-    expect(box._isShapeAttached).toBe(false);
-    expect(box._owner).toBe(body);
-    expect(box._ownerRigidbody).toBe(body);
-    expect(body["_ownedColliders"]).toHaveLength(1);
+    expect(geometry).toHaveBeenCalledOnce();
+    expect(pose).toHaveBeenCalledOnce();
 
-    body._attachShape(box, box._nativeShape!, null);
-    expect(box._isShapeAttached).toBe(true);
-    box._setOwner(physics);
-    expect(body["_ownedColliders"]).toHaveLength(0);
-    expect(box._owner).toBe(physics);
-    expect(box._ownerRigidbody).toBeNull();
-    expect(box._isShapeAttached).toBe(false);
-
-    physics._attachShape(box, box._nativeShape!, null);
-    box._setOwner(null);
+    const staticPose = vi.spyOn(physics, "_syncStaticActorPose");
+    root.addChild(box.entity);
+    expect(box.attachedRigidbody).toBeNull();
+    expect(box._attachedOwner).toBe(body);
     expect(physics["_staticActors"].has(box)).toBe(false);
-    expect(box._owner).toBeNull();
-    expect(box._isShapeAttached).toBe(false);
+    expect(staticPose).not.toHaveBeenCalled();
+    update();
+    expect(body["_attachedColliders"]).toHaveLength(0);
+    expect(box._attachedOwner).toBe(physics);
+    expect(physics["_staticActors"].has(box)).toBe(true);
+    expect(staticPose).toHaveBeenCalledOnce();
+    box.enabled = false;
+    expect(physics["_staticActors"].has(box)).toBe(false);
+    expect(box._attachedOwner).toBeNull();
+  });
+
+  it("skips a round trip and transfers only to the final body at sync", () => {
+    const a = root.createChild("A").addComponent(Rigidbody);
+    const b = root.createChild("B").addComponent(Rigidbody);
+    const box = a.entity.createChild().addComponent(BoxCollider);
+    update();
+    const api = physics._nativePhysicsScene["_physX"];
+    const detach = vi.spyOn(api, "_pxActorDetach");
+    const attach = vi.spyOn(api, "_pxActorAttach");
+
+    b.entity.addChild(box.entity);
+    expect(box.attachedRigidbody).toBe(b);
+    expect(box._attachedOwner).toBe(a);
+    a.entity.addChild(box.entity);
+    expect(box.attachedRigidbody).toBe(a);
+    update();
+    expect(detach).not.toHaveBeenCalled();
+    expect(attach).not.toHaveBeenCalled();
+
+    const c = root.createChild("C").addComponent(Rigidbody);
+    b.entity.addChild(box.entity);
+    c.entity.addChild(box.entity);
+    expect(box.attachedRigidbody).toBe(c);
+    expect(box._attachedOwner).toBe(a);
+    update();
+    expect(detach).toHaveBeenCalledOnce();
+    expect(attach).toHaveBeenCalledOnce();
+    expect(box._attachedOwner).toBe(c);
+    expect(b["_attachedColliders"]).toHaveLength(0);
+  });
+
+  it("cancels a pending transfer on disable and attaches to the latest owner on re-enable", () => {
+    const a = root.createChild("A").addComponent(Rigidbody);
+    const b = root.createChild("B").addComponent(Rigidbody);
+    const box = a.entity.createChild().addComponent(BoxCollider);
+    update();
+    const detach = vi.spyOn(a, "_detachShape");
+    const attach = vi.spyOn(b, "_attachShape");
+
+    b.entity.addChild(box.entity);
+    expect(box.attachedRigidbody).toBe(b);
+    box.enabled = false;
+    expect(box.attachedRigidbody).toBeNull();
+    expect(box._attachedOwner).toBeNull();
+    update();
+    expect(detach).toHaveBeenCalledOnce();
+    expect(attach).not.toHaveBeenCalled();
+
+    box.enabled = true;
+    expect(box.attachedRigidbody).toBe(b);
+    expect(box._attachedOwner).toBeNull();
+    update();
+    expect(box._attachedOwner).toBe(b);
+    expect(attach).toHaveBeenCalledOnce();
+  });
+
+  it("survives destruction of the old actor between reparenting and sync", () => {
+    const a = root.createChild("A").addComponent(Rigidbody);
+    const b = root.createChild("B").addComponent(Rigidbody);
+    b.entity.transform.position.x = 5;
+    const box = a.entity.createChild().addComponent(BoxCollider);
+    update();
+    const shape = box._nativeShape;
+    b.entity.addChild(box.entity);
+    a.destroy();
+    expect(box.attachedRigidbody).toBe(b);
+    expect(box._attachedOwner).toBeNull();
+    expect(physics.raycast(new Ray(new Vector3(5, 5, 0), new Vector3(0, -1, 0)))).toBe(true);
+    expect(box._nativeShape).toBe(shape);
+    expect(box._attachedOwner).toBe(b);
   });
 
   it("detaches only from the container holding the shape", () => {
@@ -362,19 +445,18 @@ describe("Collider", () => {
     const detachStatic = vi.spyOn(physics, "_detachShape");
     const body = root.addComponent(Rigidbody);
     const detachBody = vi.spyOn(body, "_detachShape");
-    const release = vi.spyOn(body, "_removeCollider");
     update();
     expect(detachStatic).toHaveBeenCalledExactlyOnceWith(box, shape);
     expect(detachBody).not.toHaveBeenCalled();
 
     box.enabled = false;
     expect(detachBody).toHaveBeenCalledExactlyOnceWith(box, shape);
-    expect(release).toHaveBeenCalledExactlyOnceWith(box);
+    expect(body["_attachedColliders"]).toHaveLength(0);
     expect(detachStatic).toHaveBeenCalledOnce();
-    expect(box._owner).toBeNull();
+    expect(box._attachedOwner).toBeNull();
   });
 
-  it.each([false, true])("keeps the owner while a cached shape is invalid (rigidbody=%s)", (dynamic) => {
+  it.each([false, true])("clears only the shape owner while a cached shape is invalid (rigidbody=%s)", (dynamic) => {
     const owner = dynamic ? root.addComponent(Rigidbody) : physics;
     const child = root.createChild("child");
     const box = child.addComponent(BoxCollider);
@@ -388,49 +470,48 @@ describe("Collider", () => {
 
     box.size.x = 0;
     expect(box.getClosestPoint(point, closest)).toBe(-1);
-    expect(box._owner).toBe(owner);
+    expect(box._attachedOwner).toBeNull();
+    expect(box.attachedRigidbody).toBe(dynamic ? owner : null);
+    if (owner instanceof Rigidbody) expect(owner["_attachedColliders"]).toHaveLength(0);
     expect(box._nativeShape).toBe(shape);
     child.transform.position.x = 5;
     expect(box.getClosestPoint(point, closest)).toBe(-1);
     expect(detach).toHaveBeenCalledOnce();
+    expect(find).not.toHaveBeenCalled();
+
+    root.createChild("new parent").addChild(child);
+    expect(attach.mock.calls.length).toBe(0);
+    expect(box._attachedOwner).toBeNull();
 
     box.size.x = 1;
     point.x = 5;
     expect(box.getClosestPoint(point, closest)).toBe(0);
     expect(attach).toHaveBeenCalledExactlyOnceWith(box, shape, null);
-    expect(find).not.toHaveBeenCalled();
-    if (owner instanceof Rigidbody) expect(owner["_ownedColliders"]).toHaveLength(1);
+    expect(box._attachedOwner).toBe(owner);
+    expect(find).toHaveBeenCalledOnce();
+    if (owner instanceof Rigidbody) expect(owner["_attachedColliders"]).toHaveLength(1);
   });
 
-  it("transfers ownership before pose sync and attaches the reused shape afterwards", () => {
+  it("reuses the shape when syncing a new Rigidbody and its relative pose", () => {
     const child = root.createChild();
     child.transform.position.x = 4;
     const box = child.addComponent(BoxCollider);
     update();
     const shape = box._nativeShape;
+    const pose = vi.spyOn(box, "_syncShapePose");
+    const attachNative = vi.spyOn(Rigidbody.prototype, "_attachShape");
     const body = root.addComponent(Rigidbody);
-    const attachNative = vi.spyOn(body, "_attachShape");
-    expect(box._ownerRigidbody).toBeNull();
     expect(box.attachedRigidbody).toBe(body);
-    expect(box._owner).toBe(physics);
-    const syncPose = box._syncShapePose.bind(box);
-    const pose = vi.spyOn(box, "_syncShapePose").mockImplementationOnce((next, entity) => {
-      expect(box._owner).toBe(body);
-      expect(body["_ownedColliders"]).toContain(box);
-      expect(attachNative).not.toHaveBeenCalled();
-      return syncPose(next, entity);
-    });
-
+    expect(body["_attachedColliders"]).toHaveLength(0);
+    expect(attachNative).not.toHaveBeenCalled();
+    expect(pose).not.toHaveBeenCalled();
     update();
-    expect(pose).toHaveBeenCalledOnce();
+    expect(body["_attachedColliders"]).toContain(box);
     expect(attachNative).toHaveBeenCalledExactlyOnceWith(box, shape, null);
-    expect(box._ownerRigidbody).toBe(body);
-    box.center.x = 2;
-    update();
-    expect(attachNative).toHaveBeenCalledOnce();
+    expect(pose).toHaveBeenCalledOnce();
   });
 
-  it("adds the new shape instead of replacing a shape on a different owner", () => {
+  it("attaches only the final geometry when changing owner and capsule type together", () => {
     const capsule = root.createChild().addComponent(CapsuleCollider);
     capsule.radius = 0.5;
     capsule.height = 3;
@@ -449,6 +530,80 @@ describe("Collider", () => {
     update();
     expect(attach).toHaveBeenCalledTimes(2);
     expect(attach).toHaveBeenLastCalledWith(capsule, capsule._nativeShape, sphere);
+  });
+
+  it("marks ActorPose only for the final static owner before sync", () => {
+    const a = root.createChild("A");
+    const b = root.createChild("B");
+    a.addComponent(Rigidbody);
+    b.addComponent(Rigidbody).isKinematic = true;
+    const child = root.createChild("box");
+    const box = child.addComponent(BoxCollider);
+    const pose = () => box._dirtyFlags & ColliderDirtyFlags.Pose;
+    expect(pose()).toBe(ColliderDirtyFlags.Pose);
+    update();
+
+    child.transform.position.x = 2;
+    expect(pose()).toBe(ColliderDirtyFlags.ActorPose);
+    a.addChild(child);
+    expect(pose()).toBe(ColliderDirtyFlags.ShapePose);
+    expect(box._dirtyFlags & ColliderDirtyFlags.Attachment).toBeTruthy();
+    update();
+
+    child.transform.position.y = 3;
+    expect(pose()).toBe(ColliderDirtyFlags.ShapePose);
+    update();
+
+    b.addChild(child);
+    expect(pose()).toBe(ColliderDirtyFlags.ShapePose);
+    expect(box._dirtyFlags & ColliderDirtyFlags.Attachment).toBeTruthy();
+    update();
+
+    root.addChild(child);
+    expect(pose()).toBe(ColliderDirtyFlags.Pose);
+    b.addChild(child);
+    expect(pose()).toBe(ColliderDirtyFlags.ShapePose);
+    root.addChild(child);
+    expect(pose()).toBe(ColliderDirtyFlags.Pose);
+    expect(physics.raycast(new Ray(new Vector3(2, 5, 0), new Vector3(0, -1, 0)))).toBe(true);
+    expect(box._attachedOwner).toBe(physics);
+  });
+
+  it("skips ActorPose on first enable and re-enable under a Rigidbody", () => {
+    root.addComponent(Rigidbody);
+    const box = root.addComponent(BoxCollider);
+    expect(box._dirtyFlags & ColliderDirtyFlags.ActorPose).toBe(0);
+    update();
+    box.enabled = false;
+    root.transform.position.x = 4;
+    expect(box._dirtyFlags & ColliderDirtyFlags.ActorPose).toBe(0);
+    box.enabled = true;
+    expect(box._dirtyFlags & ColliderDirtyFlags.ActorPose).toBe(0);
+  });
+
+  it("moves an offset box with its own Rigidbody without resyncing the collider", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const box = root.addComponent(BoxCollider);
+    box.center.x = 2;
+    const ray = new Ray(new Vector3(2, 0, 5), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+    const sync = vi.spyOn(box, "_sync");
+
+    root.transform.position.x = 3;
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.x = 5;
+    expect(physics.raycast(ray)).toBe(true);
+
+    root.transform.rotation.z = 90;
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.set(3, 2, 5);
+    expect(physics.raycast(ray)).toBe(true);
+    expect(sync).not.toHaveBeenCalled();
+
+    root.transform.scale.x = -1;
+    ray.origin.y = -2;
+    expect(physics.raycast(ray)).toBe(true);
+    expect(sync).toHaveBeenCalledOnce();
   });
 
   it("syncs shape poses relative to the current actor and only updates static actor poses without a body", () => {
@@ -492,11 +647,11 @@ describe("Collider", () => {
     const box = child.addComponent(BoxCollider);
     const ray = new Ray(new Vector3(4, 5, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray)).toBe(true);
-    expect(box._owner).toBe(outer);
+    expect(box._attachedOwner).toBe(outer);
 
     const inner = child.addComponent(Rigidbody);
     expect(physics.raycast(ray)).toBe(true);
-    expect(box._owner).toBe(inner);
+    expect(box._attachedOwner).toBe(inner);
     ray.origin.x = 8;
     expect(physics.raycast(ray)).toBe(false);
   });
@@ -512,11 +667,11 @@ describe("Collider", () => {
     const sync = vi.spyOn(box, "_sync");
     const body = root.addComponent(Rigidbody);
     expect(physics.raycast(ray)).toBe(true);
-    expect(box._owner).toBe(body);
+    expect(box._attachedOwner).toBe(body);
     expect(sync).toHaveBeenCalledOnce();
     body.destroy();
     expect(physics.raycast(ray)).toBe(true);
-    expect(box._owner).toBe(physics);
+    expect(box._attachedOwner).toBe(physics);
     expect(pose).toHaveBeenCalledTimes(2);
     expect(sync).toHaveBeenCalledTimes(2);
     expect(geometry).not.toHaveBeenCalled();
@@ -549,7 +704,7 @@ describe("Collider", () => {
 
     expect(physics.raycast(ray)).toBe(true);
     expect(sync).toHaveBeenCalledOnce();
-    expect(box._owner).toBe(root.getComponent(Rigidbody));
+    expect(box._attachedOwner).toBe(root.getComponent(Rigidbody));
     ray.origin.x = 0;
     expect(physics.raycast(ray)).toBe(false);
   });
@@ -581,17 +736,17 @@ describe("Collider", () => {
     const box = root.createChild().addComponent(BoxCollider);
     const plane = root.createChild().addComponent(PlaneCollider);
     update();
-    expect(plane._isShapeAttached).toBe(true);
+    expect(plane._attachedOwner).toBe(body);
 
     plane.center.x = NaN;
     box.center.x = 3;
     expect(body.centerOfMass.x).toBeCloseTo(3);
-    expect(plane._owner).toBe(body);
-    expect(plane._isShapeAttached).toBe(false);
+    expect(plane.attachedRigidbody).toBe(body);
+    expect(plane._attachedOwner).toBeNull();
 
     plane.center.x = 0;
     update();
-    expect(plane._isShapeAttached).toBe(true);
+    expect(plane._attachedOwner).toBe(body);
   });
 
   it("updates mass once per body and only when the final box dimensions change", () => {
@@ -614,6 +769,46 @@ describe("Collider", () => {
     update();
     expect(writes).toHaveBeenCalledTimes(2);
     expect(mass).toHaveBeenCalledOnce();
+  });
+
+  it("only specifies a change type when isTrigger changes", () => {
+    const body = root.addComponent(Rigidbody);
+    const box = root.createChild().addComponent(BoxCollider);
+    update();
+    const changed = vi.spyOn(body, "_onShapeChanged");
+    box.size.x = 2;
+    box.center.y = 1;
+    update();
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(changed.mock.calls.every(([collider, type]) => collider === box && type === undefined)).toBe(true);
+
+    box.isTrigger = true;
+    expect(changed).toHaveBeenLastCalledWith(box, ShapeModifyFlags.IsTrigger);
+  });
+
+  it("updates mass on trigger transitions but ignores geometry and pose edits while triggering", () => {
+    const body = root.addComponent(Rigidbody);
+    root.addComponent(BoxCollider);
+    const box = root.createChild().addComponent(BoxCollider);
+    box.center.x = 2;
+    update();
+    expect(body.centerOfMass.x).toBeCloseTo(1);
+    const mass = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+
+    box.isTrigger = true;
+    update();
+    expect(body.centerOfMass.x).toBeCloseTo(0);
+    expect(mass).toHaveBeenCalledOnce();
+
+    box.size.x = 2;
+    box.center.x = 6;
+    update();
+    expect(mass).toHaveBeenCalledOnce();
+
+    box.isTrigger = false;
+    update();
+    expect(body.centerOfMass.x).toBeCloseTo(4);
+    expect(mass).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a static actor in place and mirrors its center on a scale sign flip", () => {
@@ -643,12 +838,12 @@ describe("Collider", () => {
     const group = left.createChild("group");
     const box = group.createChild("box").addComponent(BoxCollider);
     update();
-    expect(box._owner).toBe(bodyA);
+    expect(box._attachedOwner).toBe(bodyA);
     const find = vi.spyOn(box as any, "_updateOwner");
 
     right.addChild(group);
     update();
-    expect(box._owner).toBe(bodyA);
+    expect(box._attachedOwner).toBe(bodyA);
     expect(find).toHaveBeenCalledOnce();
 
     // Neither the old branch, children of a watched entity, nor the body's own parent affect ownership.
@@ -660,11 +855,11 @@ describe("Collider", () => {
 
     b.addChild(right);
     update();
-    expect(box._owner).toBe(bodyB);
+    expect(box._attachedOwner).toBe(bodyB);
     expect(find).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps listening to transforms while the ownership path is invalid", () => {
+  it("refreshes the ownership path immediately and batches transform edits until sync", () => {
     const branch = root.createChild("branch");
     const child = branch.createChild("child");
     const box = child.addComponent(BoxCollider);
@@ -674,20 +869,22 @@ describe("Collider", () => {
     const find = vi.spyOn(box as any, "_updateOwner");
     const sync = vi.spyOn(box, "_sync");
     const body = branch.addComponent(Rigidbody);
-    expect(box["_ownershipListeningEntities"]).toHaveLength(0);
+    expect(box["_ownershipListeningEntities"]).toHaveLength(2);
+    expect(box["_ownershipListeningEntities"]![1]).toBe(branch);
     child.transform.position.x = 4;
     child.transform.scale.x = 4;
-    expect(find).not.toHaveBeenCalled();
+    expect(find).toHaveBeenCalledOnce();
+    expect(sync).not.toHaveBeenCalled();
     expect(physics.raycast(ray)).toBe(true);
-    expect(box._owner).toBe(body);
+    expect(box._attachedOwner).toBe(body);
     expect(find).toHaveBeenCalledOnce();
     expect(sync).toHaveBeenCalledOnce();
 
     body.destroy();
-    expect(box["_ownershipListeningEntities"]).toHaveLength(0);
+    expect(box["_ownershipListeningEntities"]).toHaveLength(3);
     child.transform.scale.x = 1;
     expect(physics.raycast(ray)).toBe(false);
-    expect(box._owner).toBe(physics);
+    expect(box._attachedOwner).toBe(physics);
     expect(find).toHaveBeenCalledTimes(2);
     expect(sync).toHaveBeenCalledTimes(2);
   });
@@ -697,21 +894,23 @@ describe("Collider", () => {
     const middle = root.createChild("middle");
     const box = middle.createChild("box").addComponent(BoxCollider);
     update();
-    expect(box._owner).toBe(outer);
+    expect(box._attachedOwner).toBe(outer);
 
     const inner = middle.addComponent(Rigidbody);
     expect(box.attachedRigidbody).toBe(inner);
-    expect(box._owner).toBe(outer);
-    expect(outer["_ownedColliders"]).toContain(box);
+    expect(box._attachedOwner).toBe(outer);
+    expect(outer["_attachedColliders"]).toContain(box);
     update();
-    expect(box._owner).toBe(inner);
-    expect(inner["_ownedColliders"]).toContain(box);
-    expect(outer["_ownedColliders"]).not.toContain(box);
+    expect(box._attachedOwner).toBe(inner);
+    expect(inner["_attachedColliders"]).toContain(box);
+    expect(outer["_attachedColliders"]).not.toContain(box);
 
     inner.destroy();
+    expect(box.attachedRigidbody).toBe(outer);
+    expect(box._attachedOwner).toBeNull();
     update();
-    expect(box._owner).toBe(outer);
-    expect(outer["_ownedColliders"]).toContain(box);
+    expect(box._attachedOwner).toBe(outer);
+    expect(outer["_attachedColliders"]).toContain(box);
   });
 
   it("notifies colliders on the ownership path without searching unrelated descendants", () => {
@@ -728,19 +927,19 @@ describe("Collider", () => {
     const nestedLookup = vi.spyOn(nestedBox as any, "_updateOwner");
     const body = branch.addComponent(Rigidbody);
     update();
-    expect(box._owner).toBe(body);
+    expect(box._attachedOwner).toBe(body);
     const sync = vi.spyOn(box, "_sync");
     body.enabled = false;
     update();
-    expect(box._owner).toBe(body);
+    expect(box._attachedOwner).toBe(body);
     body.enabled = true;
     update();
     expect(sync).not.toHaveBeenCalled();
 
     body.destroy();
     update();
-    expect(box._owner).toBe(physics);
-    expect(nestedBox._owner).toBe(nestedBody);
+    expect(box._attachedOwner).toBe(physics);
+    expect(nestedBox._attachedOwner).toBe(nestedBody);
     expect(nestedLookup).not.toHaveBeenCalled();
     expect(unrelated).not.toHaveBeenCalledWith(Rigidbody);
   });
@@ -755,10 +954,12 @@ describe("Collider", () => {
     expect(supportsDynamicBody).not.toHaveBeenCalled();
 
     const body = root.addComponent(Rigidbody);
+    // The existing plane cannot be attached even temporarily to a dynamic actor.
+    expect(supportsDynamicBody).not.toHaveBeenCalled();
+    expect(plane._attachedOwner).toBe(physics);
     const bodyCheck = vi.spyOn(body, "_canAttachShape");
     expect(physics.raycast(ray)).toBe(false);
     expect(bodyCheck).toHaveBeenCalledExactlyOnceWith(plane);
-    expect(supportsDynamicBody).toHaveBeenCalledOnce();
     const syncGeometry = vi.spyOn(plane as any, "_syncGeometry");
     child.transform.position.y = 1;
     expect(physics.raycast(ray)).toBe(false);
@@ -775,7 +976,7 @@ describe("Collider", () => {
     expect(bodyCheck).not.toHaveBeenCalled();
   });
 
-  it("caches rejection per owner and restores the shape on a compatible owner", () => {
+  it("reports rejection once per owner and restores the shape on a compatible owner", () => {
     const first = root.createChild("first").addComponent(Rigidbody);
     const second = root.createChild("second").addComponent(Rigidbody);
     const child = first.entity.createChild("plane");
@@ -788,6 +989,10 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(false);
     first.isKinematic = true;
     first.isKinematic = false;
+    expect(physics.raycast(ray)).toBe(false);
+    expect(errors).toHaveBeenCalledOnce();
+
+    first.entity.createChild("another branch").addChild(child);
     expect(physics.raycast(ray)).toBe(false);
     expect(errors).toHaveBeenCalledOnce();
 
@@ -809,26 +1014,89 @@ describe("Collider", () => {
     const attachNative = vi.spyOn(body, "_attachShape");
     const removeShape = vi.spyOn(body._getOrCreateNativeActor(), "removeShape");
     expect(physics.raycast(ray)).toBe(false);
-    expect(plane._owner).toBe(body);
-    expect(body["_ownedColliders"]).toContain(plane);
+    expect(plane.attachedRigidbody).toBeNull();
+    expect(plane._attachedOwner).toBeNull();
+    expect(body["_attachedColliders"]).toHaveLength(0);
     const find = vi.spyOn(plane as any, "_updateOwner");
-    const detach = vi.spyOn(body, "_removeCollider");
     expect(attachNative).not.toHaveBeenCalled();
     expect(removeShape).not.toHaveBeenCalled();
     body.isKinematic = true;
     expect(physics.raycast(ray)).toBe(true);
-    expect(plane._owner).toBe(body);
+    expect(plane._attachedOwner).toBe(body);
+    expect(body["_attachedColliders"]).toContain(plane);
     body.isKinematic = false;
+    expect(body["_attachedColliders"]).toHaveLength(0);
     expect(physics.raycast(ray)).toBe(false);
-    expect(plane._owner).toBe(body);
+    expect(plane.attachedRigidbody).toBeNull();
+    expect(plane._attachedOwner).toBeNull();
     expect(find).not.toHaveBeenCalled();
-    expect(detach).not.toHaveBeenCalled();
     expect(attachNative).toHaveBeenCalledOnce();
     expect(removeShape).toHaveBeenCalledOnce();
     body.destroy();
+    expect(plane._attachedOwner).toBeNull();
     expect(physics.raycast(ray)).toBe(true);
-    expect(plane._owner).toBe(physics);
+    expect(plane._attachedOwner).toBe(physics);
     expect(errors).toHaveBeenCalledTimes(2);
+  });
+
+  it("only tracks attached shapes through replacement and motion changes", () => {
+    const body = root.addComponent(Rigidbody);
+    body.isKinematic = true;
+    const first = root.addComponent(PlaneCollider);
+    const capsule = root.createChild().addComponent(CapsuleCollider);
+    const second = root.createChild().addComponent(PlaneCollider);
+    const colliders = body["_attachedColliders"];
+    expect(colliders).toHaveLength(0);
+    update();
+    expect(colliders).toHaveLength(3);
+    const shape = capsule._nativeShape;
+    capsule.height = capsule.radius * 2;
+    update();
+    expect(capsule._nativeShape).not.toBe(shape);
+    expect(colliders).toHaveLength(3);
+
+    body.isKinematic = false;
+    expect(colliders).toHaveLength(1);
+    expect(colliders[0]).toBe(capsule);
+    expect(first._attachedOwner).toBeNull();
+    expect(second._attachedOwner).toBeNull();
+    body.isKinematic = true;
+    update();
+    expect(colliders).toHaveLength(3);
+    expect(colliders).toContain(first);
+    expect(colliders).toContain(second);
+  });
+
+  it("moves a rejected plane's listeners to the new body and releases them on disable", () => {
+    const a = root.createChild().addComponent(Rigidbody);
+    const b = root.createChild().addComponent(Rigidbody);
+    const branch = a.entity.createChild();
+    const plane = branch.createChild().addComponent(PlaneCollider);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    update();
+    b.entity.addChild(branch);
+    update();
+    expect(a["_attachedColliders"]).toHaveLength(0);
+    expect(b["_attachedColliders"]).toHaveLength(0);
+    const sync = vi.spyOn(plane, "_sync");
+    a.isKinematic = true;
+    a.destroy();
+    update();
+    expect(sync).not.toHaveBeenCalled();
+    b.isKinematic = true;
+    update();
+    expect(plane._attachedOwner).toBe(b);
+    expect(sync).toHaveBeenCalledOnce();
+
+    plane.enabled = false;
+    b.isKinematic = false;
+    b.destroy();
+    update();
+    expect(sync).toHaveBeenCalledOnce();
+    expect(plane._attachedOwner).toBeNull();
+    plane.enabled = true;
+    update();
+    expect(plane._attachedOwner).toBe(physics);
   });
 
   it("tracks ownership independently for a collider and its clone on the same branch", () => {
@@ -840,9 +1108,9 @@ describe("Collider", () => {
     const clone = first.entity.clone();
     branch.addChild(clone);
     const second = clone.getComponent(BoxCollider)!;
-    expect(second._owner).toBeNull();
+    expect(second._attachedOwner).toBeNull();
     update();
-    expect(second._owner).toBe(physics);
+    expect(second._attachedOwner).toBe(physics);
     expect(register).toHaveBeenCalledTimes(2);
     first.destroy();
     expect(unregister).toHaveBeenCalledOnce();
@@ -850,12 +1118,15 @@ describe("Collider", () => {
     const owner = root.createChild("owner");
     const body = owner.addComponent(Rigidbody);
     owner.addChild(branch);
-    expect(unregister).toHaveBeenCalledTimes(2);
+    expect(second.attachedRigidbody).toBe(body);
+    expect(second._attachedOwner).toBe(physics);
     update();
-    expect(register).toHaveBeenCalledTimes(3);
-    expect(second._owner).toBe(body);
+    expect(second._attachedOwner).toBe(body);
+    // The branch remains on the path to the new owner.
+    expect(unregister).toHaveBeenCalledOnce();
+    expect(register).toHaveBeenCalledTimes(2);
     second.destroy();
-    expect(unregister).toHaveBeenCalledTimes(3);
+    expect(unregister).toHaveBeenCalledTimes(2);
   });
 
   it("tracks parent changes up to a static root and releases listeners while disabled", () => {
@@ -870,7 +1141,7 @@ describe("Collider", () => {
       expect(find).not.toHaveBeenCalled();
       root.addChild(branch);
       update();
-      expect(box._owner).toBe(body);
+      expect(box._attachedOwner).toBe(body);
       expect(find).toHaveBeenCalledOnce();
 
       const unregister = vi.spyOn(branch, "_unRegisterModifyListener");
@@ -879,10 +1150,10 @@ describe("Collider", () => {
       root.scene!.addRootEntity(branch);
       box.enabled = true;
       update();
-      expect(box._owner).toBe(physics);
+      expect(box._attachedOwner).toBe(physics);
       root.addChild(branch);
       update();
-      expect(box._owner).toBe(body);
+      expect(box._attachedOwner).toBe(body);
     } finally {
       branch.destroy();
     }
@@ -2498,7 +2769,7 @@ describe("Collider", () => {
 
       const closest = new Vector3();
       expect(box.getClosestPoint(new Vector3(2, 0, 0), closest)).toBe(0);
-      const findBody = vi.spyOn(box as any, "_updateOwner");
+      const findBody = vi.spyOn(box, "_updateOwner");
 
       // Position then rotation: reading world pose re-arms separate Transform change notifications.
       child.transform.worldPosition;
@@ -2543,6 +2814,7 @@ describe("Collider", () => {
       expect(box.getClosestPoint(new Vector3(0, 20, 0), closest)).toBe(0);
       expect(findBody).toHaveBeenCalledOnce();
       expect(box.attachedRigidbody).toBe(otherBody);
+      expect(findBody).toHaveBeenCalledOnce();
     });
   });
 

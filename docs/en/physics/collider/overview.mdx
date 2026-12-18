@@ -21,7 +21,7 @@ A Collider ([Collider](/apis/core/#Collider)) is a component that gives an Entit
 The hierarchy determines which Rigidbody owns a Collider. A `CharacterController` moves independently, always has a null `attachedRigidbody` and cannot be a trigger.
 
 - **Static**: a Collider without a [Rigidbody](/en/docs/physics/collider/rigidbody) on its Entity or any ancestor is static. It follows its own Entity; changing the Entity's transform moves (teleports) it.
-- **Owned by a Rigidbody**: the nearest Rigidbody on the Collider's Entity or its ancestors owns the Collider, and the Collider moves with that Rigidbody. `collider.attachedRigidbody` returns this owner, or `null` for a static Collider.
+- **Owned by a Rigidbody**: the nearest Rigidbody on the Collider's Entity or its ancestors owns the Collider, and the Collider moves with that Rigidbody.
 
 To build a compound shape, add several Collider components to the same Entity, or put them on child Entities under one Rigidbody. A nested Rigidbody starts its own group: Colliders below it belong to it, not to the outer Rigidbody.
 
@@ -35,7 +35,9 @@ To build a compound shape, add several Collider components to the same Entity, o
 | Disable the owning Rigidbody | The Rigidbody and all the Colliders it owns leave simulation and queries; they do **not** become static. Their `enabled` values are unchanged |
 | Remove (destroy) the owning Rigidbody | The Colliders it owned become static, or join the next Rigidbody further up the hierarchy |
 
-Before each physics step or scene query, the engine updates collider ownership. You can add a collider before its Rigidbody and query it as part of that body on the next call.
+`attachedRigidbody` reflects the current hierarchy immediately. It returns `null` for a static Collider, a Collider that is disabled or outside an active scene, or a shape type incompatible with the nearest Rigidbody. Disabling the Rigidbody preserves ownership. Reading this property does not create or transfer a shape.
+
+The next physics step or query applies pending ownership, geometry and pose changes together. If you move a Collider from A to B and back to A before synchronization, its shape stays on A and the round trip alone does not restart contact events.
 
 ## Shared Properties
 
@@ -48,7 +50,7 @@ All Collider components share these properties:
 | [**material**](/apis/core/#Collider-material) | The assigned [physics material](#physics-material), or `null` to use the shared default material | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | The collision layer of this Collider, a single layer only. See [Collision Layer](/en/docs/physics/collider/collisionLayer) | Layer.Layer0 |
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Must be a finite positive number (`0` is invalid; tiny values that underflow Float32 or overflow throw on assignment) | 0.02 |
-| [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The Rigidbody that owns this Collider, or `null` | - |
+| [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The compatible Rigidbody for this active Collider, or `null` | - |
 
 Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Center offsets use the signed scale of the owning Rigidbody's Entity (or the Collider's own Entity when static). Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 

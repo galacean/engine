@@ -8,8 +8,9 @@ import { Entity } from "../../Entity";
 import { EntityModifyFlags } from "../../enums/EntityModifyFlags";
 import { Layer } from "../../Layer";
 import { Transform, TransformModifyFlags } from "../../Transform";
-import { OwnerType } from "../enums/OwnerType";
-import type { IColliderOwner } from "../interface/IColliderOwner";
+import { ColliderDirtyFlags } from "../enums/ColliderDirtyFlags";
+import { EntityPhysicsModifyFlags } from "../enums/EntityPhysicsModifyFlags";
+import { type IShapeOwner, ShapeModifyFlags } from "../interface/IShapeOwner";
 import { PhysicsMaterial } from "../PhysicsMaterial";
 import { PhysicsUtils } from "../PhysicsUtils";
 import { Rigidbody } from "../Rigidbody";
@@ -55,46 +56,47 @@ export class Collider extends Component {
   /** @internal */
   @ignoreClone
   _dirtyIndex = -1;
+  /** @internal The nearest Rigidbody in the active hierarchy, or null for a static Collider. */
   @ignoreClone
-  _owner: IColliderOwner | null = null;
+  _rigidbody: Rigidbody | null = null;
+  /** @internal The owner that actually holds the native shape. */
   @ignoreClone
-  _ownerRigidbody: Rigidbody | null = null;
+  _attachedOwner: IShapeOwner | null = null;
 
   /** @internal The native shape, created from the current fields when first needed. */
   @ignoreClone
   _nativeShape: IPhysicsShape | null;
-  /** @internal A cached shape can survive removal from its owner. */
-  @ignoreClone
-  _isShapeAttached = false;
   /** Index of the single collision layer. */
   protected _collisionLayerIndex = 0;
   protected _isTrigger = false;
   /** @internal */
   @ignoreClone
-  _dirtyFlags: ColliderDirtyFlags = ColliderDirtyFlags.All;
+  _dirtyFlags: ColliderDirtyFlags = ColliderDirtyFlags.None;
 
-  @ignoreClone
-  private _canAttach = true;
   @ignoreClone
   private _ownershipListeningEntities?: Entity[];
   @ignoreClone
   private _nativePosition?: Vector3;
   @ignoreClone
   private _nativeRotation?: Quaternion;
+  /** @internal */
   @ignoreClone
-  private _nativeWorldPosition: Vector3;
+  _nativeWorldPosition?: Vector3;
+  /** @internal */
   @ignoreClone
-  private _nativeWorldRotation: Quaternion;
+  _nativeWorldRotation?: Quaternion;
 
   private _center = new Vector3();
   private _contactOffset = Collider._defaultContactOffset;
   private _material: PhysicsMaterial | null = null;
 
   /**
-   * The owning Rigidbody, even if disabled, or null if there is no owner.
+   * The current hierarchy Rigidbody if the active Collider supports it, otherwise null.
+   * Reading this property does not create or transfer the native shape.
    */
   get attachedRigidbody(): Rigidbody | null {
-    return this._findRigidbody();
+    const body = this._rigidbody;
+    return body && this.entity._isActiveInScene && body._canAttachShape(this) ? body : null;
   }
 
   /**
@@ -216,9 +218,7 @@ export class Collider extends Component {
    */
   _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
     // A disabled Rigidbody is unregistered from the scene's enabled bodies but keeps its Colliders attached
-    if (!this._isShapeAttached) return -1;
-    const owner = this._owner!;
-    if (owner._ownerType === OwnerType.Rigidbody && (owner as Rigidbody)._bodyIndex === -1) return -1;
+    if (!this._attachedOwner || this._rigidbody?._bodyIndex === -1) return -1;
     return this._nativeShape!.pointDistance(point, outClosestPoint);
   }
 
@@ -227,30 +227,20 @@ export class Collider extends Component {
    */
   override _onEnableInScene(): void {
     Engine._physicalObjectsMap[this._id] = this;
-    this._markDirty(ColliderDirtyFlags.All);
+    this._updateOwner();
+    this._dirtyFlags = ColliderDirtyFlags.Geometry;
+    this._markAttachmentAndPoseDirty();
   }
 
   /**
    * @internal
    */
   override _onDisableInScene(): void {
+    this._rigidbody = null;
     this._unRegisterListener();
     this.scene!.physics._removeDirtyCollider(this);
-    this._setOwner(null);
+    this._detachShape();
     delete Engine._physicalObjectsMap[this._id];
-  }
-
-  /** @internal */
-  _setOwner(owner: IColliderOwner | null): void {
-    const previous = this._owner;
-    if (previous === owner) return;
-
-    if (previous) {
-      this._detachShape();
-      previous._removeCollider(this);
-    }
-    owner?._addCollider?.(this);
-    this._dirtyFlags |= ColliderDirtyFlags.Attachment;
   }
 
   /** @internal */
@@ -262,24 +252,24 @@ export class Collider extends Component {
       return;
     }
 
-    const previousOwner = this._owner;
-
-    // Update owner
-    if (this._dirtyFlags & ColliderDirtyFlags.Owner) {
-      this._updateOwner();
-      this._dirtyFlags &= ~ColliderDirtyFlags.Owner;
-    }
-
-    const owner = this._owner as IColliderOwner;
-    const body = owner._ownerType === OwnerType.Rigidbody ? (owner as Rigidbody) : null;
+    const body = this._rigidbody;
     // Child shapes use local transforms and need the matrix to re-arm world change notifications.
     if (body && body.entity !== this.entity) void transform.worldMatrix;
 
-    if (this._dirtyFlags & ColliderDirtyFlags.Attachment) {
-      this._updateAttachment(body, owner !== previousOwner);
+    const attachmentDirty = this._dirtyFlags & ColliderDirtyFlags.Attachment;
+    if (body && (attachmentDirty || !this._attachedOwner) && !body._canAttachShape(this)) {
+      this._detachShape();
       this._dirtyFlags &= ~ColliderDirtyFlags.Attachment;
+      if (attachmentDirty) {
+        console.error(
+          `${this.constructor.name}: this geometry cannot belong to a non-kinematic Rigidbody, it is excluded from simulation until the Rigidbody is kinematic.`
+        );
+      }
+      return;
     }
-    if (!this._canAttach) return this._detachShape();
+
+    const owner = body ?? this.scene!.physics;
+    if (this._attachedOwner && this._attachedOwner !== owner) this._detachShape();
 
     const previousShape = this._nativeShape;
     let shape = previousShape;
@@ -300,9 +290,9 @@ export class Collider extends Component {
     }
 
     if (poseValid) {
-      this._dirtyFlags &= ~ColliderDirtyFlags.Pose;
-      const attachedShape = this._isShapeAttached ? previousShape : null;
-      if (shape !== attachedShape) owner._attachShape?.(this, shape, attachedShape);
+      this._dirtyFlags &= ~(ColliderDirtyFlags.Pose | ColliderDirtyFlags.Attachment);
+      const attachedShape = this._attachedOwner ? previousShape : null;
+      if (shape !== attachedShape) owner._attachShape(this, shape, attachedShape);
     } else {
       this._detachShape();
     }
@@ -315,17 +305,20 @@ export class Collider extends Component {
 
   /** @internal */
   _detachShape(): void {
-    if (!this._isShapeAttached) return;
-    (this._owner as IColliderOwner)._detachShape?.(this, this._nativeShape!);
+    this._attachedOwner?._detachShape(this, this._nativeShape!);
+    // Invalid geometry or pose can recover on a later edit, even before the first attachment.
+    this._dirtyFlags |= ColliderDirtyFlags.Attachment;
   }
 
   /**
    * @internal
    */
   _markDirty(flags: number): void {
-    if (flags & ColliderDirtyFlags.Owner) this._unRegisterListener();
     this._dirtyFlags |= flags;
-    if (this._phasedActiveInScene) this.scene!.physics._markColliderDirty(this);
+    if (!this._phasedActiveInScene) return;
+    // Keep edits on a rejected shape pending until its attachment can change.
+    if (this._rigidbody && !this._attachedOwner && !(this._dirtyFlags & ColliderDirtyFlags.Attachment)) return;
+    this.scene!.physics._markColliderDirty(this);
   }
 
   /** @internal Whether the configured geometry supports a non-kinematic Rigidbody. */
@@ -340,9 +333,17 @@ export class Collider extends Component {
     return this._supportsDynamicBody();
   }
 
-  private readonly _ownershipListener = (flag: EntityModifyFlags): void => {
-    if (flag === EntityModifyFlags.Parent || flag === EntityModifyFlags.RigidbodyChanged) {
-      this._markDirty(ColliderDirtyFlags.OwnerChanged);
+  private readonly _ownershipListener = (flag: number, entity?: Entity): void => {
+    if (flag === EntityPhysicsModifyFlags.RigidbodyIsKinematicChanged) {
+      // Retry an excluded shape without reporting the same rejection if the mode changes back.
+      if (!this._attachedOwner && !this._supportsDynamicBody()) this.scene!.physics._markColliderDirty(this);
+    } else if (
+      flag === EntityPhysicsModifyFlags.RigidbodyChanged ||
+      (flag === EntityModifyFlags.Parent && entity !== this._rigidbody?.entity)
+    ) {
+      const previousBody = this._rigidbody;
+      this._updateOwner();
+      if (this._rigidbody !== previousBody) this._markAttachmentAndPoseDirty();
     }
   };
 
@@ -351,38 +352,43 @@ export class Collider extends Component {
     entity._registerModifyListener(this._ownershipListener);
   }
 
-  private _unRegisterListener(): void {
+  private _unRegisterListener(keep = 0): void {
     const path = this._ownershipListeningEntities;
     if (!path) return;
-    while (path.length) path.pop()!._unRegisterModifyListener(this._ownershipListener);
+    while (path.length > keep) path.pop()!._unRegisterModifyListener(this._ownershipListener);
   }
 
-  private _findRigidbody(registerListeners = false): Rigidbody | null {
+  /** @internal */
+  _updateOwner(): void {
     let entity: Entity | null = this.entity;
+    let body: Rigidbody | null = null;
+    let depth = 0;
     while (entity) {
-      const body = entity.getComponent(Rigidbody);
-      if (body) return body;
-      if (registerListeners) this._registerListener(entity);
+      if (this._ownershipListeningEntities?.[depth] !== entity) {
+        this._unRegisterListener(depth);
+        this._registerListener(entity);
+      }
+      depth++;
+      body = entity.getComponent(Rigidbody);
+      if (body) break;
       entity = entity.parent;
     }
-    return null;
+    this._unRegisterListener(depth);
+    this._rigidbody = body;
   }
 
-  private _updateOwner(): void {
-    this._setOwner(this._findRigidbody(true) ?? this.scene!.physics);
+  private _markAttachmentAndPoseDirty(): void {
+    // Transform notifies before Parent, so ActorPose may still refer to the previous static owner.
+    this._dirtyFlags &= ~ColliderDirtyFlags.ActorPose;
+    this._markDirty(ColliderDirtyFlags.Attachment | ColliderDirtyFlags.ShapePose | this._transformPoseFlag);
   }
 
-  private _updateAttachment(body: Rigidbody | null, ownerChanged: boolean): void {
-    const canAttach = !body || body._canAttachShape(this);
-    if (!canAttach && (this._canAttach || ownerChanged)) {
-      console.error(
-        `${this.constructor.name}: this geometry cannot belong to a non-kinematic Rigidbody, it is excluded from simulation until the Rigidbody is kinematic.`
-      );
-    }
-    this._canAttach = canAttach;
+  protected get _transformPoseFlag(): ColliderDirtyFlags {
+    return this._rigidbody ? ColliderDirtyFlags.ShapePose : ColliderDirtyFlags.ActorPose;
   }
 
   private _onTransformChanged(flags: TransformModifyFlags): void {
+    if (!this._phasedActiveInScene) return;
     const scaleChanged = flags & TransformModifyFlags.WorldScale;
     // A child can report only WorldMatrix when its world position and rotation are already dirty.
     const poseChanged =
@@ -390,22 +396,15 @@ export class Collider extends Component {
       (!scaleChanged && flags & TransformModifyFlags.WorldMatrix);
 
     let dirtyFlags = scaleChanged ? ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose : 0;
-    // A shape on the writing Rigidbody's own entity keeps its local pose. Controllers move independently.
-    if (poseChanged && (!this._nativeShape || this.scene?.physics._writingBackBody?.entity !== this.entity)) {
-      dirtyFlags |= ColliderDirtyFlags.Pose;
+    // Moving or rotating a Rigidbody leaves shapes on its own entity in the same local pose.
+    if (poseChanged && this._rigidbody?.entity !== this.entity) {
+      dirtyFlags |= this._transformPoseFlag;
     }
     if (dirtyFlags) this._markDirty(dirtyFlags);
   }
 
   protected _onShapePoseChanged(): void {
     this._markDirty(ColliderDirtyFlags.ShapePose);
-  }
-
-  protected _markAutomaticMassDirty(): void {
-    const owner = this._owner;
-    if (this._isShapeAttached && owner?._ownerType === OwnerType.Rigidbody) {
-      (owner as Rigidbody)._markAutomaticMassDirty();
-    }
   }
 
   protected _getLocalRotation?(): Quaternion | null;
@@ -416,7 +415,7 @@ export class Collider extends Component {
   /** Finalize a new or resized shape. Skip this step when its dimensions are unchanged. */
   protected _commitGeometry<T extends IPhysicsShape>(shape: T): T {
     if (shape !== this._nativeShape) this._initializeNativeShape(shape);
-    if (!this._isTrigger) this._markAutomaticMassDirty();
+    this._attachedOwner?._onShapeChanged?.(this);
     return shape;
   }
 
@@ -447,7 +446,7 @@ export class Collider extends Component {
     if (this._isTrigger !== value) {
       this._isTrigger = value;
       this._nativeShape?.setIsTrigger(value);
-      this._markAutomaticMassDirty();
+      this._attachedOwner?._onShapeChanged?.(this, ShapeModifyFlags.IsTrigger);
     }
   }
 
@@ -512,21 +511,8 @@ export class Collider extends Component {
       (this._nativePosition ||= new Vector3()).copyFrom(position);
       (this._nativeRotation ||= new Quaternion()).copyFrom(rotation);
       shape.setLocalPose(position, rotation);
-      if (!this._isTrigger) this._markAutomaticMassDirty();
+      this._attachedOwner?._onShapeChanged?.(this);
     }
     return true;
   }
-}
-
-/** @internal */
-export const enum ColliderDirtyFlags {
-  None = 0,
-  ActorPose = 0x1,
-  ShapePose = 0x2,
-  Geometry = 0x4,
-  Owner = 0x8,
-  Attachment = 0x10,
-  Pose = ActorPose | ShapePose,
-  OwnerChanged = Owner | Pose,
-  All = OwnerChanged | Geometry | Attachment
 }

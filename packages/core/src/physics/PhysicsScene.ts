@@ -16,9 +16,8 @@ import { Script } from "../Script";
 import type { DisorderedArray } from "../utils/DisorderedArray";
 import { Collider } from "./collider/Collider";
 import { Collision } from "./Collision";
-import { OwnerType } from "./enums/OwnerType";
 import { HitResult } from "./HitResult";
-import type { IColliderOwner } from "./interface/IColliderOwner";
+import type { IShapeOwner } from "./interface/IShapeOwner";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 
@@ -31,10 +30,7 @@ import { Rigidbody } from "./Rigidbody";
  * An invalid direction or a non-positive distance is a miss. Single-hit casts clear a supplied {@link HitResult}
  * on a miss.
  */
-export class PhysicsScene implements IColliderOwner {
-  /** @internal */
-  readonly _ownerType = OwnerType.Scene;
-
+export class PhysicsScene implements IShapeOwner {
   private static readonly _identityQuaternion = new Quaternion(0, 0, 0, 1);
   private static readonly _defaultTriggerStay = Script.prototype.onTriggerStay;
   private static readonly _tempDirection = new Vector3();
@@ -66,9 +62,9 @@ export class PhysicsScene implements IColliderOwner {
       const collider0 = objects[event.shape0Id];
       const collider1 = objects[event.shape1Id];
       out[offset] = collider0;
-      out[offset + 1] = collider0._ownerRigidbody ?? collider0;
+      out[offset + 1] = collider0._rigidbody ?? collider0;
       out[offset + 2] = collider1;
-      out[offset + 3] = collider1._ownerRigidbody ?? collider1;
+      out[offset + 3] = collider1._rigidbody ?? collider1;
     }
     return offset;
   }
@@ -89,8 +85,8 @@ export class PhysicsScene implements IColliderOwner {
       if (event.state !== PhysicsEventState.Stay) return i;
       const collider0 = objects[event.shape0Id];
       const collider1 = objects[event.shape1Id];
-      const scripts0 = (collider0._ownerRigidbody ?? collider0).entity._scripts;
-      const scripts1 = (collider1._ownerRigidbody ?? collider1).entity._scripts;
+      const scripts0 = (collider0._rigidbody ?? collider0).entity._scripts;
+      const scripts1 = (collider1._rigidbody ?? collider1).entity._scripts;
       if (
         PhysicsScene._findFirstTriggerStayScriptIndex(scripts0) !== scripts0.length ||
         PhysicsScene._findFirstTriggerStayScriptIndex(scripts1) !== scripts1.length
@@ -473,10 +469,10 @@ export class PhysicsScene implements IColliderOwner {
     const hitResult = hasOrientation
       ? PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult)
       : PhysicsScene._parseCastArgs<HitResult>(
-        orientationOrDistanceOrResult,
-        distanceOrLayerMaskOrResult,
-        layerMaskOrResult as HitResult | undefined
-      );
+          orientationOrDistanceOrResult,
+          distanceOrLayerMaskOrResult,
+          layerMaskOrResult as HitResult | undefined
+        );
     const distance = PhysicsScene._castDistance;
     const mask = PhysicsScene._castLayerMask;
 
@@ -657,10 +653,10 @@ export class PhysicsScene implements IColliderOwner {
     const hitResult = hasOrientation
       ? PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult)
       : PhysicsScene._parseCastArgs<HitResult>(
-        orientationOrDistanceOrResult,
-        distanceOrLayerMaskOrResult,
-        layerMaskOrResult as HitResult | undefined
-      );
+          orientationOrDistanceOrResult,
+          distanceOrLayerMaskOrResult,
+          layerMaskOrResult as HitResult | undefined
+        );
     const distance = PhysicsScene._castDistance;
     const mask = PhysicsScene._castLayerMask;
 
@@ -789,7 +785,7 @@ export class PhysicsScene implements IColliderOwner {
    * @internal
    */
   _syncBodiesAndColliders(): void {
-    // Apply Rigidbody poses first, then Collider ownership and relative poses.
+    // Apply Rigidbody poses first, then collider geometry and relative poses.
     const dirtyBodies = this._dirtyBodies;
     while (dirtyBodies.length) {
       const body = dirtyBodies.pop()!;
@@ -805,23 +801,13 @@ export class PhysicsScene implements IColliderOwner {
   }
 
   /** @internal */
-  _addCollider(collider: Collider): void {
-    collider._owner = this;
-  }
-
-  /** @internal */
-  _removeCollider(collider: Collider): void {
-    collider._owner = null;
-  }
-
-  /** @internal */
   _syncStaticActorPose(collider: Collider): boolean {
     const transform = collider.entity.transform;
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
     if (!PhysicsUtils.isValidPose(position, rotation)) return false;
     // New actors receive their initial pose in _attachShape.
-    if (collider._updateStaticPoseCache(position, rotation) && collider._isShapeAttached) {
+    if (collider._updateStaticPoseCache(position, rotation) && collider._attachedOwner === this) {
       this._staticActors.get(collider)!.setWorldTransform(position, rotation);
     }
     return true;
@@ -831,15 +817,15 @@ export class PhysicsScene implements IColliderOwner {
   _attachShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return this._staticActors.get(collider)!.replaceShape(previous, shape);
 
-    const transform = collider.entity.transform;
+    // A transferred shape uses its last static pose until the next sync.
     const actor = this._scene.engine._nativePhysics!.createStaticActor(
-      transform.worldPosition,
-      transform.worldRotationQuaternion
+      collider._nativeWorldPosition ?? Vector3._zero,
+      collider._nativeWorldRotation ?? PhysicsScene._identityQuaternion
     );
     actor.addShape(shape);
     this._nativePhysicsScene.addActor(actor);
     this._staticActors.set(collider, actor);
-    collider._isShapeAttached = true;
+    collider._attachedOwner = this;
   }
 
   /** @internal */
@@ -849,7 +835,7 @@ export class PhysicsScene implements IColliderOwner {
     this._nativePhysicsScene.removeActor(actor);
     actor.destroy();
     this._staticActors.delete(collider);
-    collider._isShapeAttached = false;
+    collider._attachedOwner = null;
   }
 
   /**
@@ -957,7 +943,7 @@ export class PhysicsScene implements IColliderOwner {
   _destroy(): void {
     this._dispatchReceivers.length = 0;
     this._gravity._onValueChanged = null;
-    this._staticActors.forEach((_, collider) => collider._setOwner(null));
+    this._staticActors.forEach((_, collider) => collider._detachShape());
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
   }
