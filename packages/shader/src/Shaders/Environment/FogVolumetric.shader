@@ -144,7 +144,7 @@ Shader "Environment/FogVolumetric" {
       }
     }
 
-    // Pass 3: Unified Global 3D Volumetric Fog & Light Raymarch -> RGBA16F(inScatter.rgb, transmittance)
+    // Pass 3: Unified 3D Volumetric Fog & LocalFogVolume Raymarch -> RGBA16F(inScatter.rgb, transmittance)
     Pass "Raymarch" {
       DepthState = {
         Enabled = false;
@@ -182,9 +182,11 @@ Shader "Environment/FogVolumetric" {
       mat4 material_InvViewProjMat;
       // x: volumetricMaxDistance, y: anisotropy g, z: globalScatteringIntensity, w: unused
       vec4 material_VolumetricParams;
+      // rgb: global fog scatteringAlbedo * scatteringIntensity
+      vec4 material_GlobalScatteringAlbedo;
       // xyz: direction toward sun (-light.direction), w: anisotropy g
       vec4 material_SunDirG;
-      // rgb: sunColor * scatteringAlbedo * scatteringIntensity * sunVolumetricIntensity
+      // rgb: sunColor * sunVolumetricIntensity (global steps apply material_GlobalScatteringAlbedo; local volumes apply vol.albedo)
       vec4 material_SunScatterColor;
 
       vec3 evalSceneSkyRadiance(vec3 rayDir) {
@@ -223,35 +225,37 @@ Shader "Environment/FogVolumetric" {
       }
 
       #ifdef FOG_VL_DIRECT_LIGHT
-        mat4 scene_ShadowMatrices[SCENE_SHADOW_CASCADED_COUNT + 1];
-        vec4 scene_ShadowSplitSpheres[4];
-        vec4 scene_ShadowInfo;
-        mediump sampler2DShadow scene_ShadowMap;
+        #ifdef FOG_VL_DIRECT_SHADOW
+          mat4 scene_ShadowMatrices[SCENE_SHADOW_CASCADED_COUNT + 1];
+          vec4 scene_ShadowSplitSpheres[4];
+          vec4 scene_ShadowInfo;
+          mediump sampler2DShadow scene_ShadowMap;
 
-        mediump int computeVolumetricCascade(vec3 posWS) {
-          vec3 d0 = posWS - scene_ShadowSplitSpheres[0].xyz;
-          vec3 d1 = posWS - scene_ShadowSplitSpheres[1].xyz;
-          vec3 d2 = posWS - scene_ShadowSplitSpheres[2].xyz;
-          vec3 d3 = posWS - scene_ShadowSplitSpheres[3].xyz;
-          mediump vec4 cmp = vec4(
-            dot(d0, d0) < scene_ShadowSplitSpheres[0].w,
-            dot(d1, d1) < scene_ShadowSplitSpheres[1].w,
-            dot(d2, d2) < scene_ShadowSplitSpheres[2].w,
-            dot(d3, d3) < scene_ShadowSplitSpheres[3].w
-          );
-          cmp.yzw = clamp(cmp.yzw - cmp.xyz, 0.0, 1.0);
-          return 4 - int(dot(cmp, vec4(4.0, 3.0, 2.0, 1.0)));
-        }
-
-        float sampleVolumetricShadow(vec3 posWS, vec3 scPos) {
-          if (scPos.z > 0.0 && scPos.z < 1.0 && scPos.x > 0.0 && scPos.x < 1.0 && scPos.y > 0.0 && scPos.y < 1.0) {
-            float rawShadow = textureLod(scene_ShadowMap, scPos, 0.0);
-            vec3 camToPos = posWS - camera_Position;
-            float fade = saturate(dot(camToPos, camToPos) * scene_ShadowInfo.z + scene_ShadowInfo.w);
-            return mix(1.0, mix(rawShadow, 1.0, fade), scene_ShadowInfo.x);
+          mediump int computeVolumetricCascade(vec3 posWS) {
+            vec3 d0 = posWS - scene_ShadowSplitSpheres[0].xyz;
+            vec3 d1 = posWS - scene_ShadowSplitSpheres[1].xyz;
+            vec3 d2 = posWS - scene_ShadowSplitSpheres[2].xyz;
+            vec3 d3 = posWS - scene_ShadowSplitSpheres[3].xyz;
+            mediump vec4 cmp = vec4(
+              dot(d0, d0) < scene_ShadowSplitSpheres[0].w,
+              dot(d1, d1) < scene_ShadowSplitSpheres[1].w,
+              dot(d2, d2) < scene_ShadowSplitSpheres[2].w,
+              dot(d3, d3) < scene_ShadowSplitSpheres[3].w
+            );
+            cmp.yzw = clamp(cmp.yzw - cmp.xyz, 0.0, 1.0);
+            return 4 - int(dot(cmp, vec4(4.0, 3.0, 2.0, 1.0)));
           }
-          return 1.0;
-        }
+
+          float sampleVolumetricShadow(vec3 posWS, vec3 scPos) {
+            if (scPos.z > 0.0 && scPos.z < 1.0 && scPos.x > 0.0 && scPos.x < 1.0 && scPos.y > 0.0 && scPos.y < 1.0) {
+              float rawShadow = textureLod(scene_ShadowMap, scPos, 0.0);
+              vec3 camToPos = posWS - camera_Position;
+              float fade = saturate(dot(camToPos, camToPos) * scene_ShadowInfo.z + scene_ShadowInfo.w);
+              return mix(1.0, mix(rawShadow, 1.0, fade), scene_ShadowInfo.x);
+            }
+            return 1.0;
+          }
+        #endif
       #endif
 
       #ifdef FOG_VL_LOCAL_LIGHTS
@@ -273,6 +277,243 @@ Shader "Environment/FogVolumetric" {
         #define VL_LOCAL_STEPS 8
       #endif
 
+      #ifdef FOG_VL_LOCAL_VOLUMES
+        float material_LFVCount;
+        vec4 material_LFVRow0[8];
+        vec4 material_LFVRow1[8];
+        vec4 material_LFVRow2[8];
+        // rgb: albedo, w: peak density
+        vec4 material_LFVColorDensity[8];
+        // x: shape (0=Box, 1=Sphere), y: edgeFalloff, z: heightFalloff, w: anisotropy g
+        vec4 material_LFVParams[8];
+        // xyz: world bounding sphere center, w: radius
+        vec4 material_LFVBounds[8];
+
+        bool intersectLocalVolumeExact(
+          int vi,
+          vec3 rayOrigin,
+          vec3 rayDir,
+          float minT,
+          float maxT,
+          out float e0,
+          out float e1
+        ) {
+          vec4 r0 = material_LFVRow0[vi];
+          vec4 r1 = material_LFVRow1[vi];
+          vec4 r2 = material_LFVRow2[vi];
+          vec3 oL = vec3(
+            dot(r0.xyz, rayOrigin) + r0.w,
+            dot(r1.xyz, rayOrigin) + r1.w,
+            dot(r2.xyz, rayOrigin) + r2.w
+          );
+          vec3 dL = vec3(
+            dot(r0.xyz, rayDir),
+            dot(r1.xyz, rayDir),
+            dot(r2.xyz, rayDir)
+          );
+
+          float tEnter = 0.0;
+          float tExit = -1.0;
+          if (material_LFVParams[vi].x > 0.5) {
+            float a = dot(dL, dL);
+            float b = dot(oL, dL);
+            float disc = b * b - a * (dot(oL, oL) - 1.0);
+            if (disc > 0.0) {
+              float sq = sqrt(disc);
+              float invA = 1.0 / max(a, 1e-6);
+              tEnter = (-b - sq) * invA;
+              tExit = (-b + sq) * invA;
+            }
+          } else {
+            vec3 invD = 1.0 / mix(dL, vec3(1e-6), lessThan(abs(dL), vec3(1e-6)));
+            vec3 t0 = (-1.0 - oL) * invD;
+            vec3 t1 = (1.0 - oL) * invD;
+            vec3 tMinV = min(t0, t1);
+            vec3 tMaxV = max(t0, t1);
+            tEnter = max(max(tMinV.x, tMinV.y), tMinV.z);
+            tExit = min(min(tMaxV.x, tMaxV.y), tMaxV.z);
+          }
+
+          e0 = max(tEnter, minT);
+          e1 = min(tExit, maxT);
+          return e1 > e0;
+        }
+
+        void sampleAllLocalVolumes(
+          vec3 posWS,
+          float t,
+          int lfvCount,
+          float lfvTMin[8],
+          float lfvTMax[8],
+          out float totalSigma,
+          out vec3 weightedAlbedo,
+          out float weightedG
+        ) {
+          totalSigma = 0.0;
+          weightedAlbedo = vec3(0.0);
+          weightedG = 0.0;
+          for (int vi = 0; vi < 8; vi++) {
+            if (vi >= lfvCount) break;
+            if (t < lfvTMin[vi] || t > lfvTMax[vi]) continue;
+            vec3 q = vec3(
+              dot(material_LFVRow0[vi].xyz, posWS) + material_LFVRow0[vi].w,
+              dot(material_LFVRow1[vi].xyz, posWS) + material_LFVRow1[vi].w,
+              dot(material_LFVRow2[vi].xyz, posWS) + material_LFVRow2[vi].w
+            );
+            vec4 cd = material_LFVColorDensity[vi];
+            vec4 pr = material_LFVParams[vi];
+            float s = evalLocalFogVolumeShapeDensity(q, cd.w, pr.x, pr.y, pr.z);
+            if (s > 1e-6) {
+              totalSigma += s;
+              weightedAlbedo += cd.rgb * s;
+              weightedG += pr.w * s;
+            }
+          }
+        }
+
+        // Integrates exact local-volume optical depth along [spanStart, spanEnd] using precomputed exact OBB/Ellipsoid spans.
+        float evalLocalVolumesOpticalDepthSpan(
+          vec3 rayOrigin,
+          vec3 rayDir,
+          float spanStart,
+          float spanEnd,
+          int lfvCount,
+          float lfvTMin[8],
+          float lfvTMax[8]
+        ) {
+          float opticalDepth = 0.0;
+          if (spanEnd <= spanStart + 1e-5) {
+            return 0.0;
+          }
+          for (int vi = 0; vi < 8; vi++) {
+            if (vi >= lfvCount) break;
+            float e0 = max(lfvTMin[vi], spanStart);
+            float e1 = min(lfvTMax[vi], spanEnd);
+            if (e1 <= e0) continue;
+
+            float peakDensity = material_LFVColorDensity[vi].w;
+            vec4 pr = material_LFVParams[vi];
+            if (pr.y <= 1e-4 && pr.z <= 1e-4) {
+              opticalDepth += peakDensity * (e1 - e0);
+            } else {
+              vec4 r0 = material_LFVRow0[vi];
+              vec4 r1 = material_LFVRow1[vi];
+              vec4 r2 = material_LFVRow2[vi];
+              vec3 oL = vec3(
+                dot(r0.xyz, rayOrigin) + r0.w,
+                dot(r1.xyz, rayOrigin) + r1.w,
+                dot(r2.xyz, rayOrigin) + r2.w
+              );
+              vec3 dL = vec3(
+                dot(r0.xyz, rayDir),
+                dot(r1.xyz, rayDir),
+                dot(r2.xyz, rayDir)
+              );
+              float segDt = (e1 - e0) * 0.125;
+              float sumSigma = 0.0;
+              for (int k = 0; k < 8; k++) {
+                float tk = e0 + (float(k) + 0.5) * segDt;
+                sumSigma += evalLocalFogVolumeShapeDensity(oL + dL * tk, peakDensity, pr.x, pr.y, pr.z);
+              }
+              opticalDepth += sumSigma * segDt;
+            }
+          }
+          return opticalDepth;
+        }
+
+        // Dedicated raymarch for local-only segments outside [globalStart, globalEnd] so distant/foreground local volumes never stretch global fog sampling.
+        void marchLocalOnlySegment(
+          vec3 rayOrigin, vec3 rayDir, float segStart, float segEnd, float jitter,
+          vec3 sceneAmbientRadiance, float sunCos, float transGlobalRaw, float minGlobalTrans,
+          float globalDensity, float globalBaseHeight, float globalHeightFalloff, float globalEndDist,
+          bool attenuateByFarGlobal, int lfvCount, float lfvTMin[8], float lfvTMax[8],
+          inout float transLocal, inout vec3 totalScatter
+        ) {
+          if (segEnd <= segStart + 1e-5 || transLocal < 0.004) {
+            return;
+          }
+          float dt = (segEnd - segStart) / float(VL_DIR_STEPS);
+          vec3 stepVec = rayDir * dt;
+          float t = segStart + jitter * dt;
+          vec3 posWS = rayOrigin + rayDir * t;
+          float yGlobalEnd = rayOrigin.y + rayDir.y * globalEndDist;
+
+          #ifdef FOG_VL_DIRECT_LIGHT
+            #ifdef FOG_VL_DIRECT_SHADOW
+              #if SCENE_SHADOW_CASCADED_COUNT == 1
+                vec3 scPos = (scene_ShadowMatrices[0] * vec4(posWS, 1.0)).xyz;
+                vec3 scStep = (scene_ShadowMatrices[0] * vec4(stepVec, 0.0)).xyz;
+              #else
+                int prevCascade = -1;
+                vec3 scPos = vec3(0.0);
+                vec3 scStep = vec3(0.0);
+              #endif
+            #endif
+          #endif
+
+          for (int i = 0; i < VL_DIR_STEPS; i++) {
+            float sigmaL = 0.0;
+            vec3 localAlbedoSum = vec3(0.0);
+            float localGSum = 0.0;
+            sampleAllLocalVolumes(posWS, t, lfvCount, lfvTMin, lfvTMax, sigmaL, localAlbedoSum, localGSum);
+
+            if (sigmaL > 1e-6) {
+              float shadow = 1.0;
+              #ifdef FOG_VL_DIRECT_LIGHT
+                #ifdef FOG_VL_DIRECT_SHADOW
+                  #if SCENE_SHADOW_CASCADED_COUNT > 1
+                    int cascade = computeVolumetricCascade(posWS);
+                    if (cascade != prevCascade) {
+                      prevCascade = cascade;
+                      mat4 shadowMat = scene_ShadowMatrices[cascade];
+                      scPos = (shadowMat * vec4(posWS, 1.0)).xyz;
+                      scStep = (shadowMat * vec4(stepVec, 0.0)).xyz;
+                    }
+                  #endif
+                  shadow = sampleVolumetricShadow(posWS, scPos);
+                #endif
+              #endif
+
+              float stepExtL = exp(-sigmaL * dt);
+              float stepScatterL = 1.0 - stepExtL;
+              vec3 avgAlbedo = localAlbedoSum / sigmaL;
+              float avgG = localGSum / sigmaL;
+
+              vec3 localStepRadiance = sceneAmbientRadiance;
+              #ifdef FOG_VL_DIRECT_LIGHT
+                float localSunPhase = cornetteShanksPhase(sunCos, avgG);
+                localStepRadiance += material_SunScatterColor.rgb * (shadow * localSunPhase);
+              #endif
+
+              float visGlobal = max(transGlobalRaw, minGlobalTrans);
+              if (attenuateByFarGlobal && globalDensity > 0.0 && t > globalEndDist) {
+                float tauFar = evalHeightOpticalDepth(yGlobalEnd, posWS.y, t - globalEndDist, globalDensity, globalBaseHeight, globalHeightFalloff);
+                visGlobal = max(transGlobalRaw * exp(-tauFar), minGlobalTrans);
+              }
+              totalScatter += avgAlbedo * localStepRadiance * (visGlobal * transLocal * stepScatterL);
+              transLocal *= stepExtL;
+              if (transLocal < 0.004) {
+                break;
+              }
+            }
+
+            t += dt;
+            posWS += stepVec;
+            #ifdef FOG_VL_DIRECT_LIGHT
+              #ifdef FOG_VL_DIRECT_SHADOW
+                #if SCENE_SHADOW_CASCADED_COUNT == 1
+                  scPos += scStep;
+                #else
+                  if (prevCascade >= 0) {
+                    scPos += scStep;
+                  }
+                #endif
+              #endif
+            #endif
+          }
+        }
+      #endif
+
       void frag(Varyings v) {
         float rawDepth = texture2D(camera_DepthTexture, v.v_uv).r;
         vec3 rayOrigin;
@@ -291,16 +532,78 @@ Shader "Environment/FogVolumetric" {
           linear01Depth
         );
 
-        float density = camera_FogParams.x;
-        float baseHeight = camera_FogParams.y;
-        float heightFalloff = camera_FogParams.z;
-        float startDistance = camera_FogParams.w;
-        float maxOpacity = camera_FogColor.a;
-        float maxDist = material_VolumetricParams.x;
+        #ifdef FOG_VL_GLOBAL_FOG
+          float density = camera_FogParams.x;
+          float baseHeight = camera_FogParams.y;
+          float heightFalloff = camera_FogParams.z;
+          float startDistance = camera_FogParams.w;
+          float maxOpacity = camera_FogColor.a;
+          float maxDist = material_VolumetricParams.x;
+        #else
+          float density = 0.0;
+          float baseHeight = 0.0;
+          float heightFalloff = 0.0;
+          float startDistance = 0.0;
+          float maxOpacity = 0.0;
+          float maxDist = camera_ProjectionParams.z;
+        #endif
 
         float g = material_VolumetricParams.y;
-        float tStart = startDistance;
-        float tEnd = min(sceneDist, maxDist);
+        float globalStart = startDistance;
+        float globalEnd = min(sceneDist, maxDist);
+        bool hasGlobalSpan = false;
+        #ifdef FOG_VL_GLOBAL_FOG
+          hasGlobalSpan = globalEnd > globalStart;
+        #endif
+
+        float tStart = globalStart;
+        float tEnd = globalEnd;
+
+        #ifdef FOG_VL_LOCAL_VOLUMES
+          int lfvCount = int(material_LFVCount + 0.5);
+          float lfvTMin[8];
+          float lfvTMax[8];
+          bool hitAnyVolume = false;
+          float tightMin = sceneDist;
+          float tightMax = 0.0;
+          // LocalFogVolumes are independent of global startDistance & volumetricMaxDistance; compute exact [e0, e1] in [0, sceneDist] once per pixel
+          for (int vi = 0; vi < 8; vi++) {
+            lfvTMin[vi] = 0.0;
+            lfvTMax[vi] = -1.0;
+            if (vi >= lfvCount) continue;
+            vec4 b = material_LFVBounds[vi];
+            float s0;
+            float s1;
+            if (intersectRaySphereSpan(rayOrigin, rayDir, b.xyz, b.w, 0.0, sceneDist, s0, s1)) {
+              float e0;
+              float e1;
+              if (intersectLocalVolumeExact(vi, rayOrigin, rayDir, 0.0, sceneDist, e0, e1)) {
+                lfvTMin[vi] = e0;
+                lfvTMax[vi] = e1;
+                tightMin = min(tightMin, e0);
+                tightMax = max(tightMax, e1);
+                hitAnyVolume = true;
+              }
+            }
+          }
+          bool hasLocalSpan = hitAnyVolume && tightMax > tightMin;
+          if (!hasGlobalSpan && !hasLocalSpan) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+          }
+          if (hasGlobalSpan && hasLocalSpan) {
+            tStart = min(globalStart, tightMin);
+            tEnd = max(globalEnd, tightMax);
+          } else if (hasLocalSpan) {
+            tStart = tightMin;
+            tEnd = tightMax;
+          }
+        #else
+          if (!hasGlobalSpan) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+          }
+        #endif
 
         if (tEnd <= tStart) {
           gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -313,107 +616,181 @@ Shader "Environment/FogVolumetric" {
         vec3 totalScatter = vec3(0.0);
         float minGlobalTrans = 1.0 - maxOpacity;
         float transGlobal = 1.0;
+        float transLocal = 1.0;
         float transShaft = 1.0;
 
         vec3 globalAmbientColor = evalGlobalFogAmbientColor(rayDir);
+        #ifdef FOG_VL_LOCAL_VOLUMES
+          vec3 sceneAmbientRadiance = evalSceneSkyRadiance(rayDir);
+        #endif
+        float sunCos = 0.0;
+        #ifdef FOG_VL_DIRECT_LIGHT
+          sunCos = dot(rayDir, material_SunDirG.xyz);
+        #endif
 
-        // Primary raymarch: global 3D fog extinction + ambient/sky + directional CSM shafts
-        {
-          float span = tEnd - tStart;
-          float dt = span / float(VL_DIR_STEPS);
-          vec3 stepVec = rayDir * dt;
-          float t = tStart + jitter * dt;
-          vec3 posWS = rayOrigin + rayDir * t;
+        // Segment 0: local-only volumes either standalone (!hasGlobalSpan) or strictly in front of globalStart
+        #ifdef FOG_VL_LOCAL_VOLUMES
+          if (hasLocalSpan && (!hasGlobalSpan || tightMin < globalStart)) {
+            float preEnd = hasGlobalSpan ? min(tightMax, globalStart) : tightMax;
+            marchLocalOnlySegment(
+              rayOrigin, rayDir, tightMin, preEnd, jitter, sceneAmbientRadiance, sunCos,
+              1.0, 1.0, 0.0, 0.0, 0.0, 0.0, false,
+              lfvCount, lfvTMin, lfvTMax, transLocal, totalScatter
+            );
+          }
+        #endif
 
-          #ifdef FOG_VL_DIRECT_LIGHT
-            float sunCos = dot(rayDir, material_SunDirG.xyz);
-            float globalSunPhase = cornetteShanksPhase(sunCos, g);
-            #if SCENE_SHADOW_CASCADED_COUNT == 1
-              vec3 scPos = (scene_ShadowMatrices[0] * vec4(posWS, 1.0)).xyz;
-              vec3 scStep = (scene_ShadowMatrices[0] * vec4(stepVec, 0.0)).xyz;
-            #else
-              int prevCascade = -1;
-              vec3 scPos = vec3(0.0);
-              vec3 scStep = vec3(0.0);
+        // Segment 1: global 3D fog over exact [globalStart, globalEnd] + any overlapping LocalFogVolumes (never stretched by outside local volumes)
+        #ifdef FOG_VL_GLOBAL_FOG
+          if (hasGlobalSpan) {
+            float span = globalEnd - globalStart;
+            float dt = span / float(VL_DIR_STEPS);
+            vec3 stepVec = rayDir * dt;
+            float t = globalStart + jitter * dt;
+            vec3 posWS = rayOrigin + rayDir * t;
+
+            #ifdef FOG_VL_LOCAL_VOLUMES
+              bool hasLocalInGlobal = hasLocalSpan && tightMax > globalStart && tightMin < globalEnd;
             #endif
-          #endif
 
-          bool hasGlobalDensity = density > 0.0;
-          bool uniformGlobalHeight = heightFalloff <= 1e-6;
-          float hArg0 = heightFalloff * (posWS.y - baseHeight);
-          float hArg1 = heightFalloff * (posWS.y + stepVec.y * float(VL_DIR_STEPS - 1) - baseHeight);
-          bool useGeomHeight = hasGlobalDensity && !uniformGlobalHeight && min(hArg0, hArg1) > -35.0 && max(hArg0, hArg1) < 70.0;
-          float heightDecayStep = useGeomHeight ? exp(-heightFalloff * stepVec.y) : 1.0;
-          float sigmaGCur = hasGlobalDensity ? (uniformGlobalHeight ? density : (useGeomHeight ? density * exp(-hArg0) : 0.0)) : 0.0;
-          float uniformStepExtG = (hasGlobalDensity && uniformGlobalHeight) ? exp(-density * dt) : 1.0;
-
-          for (int i = 0; i < VL_DIR_STEPS; i++) {
-            float sigmaG = hasGlobalDensity
-              ? ((uniformGlobalHeight || useGeomHeight) ? sigmaGCur : evalHeightFogDensity(posWS.y, density, baseHeight, heightFalloff))
-              : 0.0;
-
-            if (sigmaG > 1e-6) {
-              float shadow = 1.0;
-              #ifdef FOG_VL_DIRECT_LIGHT
-                #if SCENE_SHADOW_CASCADED_COUNT > 1
-                  int cascade = computeVolumetricCascade(posWS);
-                  if (cascade != prevCascade) {
-                    prevCascade = cascade;
-                    mat4 shadowMat = scene_ShadowMatrices[cascade];
-                    scPos = (shadowMat * vec4(posWS, 1.0)).xyz;
-                    scStep = (shadowMat * vec4(stepVec, 0.0)).xyz;
-                  }
-                #endif
-                shadow = sampleVolumetricShadow(posWS, scPos);
-              #endif
-
-              float stepExtG = uniformGlobalHeight ? uniformStepExtG : exp(-sigmaG * dt);
-              float prevG = max(transGlobal, minGlobalTrans);
-              float nextRawG = transGlobal * stepExtG;
-              float nextG = max(nextRawG, minGlobalTrans);
-              float deltaG = prevG - nextG;
-
-              // Global 3D ambient / sky fog in-scattering (matches analytic height fog maxOpacity cap)
-              if (deltaG > 0.0) {
-                totalScatter += globalAmbientColor * deltaG;
-              }
-
-              // Directional sun volumetric shafts in global medium (CSM shadows)
-              #ifdef FOG_VL_DIRECT_LIGHT
-                float farFade = 1.0 - smoothstep(fadeStart, maxDist, t);
-                totalScatter += material_SunScatterColor.rgb * (transShaft * shadow * globalSunPhase * farFade * (1.0 - stepExtG));
-              #endif
-
-              transGlobal = nextRawG;
-              transShaft *= stepExtG;
-            }
-
-            if (transShaft < 0.004 && max(transGlobal, minGlobalTrans) < 0.004) {
-              break;
-            }
-
-            t += dt;
-            posWS += stepVec;
-            if (useGeomHeight) {
-              sigmaGCur *= heightDecayStep;
-            }
             #ifdef FOG_VL_DIRECT_LIGHT
-              #if SCENE_SHADOW_CASCADED_COUNT == 1
-                scPos += scStep;
-              #else
-                if (prevCascade >= 0) {
-                  scPos += scStep;
+              float globalSunPhase = cornetteShanksPhase(sunCos, g);
+              #ifdef FOG_VL_DIRECT_SHADOW
+                #if SCENE_SHADOW_CASCADED_COUNT == 1
+                  vec3 scPos = (scene_ShadowMatrices[0] * vec4(posWS, 1.0)).xyz;
+                  vec3 scStep = (scene_ShadowMatrices[0] * vec4(stepVec, 0.0)).xyz;
+                #else
+                  int prevCascade = -1;
+                  vec3 scPos = vec3(0.0);
+                  vec3 scStep = vec3(0.0);
+                #endif
+              #endif
+            #endif
+
+            bool hasGlobalDensity = density > 0.0;
+            bool uniformGlobalHeight = heightFalloff <= 1e-6;
+            float hArg0 = heightFalloff * (posWS.y - baseHeight);
+            float hArg1 = heightFalloff * (posWS.y + stepVec.y * float(VL_DIR_STEPS - 1) - baseHeight);
+            bool useGeomHeight = hasGlobalDensity && !uniformGlobalHeight && min(hArg0, hArg1) > -35.0 && max(hArg0, hArg1) < 70.0;
+            float heightDecayStep = useGeomHeight ? exp(-heightFalloff * stepVec.y) : 1.0;
+            float sigmaGCur = hasGlobalDensity ? (uniformGlobalHeight ? density : (useGeomHeight ? density * exp(-hArg0) : 0.0)) : 0.0;
+            float uniformStepExtG = (hasGlobalDensity && uniformGlobalHeight) ? exp(-density * dt) : 1.0;
+
+            for (int i = 0; i < VL_DIR_STEPS; i++) {
+              float sigmaG = hasGlobalDensity
+                ? ((uniformGlobalHeight || useGeomHeight) ? sigmaGCur : evalHeightFogDensity(posWS.y, density, baseHeight, heightFalloff))
+                : 0.0;
+
+              float sigmaL = 0.0;
+              vec3 localAlbedoSum = vec3(0.0);
+              float localGSum = 0.0;
+              #ifdef FOG_VL_LOCAL_VOLUMES
+                if (hasLocalInGlobal) {
+                  sampleAllLocalVolumes(posWS, t, lfvCount, lfvTMin, lfvTMax, sigmaL, localAlbedoSum, localGSum);
                 }
               #endif
-            #endif
-          }
-        }
 
-        // Analytic local PointLights & SpotLights with Kulla & Fajardo (2012) equi-angular importance sampling
+              float shadow = 1.0;
+              #ifdef FOG_VL_DIRECT_LIGHT
+                #ifdef FOG_VL_DIRECT_SHADOW
+                  if (sigmaG > 1e-6 || sigmaL > 1e-6) {
+                    #if SCENE_SHADOW_CASCADED_COUNT > 1
+                      int cascade = computeVolumetricCascade(posWS);
+                      if (cascade != prevCascade) {
+                        prevCascade = cascade;
+                        mat4 shadowMat = scene_ShadowMatrices[cascade];
+                        scPos = (shadowMat * vec4(posWS, 1.0)).xyz;
+                        scStep = (shadowMat * vec4(stepVec, 0.0)).xyz;
+                      }
+                    #endif
+                    shadow = sampleVolumetricShadow(posWS, scPos);
+                  }
+                #endif
+              #endif
+
+              if (sigmaG > 1e-6) {
+                float stepExtG = uniformGlobalHeight ? uniformStepExtG : exp(-sigmaG * dt);
+                float prevG = max(transGlobal, minGlobalTrans);
+                float nextRawG = transGlobal * stepExtG;
+                float nextG = max(nextRawG, minGlobalTrans);
+                float deltaG = prevG - nextG;
+
+                // Global 3D ambient / sky fog in-scattering (matches analytic height fog maxOpacity cap)
+                if (deltaG > 0.0) {
+                  totalScatter += globalAmbientColor * (transLocal * deltaG);
+                }
+
+                // Directional sun volumetric shafts in global medium (CSM shadows)
+                #ifdef FOG_VL_DIRECT_LIGHT
+                  #ifdef FOG_VL_DIRECT_SHADOW
+                    float farFade = 1.0 - smoothstep(fadeStart, maxDist, t);
+                    totalScatter += (material_SunScatterColor.rgb * material_GlobalScatteringAlbedo.rgb) * (transShaft * transLocal * shadow * globalSunPhase * farFade * (1.0 - stepExtG));
+                  #endif
+                #endif
+
+                transGlobal = nextRawG;
+                transShaft *= stepExtG;
+              }
+
+              #ifdef FOG_VL_LOCAL_VOLUMES
+                if (sigmaL > 1e-6) {
+                  float stepExtL = exp(-sigmaL * dt);
+                  float stepScatterL = 1.0 - stepExtL;
+                  vec3 avgAlbedo = localAlbedoSum / sigmaL;
+                  float avgG = localGSum / sigmaL;
+
+                  vec3 localStepRadiance = sceneAmbientRadiance;
+                  #ifdef FOG_VL_DIRECT_LIGHT
+                    float localSunPhase = cornetteShanksPhase(sunCos, avgG);
+                    localStepRadiance += material_SunScatterColor.rgb * (shadow * localSunPhase);
+                  #endif
+
+                  float visTrans = max(transGlobal, minGlobalTrans) * transLocal;
+                  totalScatter += avgAlbedo * localStepRadiance * (visTrans * stepScatterL);
+                  transLocal *= stepExtL;
+                }
+              #endif
+
+              if (transLocal < 0.004 && transShaft < 0.004 && max(transGlobal, minGlobalTrans) * transLocal < 0.004) {
+                break;
+              }
+
+              t += dt;
+              posWS += stepVec;
+              if (useGeomHeight) {
+                sigmaGCur *= heightDecayStep;
+              }
+              #ifdef FOG_VL_DIRECT_LIGHT
+                #ifdef FOG_VL_DIRECT_SHADOW
+                  #if SCENE_SHADOW_CASCADED_COUNT == 1
+                    scPos += scStep;
+                  #else
+                    if (prevCascade >= 0) {
+                      scPos += scStep;
+                    }
+                  #endif
+                #endif
+              #endif
+            }
+          }
+        #endif
+
+        // Segment 2: distant local-only volumes beyond globalEnd (attenuated by foreground global fog)
+        #ifdef FOG_VL_LOCAL_VOLUMES
+          if (hasGlobalSpan && hasLocalSpan && tightMax > globalEnd) {
+            marchLocalOnlySegment(
+              rayOrigin, rayDir, max(tightMin, globalEnd), tightMax, jitter, sceneAmbientRadiance, sunCos,
+              transGlobal, minGlobalTrans, density, baseHeight, heightFalloff, globalEnd, true,
+              lfvCount, lfvTMin, lfvTMax, transLocal, totalScatter
+            );
+          }
+        #endif
+
+        // Analytic local PointLights & SpotLights (illuminate both global medium and LocalFogVolumes)
         #ifdef FOG_VL_LOCAL_LIGHTS
           int pointCount = int(material_VLLightCounts.x + 0.5);
           int spotCount = int(material_VLLightCounts.y + 0.5);
-          float yStart = rayOrigin.y + rayDir.y * tStart;
+          float yGlobalStart = rayOrigin.y + rayDir.y * globalStart;
 
           for (int li = 0; li < 4; li++) {
             if (li >= pointCount) break;
@@ -426,9 +803,14 @@ Shader "Environment/FogVolumetric" {
               continue;
             }
 
-            float ySeg0 = rayOrigin.y + rayDir.y * segStart;
-            float trans = exp(-evalHeightOpticalDepth(yStart, ySeg0, segStart - tStart, density, baseHeight, heightFalloff));
-            vec3 lightColor = material_VLPointColor[li].rgb;
+            float tauLocalBeforeSeg = 0.0;
+            #ifdef FOG_VL_LOCAL_VOLUMES
+              if (hitAnyVolume) {
+                tauLocalBeforeSeg = evalLocalVolumesOpticalDepthSpan(rayOrigin, rayDir, 0.0, segStart, lfvCount, lfvTMin, lfvTMax);
+              }
+            #endif
+            vec3 baseColor = material_VLPointColor[li].rgb;
+            vec3 lightColor = baseColor * material_GlobalScatteringAlbedo.rgb;
 
             float tClosest;
             float perpDist;
@@ -446,20 +828,54 @@ Shader "Environment/FogVolumetric" {
               float lt = clamp(tClosest + perpDist * tan(thetaS), tPrev, tNext);
               vec3 lp = rayOrigin + rayDir * lt;
 
-              float sigmaG = density > 0.0 ? evalHeightFogDensity(lp.y, density, baseHeight, heightFalloff) : 0.0;
-              if (sigmaG > 1e-6 && ldt > 0.0) {
-                float stepExt = exp(-sigmaG * ldt);
-                float opticalStep = sigmaG * ldt;
-                float avgTrans = opticalStep > 1e-3 ? (1.0 - stepExt) / opticalStep : (1.0 - opticalStep * (0.5 - opticalStep * 0.16666667));
+              float sigmaG = (hasGlobalSpan && density > 0.0 && lt >= globalStart && lt <= globalEnd)
+                ? evalHeightFogDensity(lp.y, density, baseHeight, heightFalloff)
+                : 0.0;
+              float sigmaL = 0.0;
+              vec3 localAlbedoSum = vec3(0.0);
+              float localGSum = 0.0;
+              #ifdef FOG_VL_LOCAL_VOLUMES
+                if (hitAnyVolume) {
+                  sampleAllLocalVolumes(lp, lt, lfvCount, lfvTMin, lfvTMax, sigmaL, localAlbedoSum, localGSum);
+                }
+              #endif
+
+              float sigmaTotal = sigmaG + sigmaL;
+              if (sigmaTotal > 1e-6 && ldt > 0.0) {
+                float tauG = 0.0;
+                #ifdef FOG_VL_GLOBAL_FOG
+                  float gEnd = min(lt, globalEnd);
+                  if (hasGlobalSpan && density > 0.0 && gEnd > globalStart) {
+                    tauG = evalHeightOpticalDepth(yGlobalStart, rayOrigin.y + rayDir.y * gEnd, gEnd - globalStart, density, baseHeight, heightFalloff);
+                  }
+                #endif
+                float tauL = tauLocalBeforeSeg;
+                #ifdef FOG_VL_LOCAL_VOLUMES
+                  if (hitAnyVolume) {
+                    tauL += evalLocalVolumesOpticalDepthSpan(rayOrigin, rayDir, segStart, lt, lfvCount, lfvTMin, lfvTMax);
+                  }
+                #endif
+                float trans = exp(-(tauG + tauL));
+
                 vec3 toLight = lightPos - lp;
                 float distSq = dot(toLight, toLight);
                 float rangeWindow = evalVolumetricRangeWindow(distSq, range);
                 vec3 dirToLight = toLight * inversesqrt(max(distSq, 1e-6));
                 float cosL = dot(rayDir, dirToLight);
-                float farFade = 1.0 - smoothstep(fadeStart, maxDist, lt);
 
-                totalScatter += lightColor * (cornetteShanksPhase(cosL, g) * farFade * trans * sigmaG * eqBase * rangeWindow * avgTrans);
-                trans *= stepExt;
+                vec3 stepLight = vec3(0.0);
+                if (sigmaG > 1e-6) {
+                  float farFade = 1.0 - smoothstep(fadeStart, maxDist, lt);
+                  stepLight += lightColor * (cornetteShanksPhase(cosL, g) * farFade * (sigmaG / sigmaTotal));
+                }
+                #ifdef FOG_VL_LOCAL_VOLUMES
+                  if (sigmaL > 1e-6) {
+                    float localPhase = cornetteShanksPhase(cosL, localGSum / sigmaL);
+                    stepLight += baseColor * (localAlbedoSum / sigmaTotal) * localPhase;
+                  }
+                #endif
+
+                totalScatter += stepLight * (trans * sigmaTotal * eqBase * rangeWindow);
               }
               tPrev = tNext;
             }
@@ -483,10 +899,15 @@ Shader "Environment/FogVolumetric" {
             vec3 lightDir = dirCos.xyz;
             float angleCos = dirCos.w;
             float penumbraCos = colorPen.w;
-            vec3 lightColor = colorPen.rgb;
+            vec3 baseColor = colorPen.rgb;
+            vec3 lightColor = baseColor * material_GlobalScatteringAlbedo.rgb;
 
-            float ySeg0 = rayOrigin.y + rayDir.y * segStart;
-            float trans = exp(-evalHeightOpticalDepth(yStart, ySeg0, segStart - tStart, density, baseHeight, heightFalloff));
+            float tauLocalBeforeSeg = 0.0;
+            #ifdef FOG_VL_LOCAL_VOLUMES
+              if (hitAnyVolume) {
+                tauLocalBeforeSeg = evalLocalVolumesOpticalDepthSpan(rayOrigin, rayDir, 0.0, segStart, lfvCount, lfvTMin, lfvTMax);
+              }
+            #endif
 
             float tClosest;
             float perpDist;
@@ -504,31 +925,65 @@ Shader "Environment/FogVolumetric" {
               float lt = clamp(tClosest + perpDist * tan(thetaS), tPrev, tNext);
               vec3 lp = rayOrigin + rayDir * lt;
 
-              float sigmaG = density > 0.0 ? evalHeightFogDensity(lp.y, density, baseHeight, heightFalloff) : 0.0;
-              if (sigmaG > 1e-6 && ldt > 0.0) {
-                float stepExt = exp(-sigmaG * ldt);
+              float sigmaG = (hasGlobalSpan && density > 0.0 && lt >= globalStart && lt <= globalEnd)
+                ? evalHeightFogDensity(lp.y, density, baseHeight, heightFalloff)
+                : 0.0;
+              float sigmaL = 0.0;
+              vec3 localAlbedoSum = vec3(0.0);
+              float localGSum = 0.0;
+              #ifdef FOG_VL_LOCAL_VOLUMES
+                if (hitAnyVolume) {
+                  sampleAllLocalVolumes(lp, lt, lfvCount, lfvTMin, lfvTMax, sigmaL, localAlbedoSum, localGSum);
+                }
+              #endif
+
+              float sigmaTotal = sigmaG + sigmaL;
+              if (sigmaTotal > 1e-6 && ldt > 0.0) {
                 vec3 toLight = lightPos - lp;
                 float distSq = dot(toLight, toLight);
                 vec3 dirToLight = toLight * inversesqrt(max(distSq, 1e-6));
                 float spotCos = dot(-dirToLight, lightDir);
                 float spotAtten = smoothstep(penumbraCos, max(angleCos, penumbraCos + 1e-4), spotCos);
                 if (spotAtten > 0.0) {
-                  float opticalStep = sigmaG * ldt;
-                  float avgTrans = opticalStep > 1e-3 ? (1.0 - stepExt) / opticalStep : (1.0 - opticalStep * (0.5 - opticalStep * 0.16666667));
+                  float tauG = 0.0;
+                  #ifdef FOG_VL_GLOBAL_FOG
+                    float gEnd = min(lt, globalEnd);
+                    if (hasGlobalSpan && density > 0.0 && gEnd > globalStart) {
+                      tauG = evalHeightOpticalDepth(yGlobalStart, rayOrigin.y + rayDir.y * gEnd, gEnd - globalStart, density, baseHeight, heightFalloff);
+                    }
+                  #endif
+                  float tauL = tauLocalBeforeSeg;
+                  #ifdef FOG_VL_LOCAL_VOLUMES
+                    if (hitAnyVolume) {
+                      tauL += evalLocalVolumesOpticalDepthSpan(rayOrigin, rayDir, segStart, lt, lfvCount, lfvTMin, lfvTMax);
+                    }
+                  #endif
+                  float trans = exp(-(tauG + tauL));
+
                   float rangeWindow = evalVolumetricRangeWindow(distSq, range) * spotAtten;
                   float cosL = dot(rayDir, dirToLight);
-                  float farFade = 1.0 - smoothstep(fadeStart, maxDist, lt);
 
-                  totalScatter += lightColor * (cornetteShanksPhase(cosL, g) * farFade * trans * sigmaG * eqBase * rangeWindow * avgTrans);
+                  vec3 stepLight = vec3(0.0);
+                  if (sigmaG > 1e-6) {
+                    float farFade = 1.0 - smoothstep(fadeStart, maxDist, lt);
+                    stepLight += lightColor * (cornetteShanksPhase(cosL, g) * farFade * (sigmaG / sigmaTotal));
+                  }
+                  #ifdef FOG_VL_LOCAL_VOLUMES
+                    if (sigmaL > 1e-6) {
+                      float localPhase = cornetteShanksPhase(cosL, localGSum / sigmaL);
+                      stepLight += baseColor * (localAlbedoSum / sigmaTotal) * localPhase;
+                    }
+                  #endif
+
+                  totalScatter += stepLight * (trans * sigmaTotal * eqBase * rangeWindow);
                 }
-                trans *= stepExt;
               }
               tPrev = tNext;
             }
           }
         #endif
 
-        float finalTransmittance = max(transGlobal, minGlobalTrans);
+        float finalTransmittance = max(transGlobal, minGlobalTrans) * transLocal;
         gl_FragColor = vec4(totalScatter, finalTransmittance);
       }
     }

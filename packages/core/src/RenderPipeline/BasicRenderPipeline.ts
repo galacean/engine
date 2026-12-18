@@ -366,9 +366,9 @@ export class BasicRenderPipeline {
 
     const depthReady = depthPassEnabled || didCopyDepth;
 
-    // Volumetric fog & light scattering (after CopyAfterOpaque, before OpaqueTexture & Transparent)
+    // Volumetric fog, light scattering & LocalFogVolumes (after CopyAfterOpaque, before OpaqueTexture & Transparent)
     const volumetricActive =
-      scene.environment.fog.mode === FogMode.Volumetric &&
+      (scene.environment.fog.mode === FogMode.Volumetric || scene.environment._localFogVolumes.length > 0) &&
       (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0 &&
       cubeFace === undefined;
     let volumetricDrew = false;
