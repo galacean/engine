@@ -148,7 +148,6 @@ export class Entity extends EngineObject {
 
   /**
    * Whether to activate locally.
-   * @remarks Reversing this entity's own activation or deactivation during a callback logs an error and is ignored.
    */
   get isActive(): boolean {
     return this._isActive;
