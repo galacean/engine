@@ -148,6 +148,7 @@ export class Entity extends EngineObject {
 
   /**
    * Whether to activate locally.
+   * @remarks Reversing this entity's own activation or deactivation during a callback logs an error and is ignored.
    */
   get isActive(): boolean {
     return this._isActive;
@@ -155,6 +156,11 @@ export class Entity extends EngineObject {
 
   set isActive(value: boolean) {
     if (value !== this._isActive) {
+      if (this._activeChangedComponents) {
+        console.error(`Cannot change isActive while entity "${this.name}" is being activated or deactivated.`);
+        return;
+      }
+
       this._isActive = value;
       if (value) {
         const parent = this._parent;
