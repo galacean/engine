@@ -113,28 +113,31 @@ describe("CharacterController", () => {
     expect(controller._dirtyFlags & ColliderDirtyFlags.Pose).toBe(ColliderDirtyFlags.ShapePose);
   });
 
-  it("manages its own capsule independently of shape attachment", () => {
-    expect(controller._owner).toBeNull();
+  it("retries creation on the next edit and releases each native controller exactly once", () => {
     const create = vi.spyOn(physics._nativePhysicsScene, "createCharacterController").mockReturnValueOnce(null);
     update();
     expect(create).toHaveBeenCalledOnce();
-    expect(controller["_controller"]).toBeNull();
 
     controller.height = 3;
     update();
-    expect(controller["_controller"]).toBeTruthy();
+    const first = create.mock.results[1].value;
+    const releaseFirst = vi.spyOn(first, "destroy");
+    const setSlope = vi.spyOn(first, "setSlopeLimit");
     const clone = role.clone();
-    expect(clone.getComponent(CharacterController)!["_controller"]).toBeFalsy();
+    clone.getComponent(CharacterController)!.slopeLimit = 30;
+    expect(setSlope).not.toHaveBeenCalled();
     clone.destroy();
-    const detach = vi.spyOn(controller as any, "_destroyController");
+    expect(releaseFirst).not.toHaveBeenCalled();
+
     controller.enabled = false;
-    expect(detach).toHaveBeenCalledOnce();
-    expect(controller["_controller"]).toBeNull();
+    expect(releaseFirst).toHaveBeenCalledOnce();
     controller.enabled = true;
     update();
-    expect(controller["_controller"]).toBeTruthy();
+    const second = create.mock.results[2].value;
+    const releaseSecond = vi.spyOn(second, "destroy");
     controller.destroy();
-    expect(controller["_controller"]).toBeNull();
+    expect(releaseFirst).toHaveBeenCalledOnce();
+    expect(releaseSecond).toHaveBeenCalledOnce();
   });
 
   it("syncs pose and geometry independently and updates both on scale changes", () => {

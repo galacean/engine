@@ -262,7 +262,9 @@ export class Collider extends Component {
       this._dirtyFlags &= ~ColliderDirtyFlags.Attachment;
       if (attachmentDirty) {
         console.error(
-          `${this.constructor.name}: this geometry cannot belong to a non-kinematic Rigidbody, it is excluded from simulation until the Rigidbody is kinematic.`
+          `${this.constructor.name} on "${this.entity.name}" cannot attach to the non-kinematic Rigidbody on "${body.entity.name}". ` +
+            "The collider is excluded from simulation and queries. Set Rigidbody.isKinematic to true or use a convex shape " +
+            "(MeshCollider.convex = true for meshes)."
         );
       }
       return;

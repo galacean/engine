@@ -5,6 +5,7 @@ import { Entity } from "../Entity";
 import { Collider } from "./collider/Collider";
 import { ColliderDirtyFlags } from "./enums/ColliderDirtyFlags";
 import { PhysicsUtils } from "./PhysicsUtils";
+import type { Rigidbody } from "./Rigidbody";
 
 /**
  * A capsule that moves and slides along obstacles through {@link move}.
@@ -48,7 +49,7 @@ export class CharacterController extends Collider {
   }
 
   /** Always null because character controllers move independently of rigidbodies. */
-  override get attachedRigidbody(): null {
+  override get attachedRigidbody(): Rigidbody | null {
     return null;
   }
 

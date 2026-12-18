@@ -227,7 +227,9 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     collider.mesh = createCubeMesh(engine, 1, 4);
     expect(physics.raycast(rayAt(4))).toBe(false);
     expect(release).toHaveBeenCalledExactlyOnceWith(cook.mock.results[0].value);
-    expect(errors).toHaveBeenCalledOnce();
+    expect(errors).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/MeshCollider.*"mesh".*Rigidbody.*"mesh colliders".*isKinematic.*convex/)
+    );
 
     collider.mesh = null;
     expect(physics.raycast(ray)).toBe(false);
