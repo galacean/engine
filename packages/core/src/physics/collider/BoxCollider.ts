@@ -1,9 +1,10 @@
 import { IBoxShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
-import { Entity } from "../../Entity";
 import { ignoreClone } from "../../clone/CloneDecorators";
+import { Entity } from "../../Entity";
+import { ShapeColliderDirtyFlags } from "../enums/ShapeColliderDirtyFlags";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { ShapeCollider, ShapeColliderDirtyFlags } from "./ShapeCollider";
+import { ShapeCollider } from "./ShapeCollider";
 
 /**
  * A box-shaped collider.

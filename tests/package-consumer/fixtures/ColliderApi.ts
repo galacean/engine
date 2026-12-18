@@ -1,43 +1,32 @@
 import {
   AnimationClip,
   AnimationVector3Curve,
-  dependentComponents,
-  DependentMode,
   BoxCollider,
   CharacterController,
   Collider,
+  dependentComponents,
   Entity,
-  ShapeCollider,
+  HitResult,
   Vector3
 } from "@galacean/engine";
 
+// @ts-expect-error ShapeCollider is an implementation detail.
+import type { ShapeCollider } from "@galacean/engine";
+
 declare const entity: Entity;
+declare const hit: HitResult;
 const controller = entity.addComponent(CharacterController);
-const box = entity.addComponent(BoxCollider);
+const box: Collider = entity.addComponent(BoxCollider);
 box.isTrigger = true;
-
-const colliders: Collider[] = entity.getComponents(Collider, []);
-const shapes: ShapeCollider[] = entity.getComponentsIncludeChildren(ShapeCollider, []);
-const first = entity.getComponent(Collider);
-if (first instanceof ShapeCollider) {
-  first.isTrigger = true;
-  first.getClosestPoint(new Vector3(), new Vector3());
+entity.getComponentsIncludeChildren(Collider, []);
+const collider = hit.collider;
+if (collider) {
+  collider.isTrigger = true;
+  collider.getClosestPoint(new Vector3(), new Vector3());
 }
-const trigger: boolean = colliders[0].isTrigger;
-// @ts-expect-error Only concrete components can be added.
-entity.addComponent(Collider);
-// @ts-expect-error ShapeCollider also needs a concrete geometry.
-entity.addComponent(ShapeCollider);
-// @ts-expect-error A query result may be a character controller.
-colliders[0].isTrigger = true;
-// @ts-expect-error The controller exposes a read-only trigger flag.
+controller.attachedRigidbody?.mass;
 controller.isTrigger = false;
-// @ts-expect-error The controller has no shape distance query.
 controller.getClosestPoint(new Vector3(), new Vector3());
-
+entity.addComponent(Collider);
 new AnimationClip("move").addCurveBinding("", Collider, "center", new AnimationVector3Curve());
 dependentComponents(Collider);
-dependentComponents([ShapeCollider], DependentMode.CheckOnly);
-dependentComponents(BoxCollider, DependentMode.AutoAdd);
-// @ts-expect-error AutoAdd must be able to construct the dependency.
-dependentComponents(Collider, DependentMode.AutoAdd);

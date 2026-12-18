@@ -9,16 +9,20 @@ import { Layer } from "../../Layer";
 import { Transform, TransformModifyFlags } from "../../Transform";
 import { PhysicsMaterial } from "../PhysicsMaterial";
 import { PhysicsUtils } from "../PhysicsUtils";
-import type { Rigidbody } from "../Rigidbody";
+import { Rigidbody } from "../Rigidbody";
 
 /**
- * A component that can be hit by physics queries and reported in collision and trigger events.
- * @remarks Use {@link ShapeCollider} for shapes attached to a Rigidbody or the scene, and
- * {@link CharacterController} for a capsule that moves independently.
+ * A collision shape attached to an Entity.
+ * @remarks The nearest {@link Rigidbody} on the Entity or its ancestors owns the shape. With no owner, it is static
+ * and follows its Entity's transform. A disabled owner keeps its shapes out of simulation and queries.
+ * {@link CharacterController} moves independently of Rigidbody ownership.
+ *
+ * On PhysX, transferring a Collider to another actor silently ends its trigger pairs. Overlaps on the new actor
+ * start with `onTriggerEnter` on the next step. Continuing contacts start a new collision pair.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
-export abstract class Collider extends Component {
+export class Collider extends Component {
   private static readonly _defaultMaterials = new WeakMap<Engine, IPhysicsMaterial>();
   private static _idGenerator = 0;
   protected static readonly _defaultContactOffset = 0.02;
@@ -52,6 +56,7 @@ export abstract class Collider extends Component {
   /** Index of the single collision layer. */
   protected _collisionLayerIndex = 0;
 
+  protected _isTrigger = false;
   private _center = new Vector3();
   private _contactOffset = Collider._defaultContactOffset;
   private _material: PhysicsMaterial | null = null;
@@ -62,7 +67,9 @@ export abstract class Collider extends Component {
   protected readonly _poseListener = (): void => this._onPoseChanged();
 
   /** The nearest Rigidbody in the current hierarchy, or null for static shapes and character controllers. */
-  abstract get attachedRigidbody(): Rigidbody | null;
+  get attachedRigidbody(): Rigidbody | null {
+    return this._findRigidbody();
+  }
 
   /**
    * The center of the Collider in the Entity's local space.
@@ -76,9 +83,15 @@ export abstract class Collider extends Component {
     this._center !== value && this._center.copyFrom(value);
   }
 
-  /** Whether this collider reports overlaps without a collision response. Only ShapeCollider can enable it. */
+  /**
+   * Whether this Collider is a trigger, which reports overlaps without a collision response.
+   */
   get isTrigger(): boolean {
-    return false;
+    return this._isTrigger;
+  }
+
+  set isTrigger(value: boolean) {
+    this._setIsTrigger(value);
   }
 
   /**
@@ -147,7 +160,6 @@ export abstract class Collider extends Component {
    * @internal
    */
   constructor(entity: Entity) {
-    if (new.target === Collider) throw new Error("Add a concrete collider such as BoxCollider or CharacterController.");
     PhysicsUtils.requireNativePhysics(entity.engine);
     super(entity);
     this._id = Collider._idGenerator++;
@@ -157,9 +169,29 @@ export abstract class Collider extends Component {
   }
 
   /**
+   * Finds the closest point in this Collider's volume.
+   * @param point - Point to measure from in world space.
+   * @param outClosestPoint - Receives the closest point in world space. Left unchanged if the query fails.
+   * @returns Distance in world units, 0 for a point inside or on the Collider, or -1 if the shape is unavailable.
+   */
+  getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
+    if (!PhysicsUtils.isFiniteVectorF32(point)) {
+      console.warn("Collider.getClosestPoint requires a finite point.");
+      return -1;
+    }
+    if (this._phasedActiveInScene) this.scene!.physics._syncBodiesAndColliders();
+    return this._getVolumeDistance(point, outClosestPoint);
+  }
+
+  /**
    * @internal
    */
-  abstract _sync(): void;
+  _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
+    return -1;
+  }
+
+  /** @internal A bare Collider has no native geometry to synchronize. */
+  _sync(): void {}
 
   /**
    * @internal
@@ -181,9 +213,28 @@ export abstract class Collider extends Component {
     if (this._phasedActiveInScene) this.scene!.physics._markColliderDirty(this);
   }
 
-  protected abstract _onTransformChanged(flags: TransformModifyFlags): void;
-  protected abstract _onPoseChanged(): void;
-  protected abstract _getNative(): IPhysicsShape | ICharacterController | null;
+  protected _findRigidbody(onEntityWithoutBody?: (entity: Entity) => void): Rigidbody | null {
+    let entity: Entity | null = this.entity;
+    while (entity) {
+      const body = entity.getComponent(Rigidbody);
+      if (body) return body;
+      onEntityWithoutBody?.call(this, entity);
+      entity = entity.parent;
+    }
+    return null;
+  }
+
+  protected _setIsTrigger(value: boolean): void {
+    this._isTrigger = value;
+  }
+
+  protected _onTransformChanged(flags: TransformModifyFlags): void {}
+
+  protected _onPoseChanged(): void {}
+
+  protected _getNative(): IPhysicsShape | ICharacterController | null {
+    return null;
+  }
 
   protected _getNativeMaterial(): IPhysicsMaterial {
     if (this._material) {

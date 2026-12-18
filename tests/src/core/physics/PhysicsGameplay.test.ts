@@ -151,7 +151,10 @@ describe("Physics gameplay integration", () => {
       refs: [],
       entities: [{ name: "base", components: [0, 1, 2] }],
       components: [
-        { type: "CharacterController", props: { radius: 0.2, height: 4, upDirection: { x: 2, y: 2, z: 0 } } },
+        {
+          type: "CharacterController",
+          props: { radius: 0.2, height: 4, isTrigger: false, upDirection: { x: 2, y: 2, z: 0 } }
+        },
         { type: "Rigidbody" },
         { type: "HingeJoint", props: { axis: { x: 0, y: 2, z: 0 } } }
       ],

@@ -2,8 +2,9 @@ import { ICapsuleShape, IPhysicsShape, ISphereShape } from "@galacean/engine-des
 import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { CapsuleColliderDirection } from "../enums/CapsuleColliderDirection";
+import { ShapeColliderDirtyFlags } from "../enums/ShapeColliderDirtyFlags";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { ShapeCollider, ShapeColliderDirtyFlags } from "./ShapeCollider";
+import { ShapeCollider } from "./ShapeCollider";
 
 /**
  * A capsule-shaped collider.

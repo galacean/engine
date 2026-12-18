@@ -748,18 +748,14 @@ describe("SceneParser v2 entity tree", () => {
     expect(effect.intensity.value).to.equal(1.25);
   });
 
-  it.each([
-    ["UnregisteredComponent999", "UnregisteredComponent999"],
-    ["Collider", "concrete collider"],
-    ["ShapeCollider", "concrete shape"]
-  ])("rejects a scene that tries to instantiate %s", async (type, message) => {
-    const data = createSceneData([{ name: "Entity", components: [0] }], [{ type }], [0]);
+  it("should throw a clear error when component type is not registered", async () => {
+    const data = createSceneData([{ name: "Entity", components: [0] }], [{ type: "UnregisteredComponent999" }], [0]);
 
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
     const parser = new SceneParser(data, context, scene);
     parser.start();
-    await expect(parser.promise).rejects.toThrow(message);
+    await expect(parser.promise).rejects.toThrow("UnregisteredComponent999");
   });
 
   it("should collect dependent assets from refs array", () => {

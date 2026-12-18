@@ -5,7 +5,7 @@ type: Physics
 label: Physics
 ---
 
-[Collider](/apis/core/#Collider) is the common type returned by physics queries and callbacks. The five ordinary shapes below extend [ShapeCollider](/apis/core/#ShapeCollider). CharacterController manages its own capsule. Add a concrete component such as BoxCollider or CharacterController to your Entity.
+A Collider ([Collider](/apis/core/#Collider)) is a component that gives an Entity a collision shape. Each shape type is its own component:
 
 | Component | Shape | Notes |
 | :-- | :-- | :-- |
@@ -18,7 +18,7 @@ label: Physics
 
 ## Static or Simulated
 
-The hierarchy determines which Rigidbody owns a ShapeCollider. A `CharacterController` moves independently, always has a null `attachedRigidbody` and cannot be a trigger.
+The hierarchy determines which Rigidbody owns a Collider. A `CharacterController` moves independently, always has a null `attachedRigidbody` and cannot be a trigger.
 
 - **Static**: a Collider without a [Rigidbody](/en/docs/physics/collider/rigidbody) on its Entity or any ancestor is static. It follows its own Entity; changing the Entity's transform moves (teleports) it.
 - **Owned by a Rigidbody**: the nearest Rigidbody on the Collider's Entity or its ancestors owns the Collider, and the Collider moves with that Rigidbody. `collider.attachedRigidbody` returns this owner, or `null` for a static Collider.
@@ -44,7 +44,7 @@ All Collider components share these properties:
 | Property | Description | Default |
 | :-- | :-- | :-- |
 | [**center**](/apis/core/#Collider-center) | Local offset from the Entity origin. Negative scale mirrors the offset | (0, 0, 0) |
-| [**isTrigger**](/apis/core/#Collider-isTrigger) | Only a ShapeCollider can be set as a trigger. Triggers report overlaps without a collision response. See [Collision Events](/en/docs/physics/collider/event) | false |
+| [**isTrigger**](/apis/core/#Collider-isTrigger) | Whether the Collider is a trigger, which reports overlaps without a collision response. See [Collision Events](/en/docs/physics/collider/event) | false |
 | [**material**](/apis/core/#Collider-material) | The assigned [physics material](#physics-material), or `null` to use the shared default material | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | The collision layer of this Collider, a single layer only. See [Collision Layer](/en/docs/physics/collider/collisionLayer) | Layer.Layer0 |
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Must be a finite positive number (`0` is invalid; tiny values that underflow Float32 or overflow throw on assignment) | 0.02 |
@@ -52,22 +52,9 @@ All Collider components share these properties:
 
 Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Center offsets use the signed scale of the owning Rigidbody's Entity (or the Collider's own Entity when static). Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 
-### Working with query results
-
-When a query returns a `Collider`, check for `ShapeCollider` before writing `isTrigger` or calling `getClosestPoint`. This skips character controllers.
-
-```typescript
-import { ShapeCollider } from "@galacean/engine";
-
-const collider = hit.collider;
-if (collider instanceof ShapeCollider) {
-  collider.isTrigger = true;
-}
-```
-
 | Method | Description |
 | :-- | :-- |
-| [**getClosestPoint**](/apis/core/#ShapeCollider-getClosestPoint) | Returns the distance from a world-space point to the Collider and writes the closest point. Returns -1 when the Collider is not in simulation. Not supported by PlaneCollider and non-convex MeshCollider |
+| [**getClosestPoint**](/apis/core/#Collider-getClosestPoint) | Returns the distance from a world-space point to the Collider and writes the closest point. Returns -1 when the Collider is not in simulation. Not supported by PlaneCollider, CharacterController, and non-convex MeshCollider |
 
 ## Shape Properties
 

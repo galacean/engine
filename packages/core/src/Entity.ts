@@ -304,7 +304,7 @@ export class Entity extends EngineObject {
    * @param type - The type of the component
    * @returns	The first component which match type
    */
-  getComponent<T extends Component>(type: AbstractComponentConstructor<T>): T | null {
+  getComponent<T extends Component>(type: ComponentConstructor<T>): T | null {
     const components = this._components;
     for (let i = 0, n = components.length; i < n; i++) {
       const component = components[i];
@@ -321,7 +321,7 @@ export class Entity extends EngineObject {
    * @param results - The components which match type
    * @returns	The components which match type
    */
-  getComponents<T extends Component>(type: AbstractComponentConstructor<T>, results: T[]): T[] {
+  getComponents<T extends Component>(type: ComponentConstructor<T>, results: T[]): T[] {
     results.length = 0;
     const components = this._components;
     for (let i = 0, n = components.length; i < n; i++) {
@@ -340,7 +340,7 @@ export class Entity extends EngineObject {
    * @param results - The components collection
    * @returns The components collection which match the type
    */
-  getComponentsIncludeChildren<T extends Component>(type: AbstractComponentConstructor<T>, results: T[]): T[] {
+  getComponentsIncludeChildren<T extends Component>(type: ComponentConstructor<T>, results: T[]): T[] {
     results.length = 0;
     this._getComponentsInChildren<T>(type, results);
     return results;
@@ -735,7 +735,7 @@ export class Entity extends EngineObject {
     }
   }
 
-  private _getComponentsInChildren<T extends Component>(type: AbstractComponentConstructor<T>, results: T[]): void {
+  private _getComponentsInChildren<T extends Component>(type: ComponentConstructor<T>, results: T[]): void {
     const components = this._components;
     for (let i = 0, n = components.length; i < n; i++) {
       const component = components[i];
@@ -854,8 +854,3 @@ export type ComponentArguments<T extends new (entity: Entity, ...args: any[]) =>
   : never;
 
 export type ComponentConstructor<T extends Component = Component> = new (entity: Entity, ...args: any[]) => T;
-
-/** Accepts abstract and concrete classes for component lookup. */
-export type AbstractComponentConstructor<T extends Component = Component> = abstract new (
-  ...args: ConstructorParameters<ComponentConstructor>
-) => T;

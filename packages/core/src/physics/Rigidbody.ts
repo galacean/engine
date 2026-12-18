@@ -9,14 +9,15 @@ import { EntityModifyFlags } from "../enums/EntityModifyFlags";
 import type { Scene } from "../Scene";
 import { Transform } from "../Transform";
 import { Utils } from "../Utils";
-import { ShapeCollider, ShapeColliderDirtyFlags } from "./collider/ShapeCollider";
+import type { ShapeCollider } from "./collider/ShapeCollider";
+import { ShapeColliderDirtyFlags } from "./enums/ShapeColliderDirtyFlags";
 import type { IColliderOwner } from "./interface/IColliderOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * Simulates the motion of an Entity and its compound collision shape.
- * @remarks Each Entity can have one Rigidbody. It owns ShapeColliders on its Entity and descendants up to the next
+ * @remarks Each Entity can have one Rigidbody. It owns collision shapes on its Entity and descendants up to the next
  * Rigidbody. Setting `enabled` to false removes those shapes from simulation and queries while preserving their `enabled` values.
  * Removing it lets the next ancestor Rigidbody take ownership, or makes the shapes static if there is no ancestor body.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`

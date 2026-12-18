@@ -2,8 +2,9 @@ import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ModelMesh } from "../../mesh/ModelMesh";
+import { ShapeColliderDirtyFlags } from "../enums/ShapeColliderDirtyFlags";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { ShapeCollider, ShapeColliderDirtyFlags } from "./ShapeCollider";
+import { ShapeCollider } from "./ShapeCollider";
 
 /**
  * A collider based on a triangle mesh or a convex hull.

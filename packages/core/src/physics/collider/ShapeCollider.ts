@@ -4,19 +4,13 @@ import { ignoreClone } from "../../clone/CloneDecorators";
 import { Entity } from "../../Entity";
 import { EntityModifyFlags } from "../../enums/EntityModifyFlags";
 import { TransformModifyFlags } from "../../Transform";
+import { ShapeColliderDirtyFlags } from "../enums/ShapeColliderDirtyFlags";
 import type { IColliderOwner } from "../interface/IColliderOwner";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Rigidbody } from "../Rigidbody";
+import type { Rigidbody } from "../Rigidbody";
 import { Collider } from "./Collider";
 
-/**
- * A collision shape owned by a Rigidbody or the physics scene.
- * @remarks The nearest {@link Rigidbody} on the Entity or its ancestors owns the shape. Otherwise the scene owns
- * the static shape and it follows its Entity's transform. A disabled Rigidbody keeps its shapes out of simulation and queries.
- *
- * On PhysX, transferring a Collider to another actor silently ends its trigger pairs. Overlaps on the new actor
- * start with `onTriggerEnter` on the next step. Continuing contacts start a new collision pair.
- */
+/** @internal Ordinary collision shapes are attached to a rigidbody or the scene. */
 export abstract class ShapeCollider extends Collider {
   private static readonly _identityRotation = new Quaternion();
   private static readonly _tempPosition = new Vector3();
@@ -32,7 +26,6 @@ export abstract class ShapeCollider extends Collider {
   /** @internal */
   @ignoreClone
   _isShapeAttached = false;
-  protected _isTrigger = false;
   /** @internal */
   @ignoreClone
   _dirtyFlags: ShapeColliderDirtyFlags = ShapeColliderDirtyFlags.All;
@@ -50,51 +43,8 @@ export abstract class ShapeCollider extends Collider {
   @ignoreClone
   private _nativeWorldRotation: Quaternion;
 
-  /**
-   * The owning Rigidbody, even if disabled, or null if there is no owner.
-   */
-  override get attachedRigidbody(): Rigidbody | null {
-    return this._findRigidbody();
-  }
-
-  /**
-   * Whether this Collider is a trigger, which reports overlaps without a collision response.
-   */
-  override get isTrigger(): boolean {
-    return this._isTrigger;
-  }
-
-  override set isTrigger(value: boolean) {
-    this._setIsTrigger(value);
-  }
-
-  /**
-   * @internal
-   */
-  constructor(entity: Entity) {
-    if (new.target === ShapeCollider) throw new Error("Add a concrete shape such as BoxCollider.");
-    super(entity);
-  }
-
-  /**
-   * Finds the closest point in this Collider's volume.
-   * @param point - Point to measure from in world space.
-   * @param outClosestPoint - Receives the closest point in world space. Left unchanged if the query fails.
-   * @returns Distance in world units, 0 for a point inside or on the Collider, or -1 if the shape is unavailable.
-   */
-  getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
-    if (!PhysicsUtils.isFiniteVectorF32(point)) {
-      console.warn("ShapeCollider.getClosestPoint requires a finite point.");
-      return -1;
-    }
-    if (this._phasedActiveInScene) this.scene!.physics._syncBodiesAndColliders();
-    return this._getVolumeDistance(point, outClosestPoint);
-  }
-
-  /**
-   * @internal
-   */
-  _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
+  /** @internal */
+  override _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
     // A disabled Rigidbody is unregistered from the scene's enabled bodies but keeps its Colliders attached
     if (!this._isShapeAttached) return -1;
     if (this._ownerRigidbody?._bodyIndex === -1) return -1;
@@ -235,19 +185,8 @@ export abstract class ShapeCollider extends Collider {
     while (path.length) path.pop()!._unRegisterModifyListener(this._ownershipListener);
   }
 
-  private _findRigidbody(registerListeners = false): Rigidbody | null {
-    let entity: Entity | null = this.entity;
-    while (entity) {
-      const body = entity.getComponent(Rigidbody);
-      if (body) return body;
-      if (registerListeners) this._registerListener(entity);
-      entity = entity.parent;
-    }
-    return null;
-  }
-
   private _updateOwner(): void {
-    this._setOwner(this._findRigidbody(true) ?? this.scene!.physics);
+    this._setOwner(this._findRigidbody(this._registerListener) ?? this.scene!.physics);
   }
 
   private _updateAttachment(body: Rigidbody | null, ownerChanged: boolean): void {
@@ -318,7 +257,7 @@ export abstract class ShapeCollider extends Collider {
     this._nativeShape = null;
   }
 
-  protected _setIsTrigger(value: boolean): void {
+  protected override _setIsTrigger(value: boolean): void {
     if (this._isTrigger !== value) {
       this._isTrigger = value;
       this._nativeShape?.setIsTrigger(value);
@@ -372,16 +311,4 @@ export abstract class ShapeCollider extends Collider {
     }
     return true;
   }
-}
-
-/** @internal */
-export const enum ShapeColliderDirtyFlags {
-  ActorPose = 0x1,
-  ShapePose = 0x2,
-  Geometry = 0x4,
-  Owner = 0x8,
-  Attachment = 0x10,
-  Pose = ActorPose | ShapePose,
-  OwnerChanged = Owner | Pose,
-  All = OwnerChanged | Geometry | Attachment
 }

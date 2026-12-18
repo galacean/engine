@@ -10,7 +10,7 @@ import { PhysicsUtils } from "./PhysicsUtils";
  * A capsule that moves and slides along obstacles through {@link move}.
  * @remarks The Entity's world scale sizes the shape, {@link center} transforms with the Entity's world rotation and
  * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
- * ownership and Entity rotation. Its {@link isTrigger} property is always false.
+ * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
  */
 export class CharacterController extends Collider {
   private static readonly _tempWorldPosition = new Vector3();
@@ -44,11 +44,6 @@ export class CharacterController extends Collider {
   private _nativeStepOffset = 0;
   @ignoreClone
   private readonly _nativeUpDirection = new Vector3(0, 1, 0);
-
-  /** Always null because character controllers move independently of rigidbodies. */
-  override get attachedRigidbody(): null {
-    return null;
-  }
 
   /**
    * The capsule radius in the Entity's local space. Finite negative values are clamped to 0.
@@ -185,6 +180,15 @@ export class CharacterController extends Collider {
   }
 
   /**
+   * Not supported by character controllers.
+   * @returns -1
+   */
+  override getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
+    console.error("CharacterController does not support getClosestPoint.");
+    return -1;
+  }
+
+  /**
    * @internal
    */
   override _onDisableInScene(): void {
@@ -313,6 +317,14 @@ export class CharacterController extends Collider {
   protected override _onDestroy(): void {
     this._upDirection._onValueChanged = null;
     super._onDestroy();
+  }
+
+  protected override _findRigidbody(): null {
+    return null;
+  }
+
+  protected override _setIsTrigger(value: boolean): void {
+    if (value) throw new Error("CharacterController cannot be a trigger.");
   }
 
   protected override _getNative(): ICharacterController | null {
