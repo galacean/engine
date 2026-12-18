@@ -59,7 +59,11 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
+    uberShaderData.setVector3(ColorGradingEffect._shadowDeltaProp, new Vector3());
+    uberShaderData.setVector3(ColorGradingEffect._midtoneGainProp, new Vector3());
+    uberShaderData.setVector3(ColorGradingEffect._highlightDeltaProp, new Vector3());
     uberShaderData.setVector4(ColorGradingEffect._contrastParams, new Vector4());
+    uberShaderData.setVector2(ColorGradingEffect._lookupWeightsProp, new Vector2());
     uberShaderData.setMatrix(ColorGradingEffect._whiteBalanceMatrixProp, new Matrix());
 
     // Lens Flare Material
@@ -137,6 +141,8 @@ export class PostProcessUberPass extends PostProcessPass {
       colorLoadAction
     );
     this._releaseLensFlareRenderTarget();
+    uberShaderData.setTexture(ColorGradingEffect._lookupProp, null);
+    uberShaderData.setTexture(ColorGradingEffect._lookupBlendProp, null);
     // Clear transient user texture so _uberMaterial (isGCIgnored) never pins dirtTexture across gc()
     uberShaderData.setTexture(BloomEffect._dirtTextureProp, null);
   }
@@ -154,9 +160,52 @@ export class PostProcessUberPass extends PostProcessPass {
     this._lensFlareMaterial.destroy();
   }
 
+  private _setupColorLookup(weights: Map<Texture2D, number> | undefined): void {
+    const uberShaderData = this._uberMaterial.shaderData;
+    let first: Texture2D | undefined;
+    let second: Texture2D | undefined;
+    let a = 0;
+    let b = 0;
+    // Bound the number of user samplers to two, including when more volumes overlap.
+    if (weights) {
+      for (const [texture, weight] of weights) {
+        if (weight > a) {
+          second = first;
+          b = a;
+          first = texture;
+          a = weight;
+        } else if (weight > b) {
+          second = texture;
+          b = weight;
+        }
+      }
+    }
+    this._setMacro(uberShaderData, ColorGradingEffect._lookupMacro, !!first);
+    this._setMacro(uberShaderData, ColorGradingEffect._lookupBlendMacro, !!second);
+    if (first) {
+      uberShaderData.setTexture(ColorGradingEffect._lookupProp, first);
+      if (second) uberShaderData.setTexture(ColorGradingEffect._lookupBlendProp, second);
+      uberShaderData.getVector2(ColorGradingEffect._lookupWeightsProp).set(a, b);
+    }
+  }
+
   private _setupColorGrading(colorGradingBlend: ColorGradingEffect | undefined): void {
     const uberShaderData = this._uberMaterial.shaderData;
-    if (!colorGradingBlend?.isValid()) {
+    this._setupColorLookup(colorGradingBlend?.enabled ? colorGradingBlend._lookupWeights : undefined);
+    if (colorGradingBlend?._hasTonalRanges()) {
+      uberShaderData.enableMacro(ColorGradingEffect._tonalRangesMacro);
+      const { shadows, midtones, highlights } = colorGradingBlend;
+      const mid = uberShaderData.getVector3(ColorGradingEffect._midtoneGainProp);
+      const low = uberShaderData.getVector3(ColorGradingEffect._shadowDeltaProp);
+      const high = uberShaderData.getVector3(ColorGradingEffect._highlightDeltaProp);
+      ColorGradingEffect._computeTonalGain(midtones.value, mid);
+      ColorGradingEffect._computeTonalGain(shadows.value, low).subtract(mid);
+      ColorGradingEffect._computeTonalGain(highlights.value, high).subtract(mid);
+    } else {
+      uberShaderData.disableMacro(ColorGradingEffect._tonalRangesMacro);
+    }
+
+    if (!colorGradingBlend?._hasAdjustments()) {
       uberShaderData.disableMacro(ColorGradingEffect._enableMacro);
       return;
     }

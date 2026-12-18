@@ -40,6 +40,18 @@ function expectChannels(actual: ArrayLike<number>, expected: number[], precision
   expected.forEach((channel, i) => expect(actual[i]).toBeCloseTo(channel, precision));
 }
 
+function createStrip(engine: Engine, channels = [0, 1, 2], size = 16) {
+  const texture = new Texture2D(engine, size * size, size, TextureFormat.R8G8B8A8_UNorm, false, false);
+  const pixels = new Uint8ClampedArray(size ** 3 * 4);
+  for (let i = 0; i < size ** 3; i++) {
+    const rgb = [i % size, Math.floor(i / (size * size)), Math.floor(i / size) % size];
+    for (let j = 0; j < 3; j++) pixels[4 * i + j] = (255 * rgb[channels[j]]) / (size - 1);
+    pixels[4 * i + 3] = 255;
+  }
+  texture.setPixelBuffer(new Uint8Array(pixels.buffer));
+  return texture;
+}
+
 function contrastAt(value: number, multiplier: number): number {
   const log = (x: number) => Math.log2(x / 0.18 + 0.047996);
   return Math.max(0, 0.18 * (2 ** (log(0.18) + multiplier * (log(value) - log(0.18))) - 0.047996));
@@ -101,6 +113,23 @@ describe("ColorGradingEffect", () => {
     }
   });
 
+  it("skips white and zero-strength ranges and respects disabled volume overrides", () => {
+    const grading = new ColorGradingEffect();
+    const local = new ColorGradingEffect();
+    for (const range of [local.shadows, local.midtones, local.highlights]) {
+      expect(range.value).toEqual(new Color());
+      range.value.set(0, 0.5, 1, 0);
+      expect(local.isValid()).toBe(false);
+      range.value.a = 1;
+      expect(local.isValid()).toBe(true);
+      range.enabled = false;
+      grading._lerp(local, 1);
+      expect(grading.isValid()).toBe(false);
+      range.value.set(1, 1, 1, 0.5);
+      expect(local.isValid()).toBe(false);
+    }
+  });
+
   it("restores a reused white-balance matrix to identity when the controls return to neutral", () => {
     const matrix = ColorGradingEffect._computeWhiteBalanceMatrix(0.45, -0.25, new Matrix());
     const identity = new Matrix();
@@ -146,6 +175,41 @@ describe("ColorGradingEffect", () => {
       const gray = 0.2126729 * weight;
       expectChannels(sample(distance), [1 - weight + gray, gray, gray, 1], 4);
       expect(scene.postProcessManager.getBlendEffect(ColorGradingEffect).isValid()).toBe(weight > 0);
+    }
+  });
+
+  it("applies the blended contrast directly across a local volume", async () => {
+    const { scene, grading, sample } = await createLocalVolume();
+    scene.background.solidColor.set(0.5, 0.5, 0.5, 1);
+    grading.contrast.value = 2;
+    expect(sample(2)[0]).toBeCloseTo(0.5, 4);
+    expect(sample(1)[0]).toBeCloseTo(contrastAt(0.5, 1.5), 4);
+    expect(sample(0)[0]).toBeCloseTo(contrastAt(0.5, 2), 4);
+  });
+
+  it("blends effective tints across a local volume without leaking a zero-strength color", async () => {
+    const { scene, grading, sample } = await createLocalVolume();
+    scene.background.solidColor.set(1, 1, 1, 1);
+    const global = scene.createRootEntity().addComponent(PostProcess).addEffect(ColorGradingEffect)!;
+    global.highlights.value.set(1, 0, 0, 0.5);
+    grading.highlights.value.set(0, 0, 1, 0);
+    expectChannels(sample(1), [1, 0.75, 0.75, 1]);
+    grading.highlights.value.a = 1;
+    expectChannels(sample(0), [0, 0, 1, 1]);
+    expectChannels(sample(1), [0.5, 0.25, 0.75, 1]);
+    expectChannels(sample(2), [1, 0.5, 0.5, 1]);
+  });
+
+  it("fades custom LUTs across volume boundaries and mixes different sizes", async () => {
+    const { scene, grading, sample } = await createLocalVolume();
+    scene.background.solidColor.set(1, 0, 0, 1);
+    grading.lutTexture.value = createStrip(scene.engine, [1, 2, 0]);
+    expectChannels(sample(2), [1, 0, 0, 1]);
+    expectChannels(sample(1), [0.5, 0, 0.5, 1]);
+    const global = scene.createRootEntity().addComponent(PostProcess).addEffect(ColorGradingEffect)!;
+    global.lutTexture.value = createStrip(scene.engine, [2, 0, 1], 4);
+    for (const distance of [0, 0.5, 1, 1.5, 2, 0]) {
+      expectChannels(sample(distance), [0, distance / 2, 1 - distance / 2, 1]);
     }
   });
 
@@ -291,6 +355,142 @@ describe("Uber color grading", () => {
     vi.restoreAllMocks();
     engine.destroy();
     expect(error).toBe(WebGL2RenderingContext.NO_ERROR);
+  });
+
+  it("tints shadows, midtones and HDR highlights with smooth transitions and unchanged coverage", () => {
+    setOutput(camera);
+    grading.shadows.value.set(0, 0, 1, 1);
+    grading.midtones.value.set(0, 1, 0, 1);
+    grading.highlights.value.set(1, 0, 0, 1);
+    // Halfway between each pair of anchors the neighboring tints contribute equally.
+    for (const [gray, r, g, b] of [
+      [0.09, 0, 0.045, 0.045],
+      [0.18, 0, 0.18, 0],
+      [0.59, 0.295, 0.295, 0],
+      [2, 2, 0, 0]
+    ]) {
+      scene.background.solidColor.set(gray, gray, gray, 1);
+      expectChannels(render(), [r, g, b, 1], 2);
+    }
+    scene.background.solidColor.set(2, 2, 2, 0.5);
+    grading.highlights.value.a = 0.5;
+    expectChannels(render(), [1, 0.5, 0.5, 0.5]);
+    grading.enabled = false;
+    expectChannels(render(), [1, 1, 1, 0.5]);
+  });
+
+  it("tints HDR highlights before ACES compresses them", () => {
+    setOutput(camera);
+    post.addEffect(TonemappingEffect)!.mode.value = TonemappingMode.ACES;
+    const clear = scene.background.solidColor;
+    clear.set(1, 0.5, 0.25, 1);
+    const reference = render();
+    clear.set(2, 2, 2, 1);
+    const white = render();
+    grading.highlights.value.set(0.5, 0.25, 0.125, 1);
+    expectChannels(render(), reference);
+    grading.highlights.value.a = 0;
+    expectChannels(render(), white);
+  });
+
+  it("tints after global adjustments, before the display LUT, and preserves uncovered black", () => {
+    setOutput(camera);
+    grading.contrast.value = 0;
+    grading.midtones.value.set(1, 0, 0, 1);
+    grading.lutTexture.value = createStrip(engine, [2, 0, 1]);
+    scene.background.solidColor.set(1, 1, 1, 1);
+    expectChannels(render(), [0, 0.18, 0, 1], 2);
+    grading.midtones.value.set(1, 1, 1, 1);
+    expectChannels(render(), [0.18, 0.18, 0.18, 1], 2);
+    grading.midtones.value.set(1, 0, 0, 1);
+    scene.background.solidColor.set(0, 0, 0, 0);
+    expectChannels(render(), [0, 0, 0, 0]);
+  });
+
+  it("samples raw LUT codes at fractional coordinates and blends in linear light", () => {
+    setOutput(camera);
+    const rgb = [0.35, 0.18, 0.027];
+    scene.background.solidColor.set(rgb[0], rgb[1], rgb[2], 1);
+    const original = render();
+    grading.lutTexture.value = createStrip(engine);
+    expectChannels(render(), original, 2);
+    grading.lutTexture.value = createStrip(engine, [2, 0, 1]);
+    const swapped = [original[2], original[0], original[1], 1];
+    for (const strength of [0, 0.25, 1]) {
+      grading.lutIntensity.value = strength;
+      expectChannels(
+        render(),
+        original.map((value, i) => value + strength * (swapped[i] - value)),
+        2
+      );
+    }
+    grading.lutTexture.value = null;
+    expectChannels(render(), original);
+  });
+
+  it("skips invalid strips, clamps strength and releases the transient lookup binding", () => {
+    setOutput(camera);
+    expect(grading.lutIntensity.value).toBe(1);
+    grading.lutTexture.value = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
+    expect(grading.isValid()).toBe(false);
+    grading.lutTexture.value = new Texture2D(engine, 256, 16, TextureFormat.R8G8B8A8_UNorm, false, true);
+    expect(grading.isValid()).toBe(false);
+    const texture = createStrip(engine);
+    grading.lutTexture.value = texture;
+    grading.lutIntensity.value = -1;
+    expect(grading.lutIntensity.value).toBe(0);
+    expect(grading.isValid()).toBe(false);
+    grading.lutIntensity.value = 2;
+    expect(grading.lutIntensity.value).toBe(1);
+    expect(grading.isValid()).toBe(true);
+    const refs = texture.refCount;
+    render();
+    expect(texture.refCount).toBe(refs);
+    grading.lutTexture.value = null;
+    render();
+    expect(texture.refCount).toBe(0);
+  });
+
+  it("keeps HDR headroom and prevents a custom black lift from coloring uncovered pixels", () => {
+    setOutput(camera);
+    scene.background.solidColor.set(4, 2, 0.5, 1);
+    grading.lutTexture.value = createStrip(engine);
+    expectChannels(render(), [4, 2, 0.5, 1], 2);
+    const lifted = createStrip(engine);
+    lifted.setPixelBuffer(new Uint8Array(lifted.width * lifted.height * 4).fill(255));
+    grading.lutTexture.value = lifted;
+    for (const alpha of [0, 0.5, 1]) {
+      scene.background.solidColor.set(0, 0, 0, alpha);
+      expectChannels(render(), [alpha, alpha, alpha, alpha]);
+    }
+  });
+
+  it("applies the custom strip after contrast and tonemapping", () => {
+    setOutput(camera);
+    scene.background.solidColor.set(2, 0.6, 0.15, 1);
+    grading.contrast.value = 1.2;
+    post.addEffect(TonemappingEffect)!.mode.value = TonemappingMode.ACES;
+    const mapped = render();
+    grading.lutTexture.value = createStrip(engine, [2, 0, 1]);
+    expectChannels(render(), [mapped[2], mapped[0], mapped[1], 1], 2);
+    grading.lutIntensity.value = 0.5;
+    expect(render()[0]).toBeCloseTo((mapped[0] + mapped[2]) * 0.5, 2);
+  });
+
+  it("uses sRGB coordinates, decodes the result once and preserves the display code on sRGB output", () => {
+    const strip = createStrip(engine);
+    const pixels = new Uint8Array(strip.width * strip.height * 4);
+    strip.getPixelBuffer(pixels);
+    for (let i = 0; i < pixels.length; i += 4) pixels[i] = 255 - pixels[i];
+    strip.setPixelBuffer(pixels);
+    grading.lutTexture.value = strip;
+    const red = 0.18;
+    const inverted = 1 - Color.linearToSRGBSpace(red);
+    scene.background.solidColor.set(red, 0.35, 0.027, 1);
+    setOutput(camera);
+    expect(render()[0]).toBeCloseTo(Color.sRGBToLinearSpace(inverted), 3);
+    setOutput(camera, TextureFormat.R8G8B8A8_UNorm, MSAASamples.None, true);
+    expect(render()[0]).toBeCloseTo(inverted, 2);
   });
 
   it.each([false, true])("compiles the Bloom and dirt variant with grading enabled = %s", (enabled) => {
@@ -503,6 +703,8 @@ describe("Uber color grading", () => {
     expect(clonedEffect.saturation.value).toBe(0);
     clonedEffect.saturation.value = 2;
     expect(grading.saturation.value).toBe(0);
+    clonedEffect.shadows.value.set(0, 0.5, 1, 0.5);
+    expect(grading.shadows.value).toEqual(new Color());
 
     const gray = 0.2126729 * rgb[0] + 0.7151522 * rgb[1] + 0.072175 * rgb[2];
     camera.postProcessMask = Layer.Layer1;
