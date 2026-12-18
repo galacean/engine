@@ -8,11 +8,12 @@ import {
   Entity,
   PhysicsMaterial,
   Rigidbody,
+  Script,
   BoxCollider,
   Engine
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { MathUtil, Vector3 } from "@galacean/engine-math";
+import { MathUtil, Ray, Vector3 } from "@galacean/engine-math";
 import { describe, beforeAll, afterAll, beforeEach, expect, it, vi } from "vitest";
 
 describe("HingeJoint", function () {
@@ -268,10 +269,15 @@ describe("HingeJoint", function () {
     const motor = (joint.motor = new JointMotor());
     motor.targetVelocity = 5;
     joint.useMotor = true;
+
+    const physics = engine.sceneManager.activeScene.physics;
+    physics._update(0.5);
+    // A spring limit can yield slightly under motor torque.
+    expect(Math.abs(joint.angle)).toBeLessThan(20);
+
     limits.min = -360;
     limits.max = 360;
-
-    engine.sceneManager.activeScene.physics._update(0.5);
+    physics._update(0.5);
     expect(joint.angle).toBeGreaterThan(100);
     expect(limits.min).toBe(-360);
     expect(limits.max).toBe(360);
@@ -668,6 +674,8 @@ describe("HingeJoint", function () {
         super(entity);
         this.motor = new JointMotor();
         this.limits = new JointLimits();
+        this.useMotor = true;
+        this.useLimits = true;
       }
     }
     const door = rootEntity.createChild();
@@ -675,17 +683,27 @@ describe("HingeJoint", function () {
     const clone = door.clone();
     rootEntity.addChild(clone);
     const hinge = clone.getComponent(DoorHinge)!;
-    const { motor, limits } = hinge;
+    const motor = hinge.motor!;
+    const limits = hinge.limits!;
+    const body = clone.getComponent(Rigidbody)!;
+
+    body.sleep();
+    motor.targetVelocity = 1;
+    expect(body.isSleeping()).toBe(false);
+    body.sleep();
+    limits.max = 15;
+    expect(body.isSleeping()).toBe(false);
+
     hinge.motor = null;
     hinge.limits = null;
-    const body = clone.getComponent(Rigidbody)!;
     body.sleep();
-    motor!.targetVelocity = 5;
-    limits!.max = 30;
+    motor.targetVelocity = 5;
+    expect(body.isSleeping()).toBe(true);
+    limits.max = 30;
     expect(body.isSleeping()).toBe(true);
   });
 
-  it("disables active drive and limits immediately when motor or limits are cleared to null", function () {
+  it("disables the drive and limits by the next step when their settings are cleared", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
 
     const motorBox = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -734,6 +752,148 @@ describe("HingeJoint", function () {
     expect(Math.abs(limitJoint.angle)).toBeGreaterThan(20);
   });
 
+  it("batches motor edits until simulation and respects a subsequent sleep", () => {
+    const box = addBox(new Vector3(1, 1, 1), new Vector3());
+    const body = box.getComponent(Rigidbody)!;
+    const joint = box.addComponent(HingeJoint);
+    const motor = new JointMotor();
+    joint.motor = motor;
+    joint.useMotor = true;
+    const physics = engine.sceneManager.activeScene.physics;
+    physics._update(physics.fixedTimeStep);
+    const native = joint["_nativeJoint"]!;
+    const velocity = vi.spyOn(native, "setDriveVelocity");
+    const force = vi.spyOn(native, "setDriveForceLimit");
+    const ratio = vi.spyOn(native, "setDriveGearRatio");
+    const spin = vi.spyOn(native, "setDriveFreeSpin");
+
+    motor.targetVelocity = 1;
+    physics.raycast(new Ray(new Vector3(0, 2, 0), new Vector3(0, -1, 0)));
+    expect(velocity).not.toHaveBeenCalled();
+    motor.targetVelocity = 2;
+    motor.targetVelocity = 3;
+    expect(motor.targetVelocity).toBe(3);
+    body.sleep();
+    physics._update(physics.fixedTimeStep);
+    expect(body.isSleeping()).toBe(true);
+    expect(velocity).toHaveBeenCalledExactlyOnceWith(3);
+    expect(force).not.toHaveBeenCalled();
+    expect(ratio).not.toHaveBeenCalled();
+    expect(spin).not.toHaveBeenCalled();
+
+    motor.forceLimit = 10;
+    motor.gearRatio = 2;
+    motor.freeSpin = true;
+    physics._update(physics.fixedTimeStep);
+    expect(velocity).toHaveBeenCalledTimes(1);
+    expect(force).toHaveBeenCalledExactlyOnceWith(10);
+    expect(ratio).toHaveBeenCalledExactlyOnceWith(2);
+    expect(spin).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("applies edits from each physics callback to that step, including after a rebind", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const owner = rootEntity.createChild();
+    const joint = owner.addComponent(HingeJoint);
+    const motor = new JointMotor();
+    joint.motor = motor;
+    joint.useMotor = true;
+    const velocities: number[] = [];
+    owner.addComponent(
+      class extends Script {
+        override onPhysicsUpdate(): void {
+          velocities.push(joint.velocity);
+          motor.targetVelocity = 2 * velocities.length;
+        }
+      }
+    );
+    engine.update();
+    velocities.length = 0;
+    const target = rootEntity.createChild().addComponent(Rigidbody);
+    target.isKinematic = true;
+    motor.targetVelocity = 1;
+    joint.connectedBody = target;
+    physics._update(physics.fixedTimeStep * 2);
+    expect(velocities).toHaveLength(2);
+    expect(velocities[1]).toBeCloseTo(2);
+    expect(joint.velocity).toBeCloseTo(4);
+  });
+
+  it("uses the final motor binding and skips limits removed before the step", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const joint = rootEntity.createChild().addComponent(HingeJoint);
+    const oldMotor = new JointMotor();
+    joint.motor = oldMotor;
+    joint.useMotor = true;
+    joint.limits = new JointLimits();
+    joint.useLimits = true;
+    physics._update(physics.fixedTimeStep);
+
+    const native = joint["_nativeJoint"]!;
+    const velocity = vi.spyOn(native, "setDriveVelocity");
+    const limit = vi.spyOn(native, "setHardLimit");
+    oldMotor.targetVelocity = 1;
+    joint.motor = new JointMotor();
+    joint.motor.targetVelocity = 3;
+    joint.limits.max = 20;
+    joint.limits = null;
+    physics._update(physics.fixedTimeStep);
+    expect(velocity).toHaveBeenCalledExactlyOnceWith(3);
+    expect(limit).not.toHaveBeenCalled();
+    expect(joint.velocity).toBeCloseTo(3);
+
+    const body = joint.entity.getComponent(Rigidbody)!;
+    body.sleep();
+    oldMotor.targetVelocity = 5;
+    expect(body.isSleeping()).toBe(true);
+  });
+
+  it("wakes only hinges using the edited limits and applies stored values on a mode switch", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const limits = new JointLimits();
+    limits.min = -25;
+    limits.max = 25;
+    const initiallyHard = addBox(new Vector3(1, 1, 1), new Vector3()).addComponent(HingeJoint);
+    const initiallySoft = addBox(new Vector3(1, 1, 1), new Vector3(4, 0, 0)).addComponent(HingeJoint);
+    initiallySoft.useSpring = true;
+    initiallyHard.limits = initiallySoft.limits = limits;
+    initiallyHard.useLimits = initiallySoft.useLimits = true;
+    physics._update(physics.fixedTimeStep);
+    const hardBody = initiallyHard.entity.getComponent(Rigidbody)!;
+    const softBody = initiallySoft.entity.getComponent(Rigidbody)!;
+    hardBody.sleep();
+    softBody.sleep();
+
+    limits.stiffness = 3;
+    expect(hardBody.isSleeping()).toBe(true);
+    expect(softBody.isSleeping()).toBe(false);
+    softBody.sleep();
+    limits.damping = 1;
+    expect(hardBody.isSleeping()).toBe(true);
+    expect(softBody.isSleeping()).toBe(false);
+    softBody.sleep();
+    limits.contactDistance = 2;
+    expect(hardBody.isSleeping()).toBe(false);
+    expect(softBody.isSleeping()).toBe(true);
+
+    physics._update(physics.fixedTimeStep);
+    const setSoft = vi.spyOn(initiallyHard["_nativeJoint"]!, "setSoftLimit");
+    const setHard = vi.spyOn(initiallySoft["_nativeJoint"]!, "setHardLimit");
+    initiallyHard.useSpring = true;
+    initiallySoft.useSpring = false;
+    physics._update(physics.fixedTimeStep);
+    expect(setSoft).toHaveBeenCalledExactlyOnceWith(-25, 25, 3, 1);
+    expect(setHard).toHaveBeenCalledExactlyOnceWith(-25, 25, 2);
+
+    limits.min = -30;
+    limits.max = 30;
+    physics._update(physics.fixedTimeStep);
+    expect(setSoft).toHaveBeenCalledTimes(2);
+    expect(setHard).toHaveBeenCalledTimes(2);
+    expect(setSoft).toHaveBeenLastCalledWith(-30, 30, 3, 1);
+    expect(setHard).toHaveBeenLastCalledWith(-30, 30, 2);
+  });
+
   it("wakes sleeping bodies when active HingeJoint constraint parameters change", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -759,10 +919,10 @@ describe("HingeJoint", function () {
 
     // Enabling useMotor on a sleeping body wakes it and spins it without manual wakeUp()
     joint.useMotor = true;
-    expect(setDriveEnabled).toHaveBeenCalledExactlyOnceWith(true);
-    expect(setDriveVelocity).toHaveBeenCalledExactlyOnceWith(5);
     expect(body.isSleeping()).toBe(false);
     engine.sceneManager.activeScene.physics._update(0.2);
+    expect(setDriveEnabled).toHaveBeenCalledExactlyOnceWith(true);
+    expect(setDriveVelocity).toHaveBeenCalledExactlyOnceWith(5);
     expect(joint.velocity).toBeGreaterThan(2);
 
     body.sleep();
@@ -794,9 +954,11 @@ describe("HingeJoint", function () {
 
     joint.useSpring = false;
     joint.useLimits = true;
+    expect(body.isSleeping()).toBe(false);
+    const physics = engine.sceneManager.activeScene.physics;
+    physics._update(physics.fixedTimeStep);
     expect(setLimitEnabled).toHaveBeenCalledExactlyOnceWith(true);
     expect(setHardLimit).toHaveBeenCalledExactlyOnceWith(15, 40, limits.contactDistance);
-    expect(body.isSleeping()).toBe(false);
 
     body.sleep();
     limits.min = 25;

@@ -660,6 +660,31 @@ describe("Joint", function () {
     expect(box.transform.position.y).toBeLessThan(4.8);
   });
 
+  it("coalesces common and spring parameters without losing edits on other joints during removal", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const removed = rootEntity.createChild().addComponent(FixedJoint);
+    const spring = rootEntity.createChild().addComponent(SpringJoint);
+    const native = spring["_nativeJoint"]!;
+    const stiffness = vi.spyOn(native, "setStiffness");
+    const damping = vi.spyOn(native, "setDamping");
+    const mass = vi.spyOn(native, "setMassScale");
+    const threshold = vi.spyOn(native, "setBreakForce");
+
+    removed.breakForce = 5;
+    spring.stiffness = 20;
+    spring.stiffness = 30;
+    spring.massScale = 2;
+    spring.massScale = 1;
+    spring.breakForce = 100;
+    spring.breakTorque = 200;
+    removed.destroy();
+    physics._update(physics.fixedTimeStep * 2);
+    expect(stiffness).toHaveBeenCalledExactlyOnceWith(30);
+    expect(damping).not.toHaveBeenCalled();
+    expect(mass).toHaveBeenCalledExactlyOnceWith(1);
+    expect(threshold).toHaveBeenCalledExactlyOnceWith(100, 200);
+  });
+
   it("retains unsupported joint mass scales without waking either body", function () {
     const physics = engine.sceneManager.activeScene.physics;
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));

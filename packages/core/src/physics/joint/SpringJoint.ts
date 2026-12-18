@@ -1,5 +1,6 @@
 import { IDynamicActor, IPhysicsScene, ISpringJoint } from "@galacean/engine-design";
 import { Joint } from "./Joint";
+import { JointDirtyFlags } from "./JointDirtyFlags";
 import { PhysicsUtils } from "../PhysicsUtils";
 
 /**
@@ -25,7 +26,7 @@ export class SpringJoint extends Joint {
     PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint minDistance");
     if (this._minDistance !== value) {
       this._minDistance = value;
-      this._setNativeParameter(this._nativeJoint?.setMinDistance, value);
+      this._markDirty(JointDirtyFlags.MinDistance);
     }
   }
 
@@ -40,7 +41,7 @@ export class SpringJoint extends Joint {
     PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint maxDistance", true);
     if (this._maxDistance !== value) {
       this._maxDistance = value;
-      this._setNativeParameter(this._nativeJoint?.setMaxDistance, value);
+      this._markDirty(JointDirtyFlags.MaxDistance);
     }
   }
 
@@ -56,7 +57,7 @@ export class SpringJoint extends Joint {
     PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint tolerance");
     if (this._tolerance !== value) {
       this._tolerance = value;
-      this._setNativeParameter(this._nativeJoint?.setTolerance, value);
+      this._markDirty(JointDirtyFlags.Tolerance);
     }
   }
 
@@ -72,7 +73,7 @@ export class SpringJoint extends Joint {
     PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint stiffness");
     if (this._stiffness !== value) {
       this._stiffness = value;
-      this._setNativeParameter(this._nativeJoint?.setStiffness, value);
+      this._markDirty(JointDirtyFlags.Stiffness);
     }
   }
 
@@ -88,7 +89,7 @@ export class SpringJoint extends Joint {
     PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint damping");
     if (this._damping !== value) {
       this._damping = value;
-      this._setNativeParameter(this._nativeJoint?.setDamping, value);
+      this._markDirty(JointDirtyFlags.Damping);
     }
   }
 
@@ -101,12 +102,16 @@ export class SpringJoint extends Joint {
   }
 
   protected override _syncNative(): void {
-    super._syncNative();
+    super._syncNative(JointDirtyFlags.Spring);
+  }
+
+  protected override _applyParameters(flags: number): void {
+    super._applyParameters(flags);
     const nativeJoint = this._nativeJoint!;
-    nativeJoint.setMinDistance(this._minDistance);
-    nativeJoint.setMaxDistance(this._maxDistance);
-    nativeJoint.setTolerance(this._tolerance);
-    nativeJoint.setStiffness(this._stiffness);
-    nativeJoint.setDamping(this._damping);
+    if (flags & JointDirtyFlags.MinDistance) nativeJoint.setMinDistance(this._minDistance);
+    if (flags & JointDirtyFlags.MaxDistance) nativeJoint.setMaxDistance(this._maxDistance);
+    if (flags & JointDirtyFlags.Tolerance) nativeJoint.setTolerance(this._tolerance);
+    if (flags & JointDirtyFlags.Stiffness) nativeJoint.setStiffness(this._stiffness);
+    if (flags & JointDirtyFlags.Damping) nativeJoint.setDamping(this._damping);
   }
 }

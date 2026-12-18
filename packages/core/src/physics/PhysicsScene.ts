@@ -15,6 +15,7 @@ import type { DisorderedArray } from "../utils/DisorderedArray";
 import { Collider } from "./collider/Collider";
 import { Collision } from "./Collision";
 import { HitResult } from "./HitResult";
+import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 
@@ -178,6 +179,7 @@ export class PhysicsScene {
   private _bodyOrderDirty = false;
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
+  private _dirtyJoints: Joint[] = [];
   private _pendingMassUpdates: Rigidbody[] = [];
   private _collision: Collision;
   private _dispatchReceivers: (Rigidbody | Collider)[] = [];
@@ -760,6 +762,7 @@ export class PhysicsScene {
     const componentsManager = scene._componentsManager;
     const nativePhysicsScene = this._nativePhysicsScene;
     const pendingMassUpdates = this._pendingMassUpdates;
+    const dirtyJoints = this._dirtyJoints;
     for (let i = 0; i < step; i++) {
       if (!scene.isActive) return;
       componentsManager.callScriptOnPhysicsUpdate();
@@ -769,6 +772,12 @@ export class PhysicsScene {
         const body = pendingMassUpdates.pop()!;
         body._massUpdateIndex = -1;
         body._syncMass();
+      }
+      // Only the solver consumes joint parameters. Scene queries need poses and shapes only.
+      while (dirtyJoints.length) {
+        const joint = dirtyJoints.pop()!;
+        joint._dirtyIndex = -1;
+        joint._syncDirtyParameters();
       }
       const events = nativePhysicsScene.update(fixedTimeStep);
       this._writeBackPoses();
@@ -868,6 +877,20 @@ export class PhysicsScene {
       }
       parent = parent.parent;
     }
+  }
+
+  /**
+   * @internal
+   */
+  _markJointDirty(joint: Joint): void {
+    if (joint._dirtyIndex === -1) joint._dirtyIndex = this._dirtyJoints.push(joint) - 1;
+  }
+
+  /**
+   * @internal
+   */
+  _removeDirtyJoint(joint: Joint): void {
+    PhysicsScene._removeIndexed(this._dirtyJoints, joint, "_dirtyIndex");
   }
 
   /**
