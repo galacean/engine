@@ -13,10 +13,6 @@ struct Varyings{
 
 	vec3 positionWS;
 
-	#if SCENE_FOG_MODE != 0
-	    vec3 positionVS;
-	#endif
-
 	#ifdef RENDERER_HAS_NORMAL
 	    vec3 normalWS;
 	    #ifdef NEED_VERTEX_TANGENT

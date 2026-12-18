@@ -58,6 +58,7 @@ Shader "Effect/Particle" {
       FragmentShader = frag;
 
       #include "ShaderLibrary/Particle/ParticleVert.glsl"
+      #include "ShaderLibrary/Common/Fog.glsl"
 
       Varyings vert(Attributes attr) {
           Varyings v;
@@ -70,6 +71,9 @@ Shader "Effect/Particle" {
               v.v_Color = computeParticleColor(attr, attr.a_StartColor, normalizedAge);
               #ifdef MATERIAL_HAS_BASETEXTURE
                   v.v_TextureCoordinate = computeParticleVaryingUV(attr, normalizedAge);
+              #endif
+              #if CAMERA_FOG_MODE != 0
+                  v.v_PositionWS = center;
               #endif
           } else {
               gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -95,6 +99,10 @@ Shader "Effect/Particle" {
           #endif
 
           color.rgb += emissiveRadiance;
+
+          #if CAMERA_FOG_MODE != 0
+              color = applyHeightFog(color, v.v_PositionWS, camera_Position, camera_Forward);
+          #endif
 
           gl_FragColor = color;
       }

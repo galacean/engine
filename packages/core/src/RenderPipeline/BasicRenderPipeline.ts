@@ -7,11 +7,13 @@ import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
+import { FogMode } from "../environment/enums/FogMode";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
 import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
 import { Shader } from "../shader/Shader";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
+import { ShaderProperty } from "../shader/ShaderProperty";
 import { SubShader } from "../shader/SubShader";
 import { RenderQueueType } from "../shader/enums/RenderQueueType";
 import { CascadedShadowCasterPass } from "../shadow/CascadedShadowCasterPass";
@@ -36,6 +38,8 @@ import { PipelineStage } from "./enums/PipelineStage";
  * Basic render pipeline.
  */
 export class BasicRenderPipeline {
+  private static _backgroundColorProperty = ShaderProperty.getByName("material_BaseColor");
+
   /** @internal */
   _cullingResults: CullingResults;
 
@@ -282,10 +286,23 @@ export class BasicRenderPipeline {
     opaqueQueue.render(context, PipelineStage.Forward);
     alphaTestQueue.render(context, PipelineStage.Forward);
     if (finalClearFlags & CameraClearFlags.Color) {
+      let renderedBackground = false;
       if (background.mode === BackgroundMode.Sky) {
-        background.sky._render(context);
+        renderedBackground = background.sky._render(context);
       } else if (background.mode === BackgroundMode.Texture && background.texture) {
         this._drawBackgroundTexture(camera, background);
+        renderedBackground = true;
+      }
+      const fog = scene.environment.fog;
+      if (
+        !renderedBackground &&
+        camera._appliedFogState > 0 &&
+        fog.mode !== FogMode.None &&
+        fog.density > 0 &&
+        fog.maxOpacity > 0 &&
+        background.solidColor.a > 0
+      ) {
+        this._drawBackgroundSolidFog(context, background);
       }
     }
 
@@ -476,6 +493,32 @@ export class BasicRenderPipeline {
     const renderState = pass._renderState;
     renderState._applyStates(engine, false, pass._renderStateDataMap, material.shaderData);
     rhi.drawPrimitive(mesh._primitive, mesh.subMesh, program);
+  }
+
+  private _drawBackgroundSolidFog(context: RenderContext, background: Background): void {
+    const { camera } = context;
+    const { engine, scene, shaderData: cameraShaderData } = camera;
+    const sceneData = scene!.shaderData;
+    const rhi = engine._hardwareRenderer;
+    const materialShaderData = background._material.shaderData;
+    materialShaderData.setColor(BasicRenderPipeline._backgroundColorProperty, background.solidColor);
+
+    const compileMacros = Shader._compileMacros;
+    ShaderMacroCollection.unionCollection(camera._globalShaderMacro, engine._macroCollection, compileMacros);
+
+    const pass = background._material.shader.subShaders[0].passes[1];
+    const program = pass._getShaderProgram(engine, compileMacros);
+    program.bind();
+    program.regroupUniformBlocks();
+    program.uploadAll(program.sceneUniformBlock, sceneData);
+    program.uploadAll(program.cameraUniformBlock, cameraShaderData);
+    program.uploadAll(program.materialUniformBlock, materialShaderData);
+    program.uploadMultiGroupUniforms(sceneData, cameraShaderData, undefined, materialShaderData, undefined);
+    program.uploadUnGroupTextures();
+
+    pass._renderState._applyStates(engine, false, pass._renderStateDataMap, materialShaderData);
+    const blitMesh = engine._basicResources.blitMesh;
+    rhi.drawPrimitive(blitMesh._primitive, blitMesh.subMesh, program);
   }
 
   private _prepareRender(context: RenderContext): void {

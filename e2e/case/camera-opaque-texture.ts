@@ -56,7 +56,6 @@ WebGLEngine.create({ canvas: "canvas", shaderCompiler: new ShaderCompiler() }).t
 
           #include "ShaderLibrary/Common/Common.glsl"
           #include "ShaderLibrary/Common/Transform.glsl"
-          #include "ShaderLibrary/Common/Fog.glsl"
           #include "ShaderLibrary/Common/Attributes.glsl"
           #include "ShaderLibrary/Skin/Skin.glsl"
           #include "ShaderLibrary/Skin/BlendShape.glsl"
@@ -65,9 +64,6 @@ WebGLEngine.create({ canvas: "canvas", shaderCompiler: new ShaderCompiler() }).t
 
           struct Varyings {
             vec2 v_uv;
-            #if SCENE_FOG_MODE != 0
-              vec3 v_positionVS;
-            #endif
           };
 
           Varyings vert(Attributes attr) {
@@ -87,10 +83,6 @@ WebGLEngine.create({ canvas: "canvas", shaderCompiler: new ShaderCompiler() }).t
             gl_Position = renderer_MVPMat * position;
             #ifdef RENDERER_HAS_UV
               v.v_uv = attr.TEXCOORD_0;
-            #endif
-
-            #if SCENE_FOG_MODE != 0
-              v.v_positionVS = (renderer_MVMat * position).xyz;
             #endif
 
             return v;

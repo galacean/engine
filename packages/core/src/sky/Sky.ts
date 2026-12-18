@@ -58,26 +58,26 @@ export class Sky {
   /**
    * @internal
    */
-  _render(context: RenderContext): void {
+  _render(context: RenderContext): boolean {
     const { material, mesh } = this;
     if (!material) {
       Logger.warn("The material of sky is not defined.");
-      return;
+      return false;
     }
 
     if (material.destroyed) {
       Logger.warn("The material of sky is destroyed.");
-      return;
+      return false;
     }
 
     if (!mesh) {
       Logger.warn("The mesh of sky is not defined.");
-      return;
+      return false;
     }
 
     if (mesh.destroyed) {
       Logger.warn("The mesh of sky is destroyed.");
-      return;
+      return false;
     }
 
     const { engine, scene, aspectRatio, fieldOfView, viewMatrix, shaderData: cameraShaderData } = context.camera;
@@ -128,5 +128,6 @@ export class Sky {
     pass._renderState._applyStates(engine, false, pass._renderStateDataMap, materialShaderData);
     rhi.drawPrimitive(mesh._primitive, mesh.subMesh, program);
     cameraShaderData.setMatrix(RenderContext.vpMatrixProperty, originViewProjMatrix);
+    return true;
   }
 }

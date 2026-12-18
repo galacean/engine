@@ -15,7 +15,6 @@ const baseTestMacroList = [
   { name: "RENDERER_HAS_NORMAL" },
   { name: "SCENE_USE_SH" },
   { name: "SCENE_USE_SPECULAR_ENV" },
-  { name: "SCENE_FOG_MODE", value: "0" },
   { name: "SCENE_SHADOW_CASCADED_COUNT", value: "1" },
   { name: "MATERIAL_NEED_WORLD_POS" },
   { name: "MATERIAL_NEED_TILING_OFFSET" },

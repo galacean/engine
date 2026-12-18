@@ -128,14 +128,18 @@ export function applySceneData(
     if (shadow.shadowFadeBorder != undefined) scene.shadowFadeBorder = shadow.shadowFadeBorder;
   }
 
-  // parse fog
-  const fog = sceneData.fog;
-  if (fog) {
-    if (fog.fogMode != undefined) scene.fogMode = fog.fogMode;
-    if (fog.fogStart != undefined) scene.fogStart = fog.fogStart;
-    if (fog.fogEnd != undefined) scene.fogEnd = fog.fogEnd;
-    if (fog.fogDensity != undefined) scene.fogDensity = fog.fogDensity;
-    if (fog.fogColor) scene.fogColor.set(fog.fogColor[0], fog.fogColor[1], fog.fogColor[2], fog.fogColor[3]);
+  // parse environment
+  const envFog = sceneData.environment?.fog;
+  if (envFog) {
+    const fog = scene.environment.fog;
+    if (envFog.mode != undefined) fog.mode = envFog.mode;
+    if (envFog.density != undefined) fog.density = envFog.density;
+    if (envFog.baseHeight != undefined) fog.baseHeight = envFog.baseHeight;
+    if (envFog.heightFalloff != undefined) fog.heightFalloff = envFog.heightFalloff;
+    if (envFog.startDistance != undefined) fog.startDistance = envFog.startDistance;
+    if (envFog.maxOpacity != undefined) fog.maxOpacity = envFog.maxOpacity;
+    if (envFog.colorMode != undefined) fog.colorMode = envFog.colorMode;
+    if (envFog.color) fog.color.set(envFog.color[0], envFog.color[1], envFog.color[2], envFog.color[3]);
   }
 
   // Post Process

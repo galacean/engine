@@ -2,13 +2,13 @@
 #define FORWARD_PASS_BLINNPHONG_INCLUDED
 
 #include "ShaderLibrary/Common/Common.glsl"
-#include "ShaderLibrary/Common/Fog.glsl"
 #include "ShaderLibrary/Common/Transform.glsl"
 #include "ShaderLibrary/Common/Attributes.glsl"
 #include "ShaderLibrary/Skin/Skin.glsl"
 #include "ShaderLibrary/Skin/BlendShape.glsl"
 #include "ShaderLibrary/Shadow/Shadow.glsl"
 #include "ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl"
+#include "ShaderLibrary/Common/Fog.glsl"
 
 // Vertex stage carries mesh tangent through to fragment only when BlinnPhong
 // samples a normal map AND the mesh provides a tangent attribute. Otherwise
@@ -27,10 +27,6 @@ struct Varyings {
     #endif
 
     vec3 v_pos;
-
-    #if SCENE_FOG_MODE != 0
-        vec3 v_positionVS;
-    #endif
 
     #ifdef RENDERER_HAS_NORMAL
         vec3 v_normalWS;
@@ -120,11 +116,6 @@ Varyings BlinnPhongVertex(Attributes attr) {
         v.v_shadowCoord = getShadowCoord(v.v_pos);
     #endif
 
-    // Fog
-    #if SCENE_FOG_MODE != 0
-        v.v_positionVS = (renderer_MVMat * position).xyz;
-    #endif
-
     return v;
 }
 
@@ -189,8 +180,8 @@ void BlinnPhongFragment(Varyings v) {
     #endif
 
     // Fog
-    #if SCENE_FOG_MODE != 0
-        color = fog(color, v.v_positionVS);
+    #if CAMERA_FOG_MODE != 0
+        color = applyHeightFog(color, v.v_pos, camera_Position, camera_Forward);
     #endif
 
     gl_FragColor = color;

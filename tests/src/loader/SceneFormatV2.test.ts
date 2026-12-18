@@ -7,6 +7,7 @@ import {
   BloomEffect,
   DiffuseMode,
   Entity,
+  FogColorMode,
   FogMode,
   Loader,
   ParticleCurve,
@@ -1266,33 +1267,42 @@ describe("applySceneData scene property parsing", () => {
     expect(scene.shadowFadeBorder).to.equal(0.2);
   });
 
-  it("should apply fog properties to scene", async () => {
+  it("should apply environment fog properties to scene", async () => {
     const scene = new Scene(engine);
     await applySceneData(
       scene,
       {
         rootEntities: [0],
         background: { mode: BackgroundMode.SolidColor, color: [0, 0, 0, 1] },
-        fog: {
-          fogMode: FogMode.ExponentialSquared,
-          fogStart: 10,
-          fogEnd: 200,
-          fogDensity: 0.05,
-          fogColor: [1, 0, 0, 1]
+        environment: {
+          fog: {
+            mode: FogMode.Height,
+            density: 0.05,
+            baseHeight: 2.5,
+            heightFalloff: 0.4,
+            startDistance: 10,
+            maxOpacity: 0.85,
+            colorMode: FogColorMode.Sky,
+            color: [1, 0.5, 0.25, 1]
+          }
         }
       },
       engine.resourceManager,
       []
     );
 
-    expect(scene.fogMode).to.equal(FogMode.ExponentialSquared);
-    expect(scene.fogStart).to.equal(10);
-    expect(scene.fogEnd).to.equal(200);
-    expect(scene.fogDensity).to.equal(0.05);
-    expect(scene.fogColor.r).to.equal(1);
-    expect(scene.fogColor.g).to.equal(0);
-    expect(scene.fogColor.b).to.equal(0);
-    expect(scene.fogColor.a).to.equal(1);
+    const fog = scene.environment.fog;
+    expect(fog.mode).to.equal(FogMode.Height);
+    expect(fog.density).to.equal(0.05);
+    expect(fog.baseHeight).to.equal(2.5);
+    expect(fog.heightFalloff).to.equal(0.4);
+    expect(fog.startDistance).to.equal(10);
+    expect(fog.maxOpacity).to.equal(0.85);
+    expect(fog.colorMode).to.equal(FogColorMode.Sky);
+    expect(fog.color.r).to.equal(1);
+    expect(fog.color.g).to.equal(0.5);
+    expect(fog.color.b).to.equal(0.25);
+    expect(fog.color.a).to.equal(1);
   });
 
   it("should apply ambient occlusion properties to scene", async () => {
@@ -1363,7 +1373,7 @@ describe("applySceneData scene property parsing", () => {
     );
 
     expect(scene.castShadows).to.equal(true);
-    expect(scene.fogMode).to.equal(FogMode.None);
+    expect(scene.environment.fog.mode).to.equal(FogMode.None);
     expect(scene.ambientOcclusion.enabled).to.equal(false);
   });
 });

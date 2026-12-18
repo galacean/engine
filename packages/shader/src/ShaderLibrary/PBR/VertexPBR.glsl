@@ -5,10 +5,6 @@ struct VertexInputs{
     vec4 positionOS;
     vec3 positionWS;
 
-    #if SCENE_FOG_MODE != 0
-        vec3 positionVS;
-    #endif
-
     #ifdef RENDERER_HAS_NORMAL
         vec3 normalWS;
         #ifdef NEED_VERTEX_TANGENT
@@ -89,11 +85,6 @@ VertexInputs getVertexInputs(Attributes attributes){
     inputs.positionOS = position;
     vec4 positionWS = renderer_ModelMat * position;
     inputs.positionWS = positionWS.xyz / positionWS.w;
-
-     #if SCENE_FOG_MODE != 0
-        vec4 positionVS = renderer_MVMat * position;
-        inputs.positionVS = positionVS.xyz / positionVS.w;
-    #endif
 
     return inputs;
 }

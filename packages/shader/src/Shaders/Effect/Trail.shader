@@ -59,6 +59,7 @@ Shader "Effect/Trail" {
 
       #include "ShaderLibrary/Common/Common.glsl"
       #include "ShaderLibrary/Particle/ParticleCommon.glsl"
+      #include "ShaderLibrary/Common/Fog.glsl"
 
       struct a2v {
         vec4 a_PositionBirthTime;
@@ -69,11 +70,17 @@ Shader "Effect/Trail" {
       struct v2f {
         vec2 v_uv;
         vec4 v_color;
+        #if CAMERA_FOG_MODE != 0
+          vec3 v_positionWS;
+        #endif
       };
 
       vec4 renderer_TrailParams;
       vec2 renderer_DistanceParams;
       vec3 camera_Position;
+      #if CAMERA_FOG_MODE != 0
+        vec3 camera_Forward;
+      #endif
       mat4 camera_ViewMat;
       mat4 camera_ProjMat;
       vec2 renderer_WidthCurve[4];
@@ -120,6 +127,9 @@ Shader "Effect/Trail" {
         vec3 worldPosition = position + right * width * 0.5 * corner;
 
         gl_Position = camera_ProjMat * camera_ViewMat * vec4(worldPosition, 1.0);
+        #if CAMERA_FOG_MODE != 0
+          v.v_positionWS = worldPosition;
+        #endif
 
         float u = renderer_TrailParams.x == 0.0 ? relativePos : distFromHead;
         float vCoord = corner * 0.5 + 0.5;
@@ -143,6 +153,9 @@ Shader "Effect/Trail" {
         #endif
 
         color.rgb += emissiveRadiance;
+        #if CAMERA_FOG_MODE != 0
+          color = applyHeightFog(color, v.v_positionWS, camera_Position, camera_Forward);
+        #endif
         gl_FragColor = color;
       }
     }
