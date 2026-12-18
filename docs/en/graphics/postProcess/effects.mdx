@@ -76,6 +76,55 @@ The Bloom effect adds a halo-like quality to images.
   rightText="5"
 />
 
+## Color Grading
+
+[API](/apis/core/#ColorGradingEffect)
+
+The Uber pass applies white balance, contrast, saturation and tonal tints after compositing Bloom and Lens Flare and before Tonemapping. It blends global and local settings for each camera. Neutral tints skip the tonal calculations even when other settings are active.
+
+Enable `camera.enableHDR` to retain scene highlights above 1 before grading. Add a `TonemappingEffect` to map those highlights to the display range.
+
+| Property | Range | Default | Effect |
+| --- | --- | --- | --- |
+| `temperature` | −1 to +1 | 0 | Negative values cool the image and positive values warm it. |
+| `tint` | −1 to +1 | 0 | Negative values shift the white balance toward green and positive values toward magenta. |
+| `contrast` | 0 to 2 | 1 | Multiplies logarithmic contrast around 18% gray. At 0, every opaque color becomes middle gray before tonal tints. |
+| `saturation` | 0 to 2 | 1 | At 0, the image becomes Rec. 709 luminance gray. Values above 1 increase color differences from gray and clip negative channels to zero. |
+| `shadows` | Linear Color | White | Tint dark areas. The effect fades from full strength at black to zero at 18% gray. |
+| `midtones` | Linear Color | White | Tint middle tones. The effect peaks at 18% gray and fades to zero at black and reference white. |
+| `highlights` | Linear Color | White | Tint bright areas. The effect increases from zero at 18% gray to full strength at linear white and above. |
+| `lutTexture` | Texture2D or null | null | Apply a custom display LUT after tonemapping. Clearing the texture preserves the other controls. |
+| `lutIntensity` | 0 to 1 | 1 | 0 preserves the original color and 1 applies the full lookup. |
+
+**Tonal Ranges**
+
+Under **Color Grading → Tonal Ranges**, choose an HDR color for each range. **Intensity** multiplies the base RGB, so values above 1 can brighten individual channels. **A** controls tint strength from 0 to 1 and leaves image alpha unchanged. White at 1× intensity or zero tint strength preserves the original color.
+
+The engine blends the ranges smoothly based on scene luminance after white balance and contrast. In code, supply the resulting linear RGB multipliers directly.
+
+```ts
+// Cool the shadows and warm the highlights. Leave middle gray unchanged.
+grading.shadows.value.set(0.6, 0.8, 1, 0.5);
+grading.highlights.value.set(1, 0.85, 0.65, 0.4);
+```
+
+**Custom LUT**
+
+In **Color Grading → Color Lookup**, select a horizontal PNG strip measuring N² × N pixels, such as 256 × 16 or 1024 × 32. Red increases to the right and green increases down each square. Arrange the blue slices from left to right. Preserve the original sRGB code values and dimensions without lossy compression. Selecting a dedicated strip in the Inspector disables sRGB decoding and mipmaps. When loading it in code, set `isSRGBColorSpace: false` and `mipmap: false`. Textures with sRGB decoding enabled or invalid dimensions are ignored.
+
+```ts
+grading.lutTexture.value = lookupTexture;
+grading.lutIntensity.value = 0.75;
+```
+
+The same Uber pass uses sRGB coordinates for the lookup and decodes the result to linear light before blending. With tonemapping off, the lookup maps the 0–1 range and preserves the excess highlight values. Local volumes fade by weight. Contributions from the same texture combine. When more than two distinct LUTs overlap, the two strongest contribute and the remaining weight preserves the original color.
+
+Grading preserves the input alpha and uses the RGB supplied by earlier passes. For transparent HDR output, enable `camera.isAlphaOutputRequired`.
+
+**Current limitation with transparency and MSAA**
+
+The Uber pass receives premultiplied RGB after MSAA resolve. On a transparent black background, a pixel half covered by an 18% gray surface enters grading at 9% gray. Increasing contrast can therefore darken the edge.
+
 ## Tonemapping
 
 [API](/apis/core/#TonemappingEffect)

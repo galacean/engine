@@ -43,6 +43,7 @@ import Particle_ParticleVert from "./Particle/ParticleVert.glsl";
 import PostProcess_Bloom_BloomDownsample from "./PostProcess/Bloom/BloomDownsample.glsl";
 import PostProcess_Bloom_BloomPrefilter from "./PostProcess/Bloom/BloomPrefilter.glsl";
 import PostProcess_Bloom_BloomUpsample from "./PostProcess/Bloom/BloomUpsample.glsl";
+import PostProcess_ColorGrading from "./PostProcess/ColorGrading.glsl";
 import PostProcess_FXAA_FXAA3_11 from "./PostProcess/FXAA/FXAA3_11.glsl";
 import PostProcess_Filtering from "./PostProcess/Filtering.glsl";
 import PostProcess_FinalAntiAliasing from "./PostProcess/FinalAntiAliasing.glsl";
@@ -104,6 +105,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: PostProcess_Bloom_BloomDownsample, path: "ShaderLibrary/PostProcess/Bloom/BloomDownsample.glsl" },
   { source: PostProcess_Bloom_BloomPrefilter, path: "ShaderLibrary/PostProcess/Bloom/BloomPrefilter.glsl" },
   { source: PostProcess_Bloom_BloomUpsample, path: "ShaderLibrary/PostProcess/Bloom/BloomUpsample.glsl" },
+  { source: PostProcess_ColorGrading, path: "ShaderLibrary/PostProcess/ColorGrading.glsl" },
   { source: PostProcess_FXAA_FXAA3_11, path: "ShaderLibrary/PostProcess/FXAA/FXAA3_11.glsl" },
   { source: PostProcess_Filtering, path: "ShaderLibrary/PostProcess/Filtering.glsl" },
   { source: PostProcess_FinalAntiAliasing, path: "ShaderLibrary/PostProcess/FinalAntiAliasing.glsl" },

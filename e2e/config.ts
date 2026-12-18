@@ -537,6 +537,12 @@ export const E2E_CONFIG = {
     }
   },
   PostProcess: {
+    colorGrading: {
+      category: "PostProcess",
+      caseFileName: "postProcess-colorGrading",
+      threshold: 0.01,
+      diffPercentage: 0
+    },
     HDRBloomACES: {
       category: "PostProcess",
       caseFileName: "postProcess-HDR-bloom-ACES",

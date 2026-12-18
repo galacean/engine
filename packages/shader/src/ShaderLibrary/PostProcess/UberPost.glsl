@@ -5,8 +5,14 @@
 #include "ShaderLibrary/PostProcess/Filtering.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/NeutralTonemapping.glsl"
 #include "ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl"
+#include "ShaderLibrary/PostProcess/ColorGrading.glsl"
 
-mediump sampler2D renderer_BlitTexture;
+#if defined(APPLY_SCENE_GRADING) || defined(ENABLE_COLOR_LOOKUP)
+	highp sampler2D renderer_BlitTexture;
+#else
+	mediump sampler2D renderer_BlitTexture;
+#endif
+
 #ifdef ENABLE_EFFECT_BLOOM
 	mediump sampler2D material_BloomTexture;
 	mediump sampler2D material_BloomDirtTexture;
@@ -21,24 +27,31 @@ mediump sampler2D renderer_BlitTexture;
 #endif
 
 void frag(Varyings v) {
-	mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+	#if defined(APPLY_SCENE_GRADING) || defined(ENABLE_COLOR_LOOKUP)
+		// Keep finite intensity products above FP16 range until grading sanitizes the composite.
+		vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+		vec3 bloom, dirt, flare;
+	#else
+		mediump vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
+		mediump vec3 bloom, dirt, flare;
+	#endif
 
 	#ifdef ENABLE_EFFECT_LENS_FLARE
-		mediump vec3 flare = texture2D(material_LensFlareTexture, v.v_uv).rgb * material_LensFlareIntensity;
+		flare = texture2D(material_LensFlareTexture, v.v_uv).rgb * material_LensFlareIntensity;
 	#endif
 
 	#ifdef ENABLE_EFFECT_BLOOM
     	#ifdef BLOOM_HQ
-    	  mediump vec3 bloom = sampleTexture2DBicubic(material_BloomTexture, v.v_uv, material_BloomTexelSize).rgb;
+		  bloom = sampleTexture2DBicubic(material_BloomTexture, v.v_uv, material_BloomTexelSize).rgb;
     	#else
-    	  mediump vec3 bloom = texture2D(material_BloomTexture, v.v_uv).rgb;
+		  bloom = texture2D(material_BloomTexture, v.v_uv).rgb;
     	#endif
 
     	bloom *= material_BloomIntensityParams.x;
     	color.rgb += bloom * material_BloomTint.rgb;
 
     	#ifdef BLOOM_DIRT
-    	  mediump vec3 dirt = texture2D(material_BloomDirtTexture, v.v_uv * material_BloomDirtTilingOffset.xy + material_BloomDirtTilingOffset.zw).rgb;
+		  dirt = texture2D(material_BloomDirtTexture, v.v_uv * material_BloomDirtTilingOffset.xy + material_BloomDirtTilingOffset.zw).rgb;
     	  dirt *= material_BloomIntensityParams.y;
     	  // Additive bloom (artist friendly)
 		  #ifdef ENABLE_EFFECT_LENS_FLARE
@@ -49,7 +62,15 @@ void frag(Varyings v) {
     	#endif
 	#endif
 
-	#ifdef ENABLE_EFFECT_LENS_FLARE
+	#if defined(APPLY_SCENE_GRADING) || defined(ENABLE_COLOR_LOOKUP)
+		#ifdef ENABLE_EFFECT_LENS_FLARE
+			color.rgb += flare;
+		#endif
+		color.rgb = sanitizeGradingInput(color.rgb);
+		#ifdef APPLY_SCENE_GRADING
+			color.rgb = applyColorGrading(color.rgb, color.a);
+		#endif
+	#elif defined(ENABLE_EFFECT_LENS_FLARE)
 		color.rgb = min(color.rgb + flare, vec3(HDR_SAFE_MAX));
 	#endif
 
@@ -61,6 +82,10 @@ void frag(Varyings v) {
     	#endif
 
     	color.rgb = clamp(color.rgb, vec3(0), vec3(1));
+	#endif
+
+	#ifdef ENABLE_COLOR_LOOKUP
+		color.rgb = applyColorLookup(color.rgb, color.a);
 	#endif
 
     gl_FragColor = color;
