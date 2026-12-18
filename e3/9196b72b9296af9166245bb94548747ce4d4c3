@@ -96,6 +96,7 @@ packages/runtime-editor/src/project/runtime-project-session.ts
   s_1dd49634d7a94f::t_1e83a4026b1130 60-62,70,82,755-761,766,771-772,782-783,801,833,925,953
   s_1dd49634d7a94f::t_98e15099776c89 63-69,834,841,860-864
   s_1dd49634d7a94f::t_b26c38b9bd7fe7 927-936
+  h_ddbf152d31b140 833
 world/demos/seed-world/src/planning/spatial/farming/PlanningFarmRepository.ts
   s_1dd49634d7a94f::t_471f4e901b0aed 43-44,57-59,65-72,80-83,176
   s_1dd49634d7a94f::t_73fe7c18acc4d4 202,209,217-218,246
@@ -144,6 +145,11 @@ packages/world-planning/src/spatial/farming/PlanningFarmingFinalization.ts
   "git_ai_version": "1.7.4",
   "base_commit_sha": "e39196b72b9296af9166245bb94548747ce4d4c3",
   "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
   "sessions": {
     "s_14df4946367faa": {
       "agent_id": {

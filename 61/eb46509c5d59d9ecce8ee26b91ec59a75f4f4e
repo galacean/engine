@@ -1,0 +1,53 @@
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_eb6dd6d1889001::t_db2d39ed7ec101 26,68,76
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_eb6dd6d1889001::t_496fdae445e0ed 108,216
+tests/src/core/SpriteMaskStencil.test.ts
+  s_eb6dd6d1889001::t_6c81cf23b8c7d8 94-99,103-104,111
+  s_eb6dd6d1889001::t_3fc9501afd01c8 18,41-43,49-50,55,58-59,65,70-76,78,81-83,85,91-93,105,112-113,116-118,121,123,125,132
+  s_eb6dd6d1889001::t_8db9b8f45e5f33 126
+tests/src/ui/UIReservedStencil.test.ts
+  s_eb6dd6d1889001::t_6c81cf23b8c7d8 17,34,63
+packages/core/src/shader/enums/ConstantBufferBindingPoint.ts
+  s_eb6dd6d1889001::t_496fdae445e0ed 6
+tests/src/core/shader/state/RenderState.test.ts
+  s_eb6dd6d1889001::t_a2b7de1c2986f3 178-183
+  s_eb6dd6d1889001::t_c0e1b0ee3eeafe 184-187,193-205
+  s_eb6dd6d1889001::t_4adf0fe6297b39 206-207
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  s_eb6dd6d1889001::t_6c81cf23b8c7d8 41
+  s_eb6dd6d1889001::t_39af90e1669ac5 5,15,31,57-60
+packages/core/src/shader/state/StencilState.ts
+  s_eb6dd6d1889001::t_5c8c0debb119fb 95-101,103-106,109-112
+e2e/case/spriteMask-customStencil.ts
+  s_eb6dd6d1889001::t_afef5ce02ade2a 186
+e2e/fixtures/originImage/SpriteMask_spriteMask-customStencil.jpg
+  s_eb6dd6d1889001::t_01c283b7fe9a5d 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "61eb46509c5d59d9ecce8ee26b91ec59a75f4f4e",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3fc9501afd01c8": 13,
+    "t_496fdae445e0ed": 13,
+    "t_5c8c0debb119fb": 13,
+    "t_6c81cf23b8c7d8": 30,
+    "t_8db9b8f45e5f33": 13,
+    "t_a2b7de1c2986f3": 13,
+    "t_c0e1b0ee3eeafe": 13,
+    "t_c23db1358d5995": 13,
+    "t_db2d39ed7ec101": 13
+  }
+}

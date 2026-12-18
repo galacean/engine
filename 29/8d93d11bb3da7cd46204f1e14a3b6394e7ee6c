@@ -1,0 +1,26 @@
+tests/src/core/environment/VolumetricFog3D.test.ts
+  h_171a11afaf879a 30
+tests/src/core/environment/FogVolumetric.test.ts
+  h_171a11afaf879a 36
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 315
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  h_171a11afaf879a 369
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 78
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 10,233-235,238,273-277,289
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 28,525,528
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "298d93d11bb3da7cd46204f1e14a3b6394e7ee6c",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

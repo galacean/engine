@@ -5,12 +5,23 @@ world/tests/seed-world/TerrainTextureGenerator.spec.ts
 packages/terrain/src/terrain/tools/TerrainTextureGenerator.ts
   s_c5192f23876072::t_a3704eba6d6360 1-13,15-30,35-56
   s_c5192f23876072::t_910098d3dbb56e 14,31-34
+world/demos/seed-world/SeedWorldDemo.ts
+  h_ddbf152d31b140 73,2353
+world/demos/seed-world/src/SeedWorldSnapshotWarmup.ts
+  h_ddbf152d31b140 1-23
+world/tests/seed-world/SeedWorldSnapshotWarmup.spec.ts
+  h_ddbf152d31b140 1-129
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.7.4",
   "base_commit_sha": "e48e26651ce8376f6f6d8a1756e65f243ae09f26",
   "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
   "sessions": {
     "s_c5192f23876072": {
       "agent_id": {

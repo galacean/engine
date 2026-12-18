@@ -41,6 +41,9 @@ packages/modify/src/native/core/src/shadow/CascadedShadowCasterPass.ts
   "humans": {
     "h_79b10db07e6052": {
       "author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
     }
   },
   "sessions": {

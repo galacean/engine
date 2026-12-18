@@ -1,0 +1,16 @@
+packages/core/src/Scene.ts
+  h_171a11afaf879a 63
+packages/core/src/enums/CameraEnvironmentFlags.ts
+  h_171a11afaf879a 8-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "73ae4aaab4cc463d19b8251381f28200b5d8e39c",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

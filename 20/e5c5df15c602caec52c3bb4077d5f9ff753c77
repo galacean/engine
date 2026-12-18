@@ -2,6 +2,8 @@
   h_ddbf152d31b140 24
 .agents/skills/seed-world-local-debug/references/start.md
   h_ddbf152d31b140 13-14,33,38-40,101,103-104
+.agents/skills/seed-world-flash-publish/SKILL.md
+  h_ddbf152d31b140 30,32
 ---
 {
   "schema_version": "authorship/3.0.0",

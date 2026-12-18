@@ -1,11 +1,18 @@
 packages/modify/src/rendering/LiquidGlassPostProcessPass.ts
   s_db9caa93d2dc26::t_40e3d4b9e639f1 2-13,18,28,30-31,38-47,52,54-57,62-69,72-144,155-160,169-170,187-193,231-233,260-298
+packages/project/src/runtime-editor/project/runtime-project.ts
+  h_ddbf152d31b140 67-68,104,137-138
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.7.4",
   "base_commit_sha": "f304ea53dce032e07e34c4e578ecf58ba98510d7",
   "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
   "sessions": {
     "s_db9caa93d2dc26": {
       "agent_id": {

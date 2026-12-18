@@ -1,0 +1,163 @@
+packages/core/src/2d/text/TextRenderer.ts
+  s_eb6dd6d1889001::t_33f929caddbb78 2,14,22,233,242-245,274,319,333,338,343,348-352
+packages/ui/src/component/UIBounds.ts
+  s_eb6dd6d1889001::t_a354cf1018c312 8,15,19-26,30-31,36-38,40,44-45,49-51,53,55-59,63-72
+  s_eb6dd6d1889001::t_c0d2df07571ee2 28,32-35
+packages/core/src/shader/enums/CompareFunction.ts
+  s_eb6dd6d1889001::t_101d85fdf20e72 23,25-27
+  s_eb6dd6d1889001::t_cd0c59dfe9b029 24
+packages/core/src/shader/state/StencilState.ts
+  s_eb6dd6d1889001::t_101d85fdf20e72 6-7,80,85,89,93,97,101,105,109,113,117,121,125,134-135,153-164,180,185
+packages/ui/src/component/UIBatchSorter.ts
+  s_eb6dd6d1889001::t_9a36970cea199d 6,9-11,30-38,40-43,52-53,55-63,66,68,81
+  s_eb6dd6d1889001::t_4227f59197b93d 64-65
+packages/ui/src/index.ts
+  s_eb6dd6d1889001::t_434098fb178dfd 68-72,81,90,94,100-110,113,117,134-137,140-142
+packages/core/src/shader/ShaderProgram.ts
+  s_eb6dd6d1889001::t_ce3d4d3ebd0572 151-154
+  s_eb6dd6d1889001::t_68b602b8f95335 43-44,46-53,118-120,128,134,144,167-168,179-180,192-193
+packages/ui/src/component/advanced/mask/UIMaskShaderData.ts
+  s_eb6dd6d1889001::t_0c5da9bc303a37 21,45,90
+  s_eb6dd6d1889001::t_ce3d4d3ebd0572 1-8,27-30,61-62
+  s_eb6dd6d1889001::t_224a528ca117dd 11-17,19-20,22-23,25-26,31-36,39-44,46-53,56-60,63-71,73-74,77-79,81-85,87-89,91-99
+tests/src/ui/Text.test.ts
+  s_eb6dd6d1889001::t_33f929caddbb78 7
+  s_eb6dd6d1889001::t_3547ff347d3db1 1-2,5,191-212
+packages/core/src/2d/text/TextGeometry.ts
+  s_eb6dd6d1889001::t_0bf3bd7bf661e0 3,7-8,117-122,157-158,161-162,188
+  s_eb6dd6d1889001::t_33f929caddbb78 17,45-46,76-79,96-99,123,125,140-143
+  s_eb6dd6d1889001::t_a354cf1018c312 1-2,4-6,9-16,18-44,47-75,80-95,100-116,124,126-139,144-156,159-160,163-187,189-204
+tests/src/core/SpriteMask.test.ts
+  s_eb6dd6d1889001::t_4e468fb2b32cb5 1-10,96-132
+  s_eb6dd6d1889001::t_b875847d4b75a3 133-134
+packages/shader/src/ShaderLibrary/UI/MaskClip.glsl
+  s_eb6dd6d1889001::t_224a528ca117dd 5,16,40-42,48,53,68-75,77-80
+packages/core/src/shader/enums/RenderStateElementKey.ts
+  s_eb6dd6d1889001::t_101d85fdf20e72 66-72,74-76
+packages/ui/src/component/UICanvas.ts
+  s_eb6dd6d1889001::t_5cd15bcfbc3af8 210,319-320,341,362,364-368,370-376,484-485,561,563-564,566-574,576-581,584-585,588-589,591-592,698-713,715-720,722
+  s_eb6dd6d1889001::t_434098fb178dfd 535-536,539,542,545,548,554,560
+  s_eb6dd6d1889001::t_4227f59197b93d 388,652-653
+  s_eb6dd6d1889001::t_9df9086428d1e8 562
+packages/ui/src/Utils.ts
+  s_eb6dd6d1889001::t_4227f59197b93d 25,33,62,68,77
+tests/src/ui/UIMask.test.ts
+  s_eb6dd6d1889001::t_7d2a6951c5d1be 228-229,235-236,351,373,378
+  s_eb6dd6d1889001::t_3418df76a213f0 379
+packages/ui/src/component/advanced/mask/UIMaskPassPlan.ts
+  s_eb6dd6d1889001::t_7fbb33a1229da4 9,85
+  s_eb6dd6d1889001::t_751a7108b5018a 2-4,12,15,26,43-44,59,70,76,86
+  s_eb6dd6d1889001::t_ce3d4d3ebd0572 67
+  s_eb6dd6d1889001::t_2e6977f1a426d2 40,42
+packages/ui/src/component/advanced/mask/UIMaskChain.ts
+  s_eb6dd6d1889001::t_751a7108b5018a 4-5,12-16,65
+  s_eb6dd6d1889001::t_34cd877bf06884 11,39-59
+  s_eb6dd6d1889001::t_e68344c10e1976 32-33,36-38,60-64,68-73,76,78
+packages/core/src/2d/sprite/SpriteRenderer.ts
+  s_eb6dd6d1889001::t_22222c0d13771b 146,165
+  s_eb6dd6d1889001::t_313c0218959f4b 10,55,57,72,89,108,113,139,158,203,280,282,286,288,303,315-324,326,332
+  s_eb6dd6d1889001::t_2760f21127595b 235-246,250,275
+packages/core/src/shader/state/DepthState.ts
+  s_eb6dd6d1889001::t_101d85fdf20e72 6,45-46,48-49,60-62
+packages/core/src/2d/assembler/SpriteGeometry.ts
+  s_eb6dd6d1889001::t_313c0218959f4b 1-29,33-41
+  s_eb6dd6d1889001::t_22222c0d13771b 30-32
+packages/core/src/shader/state/RasterState.ts
+  s_eb6dd6d1889001::t_101d85fdf20e72 49,53,55-56,68-70,74
+packages/core/src/RenderPipeline/index.ts
+  s_eb6dd6d1889001::t_e4a7fa0f46331e 14
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_eb6dd6d1889001::t_0c5da9bc303a37 12-14,16,19,22-29,31-35,37-38,54,59-61,64,67-73,75-76,80,82-84,87-92,95,97-98,103-112,114,116-121,123-127,131,134-135,140,142,146-152,155-156,161-162,168,173-176,180
+  s_eb6dd6d1889001::t_ce3d4d3ebd0572 62-63,93-94
+  s_eb6dd6d1889001::t_7fbb33a1229da4 77-79
+packages/core/src/shader/state/BlendState.ts
+  s_eb6dd6d1889001::t_101d85fdf20e72 171-172,176,183,186-187
+packages/ui/src/component/advanced/Image.ts
+  s_eb6dd6d1889001::t_2760f21127595b 142-156,161,201
+  s_eb6dd6d1889001::t_313c0218959f4b 11-13,19,45,47,62,79,98,103,125,206,208,212,214,229,235,241-246
+packages/core/src/RenderPipeline/MaskRenderStates.ts
+  s_eb6dd6d1889001::t_101d85fdf20e72 21-25
+  s_eb6dd6d1889001::t_e4a7fa0f46331e 1-7,9-19,26-42
+  s_eb6dd6d1889001::t_cd0c59dfe9b029 8,20
+packages/ui/src/component/advanced/mask/ResolvedUIMask.ts
+  s_eb6dd6d1889001::t_c0d2df07571ee2 62
+  s_eb6dd6d1889001::t_a354cf1018c312 1,4,8-11,19,25,28,36-37,40,42-51,53-59,61,63-72,76-78,80-83,85-88,90,92,98-99,102,104-107,109-112
+  s_eb6dd6d1889001::t_007167f5edb8d0 13-14,38-39,84
+packages/ui/src/component/UIRenderer.ts
+  s_eb6dd6d1889001::t_2760f21127595b 92,108
+  s_eb6dd6d1889001::t_22222c0d13771b 16,29,35,301,303-316,318-320,322-327,361
+  s_eb6dd6d1889001::t_fa73bd90959198 317
+packages/core/src/2d/text/index.ts
+  s_eb6dd6d1889001::t_33f929caddbb78 2
+packages/ui/src/component/advanced/Text.ts
+  s_eb6dd6d1889001::t_33f929caddbb78 28-29
+  s_eb6dd6d1889001::t_21507cde6dd815 12,204,214-215,241,289-290,311,316,322-323,348-350,379
+packages/core/src/2d/sprite/SpriteMask.ts
+  s_eb6dd6d1889001::t_2760f21127595b 216-227,231,260
+  s_eb6dd6d1889001::t_e4a7fa0f46331e 198,206
+  s_eb6dd6d1889001::t_313c0218959f4b 56,74,126,131,282,330
+packages/core/src/2d/index.ts
+  s_eb6dd6d1889001::t_313c0218959f4b 1
+packages/ui/src/input/UIPointerEventEmitter.ts
+  s_eb6dd6d1889001::t_22222c0d13771b 26-29,95,99,104,108-112,116-121,125-127,131-133,136-140,150,152-153,155-157,160-163
+  s_eb6dd6d1889001::t_3acc4298564b96 24
+  s_eb6dd6d1889001::t_5ca7fcc9b63b80 141-145
+  s_eb6dd6d1889001::t_556836e010699e 148-149
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  s_eb6dd6d1889001::t_e4a7fa0f46331e 2,17-20,25,38-40,42-43,50-62,64-66,69-75
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_eb6dd6d1889001::t_68b602b8f95335 120-121
+  s_eb6dd6d1889001::t_ce3d4d3ebd0572 136-137,177-178,185-192
+tests/src/ui/UIBatchSorter.test.ts
+  s_eb6dd6d1889001::t_434098fb178dfd 54
+  s_eb6dd6d1889001::t_4227f59197b93d 30-31
+packages/ui/src/component/advanced/UIMask.ts
+  s_eb6dd6d1889001::t_2a52319e62a414 17-18,32-34,46,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5f90c8c21bf051c75f2490bd5178ecb051102d7c",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_007167f5edb8d0": 1,
+    "t_0bf3bd7bf661e0": 6,
+    "t_0c5da9bc303a37": 1,
+    "t_101d85fdf20e72": 1,
+    "t_22222c0d13771b": 1,
+    "t_224a528ca117dd": 1,
+    "t_2760f21127595b": 1,
+    "t_2e6977f1a426d2": 1,
+    "t_313c0218959f4b": 1,
+    "t_33f929caddbb78": 6,
+    "t_34cd877bf06884": 1,
+    "t_3acc4298564b96": 1,
+    "t_4227f59197b93d": 1,
+    "t_434098fb178dfd": 6,
+    "t_4e468fb2b32cb5": 1,
+    "t_5ca7fcc9b63b80": 1,
+    "t_5cd15bcfbc3af8": 1,
+    "t_68b602b8f95335": 1,
+    "t_751a7108b5018a": 1,
+    "t_7d2a6951c5d1be": 1,
+    "t_7fbb33a1229da4": 6,
+    "t_9a36970cea199d": 1,
+    "t_a354cf1018c312": 6,
+    "t_c0d2df07571ee2": 1,
+    "t_cd0c59dfe9b029": 1,
+    "t_ce3d4d3ebd0572": 1,
+    "t_e4a7fa0f46331e": 1,
+    "t_f965c4e4af2f41": 6,
+    "t_fa73bd90959198": 1
+  }
+}

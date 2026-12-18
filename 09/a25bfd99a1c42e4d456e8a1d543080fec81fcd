@@ -3,7 +3,7 @@ world/scripts/sync-flash-app-cdn-assets.py
 world/demos/seed-world/systems/generate-runtime-declarations.cjs
   h_ddbf152d31b140 73,75
 world/demos/seed-world/flash-app-cdn-manifest.json
-  h_ddbf152d31b140 1-722,729-1111,1118-2149,2156-2471
+  h_ddbf152d31b140 1-722,729-1111,729-1112,1118-2149,1119-2150,2156-2471,2157-2471
   h_ddbf152d31b140 723-728,1112-1117,2150-2155
 packages/modify/src/native/core/src/lighting/volumetricClouds/VolumetricCloudMaterial.ts
   h_ddbf152d31b140 712-737

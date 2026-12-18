@@ -1,12 +1,12 @@
 world/demos/seed-world/src/planning/spatial/PlanningStartupTemplate.ts
-  s_a975bf164e8b11::t_3a44023768ed11 53
   s_a975bf164e8b11::t_05f4c357d6b174 55-57
   s_a975bf164e8b11::t_c3cd7d69d22991 54
-  s_a975bf164e8b11::t_11e0dc11a85f88 58-60
+  s_a975bf164e8b11::t_3a44023768ed11 53
+  s_a975bf164e8b11::t_374c652a4facf4 58-60
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "92271a7bcb48b419f64a53ecbf1e8376b5921676",
   "prompts": {},
   "sessions": {

@@ -9,12 +9,39 @@ packages/world-planning/src/spatial/runtime/PlanningNaturalVegetation.ts
   s_a16cd97515d897::t_cf454b74ace150 32-35,104-108,115,301-307,311,329-332,336,364-370,376-429,431-432,501,535,551
 packages/world-planning/src/spatial/runtime/PlanningNaturalVegetationRuntime.ts
   s_a16cd97515d897::t_cf1aebd439167f 51-54,89-92,134-142,146,173-187,336-547,580-582,584,586,590-605,607-631,634-658,664-665,674-675,677-682,709-731,787-791,811-812,849,917-918,928,950-970,973,1085-1238,1240,1283,1297,1302-1303,1305-1311,1318-1321,1326,1329,1355,1371-1373,1375-1401,1405-1449,1453,1461,1549,1557-1571,1580,1618,1765-1780,1793-1803,1805,1814-1816,1885-1887,1889,1902,1913-1940,1942-1963,1978-1982,1988-1992,1995-2024,2081-2082,2084-2085
+packages/building/src/building/runtime/BuildingDistanceView.ts
+  h_ddbf152d31b140 22-29,33,197-325,335-405,502,505-524,538-750
+packages/building/src/building/runtime/BuildingFarProxy.ts
+  h_ddbf152d31b140 37-43,57-60,64-74,179-185,191,194,202-208,210,235,237,240,289-292,331-334,341-343,351-355,357-358,360-363,414,416,448-449
+packages/building/src/building/runtime/MasonryFarProxy.shader
+  h_ddbf152d31b140 25,87,97
+packages/building/tests/BuildingFarProxy.spec.ts
+  h_ddbf152d31b140 1-63
+packages/farming/src/farming/assets/prop-textures/manifest.json
+  h_ddbf152d31b140 18-20,28-30,38-40,48-50,58-60,68-70,78-80,88-90,98-100,108-110,118-120,128-130,138-140,148-150,158-160,168-170
+packages/farming/src/farming/presentation/watering/WateringPresenter.ts
+  h_ddbf152d31b140 45-48,51,70
+packages/modify/src/rendering/RestorableResources.ts
+  h_ddbf152d31b140 23-25,41
+packages/water/src/water/runtime/ocean/FiniteOceanSurfaceGeometry.ts
+  h_ddbf152d31b140 17,616,827-858
+packages/water/src/water/runtime/ocean/OceanWaterBackend.ts
+  h_ddbf152d31b140 409-411
+packages/water/src/water/runtime/ocean/OceanWaterRuntimeController.ts
+  h_ddbf152d31b140 16,123-124,210-211,355-359,361-365,439,514,518-527,529
+packages/world-planning/src/integrations/grasslands/GrasslandsWaterBodyAuthoring.ts
+  h_ddbf152d31b140 51
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.7.4",
   "base_commit_sha": "e03ac5a3cb51f8cc89d92c9ef1e1e81583703fce",
   "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
   "sessions": {
     "s_a16cd97515d897": {
       "agent_id": {

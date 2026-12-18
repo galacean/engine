@@ -1,0 +1,63 @@
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  s_eb6dd6d1889001::t_b8d8b74ee8317c 18-19,28,31
+  s_eb6dd6d1889001::t_2e24e72c5a89c2 1,16,34-35,39
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_eb6dd6d1889001::t_b8d8b74ee8317c 211
+tests/src/ui/UIReservedStencil.test.ts
+  s_eb6dd6d1889001::t_574992e0f9f8e0 7,17,31,34,63-64,67,81
+packages/ui/README.md
+  s_eb6dd6d1889001::t_86f868acbe440a 72,74
+tests/src/core/SpriteMaskStencil.test.ts
+  s_eb6dd6d1889001::t_b8d8b74ee8317c 95-97,99-102,146
+  s_eb6dd6d1889001::t_574992e0f9f8e0 50,126,145,148-149
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_eb6dd6d1889001::t_318fca5c1622ed 279,292
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_eb6dd6d1889001::t_b8d8b74ee8317c 55-56,72,100,106,130,135,157,159-166,168-169,173-177,179-182,184-187
+  s_eb6dd6d1889001::t_21384d2b88b9f0 51
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_eb6dd6d1889001::t_318fca5c1622ed 128-129
+  s_eb6dd6d1889001::t_b8d8b74ee8317c 13-14,26,28,48-49,75,78,83,94,100-101,103,105-106,112,117
+  s_eb6dd6d1889001::t_2a9bd7f21c5710 133
+packages/ui/src/rendering/UIOverlayPass.ts
+  s_eb6dd6d1889001::t_b8d8b74ee8317c 120
+  s_eb6dd6d1889001::t_38a6ac6f438feb 96-100
+tests/src/ui/UIStencilAttachment.test.ts
+  s_eb6dd6d1889001::t_574992e0f9f8e0 70,90-93
+  s_eb6dd6d1889001::t_f190575fbd2759 1
+tests/src/ui/UIMaskStencilOwnership.test.ts
+  s_eb6dd6d1889001::t_b8d8b74ee8317c 41-42,45
+  s_eb6dd6d1889001::t_55198252a839f4 107-133
+  s_eb6dd6d1889001::t_574992e0f9f8e0 8,16,36,46
+tests/src/core/shader/state/RenderState.test.ts
+  s_eb6dd6d1889001::t_574992e0f9f8e0 172,177-181,189-192,194-196
+packages/core/src/shader/state/StencilState.ts
+  s_eb6dd6d1889001::t_03a5da9a08b758 88,91,94-96,102-110
+packages/ui/src/component/advanced/mask/UIMaskPassPlan.ts
+  s_eb6dd6d1889001::t_8ade9922b519b6 14,16-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0f5bbf170684f3579a586561355988a2ecbe8eee",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_318fca5c1622ed": 56,
+    "t_55198252a839f4": 56,
+    "t_574992e0f9f8e0": 56,
+    "t_86f868acbe440a": 56,
+    "t_a277078132a585": 56,
+    "t_b8d8b74ee8317c": 56,
+    "t_f190575fbd2759": 56
+  }
+}

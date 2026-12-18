@@ -1,0 +1,26 @@
+packages/core/src/RenderPipeline/Blitter.ts
+  h_ddbf152d31b140 70
+packages/modify/src/native/core/src/RenderPipeline/Blitter.ts
+  h_ddbf152d31b140 118
+packages/modify/src/native/core/src/postProcess/PostProcessUberPass.ts
+  h_ddbf152d31b140 762
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  h_ddbf152d31b140 814,1640,1755,1830
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "26e521f3fb6814fb134610d0e506235f42c79de9",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    },
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}
