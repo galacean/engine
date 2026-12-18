@@ -58,7 +58,7 @@ export class Collider extends Component {
   _dirtyIndex = -1;
   /** @internal The nearest Rigidbody in the active hierarchy, or null for a static Collider. */
   @ignoreClone
-  _rigidbody: Rigidbody | null = null;
+  _ownerRigidbody: Rigidbody | null = null;
   /** @internal The owner that actually holds the native shape. */
   @ignoreClone
   _attachedOwner: IShapeOwner | null = null;
@@ -95,7 +95,7 @@ export class Collider extends Component {
    * Reading this property does not create or transfer the native shape.
    */
   get attachedRigidbody(): Rigidbody | null {
-    const body = this._rigidbody;
+    const body = this._ownerRigidbody;
     return body && this.entity._isActiveInScene && body._canAttachShape(this) ? body : null;
   }
 
@@ -218,7 +218,7 @@ export class Collider extends Component {
    */
   _getVolumeDistance(point: Vector3, outClosestPoint?: Vector3): number {
     // A disabled Rigidbody is unregistered from the scene's enabled bodies but keeps its Colliders attached
-    if (!this._attachedOwner || this._rigidbody?._bodyIndex === -1) return -1;
+    if (!this._attachedOwner || this._ownerRigidbody?._bodyIndex === -1) return -1;
     return this._nativeShape!.pointDistance(point, outClosestPoint);
   }
 
@@ -236,7 +236,7 @@ export class Collider extends Component {
    * @internal
    */
   override _onDisableInScene(): void {
-    this._rigidbody = null;
+    this._ownerRigidbody = null;
     this._unRegisterListener();
     this.scene!.physics._removeDirtyCollider(this);
     this._detachShape();
@@ -252,7 +252,7 @@ export class Collider extends Component {
       return;
     }
 
-    const body = this._rigidbody;
+    const body = this._ownerRigidbody;
     // Child shapes use local transforms and need the matrix to re-arm world change notifications.
     if (body && body.entity !== this.entity) void transform.worldMatrix;
 
@@ -317,7 +317,7 @@ export class Collider extends Component {
     this._dirtyFlags |= flags;
     if (!this._phasedActiveInScene) return;
     // Keep edits on a rejected shape pending until its attachment can change.
-    if (this._rigidbody && !this._attachedOwner && !(this._dirtyFlags & ColliderDirtyFlags.Attachment)) return;
+    if (this._ownerRigidbody && !this._attachedOwner && !(this._dirtyFlags & ColliderDirtyFlags.Attachment)) return;
     this.scene!.physics._markColliderDirty(this);
   }
 
@@ -339,11 +339,11 @@ export class Collider extends Component {
       if (!this._attachedOwner && !this._supportsDynamicBody()) this.scene!.physics._markColliderDirty(this);
     } else if (
       flag === EntityPhysicsModifyFlags.RigidbodyChanged ||
-      (flag === EntityModifyFlags.Parent && entity !== this._rigidbody?.entity)
+      (flag === EntityModifyFlags.Parent && entity !== this._ownerRigidbody?.entity)
     ) {
-      const previousBody = this._rigidbody;
+      const previousBody = this._ownerRigidbody;
       this._updateOwner();
-      if (this._rigidbody !== previousBody) this._markAttachmentAndPoseDirty();
+      if (this._ownerRigidbody !== previousBody) this._markAttachmentAndPoseDirty();
     }
   };
 
@@ -374,7 +374,7 @@ export class Collider extends Component {
       entity = entity.parent;
     }
     this._unRegisterListener(depth);
-    this._rigidbody = body;
+    this._ownerRigidbody = body;
   }
 
   private _markAttachmentAndPoseDirty(): void {
@@ -384,7 +384,7 @@ export class Collider extends Component {
   }
 
   protected get _transformPoseFlag(): ColliderDirtyFlags {
-    return this._rigidbody ? ColliderDirtyFlags.ShapePose : ColliderDirtyFlags.ActorPose;
+    return this._ownerRigidbody ? ColliderDirtyFlags.ShapePose : ColliderDirtyFlags.ActorPose;
   }
 
   private _onTransformChanged(flags: TransformModifyFlags): void {
@@ -397,7 +397,7 @@ export class Collider extends Component {
 
     let dirtyFlags = scaleChanged ? ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose : 0;
     // Moving or rotating a Rigidbody leaves shapes on its own entity in the same local pose.
-    if (poseChanged && this._rigidbody?.entity !== this.entity) {
+    if (poseChanged && this._ownerRigidbody?.entity !== this.entity) {
       dirtyFlags |= this._transformPoseFlag;
     }
     if (dirtyFlags) this._markDirty(dirtyFlags);
