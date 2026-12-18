@@ -88,18 +88,46 @@ describe("Entity", async () => {
       expect(unregistered).toHaveBeenCalledBefore(disabled);
     });
 
-    it("skips callbacks for a component destroyed between registration and its turn", () => {
-      const parent = new Entity(engine);
-      const child = parent.createChild().addComponent(TestComponent);
-      const awake = vi.spyOn(child, "onAwake");
-      const enable = vi.spyOn(child, "onEnable");
-      const script = parent.addComponent(TestComponent);
-      script.onAwake = () => child.destroy();
+    it.each(["onAwake", "onEnable"] as const)(
+      "skips onDisable when a parent destroys a child script during %s",
+      (callback) => {
+        const parent = new Entity(engine);
+        const child = parent.createChild().addComponent(TestComponent);
+        const enter = vi.spyOn(child, "_onEnableInScene");
+        const leave = vi.spyOn(child, "_onDisableInScene");
+        const awake = vi.spyOn(child, "onAwake");
+        const enable = vi.spyOn(child, "onEnable");
+        const disable = vi.spyOn(child, "onDisable");
+        const destroy = vi.spyOn(child, "onDestroy");
+        const target = callback === "onAwake" ? child : child.entity;
+        parent.addComponent(TestComponent)[callback] = () => target.destroy();
 
-      scene.addRootEntity(parent);
-      expect(child.destroyed).toBe(true);
-      expect(awake).not.toHaveBeenCalled();
-      expect(enable).not.toHaveBeenCalled();
+        scene.addRootEntity(parent);
+        expect(enter).toHaveBeenCalledOnce();
+        expect(leave).toHaveBeenCalledOnce();
+        expect(leave).toHaveBeenCalledBefore(destroy);
+        expect(awake).not.toHaveBeenCalled();
+        expect(enable).not.toHaveBeenCalled();
+        expect(disable).not.toHaveBeenCalled();
+        expect(destroy).toHaveBeenCalledOnce();
+      }
+    );
+
+    it("disables a registered script destroyed by an earlier onDisable without unregistering it twice", () => {
+      const entity = scene.createRootEntity();
+      const first = entity.addComponent(TestComponent);
+      const second = entity.addComponent(TestComponent);
+      const leave = vi.spyOn(second, "_onDisableInScene");
+      const disable = vi.spyOn(second, "onDisable");
+      const destroy = vi.spyOn(second, "onDestroy");
+      first.onDisable = () => second.destroy();
+
+      entity.isActive = false;
+      expect(leave).toHaveBeenCalledOnce();
+      expect(disable).toHaveBeenCalledOnce();
+      expect(leave).toHaveBeenCalledBefore(disable);
+      expect(disable).toHaveBeenCalledBefore(destroy);
+      expect(destroy).toHaveBeenCalledOnce();
     });
 
     it("unregisters a child disabled by its parent's onAwake before its own callbacks", () => {
