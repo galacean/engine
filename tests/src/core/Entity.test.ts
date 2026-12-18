@@ -2,7 +2,7 @@ import { createPhysics } from "../utils/physics";
 import { Quaternion } from "@galacean/engine";
 import { DynamicCollider, Entity, EntityModifyFlags, Scene, Script } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 class TestComponent extends Script {}
 
@@ -131,6 +131,56 @@ describe("Entity", async () => {
       child.isActive = true;
       expect(parent.isActive).eq(false);
       expect(child.isActive).eq(true);
+    });
+
+    it.each([true, false])("ignores reentrant writes while setting isActive to %s", (active) => {
+      const entity = scene.createRootEntity();
+      entity.isActive = !active;
+      const callback = active ? "onEnable" : "onDisable";
+      const first = entity.addComponent(TestComponent);
+      const last = vi.spyOn(entity.addComponent(TestComponent), callback);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => error.mockRestore());
+
+      first[callback] = () => {
+        entity.isActive = active;
+        entity.isActive = !active;
+      };
+      entity.isActive = active;
+
+      expect(error).toHaveBeenCalledOnce();
+      expect(last).toHaveBeenCalledOnce();
+      expect(entity.isActive).toBe(active);
+      expect(entity.isActiveInHierarchy).toBe(active);
+
+      entity.isActive = !active;
+      expect(entity.isActiveInHierarchy).toBe(!active);
+    });
+
+    it("finishes scene removal when a child attempts to reactivate the parent", () => {
+      const parent = scene.createRootEntity();
+      const child = parent.createChild();
+      const sibling = parent.createChild();
+      const leave = vi.spyOn(parent.addComponent(TestComponent), "_onDisableInScene");
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => error.mockRestore());
+      child.addComponent(
+        class extends Script {
+          override _onDisableInScene(): void {
+            super._onDisableInScene();
+            parent.isActive = true;
+            sibling.isActive = false;
+          }
+        }
+      );
+
+      parent.isActive = false;
+      expect(error).toHaveBeenCalledOnce();
+      expect(leave).toHaveBeenCalledOnce();
+      expect(parent.isActive).toBe(false);
+      parent.isActive = true;
+      expect(child.isActiveInHierarchy).toBe(true);
+      expect(sibling.isActiveInHierarchy).toBe(false);
     });
   });
 
