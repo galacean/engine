@@ -1,12 +1,12 @@
 import { IPhysicsShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
-import { Collider } from "./Collider";
+import { ShapeCollider } from "./ShapeCollider";
 
 /**
  * An infinite plane collider with a +Y normal in local space.
  * @remarks Simulation and queries use the plane when static or owned by a kinematic {@link Rigidbody}.
  */
-export class PlaneCollider extends Collider {
+export class PlaneCollider extends ShapeCollider {
   /**
    * Not supported by planes.
    * @returns -1

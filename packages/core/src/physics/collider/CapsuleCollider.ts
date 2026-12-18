@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { CapsuleColliderDirection } from "../enums/CapsuleColliderDirection";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Collider, ColliderDirtyFlags } from "./Collider";
+import { ShapeCollider, ShapeColliderDirtyFlags } from "./ShapeCollider";
 
 /**
  * A capsule-shaped collider.
@@ -11,7 +11,7 @@ import { Collider, ColliderDirtyFlags } from "./Collider";
  * the other two axes scales the radius. If the scaled total height is at or below twice the scaled radius, the collider
  * degenerates to a sphere of the scaled radius.
  */
-export class CapsuleCollider extends Collider {
+export class CapsuleCollider extends ShapeCollider {
   // Rotate the canonical +Y capsule onto the selected local axis.
   private static readonly _directionRotations: readonly (Quaternion | null)[] = [
     new Quaternion(0, 0, -Math.SQRT1_2, Math.SQRT1_2),
@@ -40,7 +40,7 @@ export class CapsuleCollider extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "CapsuleCollider radius");
     if (this._radius !== value) {
       this._radius = value;
-      this._markDirty(ColliderDirtyFlags.Geometry);
+      this._markDirty(ShapeColliderDirtyFlags.Geometry);
     }
   }
 
@@ -58,7 +58,7 @@ export class CapsuleCollider extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "CapsuleCollider height");
     if (this._height !== value) {
       this._height = value;
-      this._markDirty(ColliderDirtyFlags.Geometry);
+      this._markDirty(ShapeColliderDirtyFlags.Geometry);
     }
   }
 
@@ -81,8 +81,7 @@ export class CapsuleCollider extends Collider {
     }
     if (this._direction !== value) {
       this._direction = value;
-      this._markDirty(ColliderDirtyFlags.Geometry);
-      this._markDirty(ColliderDirtyFlags.ShapePose);
+      this._markDirty(ShapeColliderDirtyFlags.Geometry | ShapeColliderDirtyFlags.ShapePose);
     }
   }
 

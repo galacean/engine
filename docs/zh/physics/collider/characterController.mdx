@@ -16,7 +16,7 @@ label: Physics
 | 移动方式 | 通过 `move()` 方法直接控制位移       | 通过施加力或设置速度来移动         |
 | 碰撞响应 | 手动处理碰撞响应，自动处理台阶和斜坡 | 基于物理模拟的碰撞响应             |
 | 重力处理 | 需要手动实现重力效果                 | 自动应用场景重力                   |
-| 形状     | 内置胶囊体                           | 所在实体及子实体上的任意碰撞器组件 |
+| 形状     | 内置胶囊体                           | 所在实体及子实体上的 ShapeCollider |
 | 适用场景 | 角色控制、第一/第三人称游戏          | 物理模拟、刚体运动                 |
 
 <Callout type="positive">
@@ -56,7 +56,7 @@ label: Physics
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移（世界单位）。须为大于 0 的有限正数（不支持 `0`，过小下溢或过大溢出时抛出异常） | 0.02 |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | 控制器所属的碰撞层 | Layer.Layer0 |
 | [**material**](/apis/core/#Collider-material) | 物理材质，`null` 表示共享默认材质 | null |
-| [**isTrigger**](/apis/core/#Collider-isTrigger) | 始终为 false，设置为 true 会抛出异常 | false |
+| [**isTrigger**](/apis/core/#Collider-isTrigger) | 只读，始终为 false | false |
 
 ### 特有属性
 
@@ -71,7 +71,7 @@ label: Physics
 
 [`move(disp, minDist, elapsedTime)`](/apis/core/#CharacterController-move) 接收世界空间位移、停止扫掠的剩余距离阈值（世界单位），以及距上次移动的时间（秒）。它立即更新实体的世界位置，后续场景查询可以命中新位置。触发器事件在物理步中派发。
 
-控制器未激活或没有发生碰撞时，`move` 返回 `ControllerCollisionFlag.None`。控制器不支持 `getClosestPoint`，调用时返回 `-1`。
+控制器未激活或没有发生碰撞时，`move` 返回 `ControllerCollisionFlag.None`。
 
 ### 碰撞标志说明
 

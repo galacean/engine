@@ -9,24 +9,20 @@ import { EntityModifyFlags } from "../enums/EntityModifyFlags";
 import type { Scene } from "../Scene";
 import { Transform } from "../Transform";
 import { Utils } from "../Utils";
-import { Collider, ColliderDirtyFlags } from "./collider/Collider";
-import { OwnerType } from "./enums/OwnerType";
+import { ShapeCollider, ShapeColliderDirtyFlags } from "./collider/ShapeCollider";
 import type { IColliderOwner } from "./interface/IColliderOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * Simulates the motion of an Entity and its compound collision shape.
- * @remarks Each Entity can have one Rigidbody. It owns colliders on its Entity and descendants up to the next
+ * @remarks Each Entity can have one Rigidbody. It owns ShapeColliders on its Entity and descendants up to the next
  * Rigidbody. Setting `enabled` to false removes those shapes from simulation and queries while preserving their `enabled` values.
  * Removing it lets the next ancestor Rigidbody take ownership, or makes the shapes static if there is no ancestor body.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
 export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColliderOwner {
-  /** @internal */
-  readonly _ownerType = OwnerType.Rigidbody;
-
   private static readonly _tempVec0 = new Vector3();
 
   private static _validateInertiaTensor(value: Vector3): void {
@@ -56,7 +52,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
   @ignoreClone
   private _nativeActor: IDynamicActor | null;
   @ignoreClone
-  private _ownedColliders: Collider[] = [];
+  private _ownedColliders: ShapeCollider[] = [];
   @ignoreClone
   private _joints: Joint[] | null;
   @ignoreClone
@@ -347,7 +343,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
         const collider = colliders[i];
         if (!collider._nativeShapeSupportsDynamicBody()) {
           if (!value) collider._detachShape();
-          collider._markDirty(ColliderDirtyFlags.Attachment);
+          collider._markDirty(ShapeColliderDirtyFlags.Attachment);
         }
       }
       actor?.setMotionState(value, this._useCCD);
@@ -609,7 +605,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
   /**
    * @internal
    */
-  _addCollider(collider: Collider): void {
+  _addCollider(collider: ShapeCollider): void {
     this._ownedColliders.push(collider);
     collider._owner = this;
     collider._ownerRigidbody = this;
@@ -618,19 +614,19 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
   /**
    * @internal
    */
-  _removeCollider(collider: Collider): void {
+  _removeCollider(collider: ShapeCollider): void {
     if (!this.destroyed) Utils.removeFromArray(this._ownedColliders, collider);
     collider._owner = null;
     collider._ownerRigidbody = null;
   }
 
   /** @internal */
-  _canAttachShape(collider: Collider): boolean {
+  _canAttachShape(collider: ShapeCollider): boolean {
     return this._isKinematic || collider._supportsDynamicBody();
   }
 
   /** @internal */
-  _attachShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
+  _attachShape(collider: ShapeCollider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return this._nativeActor!.replaceShape(previous, shape);
     this._getOrCreateNativeActor().addShape(shape);
     collider._isShapeAttached = true;
@@ -638,7 +634,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
   }
 
   /** @internal */
-  _detachShape(collider: Collider, shape: IPhysicsShape): void {
+  _detachShape(collider: ShapeCollider, shape: IPhysicsShape): void {
     // Destroying the actor releases all its shapes in one operation.
     if (!this.destroyed) {
       this._nativeActor!.removeShape(shape);
@@ -753,7 +749,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
     for (let i = 0, n = colliders.length; i < n; i++) {
       const collider = colliders[i];
       collider._setOwner(null);
-      collider._markDirty(ColliderDirtyFlags.OwnerChanged);
+      collider._markDirty(ShapeColliderDirtyFlags.OwnerChanged);
     }
     colliders.length = 0;
     this.entity._dispatchModify(EntityModifyFlags.RigidbodyChanged, this.entity);
@@ -766,7 +762,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
       if (collider.attachedRigidbody !== this) {
         // A hierarchy change while disabled or before re-entry may belong to another scene.
         collider._setOwner(null);
-        collider._markDirty(ColliderDirtyFlags.OwnerChanged);
+        collider._markDirty(ShapeColliderDirtyFlags.OwnerChanged);
       }
     }
   }

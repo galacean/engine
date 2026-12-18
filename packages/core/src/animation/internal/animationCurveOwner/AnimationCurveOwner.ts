@@ -1,5 +1,5 @@
 import { Component } from "../../../Component";
-import { ComponentConstructor, Entity } from "../../../Entity";
+import { AbstractComponentConstructor, Entity } from "../../../Entity";
 import { AnimationCurve } from "../../animationCurve/AnimationCurve";
 import { IAnimationCurveCalculator } from "../../animationCurve/interfaces/IAnimationCurveCalculator";
 import { KeyframeValueType } from "../../Keyframe";
@@ -13,9 +13,13 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   /** @internal */
   static _components: Component[] = [];
 
-  private static _assemblerMap = new Map<ComponentConstructor, Record<string, AssemblerType>>();
+  private static _assemblerMap = new Map<AbstractComponentConstructor, Record<string, AssemblerType>>();
 
-  static registerAssembler(componentType: ComponentConstructor, property: string, assemblerType: AssemblerType): void {
+  static registerAssembler(
+    componentType: AbstractComponentConstructor,
+    property: string,
+    assemblerType: AssemblerType
+  ): void {
     let subMap = AnimationCurveOwner._assemblerMap.get(componentType);
     if (!subMap) {
       subMap = {};
@@ -24,7 +28,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     subMap[property] = assemblerType;
   }
 
-  static getAssemblerType(componentType: ComponentConstructor, property: string): AssemblerType {
+  static getAssemblerType(componentType: AbstractComponentConstructor, property: string): AssemblerType {
     const subMap = AnimationCurveOwner._assemblerMap.get(componentType);
     const assemblerType = subMap ? subMap[property] : undefined;
     return assemblerType ?? UniversalAnimationCurveOwnerAssembler;
@@ -52,7 +56,7 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
 
   constructor(
     target: Entity,
-    type: ComponentConstructor,
+    type: AbstractComponentConstructor,
     component: Component,
     property: string,
     getProperty: string | undefined,

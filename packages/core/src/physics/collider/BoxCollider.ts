@@ -3,12 +3,12 @@ import { Vector3 } from "@galacean/engine-math";
 import { Entity } from "../../Entity";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Collider, ColliderDirtyFlags } from "./Collider";
+import { ShapeCollider, ShapeColliderDirtyFlags } from "./ShapeCollider";
 
 /**
  * A box-shaped collider.
  */
-export class BoxCollider extends Collider {
+export class BoxCollider extends ShapeCollider {
   private static readonly _tempHalfExtents = new Vector3();
 
   @ignoreClone
@@ -34,7 +34,7 @@ export class BoxCollider extends Collider {
    */
   constructor(entity: Entity) {
     super(entity);
-    this._size._onValueChanged = this._markDirty.bind(this, ColliderDirtyFlags.Geometry);
+    this._size._onValueChanged = this._markDirty.bind(this, ShapeColliderDirtyFlags.Geometry);
   }
 
   protected override _syncGeometry(shape: IBoxShape | null, scale: Vector3): IBoxShape | null {

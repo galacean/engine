@@ -2,12 +2,12 @@ import { ISphereShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Collider, ColliderDirtyFlags } from "./Collider";
+import { ShapeCollider, ShapeColliderDirtyFlags } from "./ShapeCollider";
 
 /**
  * A sphere-shaped collider.
  */
-export class SphereCollider extends Collider {
+export class SphereCollider extends ShapeCollider {
   @ignoreClone
   private _nativeRadius = 0;
   private _radius = 0.5;
@@ -26,7 +26,7 @@ export class SphereCollider extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "SphereCollider radius");
     if (this._radius !== value) {
       this._radius = value;
-      this._markDirty(ColliderDirtyFlags.Geometry);
+      this._markDirty(ShapeColliderDirtyFlags.Geometry);
     }
   }
 

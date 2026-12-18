@@ -1,14 +1,14 @@
 import { Component } from "./Component";
-import { ComponentConstructor, Entity } from "./Entity";
+import { AbstractComponentConstructor, ComponentConstructor, Entity } from "./Entity";
 
 /**
  * @internal
  * Used for component dependency registration.
  */
 export class ComponentsDependencies {
-  private static _invDependenciesMap = new Map<ComponentConstructor, ComponentConstructor[]>();
+  private static _invDependenciesMap = new Map<AbstractComponentConstructor, AbstractComponentConstructor[]>();
 
-  static _dependenciesMap = new Map<ComponentConstructor, DependentInfo>();
+  static _dependenciesMap = new Map<AbstractComponentConstructor, DependentInfo>();
 
   /**
    * @internal
@@ -22,7 +22,8 @@ export class ComponentsDependencies {
           const dependentComponent = components[i];
           if (!entity.getComponent(dependentComponent)) {
             if (mode === DependentMode.AutoAdd) {
-              entity.addComponent(dependentComponent);
+              // Only concrete dependencies can be declared with AutoAdd.
+              entity.addComponent(dependentComponent as ComponentConstructor);
             } else {
               throw `Should add ${dependentComponent.name} before adding ${type.name}`;
             }
@@ -92,7 +93,10 @@ export class ComponentsDependencies {
   /**
    * @internal
    */
-  static _addInvDependency(currentComponent: ComponentConstructor, dependentComponent: ComponentConstructor): void {
+  static _addInvDependency(
+    currentComponent: AbstractComponentConstructor,
+    dependentComponent: AbstractComponentConstructor
+  ): void {
     const map = this._invDependenciesMap;
     const components = map.get(currentComponent);
     if (!components) {
@@ -105,27 +109,23 @@ export class ComponentsDependencies {
   private constructor() {}
 }
 
-/**
- * Declare dependent component.
- * @param component - Dependent component
- * @param dependentMode - Dependent mode
- */
-export function dependentComponents(component: ComponentConstructor, dependentMode?: DependentMode);
-
-/**
- * Declare dependent components.
- * @param components - Dependent components
- * @param dependentMode - Dependent mode
- */
-export function dependentComponents(components: ComponentConstructor[], dependentMode?: DependentMode);
-
+/** Check for an existing component, including instances of an abstract base class. */
+export function dependentComponents(
+  componentOrComponents: AbstractComponentConstructor | AbstractComponentConstructor[],
+  dependentMode?: DependentMode.CheckOnly
+): (target: AbstractComponentConstructor) => void;
+/** Automatically adding missing dependencies requires concrete component types. */
 export function dependentComponents(
   componentOrComponents: ComponentConstructor | ComponentConstructor[],
+  dependentMode?: DependentMode
+): (target: AbstractComponentConstructor) => void;
+export function dependentComponents(
+  componentOrComponents: AbstractComponentConstructor | AbstractComponentConstructor[],
   dependentMode: DependentMode = DependentMode.CheckOnly
 ) {
   const components = Array.isArray(componentOrComponents) ? componentOrComponents : [componentOrComponents];
 
-  return function <T extends ComponentConstructor>(target: T): void {
+  return function (target: AbstractComponentConstructor): void {
     ComponentsDependencies._dependenciesMap.set(target, { mode: dependentMode, components });
     components.forEach((component) => ComponentsDependencies._addInvDependency(component, target));
   };
@@ -146,5 +146,5 @@ export enum DependentMode {
  */
 interface DependentInfo {
   mode: DependentMode;
-  components: ComponentConstructor[];
+  components: AbstractComponentConstructor[];
 }

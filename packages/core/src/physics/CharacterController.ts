@@ -2,18 +2,17 @@ import { ControllerCollisionFlag, ControllerNonWalkableMode, ICharacterControlle
 import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Entity } from "../Entity";
-import { Collider, ColliderDirtyFlags } from "./collider/Collider";
-import { OwnerType } from "./enums/OwnerType";
-import type { IColliderOwner } from "./interface/IColliderOwner";
+import { TransformModifyFlags } from "../Transform";
+import { Collider } from "./collider/Collider";
 import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
  * A capsule that moves and slides along obstacles through {@link move}.
  * @remarks The Entity's world scale sizes the shape, {@link center} transforms with the Entity's world rotation and
  * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
- * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
+ * ownership and Entity rotation. Its {@link isTrigger} property is always false.
  */
-export class CharacterController extends Collider implements IColliderOwner {
+export class CharacterController extends Collider {
   private static readonly _tempWorldPosition = new Vector3();
   private static readonly _tempVector = new Vector3();
 
@@ -21,9 +20,6 @@ export class CharacterController extends Collider implements IColliderOwner {
   private static _positionDiffers(a: Vector3, b: Vector3): boolean {
     return a.x !== b.x || a.y !== b.y || a.z !== b.z;
   }
-
-  /** @internal */
-  readonly _ownerType = OwnerType.Character;
 
   private _radius = 0.5;
   private _height = 2;
@@ -33,7 +29,9 @@ export class CharacterController extends Collider implements IColliderOwner {
   private _slopeLimit = 45;
 
   @ignoreClone
-  private _controller: ICharacterController | null;
+  private _controller: ICharacterController | null = null;
+  @ignoreClone
+  private _dirtyFlags = ControllerDirtyFlags.All;
   @ignoreClone
   private readonly _syncedCenter = new Vector3();
   @ignoreClone
@@ -65,7 +63,7 @@ export class CharacterController extends Collider implements IColliderOwner {
     value = PhysicsUtils.clampNonNegative(value, "CharacterController radius");
     if (this._radius !== value) {
       this._radius = value;
-      this._markDirty(ColliderDirtyFlags.Geometry);
+      this._markDirty(ControllerDirtyFlags.Geometry);
     }
   }
 
@@ -84,7 +82,7 @@ export class CharacterController extends Collider implements IColliderOwner {
     value = PhysicsUtils.clampNonNegative(value, "CharacterController height");
     if (this._height !== value) {
       this._height = value;
-      this._markDirty(ColliderDirtyFlags.Geometry);
+      this._markDirty(ControllerDirtyFlags.Geometry);
     }
   }
 
@@ -103,7 +101,7 @@ export class CharacterController extends Collider implements IColliderOwner {
     value = PhysicsUtils.clampNonNegative(value, "CharacterController stepOffset");
     if (this._stepOffset !== value) {
       this._stepOffset = value;
-      this._markDirty(ColliderDirtyFlags.Geometry);
+      this._markDirty(ControllerDirtyFlags.Geometry);
     }
   }
 
@@ -158,7 +156,7 @@ export class CharacterController extends Collider implements IColliderOwner {
    */
   constructor(entity: Entity) {
     super(entity);
-    this._upDirection._onValueChanged = this._onShapePoseChanged;
+    this._upDirection._onValueChanged = this._poseListener;
   }
 
   /**
@@ -187,27 +185,26 @@ export class CharacterController extends Collider implements IColliderOwner {
   }
 
   /**
-   * Not supported by character controllers.
-   * @returns -1
+   * @internal
    */
-  override getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
-    console.error("CharacterController does not support getClosestPoint.");
-    return -1;
+  override _onDisableInScene(): void {
+    this._destroyController();
+    super._onDisableInScene();
   }
 
   /**
    * @internal
    */
   override _sync(): void {
-    const flags = this._controller ? this._dirtyFlags : ColliderDirtyFlags.All;
-    if (flags & ColliderDirtyFlags.Geometry && !this._syncCapsuleGeometry()) return this._destroyController();
-    if (flags & ColliderDirtyFlags.Pose && !this._syncControllerPose()) return this._destroyController();
+    const flags = this._controller ? this._dirtyFlags : ControllerDirtyFlags.All;
+    if (flags & ControllerDirtyFlags.Geometry && !this._syncCapsuleGeometry()) return this._destroyController();
+    if (flags & ControllerDirtyFlags.Pose && !this._syncControllerPose()) return this._destroyController();
 
     if (!this._controller) {
       this._createController();
       if (!this._controller) return;
     }
-    this._dirtyFlags = ColliderDirtyFlags.None;
+    this._dirtyFlags = ControllerDirtyFlags.None;
   }
 
   private _syncCapsuleGeometry(): boolean {
@@ -284,18 +281,32 @@ export class CharacterController extends Collider implements IColliderOwner {
       slopeLimit: this._slopeLimit,
       position: CharacterController._tempWorldPosition
     });
-    if (this._controller) this._owner = this;
   }
 
-  /** @internal */
-  _removeCollider(): void {
-    this._destroyController();
+  private _markDirty(flags: ControllerDirtyFlags): void {
+    this._dirtyFlags |= flags;
+    this._queueSync();
+  }
+
+  protected override _onTransformChanged(flags: TransformModifyFlags): void {
+    // Scale changes both the capsule dimensions and the world-space center offset.
+    if (flags & TransformModifyFlags.WorldScale) {
+      this._markDirty(ControllerDirtyFlags.All);
+    } else if (
+      flags &
+      (TransformModifyFlags.WorldPosition | TransformModifyFlags.WorldQuat | TransformModifyFlags.WorldMatrix)
+    ) {
+      this._markDirty(ControllerDirtyFlags.Pose);
+    }
+  }
+
+  protected override _onPoseChanged(): void {
+    this._markDirty(ControllerDirtyFlags.Pose);
   }
 
   private _destroyController(): void {
     const controller = this._controller;
     this._controller = null;
-    this._owner = null;
     controller?.destroy();
   }
 
@@ -304,11 +315,14 @@ export class CharacterController extends Collider implements IColliderOwner {
     super._onDestroy();
   }
 
-  protected override _setIsTrigger(value: boolean): void {
-    if (value) throw new Error("CharacterController cannot be a trigger.");
-  }
-
   protected override _getNative(): ICharacterController | null {
     return this._controller;
   }
+}
+
+const enum ControllerDirtyFlags {
+  None = 0,
+  Geometry = 1,
+  Pose = 2,
+  All = Geometry | Pose
 }

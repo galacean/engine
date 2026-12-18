@@ -2,9 +2,11 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { expect, it } from "vitest";
 
-it("requires engine ownership for physics materials and omits collider material instancing", () => {
-  const fixture = fileURLToPath(new URL("./fixtures/PhysicsMaterialApi.ts", import.meta.url));
-  const program = ts.createProgram([fixture], {
+it("checks published collider and physics material APIs", () => {
+  const fixtures = ["PhysicsMaterialApi", "ColliderApi"].map((name) =>
+    fileURLToPath(new URL(`./fixtures/${name}.ts`, import.meta.url))
+  );
+  const program = ts.createProgram(fixtures, {
     noEmit: true,
     strict: true,
     skipLibCheck: false,

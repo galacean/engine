@@ -515,8 +515,14 @@ describe("PostProcess", () => {
         expect(warnSpy).not.toHaveBeenCalled();
         expect(errorSpy).not.toHaveBeenCalled();
         plane.destroy();
-        controller.destroy();
         meshCollider.destroy();
+        collider.destroy();
+        // A controller alone cannot define a volume, but it is still a Collider.
+        engine.update();
+        expect(bloomBlend.intensity.value).to.equal(intensity1);
+        expect(warnSpy).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+        controller.destroy();
       } finally {
         warnSpy.mockRestore();
         errorSpy.mockRestore();

@@ -3,7 +3,7 @@ import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { Scene } from "../Scene";
 import { Logger } from "../base/Logger";
 import { Material } from "../material";
-import { Collider } from "../physics";
+import { Collider, ShapeCollider } from "../physics";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import { PostProcess } from "./PostProcess";
 import { PostProcessEffect } from "./PostProcessEffect";
@@ -82,7 +82,7 @@ export class PostProcessManager {
         let closestDistance = Infinity;
         for (let j = 0; j < count; j++) {
           const collider = currentColliders[j];
-          if (!collider.enabled) {
+          if (!collider.enabled || !(collider instanceof ShapeCollider)) {
             continue;
           }
           if (!physicsSynced) {

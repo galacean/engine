@@ -3196,7 +3196,7 @@ describe("Physics Test", () => {
       };
       const triggerPool = native._triggerEventPool;
 
-      const dispatchPool = (physicsScene as any)._dispatchReceivers as (Rigidbody | Collider | null)[];
+      const dispatchPool = physicsScene["_dispatchReceivers"];
       expect(dispatchPool.length).toBeGreaterThanOrEqual(8);
       expect(dispatchPool.every((slot) => slot === null)).toBe(true);
 

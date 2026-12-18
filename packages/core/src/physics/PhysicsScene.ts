@@ -10,13 +10,14 @@ import {
 } from "@galacean/engine-design";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { Engine } from "../Engine";
+import type { Entity } from "../Entity";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
 import type { DisorderedArray } from "../utils/DisorderedArray";
 import { Collider } from "./collider/Collider";
+import type { ShapeCollider } from "./collider/ShapeCollider";
 import { Collision } from "./Collision";
-import { OwnerType } from "./enums/OwnerType";
 import { HitResult } from "./HitResult";
 import type { IColliderOwner } from "./interface/IColliderOwner";
 import { PhysicsUtils } from "./PhysicsUtils";
@@ -32,9 +33,6 @@ import { Rigidbody } from "./Rigidbody";
  * on a miss.
  */
 export class PhysicsScene implements IColliderOwner {
-  /** @internal */
-  readonly _ownerType = OwnerType.Scene;
-
   private static readonly _identityQuaternion = new Quaternion(0, 0, 0, 1);
   private static readonly _defaultTriggerStay = Script.prototype.onTriggerStay;
   private static readonly _tempDirection = new Vector3();
@@ -57,7 +55,7 @@ export class PhysicsScene implements IColliderOwner {
     events: readonly ITriggerEvent[],
     first: number,
     endExclusive: number,
-    out: (Rigidbody | Collider)[],
+    out: (Entity | Collider)[],
     offset: number
   ): number {
     const objects = Engine._physicalObjectsMap;
@@ -66,9 +64,9 @@ export class PhysicsScene implements IColliderOwner {
       const collider0 = objects[event.shape0Id];
       const collider1 = objects[event.shape1Id];
       out[offset] = collider0;
-      out[offset + 1] = collider0._ownerRigidbody ?? collider0;
+      out[offset + 1] = (collider0._ownerRigidbody ?? collider0).entity;
       out[offset + 2] = collider1;
-      out[offset + 3] = collider1._ownerRigidbody ?? collider1;
+      out[offset + 3] = (collider1._ownerRigidbody ?? collider1).entity;
     }
     return offset;
   }
@@ -182,14 +180,14 @@ export class PhysicsScene implements IColliderOwner {
   private _fixedTimeStep: number = 1 / 60;
 
   // A collider keeps its static actor when its shape is replaced.
-  private readonly _staticActors = new Map<Collider, IPhysicsActor>();
+  private readonly _staticActors = new Map<ShapeCollider, IPhysicsActor>();
   private _bodies: Rigidbody[] = [];
   private _bodyOrderDirty = false;
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
   private _pendingMassUpdates: Rigidbody[] = [];
   private _collision: Collision;
-  private _dispatchReceivers: (Rigidbody | Collider)[] = [];
+  private _dispatchReceivers: (Entity | Collider)[] = [];
 
   private _gravity: Vector3 = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
@@ -473,10 +471,10 @@ export class PhysicsScene implements IColliderOwner {
     const hitResult = hasOrientation
       ? PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult)
       : PhysicsScene._parseCastArgs<HitResult>(
-        orientationOrDistanceOrResult,
-        distanceOrLayerMaskOrResult,
-        layerMaskOrResult as HitResult | undefined
-      );
+          orientationOrDistanceOrResult,
+          distanceOrLayerMaskOrResult,
+          layerMaskOrResult as HitResult | undefined
+        );
     const distance = PhysicsScene._castDistance;
     const mask = PhysicsScene._castLayerMask;
 
@@ -657,10 +655,10 @@ export class PhysicsScene implements IColliderOwner {
     const hitResult = hasOrientation
       ? PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult)
       : PhysicsScene._parseCastArgs<HitResult>(
-        orientationOrDistanceOrResult,
-        distanceOrLayerMaskOrResult,
-        layerMaskOrResult as HitResult | undefined
-      );
+          orientationOrDistanceOrResult,
+          distanceOrLayerMaskOrResult,
+          layerMaskOrResult as HitResult | undefined
+        );
     const distance = PhysicsScene._castDistance;
     const mask = PhysicsScene._castLayerMask;
 
@@ -805,17 +803,17 @@ export class PhysicsScene implements IColliderOwner {
   }
 
   /** @internal */
-  _addCollider(collider: Collider): void {
+  _addCollider(collider: ShapeCollider): void {
     collider._owner = this;
   }
 
   /** @internal */
-  _removeCollider(collider: Collider): void {
+  _removeCollider(collider: ShapeCollider): void {
     collider._owner = null;
   }
 
   /** @internal */
-  _syncStaticActorPose(collider: Collider): boolean {
+  _syncStaticActorPose(collider: ShapeCollider): boolean {
     const transform = collider.entity.transform;
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
@@ -828,7 +826,7 @@ export class PhysicsScene implements IColliderOwner {
   }
 
   /** @internal */
-  _attachShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
+  _attachShape(collider: ShapeCollider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return this._staticActors.get(collider)!.replaceShape(previous, shape);
 
     const transform = collider.entity.transform;
@@ -843,7 +841,7 @@ export class PhysicsScene implements IColliderOwner {
   }
 
   /** @internal */
-  _detachShape(collider: Collider, shape: IPhysicsShape): void {
+  _detachShape(collider: ShapeCollider, shape: IPhysicsShape): void {
     const actor = this._staticActors.get(collider)!;
     actor.removeShape(shape);
     this._nativePhysicsScene.removeActor(actor);
@@ -1020,7 +1018,7 @@ export class PhysicsScene implements IColliderOwner {
     const firstTriggerIndex = PhysicsScene._findFirstDispatchableTriggerIndex(triggerEvents);
     if (firstTriggerIndex === triggerCount && !contactEventCount) return;
 
-    // A callback can change the owner of a collider in a later event of this step.
+    // Snapshot each receiving Entity before callbacks can change ownership. Read its scripts at dispatch time.
     const receivers = this._dispatchReceivers;
     const contactOffset = PhysicsScene._snapshotReceivers(triggerEvents, firstTriggerIndex, triggerCount, receivers, 0);
     PhysicsScene._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, contactOffset);
@@ -1042,14 +1040,14 @@ export class PhysicsScene implements IColliderOwner {
 
   private _dispatchPair(
     state: PhysicsEventState,
-    receivers: (Rigidbody | Collider)[],
+    receivers: (Entity | Collider)[],
     offset: number,
     collision?: Collision
   ): void {
     const collider0 = <Collider>receivers[offset];
-    const receiver0 = receivers[offset + 1];
+    const receiver0 = <Entity>receivers[offset + 1];
     const collider1 = <Collider>receivers[offset + 2];
-    const receiver1 = receivers[offset + 3];
+    const receiver1 = <Entity>receivers[offset + 3];
     receivers[offset] = receivers[offset + 1] = receivers[offset + 2] = receivers[offset + 3] = null!;
     this._dispatchScripts(state, receiver0, collider0, collider1, collision);
     this._dispatchScripts(state, receiver1, collider1, collider0, collision);
@@ -1057,12 +1055,11 @@ export class PhysicsScene implements IColliderOwner {
 
   private _dispatchScripts(
     state: PhysicsEventState,
-    receiver: Rigidbody | Collider,
+    entity: Entity,
     self: Collider,
     other: Collider,
     collision?: Collision
   ): void {
-    const entity = receiver.entity;
     const scripts = entity._scripts;
     const count = scripts.length;
     const elements = scripts._elements;

@@ -3,7 +3,7 @@ import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ModelMesh } from "../../mesh/ModelMesh";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Collider, ColliderDirtyFlags } from "./Collider";
+import { ShapeCollider, ShapeColliderDirtyFlags } from "./ShapeCollider";
 
 /**
  * A collider based on a triangle mesh or a convex hull.
@@ -12,7 +12,7 @@ import { Collider, ColliderDirtyFlags } from "./Collider";
  * range, the collider is excluded until the scale returns to range. The mesh is validated and cooked during physics
  * synchronization.
  */
-export class MeshCollider extends Collider {
+export class MeshCollider extends ShapeCollider {
   private static _isValidScale(scale: Vector3): boolean {
     const minScale = Math.fround(1e-6);
     const maxScale = 1e6;
@@ -132,7 +132,7 @@ export class MeshCollider extends Collider {
       this._isTrigger = value;
       const convexShape = this._nativeConvex ? this._nativeShape : null;
       convexShape?.setIsTrigger(value);
-      if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Geometry);
+      if (!convexShape || !this._convex) this._markDirty(ShapeColliderDirtyFlags.Geometry);
       this._markAutomaticMassDirty();
     }
   }
@@ -174,7 +174,7 @@ export class MeshCollider extends Collider {
     this._cookDirty = true;
     this._cookFailed = false;
     this._triggerRejected = false;
-    this._markDirty(ColliderDirtyFlags.Geometry | (attachmentChanged ? ColliderDirtyFlags.Attachment : 0));
+    this._markDirty(ShapeColliderDirtyFlags.Geometry | (attachmentChanged ? ShapeColliderDirtyFlags.Attachment : 0));
   }
 
   private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {

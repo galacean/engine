@@ -20,6 +20,7 @@ import {
   Rigidbody,
   Scene,
   Script,
+  ShapeCollider,
   WrapMode
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
@@ -105,28 +106,42 @@ describe("CharacterController", () => {
     }
   }
 
-  it("reports Self only while a native controller exists", () => {
-    expect(controller._owner).toBeNull();
+  it("retries creation on the next edit and releases each live controller once", () => {
     const create = vi.spyOn(physics._nativePhysicsScene, "createCharacterController").mockReturnValueOnce(null);
     update();
     expect(create).toHaveBeenCalledOnce();
-    expect(controller._owner).toBeNull();
 
     controller.height = 3;
     update();
-    expect(controller._owner).toBe(controller);
+    const first = create.mock.results[1].value;
+    const releaseFirst = vi.spyOn(first, "destroy");
+    const setSlope = vi.spyOn(first, "setSlopeLimit");
     const clone = role.clone();
-    expect(clone.getComponent(CharacterController)!._owner).toBeNull();
+    clone.getComponent(CharacterController)!.slopeLimit = 30;
+    expect(setSlope).not.toHaveBeenCalled();
     clone.destroy();
-    const detach = vi.spyOn(controller as any, "_destroyController");
+    expect(releaseFirst).not.toHaveBeenCalled();
+
     controller.enabled = false;
-    expect(detach).toHaveBeenCalledOnce();
-    expect(controller._owner).toBeNull();
+    expect(releaseFirst).toHaveBeenCalledOnce();
     controller.enabled = true;
     update();
-    expect(controller._owner).toBe(controller);
+    const second = create.mock.results[2].value;
+    const releaseSecond = vi.spyOn(second, "destroy");
     controller.destroy();
-    expect(controller._owner).toBeNull();
+    expect(releaseFirst).toHaveBeenCalledOnce();
+    expect(releaseSecond).toHaveBeenCalledOnce();
+  });
+
+  it("queries both branches by Collider and only ordinary shapes by ShapeCollider", () => {
+    const box = role.addComponent(BoxCollider);
+    expect(role.getComponents(Collider, [])).toEqual([controller, box]);
+    expect(role.getComponents(ShapeCollider, [])).toEqual([box]);
+    box.isTrigger = true;
+    expect(box.isTrigger).toBe(true);
+    expect(Reflect.set(controller, "isTrigger", true)).toBe(false);
+    expect(controller.isTrigger).toBe(false);
+    expect(controller).not.toHaveProperty("getClosestPoint");
   });
 
   it("syncs pose and geometry independently and updates both on scale changes", () => {
@@ -262,13 +277,6 @@ describe("CharacterController", () => {
     expect(role.transform.position.y).toBeCloseTo(1.3, 5);
   });
 
-  it.each([false, true])("rejects trigger mode before and after synchronization (live=%s)", (live) => {
-    if (live) move(new Vector3(0, 0, 1));
-    expect(() => (controller.isTrigger = true)).toThrow();
-    controller.isTrigger = false;
-    expect(controller.isTrigger).toBe(false);
-  });
-
   it("validates finite stepOffset and clamps effective step height to scaled capsule total height", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
@@ -306,16 +314,6 @@ describe("CharacterController", () => {
     role.transform.setPosition(0, 1.02, 0);
     walkTo(new Vector3(0, 1.02, 3), 2);
     expect(role.transform.position.z).toBeCloseTo(3, 4);
-  });
-
-  it("reports unsupported getClosestPoint without changing its output", () => {
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const closest = new Vector3(1, 2, 3);
-    expect(controller.getClosestPoint(new Vector3(), closest)).toBe(-1);
-    expect(errors).toHaveBeenCalledOnce();
-    expect(closest.x).toBe(1);
-    expect(closest.y).toBe(2);
-    expect(closest.z).toBe(3);
   });
 
   it("scales inline total height, radius, and center by world scale", () => {
