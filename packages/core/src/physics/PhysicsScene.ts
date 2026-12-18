@@ -66,9 +66,9 @@ export class PhysicsScene implements IColliderOwner {
       const collider0 = objects[event.shape0Id];
       const collider1 = objects[event.shape1Id];
       out[offset] = collider0;
-      out[offset + 1] = collider0._attachedRigidbody ?? collider0;
+      out[offset + 1] = collider0._ownerRigidbody ?? collider0;
       out[offset + 2] = collider1;
-      out[offset + 3] = collider1._attachedRigidbody ?? collider1;
+      out[offset + 3] = collider1._ownerRigidbody ?? collider1;
     }
     return offset;
   }
@@ -89,8 +89,8 @@ export class PhysicsScene implements IColliderOwner {
       if (event.state !== PhysicsEventState.Stay) return i;
       const collider0 = objects[event.shape0Id];
       const collider1 = objects[event.shape1Id];
-      const scripts0 = (collider0._attachedRigidbody ?? collider0).entity._scripts;
-      const scripts1 = (collider1._attachedRigidbody ?? collider1).entity._scripts;
+      const scripts0 = (collider0._ownerRigidbody ?? collider0).entity._scripts;
+      const scripts1 = (collider1._ownerRigidbody ?? collider1).entity._scripts;
       if (
         PhysicsScene._findFirstTriggerStayScriptIndex(scripts0) !== scripts0.length ||
         PhysicsScene._findFirstTriggerStayScriptIndex(scripts1) !== scripts1.length
@@ -805,12 +805,12 @@ export class PhysicsScene implements IColliderOwner {
   }
 
   /** @internal */
-  _attachCollider(collider: Collider): void {
+  _addCollider(collider: Collider): void {
     collider._owner = this;
   }
 
   /** @internal */
-  _detachCollider(collider: Collider): void {
+  _removeCollider(collider: Collider): void {
     collider._owner = null;
   }
 

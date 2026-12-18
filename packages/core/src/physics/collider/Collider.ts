@@ -58,7 +58,7 @@ export class Collider extends Component {
   @ignoreClone
   _owner: IColliderOwner | null = null;
   @ignoreClone
-  _attachedRigidbody: Rigidbody | null = null;
+  _ownerRigidbody: Rigidbody | null = null;
 
   /** @internal The native shape, created from the current fields when first needed. */
   @ignoreClone
@@ -247,9 +247,9 @@ export class Collider extends Component {
 
     if (previous) {
       this._detachShape();
-      previous._detachCollider(this);
+      previous._removeCollider(this);
     }
-    owner?._attachCollider?.(this);
+    owner?._addCollider?.(this);
     this._dirtyFlags |= ColliderDirtyFlags.Attachment;
   }
 

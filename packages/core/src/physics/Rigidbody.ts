@@ -56,7 +56,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
   @ignoreClone
   private _nativeActor: IDynamicActor | null;
   @ignoreClone
-  private _attachedColliders: Collider[] = [];
+  private _ownedColliders: Collider[] = [];
   @ignoreClone
   private _joints: Joint[] | null;
   @ignoreClone
@@ -342,7 +342,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
       const actor = this._nativeActor;
       this._canSkipWriteBack = false;
       // Remove kinematic-only shapes before switching to dynamic. Keep their colliders for reattachment.
-      const colliders = this._attachedColliders;
+      const colliders = this._ownedColliders;
       for (let i = 0, n = colliders.length; i < n; i++) {
         const collider = colliders[i];
         if (!collider._nativeShapeSupportsDynamicBody()) {
@@ -609,19 +609,19 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
   /**
    * @internal
    */
-  _attachCollider(collider: Collider): void {
-    this._attachedColliders.push(collider);
+  _addCollider(collider: Collider): void {
+    this._ownedColliders.push(collider);
     collider._owner = this;
-    collider._attachedRigidbody = this;
+    collider._ownerRigidbody = this;
   }
 
   /**
    * @internal
    */
-  _detachCollider(collider: Collider): void {
-    if (!this.destroyed) Utils.removeFromArray(this._attachedColliders, collider);
+  _removeCollider(collider: Collider): void {
+    if (!this.destroyed) Utils.removeFromArray(this._ownedColliders, collider);
     collider._owner = null;
-    collider._attachedRigidbody = null;
+    collider._ownerRigidbody = null;
   }
 
   /** @internal */
@@ -722,7 +722,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
     let computeAutomatic = center === null || inertia === null;
     // Dynamic actors already exclude kinematic-only geometry when their shapes attach.
     if (computeAutomatic && this._isKinematic) {
-      const colliders = this._attachedColliders;
+      const colliders = this._ownedColliders;
       for (let i = 0, n = colliders.length; i < n; i++) {
         const collider = colliders[i];
         if (collider._isShapeAttached && !collider.isTrigger && !collider._nativeShapeSupportsDynamicBody()) {
@@ -749,7 +749,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
     }
     this._nativeActor?.destroy();
     this._nativeActor = null;
-    const colliders = this._attachedColliders;
+    const colliders = this._ownedColliders;
     for (let i = 0, n = colliders.length; i < n; i++) {
       const collider = colliders[i];
       collider._setOwner(null);
@@ -760,7 +760,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IColl
   }
 
   private _detachOrphanedColliders(): void {
-    const colliders = this._attachedColliders;
+    const colliders = this._ownedColliders;
     for (let i = colliders.length - 1; i >= 0; i--) {
       const collider = colliders[i];
       if (collider.attachedRigidbody !== this) {

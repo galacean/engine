@@ -288,7 +288,7 @@ export class CharacterController extends Collider implements IColliderOwner {
   }
 
   /** @internal */
-  _detachCollider(): void {
+  _removeCollider(): void {
     this._destroyController();
   }
 
