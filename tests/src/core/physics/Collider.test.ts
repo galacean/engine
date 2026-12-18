@@ -209,7 +209,7 @@ describe("Collider", () => {
       expect(box.attachedRigidbody).toBeNull();
       expect(register).not.toHaveBeenCalled();
       expect(box._attachedOwner).toBeNull();
-      expect(body["_attachedColliders"]).toHaveLength(0);
+      expect(body["_ownedColliders"]).toHaveLength(0);
     } finally {
       parent.destroy();
     }
@@ -358,7 +358,7 @@ describe("Collider", () => {
     expect(physics["_staticActors"].has(box)).toBe(false);
     expect(staticPose).not.toHaveBeenCalled();
     update();
-    expect(body["_attachedColliders"]).toHaveLength(0);
+    expect(body["_ownedColliders"]).toHaveLength(0);
     expect(box._attachedOwner).toBe(physics);
     expect(physics["_staticActors"].has(box)).toBe(true);
     expect(staticPose).toHaveBeenCalledOnce();
@@ -394,7 +394,7 @@ describe("Collider", () => {
     expect(detach).toHaveBeenCalledOnce();
     expect(attach).toHaveBeenCalledOnce();
     expect(box._attachedOwner).toBe(c);
-    expect(b["_attachedColliders"]).toHaveLength(0);
+    expect(b["_ownedColliders"]).toHaveLength(0);
   });
 
   it("cancels a pending transfer on disable and attaches to the latest owner on re-enable", () => {
@@ -451,7 +451,7 @@ describe("Collider", () => {
 
     box.enabled = false;
     expect(detachBody).toHaveBeenCalledExactlyOnceWith(box, shape);
-    expect(body["_attachedColliders"]).toHaveLength(0);
+    expect(body["_ownedColliders"]).toHaveLength(0);
     expect(detachStatic).toHaveBeenCalledOnce();
     expect(box._attachedOwner).toBeNull();
   });
@@ -472,7 +472,7 @@ describe("Collider", () => {
     expect(box.getClosestPoint(point, closest)).toBe(-1);
     expect(box._attachedOwner).toBeNull();
     expect(box.attachedRigidbody).toBe(dynamic ? owner : null);
-    if (owner instanceof Rigidbody) expect(owner["_attachedColliders"]).toHaveLength(0);
+    if (owner instanceof Rigidbody) expect(owner["_ownedColliders"]).toHaveLength(0);
     expect(box._nativeShape).toBe(shape);
     child.transform.position.x = 5;
     expect(box.getClosestPoint(point, closest)).toBe(-1);
@@ -489,7 +489,7 @@ describe("Collider", () => {
     expect(attach).toHaveBeenCalledExactlyOnceWith(box, shape, null);
     expect(box._attachedOwner).toBe(owner);
     expect(find).toHaveBeenCalledOnce();
-    if (owner instanceof Rigidbody) expect(owner["_attachedColliders"]).toHaveLength(1);
+    if (owner instanceof Rigidbody) expect(owner["_ownedColliders"]).toHaveLength(1);
   });
 
   it("reuses the shape when syncing a new Rigidbody and its relative pose", () => {
@@ -502,11 +502,11 @@ describe("Collider", () => {
     const attachNative = vi.spyOn(Rigidbody.prototype, "_attachShape");
     const body = root.addComponent(Rigidbody);
     expect(box.attachedRigidbody).toBe(body);
-    expect(body["_attachedColliders"]).toHaveLength(0);
+    expect(body["_ownedColliders"]).toHaveLength(0);
     expect(attachNative).not.toHaveBeenCalled();
     expect(pose).not.toHaveBeenCalled();
     update();
-    expect(body["_attachedColliders"]).toContain(box);
+    expect(body["_ownedColliders"]).toContain(box);
     expect(attachNative).toHaveBeenCalledExactlyOnceWith(box, shape, null);
     expect(pose).toHaveBeenCalledOnce();
   });
@@ -899,18 +899,18 @@ describe("Collider", () => {
     const inner = middle.addComponent(Rigidbody);
     expect(box.attachedRigidbody).toBe(inner);
     expect(box._attachedOwner).toBe(outer);
-    expect(outer["_attachedColliders"]).toContain(box);
+    expect(outer["_ownedColliders"]).toContain(box);
     update();
     expect(box._attachedOwner).toBe(inner);
-    expect(inner["_attachedColliders"]).toContain(box);
-    expect(outer["_attachedColliders"]).not.toContain(box);
+    expect(inner["_ownedColliders"]).toContain(box);
+    expect(outer["_ownedColliders"]).not.toContain(box);
 
     inner.destroy();
     expect(box.attachedRigidbody).toBe(outer);
     expect(box._attachedOwner).toBeNull();
     update();
     expect(box._attachedOwner).toBe(outer);
-    expect(outer["_attachedColliders"]).toContain(box);
+    expect(outer["_ownedColliders"]).toContain(box);
   });
 
   it("notifies colliders on the ownership path without searching unrelated descendants", () => {
@@ -1016,16 +1016,16 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(false);
     expect(plane.attachedRigidbody).toBeNull();
     expect(plane._attachedOwner).toBeNull();
-    expect(body["_attachedColliders"]).toHaveLength(0);
+    expect(body["_ownedColliders"]).toHaveLength(0);
     const find = vi.spyOn(plane as any, "_updateOwner");
     expect(attachNative).not.toHaveBeenCalled();
     expect(removeShape).not.toHaveBeenCalled();
     body.isKinematic = true;
     expect(physics.raycast(ray)).toBe(true);
     expect(plane._attachedOwner).toBe(body);
-    expect(body["_attachedColliders"]).toContain(plane);
+    expect(body["_ownedColliders"]).toContain(plane);
     body.isKinematic = false;
-    expect(body["_attachedColliders"]).toHaveLength(0);
+    expect(body["_ownedColliders"]).toHaveLength(0);
     expect(physics.raycast(ray)).toBe(false);
     expect(plane.attachedRigidbody).toBeNull();
     expect(plane._attachedOwner).toBeNull();
@@ -1045,7 +1045,7 @@ describe("Collider", () => {
     const first = root.addComponent(PlaneCollider);
     const capsule = root.createChild().addComponent(CapsuleCollider);
     const second = root.createChild().addComponent(PlaneCollider);
-    const colliders = body["_attachedColliders"];
+    const colliders = body["_ownedColliders"];
     expect(colliders).toHaveLength(0);
     update();
     expect(colliders).toHaveLength(3);
@@ -1076,8 +1076,8 @@ describe("Collider", () => {
     update();
     b.entity.addChild(branch);
     update();
-    expect(a["_attachedColliders"]).toHaveLength(0);
-    expect(b["_attachedColliders"]).toHaveLength(0);
+    expect(a["_ownedColliders"]).toHaveLength(0);
+    expect(b["_ownedColliders"]).toHaveLength(0);
     const sync = vi.spyOn(plane, "_sync");
     a.isKinematic = true;
     a.destroy();

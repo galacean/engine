@@ -52,7 +52,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   @ignoreClone
   private _nativeActor: IDynamicActor | null;
   @ignoreClone
-  private _attachedColliders: Collider[] = [];
+  private _ownedColliders: Collider[] = [];
   @ignoreClone
   private _joints: Joint[] | null;
   @ignoreClone
@@ -339,7 +339,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       this._canSkipWriteBack = false;
       if (!value) {
         // Detaching removes the collider from the list before the actor becomes dynamic.
-        const colliders = this._attachedColliders;
+        const colliders = this._ownedColliders;
         for (let i = colliders.length - 1; i >= 0; i--) {
           const collider = colliders[i];
           if (!collider._nativeShapeSupportsDynamicBody()) collider._detachShape();
@@ -532,7 +532,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     const actor = this._getOrCreateNativeActor();
     // Do not carry a pending transfer into another scene with this actor.
     if (hadActor) {
-      const colliders = this._attachedColliders;
+      const colliders = this._ownedColliders;
       for (let i = colliders.length - 1; i >= 0; i--) {
         if (colliders[i].scene !== scene) colliders[i]._detachShape();
       }
@@ -616,7 +616,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   _attachShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return this._nativeActor!.replaceShape(previous, shape);
     this._getOrCreateNativeActor().addShape(shape);
-    this._attachedColliders.push(collider);
+    this._ownedColliders.push(collider);
     collider._attachedOwner = this;
     this._onShapeChanged(collider);
   }
@@ -626,7 +626,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     // Destroying the actor releases all its shapes in one operation.
     if (!this.destroyed) {
       this._nativeActor!.removeShape(shape);
-      Utils.removeFromArray(this._attachedColliders, collider);
+      Utils.removeFromArray(this._ownedColliders, collider);
       this._onShapeChanged(collider);
     }
     collider._attachedOwner = null;
@@ -707,7 +707,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     let computeAutomatic = center === null || inertia === null;
     // Dynamic actors already exclude kinematic-only geometry when their shapes attach.
     if (computeAutomatic && this._isKinematic) {
-      const colliders = this._attachedColliders;
+      const colliders = this._ownedColliders;
       for (let i = 0, n = colliders.length; i < n; i++) {
         const collider = colliders[i];
         if (!collider.isTrigger && !collider._nativeShapeSupportsDynamicBody()) {
@@ -735,8 +735,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     this._nativeActor?.destroy();
     this._nativeActor = null;
     // Reparented colliders can still be attached here until their next sync.
-    for (const collider of this._attachedColliders) collider._attachedOwner = null;
-    this._attachedColliders.length = 0;
+    for (const collider of this._ownedColliders) collider._attachedOwner = null;
+    this._ownedColliders.length = 0;
     this.entity._dispatchModify(EntityPhysicsModifyFlags.RigidbodyChanged, this.entity);
   }
 
