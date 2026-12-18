@@ -7,7 +7,7 @@ packages/terrain/src/terrain/loading/WorldBubbleLoadingScene.ts
 world/tests/seed-world/dependency-maintenance.spec.ts
   h_ddbf152d31b140 94-96,98-106,114,116-117
 packages/world-planning/src/spatial/runtime/PlanningNaturalVegetation.ts
-  h_ddbf152d31b140 799-815,819-829,897-904,920-927,955-967,971-973,978-982,987-990
+  h_ddbf152d31b140 799-815,819-829,819-821,824-825,828-829,897-904,920-927,955-967,971-973,978-982,987-990
 world/tests/seed-world/PlanningProjectInputs.spec.ts
   h_ddbf152d31b140 9,126-203
 world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalHabitat.ts
@@ -35,7 +35,7 @@ packages/world-planning/src/spatial/runtime/PlanningPopulationVisibility.ts
 packages/world-planning/src/runtime/SeedWorldPopulationWaterImpact.ts
   h_ddbf152d31b140 66,69-82
 packages/runtime-editor/src/project/runtime-project-session.ts
-  h_ddbf152d31b140 2,18,21,36,45-51,101-116,125,127-132,134,139,146-153,155,257-279,294-297,468,551,559,564,596,834,838,840,851-854,875-876,885,888,891,918,995-1031,1033-1035,1048-1075,1105-1106,1110-1118,1128-1133,1149-1150,1153-1154,1157,1159-1160,1178,1191,1194,1237
+  h_ddbf152d31b140 2,18,21,36,45-51,101-116,101-103,104-108,109-114,115-116,125,127-132,134,139,146-153,155,257-279,294-297,468,551,559,564,596,834,838,840,851-854,875-876,885,888,891,918,995-1031,995-1004,1005-1031,1033-1035,1048-1075,1105-1106,1110-1118,1128-1133,1149-1150,1153-1154,1157,1159-1160,1178,1191,1194,1237
 world/demos/seed-world/SeedWorldDemo.ts
   h_ddbf152d31b140 672-675,677,679,687,690,802-803,852-853,865,872,3488-3490
 packages/world-planning/src/spatial/ecology/CoverageRaster.ts
@@ -51,7 +51,7 @@ packages/world-planning/src/spatial/SpatialDocument.ts
 packages/world-planning/src/spatial/ecology/VegetationCoverage.ts
   h_ddbf152d31b140 2,9,31-34
 packages/runtime-editor/src/project/project-save-control.ts
-  h_ddbf152d31b140 13-20,23-52,63-64,115
+  h_ddbf152d31b140 13-20,23-52,23-32,34-43,45,47-52,63-64,115
   h_ddbf152d31b140 21-22,53-62
 packages/ui/src/component/UIBatchSorter.ts
   h_ddbf152d31b140 27,31-34,53-98,108-110,112,156-157,184-188,192,195-199

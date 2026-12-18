@@ -12,6 +12,14 @@ packages/building/tests/MasonryResidency.spec.ts
   h_ddbf152d31b140 1-298
 world/demos/seed-world/src/SeedWorldLodDebugPanel.ts
   h_ddbf152d31b140 293,298
+packages/water/src/water/runtime/river/RiverMaterialFactory.ts
+  h_ddbf152d31b140 81-82
+world/vite.config.mjs
+  h_ddbf152d31b140 36
+packages/runtime-editor/src/runtime-editor/scripts/runtime-script-environment.ts
+  h_ddbf152d31b140 21
+world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
+  h_ddbf152d31b140 44
 ---
 {
   "schema_version": "authorship/3.0.0",

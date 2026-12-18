@@ -1,0 +1,81 @@
+tests/src/ui/UIOverlayStencil.test.ts
+  s_eb6dd6d1889001::t_9e82bb992627fe 439,442-445,447,457-460,462-466,468-470,483-484,490-491
+  s_eb6dd6d1889001::t_e273bb78dfeff8 339-340,425-429,432-433,450-451,453-454,472-473
+  s_eb6dd6d1889001::t_28ac60963273e8 383,387-405,414-424
+  s_eb6dd6d1889001::t_2197c89289d610 406-413
+  s_eb6dd6d1889001::t_f685b5d0d5c576 467
+  s_eb6dd6d1889001::t_75e2bdb7657384 362-382
+  s_eb6dd6d1889001::t_e4a06de6519e2e 430-431,452,486
+  s_eb6dd6d1889001::t_097094244bb1b7 448-449,455-456
+packages/core/src/shader/ShaderMacro.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 7-8
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_eb6dd6d1889001::t_17b387b8e68e56 11,36,90-91,177-178,216-219,228-230
+  s_eb6dd6d1889001::t_f685b5d0d5c576 131-132,139,141,165
+  s_eb6dd6d1889001::t_4d779da05efaaf 18,30-33,82-89,92-104,113,128-130,133-136,140,142-146,159-164,204-211,213-215,221-223,261
+packages/shader/src/ShaderLibrary/UI/MaskClip.glsl
+  s_eb6dd6d1889001::t_4d779da05efaaf 33-51
+  s_eb6dd6d1889001::t_17b387b8e68e56 5
+packages/rhi-webgl/src/GLCapability.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 264-265
+packages/shader-parser/src/common/types.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 149
+packages/core/src/shader/ShaderPass.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 150-151,155-156,178,181
+packages/shader/src/Shaders/2D/UIDefault.shader
+  s_eb6dd6d1889001::t_4d779da05efaaf 48-50
+packages/ui/src/component/advanced/mask/UIMaskPassPlan.ts
+  s_eb6dd6d1889001::t_4d779da05efaaf 15-19
+packages/shader/src/Shaders/2D/Text.shader
+  s_eb6dd6d1889001::t_4d779da05efaaf 43-45
+packages/shader-parser/src/parser/builtin/variables.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 38
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 98
+packages/ui/src/component/UICanvas.ts
+  s_eb6dd6d1889001::t_f685b5d0d5c576 352-353,362
+  s_eb6dd6d1889001::t_4d779da05efaaf 492
+packages/ui/src/component/advanced/mask/UIMaskChain.ts
+  s_eb6dd6d1889001::t_4d779da05efaaf 97
+packages/ui/src/rendering/UIOverlayPass.ts
+  s_eb6dd6d1889001::t_f685b5d0d5c576 34,85-87,95,99,105-109,113-115,142,154-163,175-179,188-192,198-201,221,229,232-233
+  s_eb6dd6d1889001::t_00c541df7d61d5 8,10,26,30,32-33,52,91-94,97,100,121,146-153,174,181-187,195-197,202-214,216-220,222,224-227,230-231,237-247
+  s_eb6dd6d1889001::t_17b387b8e68e56 96,98,180,193-194,215,223,228,234-236
+packages/ui/README.md
+  s_eb6dd6d1889001::t_f685b5d0d5c576 76
+packages/core/src/base/Constant.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 91
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 364-372
+packages/shader-parser/src/common/enums/Keyword.ts
+  s_eb6dd6d1889001::t_8ca1b6eddaa21f 131-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "69dd31b7e5079f4960b9448e9a23f8b4b9cf7e76",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00c541df7d61d5": 42,
+    "t_17b387b8e68e56": 42,
+    "t_2197c89289d610": 2,
+    "t_28ac60963273e8": 2,
+    "t_4d779da05efaaf": 42,
+    "t_75e2bdb7657384": 42,
+    "t_8ca1b6eddaa21f": 1,
+    "t_9e82bb992627fe": 2,
+    "t_e273bb78dfeff8": 2,
+    "t_e4a06de6519e2e": 2,
+    "t_f685b5d0d5c576": 42
+  }
+}

@@ -23,7 +23,7 @@ world/tests/seed-world/editor/seed-world-project.spec.ts
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.4",
+  "git_ai_version": "1.7.8",
   "base_commit_sha": "888fdfcfb428f9a1451a9be252cbb260c40a0db9",
   "prompts": {},
   "humans": {

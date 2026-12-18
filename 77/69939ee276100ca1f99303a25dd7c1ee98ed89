@@ -1,0 +1,24 @@
+e2e/case/spriteMask-customStencil.ts
+  s_eb6dd6d1889001::t_87efe6e7606b51 186
+e2e/fixtures/originImage/SpriteMask_spriteMask-customStencil.jpg
+  s_eb6dd6d1889001::t_5369dd519fa798 2-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7769939ee276100ca1f99303a25dd7c1ee98ed89",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_87efe6e7606b51": 17
+  }
+}

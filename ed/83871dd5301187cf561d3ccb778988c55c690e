@@ -1,0 +1,37 @@
+packages/core/src/Entity.ts
+  s_256c8f59e45f32::t_a47acb1b97a4b7 166,199-200,455-458,562-569,643-655,660,714
+docs/zh/core/entity.mdx
+  s_256c8f59e45f32::t_b3400b20ba2795 189-197
+tests/src/core/Entity.test.ts
+  s_256c8f59e45f32::t_51114a29631a9b 698-735
+tests/src/core/ComponentLifecycle.test.ts
+  s_256c8f59e45f32::t_a47acb1b97a4b7 78,112,138-139,148-149,153
+  s_256c8f59e45f32::t_51114a29631a9b 28-39,46-73
+  s_256c8f59e45f32::t_370786f074484e 40-45
+packages/core/src/Scene.ts
+  s_256c8f59e45f32::t_a47acb1b97a4b7 336,386
+docs/en/core/entity.mdx
+  s_256c8f59e45f32::t_b3400b20ba2795 187-196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ed83871dd5301187cf561d3ccb778988c55c690e",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_370786f074484e": 258,
+    "t_51114a29631a9b": 258,
+    "t_a47acb1b97a4b7": 258,
+    "t_b3400b20ba2795": 258
+  }
+}

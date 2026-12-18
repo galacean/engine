@@ -391,7 +391,7 @@ world/vite.config.mjs
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.4",
+  "git_ai_version": "1.7.8",
   "base_commit_sha": "6ab92f85a8a1c6f0ddaf24fa53da7f74c747399e",
   "prompts": {},
   "humans": {

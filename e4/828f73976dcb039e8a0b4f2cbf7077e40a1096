@@ -1,13 +1,13 @@
 packages/building/src/building/parts/architecture/BuildingRuntime.ts
   h_ddbf152d31b140 28-32,276,289-293,341,379-388,434,683,688-727,734-765,781,784-792,894,919,921,1507-1508
 packages/building/src/building/runtime/BuildingOccupancyQuery.ts
-  h_ddbf152d31b140 38-67,163-179,181-197,207-208,210-211,213-214
+  h_ddbf152d31b140 38-67,44-45,53,60,67,163-179,181-197,182,190-191,197,207-208,210-211,213-214
 packages/building/src/building/runtime/ConstructionEntrance.ts
   h_ddbf152d31b140 9-10,42-54,96,107-117,119,124
 packages/building/src/building/runtime/ConstructionEntranceShader.ts
   h_ddbf152d31b140 20-45,62,142,149,153,158-167
 packages/building/src/building/runtime/MasonryDistanceSurface.shader
-  h_ddbf152d31b140 132-133,168-171,190-193
+  h_ddbf152d31b140 6-7,132-133,134,168-171,190-193
 packages/building/tests/ConstructionEntrance.spec.ts
   h_ddbf152d31b140 1-228
 packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc
@@ -49,11 +49,11 @@ packages/world-planning/src/world/SeedWorldShaderVariantCoverage.ts
 packages/world-planning/src/world/SeedWorldShaderWarmup.ts
   h_ddbf152d31b140 32,43,147-148,1434
 world/demos/seed-world/SeedWorldDemo.ts
-  h_ddbf152d31b140 201,210,308,465,627-628,800,1278-1308,1379-1386,1443-1445,1605-1613,1615-1620,2099-2102,2187-2188,2192,2774,2803,2807,2822-2831
+  h_ddbf152d31b140 201,210,308,465,627-628,800,1278-1308,1379-1386,1443-1445,1605-1613,1615-1620,2099-2102,2187-2188,2192,2774,2803,2807,2822-2831,2822,2831
 world/demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts
   h_ddbf152d31b140 1197-1229,1232
 world/demos/seed-world/src/SeedWorldStartupShaderWarmup.ts
-  h_ddbf152d31b140 3,6,49-51,88,116-120,135-137,145-154,157-192,206,211
+  h_ddbf152d31b140 3,6,49-51,88,116-120,135-137,145-154,157-192,167,168-169,189,192,206,211
 world/demos/seed-world/src/planning/spatial/farming/PlanningFarmingRuntime.ts
   h_ddbf152d31b140 264-268,270,277,280-283,286-287,297,561-563,768
 world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalRuntime.ts
@@ -61,11 +61,27 @@ world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalRuntime.ts
 world/tests/seed-world/PlanningSurfacePublication.spec.ts
   h_ddbf152d31b140 89-91,135-226,248-549
 world/tests/seed-world/SeedWorldRendererWarmup.spec.ts
-  h_ddbf152d31b140 15-16,1238-1264
+  h_ddbf152d31b140 15-16,1097,1108,1124,1134,1139,1146,1183,1199,1204,1232,1234-1237,1238-1264
 world/tests/seed-world/SeedWorldSceneEntityEffectHost.spec.ts
   h_ddbf152d31b140 1-478
 world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
-  h_ddbf152d31b140 3,187-319
+  h_ddbf152d31b140 3,118,119-130,132-136,187-319,223,226,229,231,234,319
+packages/building/src/building/runtime/BuildingDistanceView.ts
+  h_ddbf152d31b140 964,973
+packages/building/src/building/runtime/ConstructionSceneLighting.glsl
+  h_ddbf152d31b140 122,125,127,129
+packages/building/src/building/runtime/EngineResidentScene.ts
+  h_ddbf152d31b140 506,510
+packages/core/src/Renderer.ts
+  h_ddbf152d31b140 333
+packages/core/src/Transform.ts
+  h_ddbf152d31b140 893
+packages/modify/src/native/core/src/RenderPipeline/RenderQueue.ts
+  h_ddbf152d31b140 240-241
+packages/modify/src/native/core/src/Renderer.ts
+  h_ddbf152d31b140 334
+packages/modify/src/native/core/src/shadow/CascadedShadowCasterPass.ts
+  h_ddbf152d31b140 289
 ---
 {
   "schema_version": "authorship/3.0.0",

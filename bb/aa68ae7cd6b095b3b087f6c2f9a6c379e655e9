@@ -1,0 +1,17 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bbaa68ae7cd6b095b3b087f6c2f9a6c379e655e9",
+  "prompts": {},
+  "sessions": {
+    "s_65a341bd85523c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e82-8393-7a32-9c17-def76596ca67",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

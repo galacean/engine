@@ -36,6 +36,29 @@ packages/modify/src/native/core/src/lighting/environment/RealtimeIBLBaker.ts
   s_2cb37b1ebe9df1::t_02befad589de30 372-374,378,409,557-558,572-585,594,656-668,677-708
 packages/modify/src/native/core/src/lighting/volumetricClouds/VolumetricCloudDirectionCacheRenderer.ts
   s_2cb37b1ebe9df1::t_7228811babd187 7,10,14,43-65,93-99,285-296,378-379,393-404,406,409-425,439-441
+packages/modify/src/native/rhi-webgl/src/GLTransformFeedbackPrimitive.ts
+  s_43e2da275089c4::t_351f54f2b24bbb 65,67,74
+packages/animals/src/gameplay/animal/ConfiguredAnimal.ts
+  s_43e2da275089c4::t_48fb60dac95103 856-866,887-888,890,911-924,926-941,943-944,2261
+  s_43e2da275089c4::t_500260ec3ccd50 2260
+packages/world-planning/src/integrations/terrain/rock-formation/GrassRockAppearance.ts
+  s_43e2da275089c4::t_635f2d1c6d38c0 6-9,15-17,19-92,95
+packages/modify/src/native/rhi-webgl/src/GLBuffer.ts
+  s_43e2da275089c4::t_2369f75354c83c 9,14,39,45,60-63
+packages/rhi-webgl/src/GLBuffer.ts
+  s_43e2da275089c4::t_00ec0da8d1f0da 9,14,38,44,57-60
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_43e2da275089c4::t_43f633d6173dcd 110-111,289-297,634
+packages/water/src/water/native/WaterBodyComponent.ts
+  s_43e2da275089c4::t_6732888ec93e91 7,20-25,329-330,524-535,552-554,579-580,654-655
+packages/water/src/water/native/WaterMaterial.ts
+  s_43e2da275089c4::t_4be6c918f503bd 96-153,161-216
+packages/water/tests/WaterNativeMaterial.test.ts
+  s_43e2da275089c4::t_ccf2e65530e5e6 21-22,216-244
+world/tests/seed-world/SeedWorldGrassRockAppearance.spec.ts
+  s_43e2da275089c4::t_982ded94730f41 3,64,69-71,74,77-126
+packages/world-planning/src/spatial/PlanningDocument.ts
+  s_cabe2210eb5b7f::t_03b73d888762c1 721-722
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -50,6 +73,22 @@ packages/modify/src/native/core/src/lighting/volumetricClouds/VolumetricCloudDir
         "model": "gpt-6.2-astra"
       },
       "human_author": "chenmo.gl <chenmo.gl@antgroup.com>"
+    },
+    "s_43e2da275089c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e33c-02ef-7632-b762-2829c92512e4",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_cabe2210eb5b7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e30f-cd64-7472-bacd-6912dbf7a792",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
     }
   }
 }
