@@ -2,13 +2,13 @@
 #define FORWARD_PASS_BLINNPHONG_INCLUDED
 
 #include "ShaderLibrary/Common/Common.glsl"
-#include "ShaderLibrary/Common/Fog.glsl"
 #include "ShaderLibrary/Common/Transform.glsl"
 #include "ShaderLibrary/Common/Attributes.glsl"
 #include "ShaderLibrary/Skin/Skin.glsl"
 #include "ShaderLibrary/Skin/BlendShape.glsl"
 #include "ShaderLibrary/Shadow/Shadow.glsl"
 #include "ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl"
+#include "ShaderLibrary/Common/Fog.glsl"
 
 // Vertex stage carries mesh tangent through to fragment only when BlinnPhong
 // samples a normal map AND the mesh provides a tangent attribute. Otherwise

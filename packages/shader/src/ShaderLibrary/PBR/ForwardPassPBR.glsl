@@ -17,7 +17,6 @@
 #endif
 
 #include "ShaderLibrary/Common/Common.glsl"
-#include "ShaderLibrary/Common/Fog.glsl"
 #include "ShaderLibrary/Common/Transform.glsl"
 #include "ShaderLibrary/Common/Attributes.glsl"
 #include "ShaderLibrary/Skin/Skin.glsl"
@@ -28,6 +27,7 @@
 #include "ShaderLibrary/PBR/LightIndirectPBR.glsl"
 #include "ShaderLibrary/PBR/VertexPBR.glsl"
 #include "ShaderLibrary/PBR/FragmentPBR.glsl"
+#include "ShaderLibrary/Common/Fog.glsl"
 
 
 Varyings PBRVertex(Attributes attributes) {

@@ -28,7 +28,7 @@ Shader "Sky/Skybox" {
       VertexShader = SkyboxVertex;
       FragmentShader = SkyboxFragment;
 
-      #include "ShaderLibrary/Common/Fog.glsl"
+      #include "ShaderLibrary/Common/SkyFog.glsl"
 
       struct Attributes {
         vec3 POSITION;

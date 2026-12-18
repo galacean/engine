@@ -49,7 +49,7 @@ Shader "Sky/BackgroundTexture" {
       VertexShader = SolidColorFogVertex;
       FragmentShader = SolidColorFogFragment;
 
-      #include "ShaderLibrary/Common/Fog.glsl"
+      #include "ShaderLibrary/Common/SkyFog.glsl"
 
       struct Attributes {
         vec4 POSITION_UV;

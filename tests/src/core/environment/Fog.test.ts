@@ -82,7 +82,7 @@ function createSolidCubeTexture(
   return cube;
 }
 
-describe("Physical Height Fog (Stage A1)", () => {
+describe("Physical Height Fog", () => {
   // Odd size so center pixel samples exact NDC (0, 0)
   const size = 9;
   const center = size >> 1;
