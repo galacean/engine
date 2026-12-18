@@ -60,7 +60,7 @@ export class Scene extends EngineObject {
   readonly ambientOcclusion = new AmbientOcclusion(this);
 
   /**
-   * Scene environment rendering settings (fog, etc.).
+   * Scene environment rendering settings.
    */
   readonly environment: Environment = new Environment(this);
 
