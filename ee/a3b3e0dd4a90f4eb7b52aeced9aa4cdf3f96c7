@@ -48,6 +48,12 @@ world/demos/seed-world/SeedWorldDemo.ts
   h_171a11afaf879a 905-912,936-965
 world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalHabitat.ts
   h_171a11afaf879a 51-60,118-174,279,293-305,343-347,349-350,354,373-383,393,395-397,401-421,488-497,500-503,511-518,525-528,533-536,538,542,544-549,554,560-561,564,570,573,578,590-591,606-607,619,639,644,647,651,683,685-688,712-723,728
+packages/water/src/water/runtime/river/RiverMaterialFactory.ts
+  h_ddbf152d31b140 81-82
+world/vite.config.mjs
+  h_ddbf152d31b140 36
+packages/runtime-editor/src/runtime-editor/scripts/runtime-script-environment.ts
+  h_ddbf152d31b140 21
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -57,6 +63,9 @@ world/demos/seed-world/src/planning/spatial/runtime/PlanningAnimalHabitat.ts
   "humans": {
     "h_171a11afaf879a": {
       "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    },
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
     }
   }
 }

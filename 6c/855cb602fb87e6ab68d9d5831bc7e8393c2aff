@@ -1,5 +1,7 @@
 packages/modify/src/native/shader/src/Shaders/Lighting/ScreenSpaceReflection.shader
   h_a3c79ce84ffdc2 111-143,184-194,202-203,210,214-225,646-650,667,671-677
+tests/src/core/RenderPipeline/InstanceBuffer.test.ts
+  h_ddbf152d31b140 1,43,45-72,74-79,80-91,93,95
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -9,6 +11,9 @@ packages/modify/src/native/shader/src/Shaders/Lighting/ScreenSpaceReflection.sha
   "humans": {
     "h_a3c79ce84ffdc2": {
       "author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
     }
   }
 }

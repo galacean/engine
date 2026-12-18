@@ -586,7 +586,7 @@ packages/water/src/skills/water/SKILL.md
 packages/water/src/water/authoring/body/WaterBodyInstance.ts
   h_ddbf152d31b140 24-25,155-156,168-169
 packages/water/src/water/authoring/terrain/GridInterpolation.ts
-  h_ddbf152d31b140 1-7,9-15,17-26,18-19,22,23-24,26-43,28-47,46-47
+  h_ddbf152d31b140 1-7,9-15,17-26,18-19,22,23-24,26-43,26,28-47,28-43,46-47
 packages/water/src/water/authoring/terrain/WaterTerrainSnapshot.ts
   h_ddbf152d31b140 2
 packages/water/src/water/compiler/lake/LakeTerrainBoundary.ts
@@ -1045,13 +1045,13 @@ world/tests/seed-world/TerrainPreparedUpdate.spec.ts
 world/tests/seed-world/WorldTemplates.spec.ts
   h_ddbf152d31b140 1-4,7,32,35,64,69,87,94,175,179,182-185,188,192,195-198,200,205,213,219,221-223,226-231,234-239,253-276,374-618,742-743,748,937,942,980-981,989
 packages/animals/src/gameplay/animal/ConfiguredAnimal.ts
-  h_ddbf152d31b140 1296,1303,1364
+  h_ddbf152d31b140 1296,1303,1354,1364
 packages/world-planning/src/runtime/SeedWorldForwardGrass.ts
-  s_2b4485b4d6f647::t_fd25ec407a08db 783,787,843-844
-  s_2b4485b4d6f647::t_4baadd59a86322 820
+  s_2b4485b4d6f647::t_fd25ec407a08db 783,784,787,843-844
+  s_2b4485b4d6f647::t_4baadd59a86322 811,820
   s_2b4485b4d6f647::t_265bbefdb94760 782
   s_2b4485b4d6f647::t_f7b3a77a51dcc6 845
-  h_ddbf152d31b140 819
+  h_ddbf152d31b140 810,819
 packages/building/src/building/runtime/BuildingDistanceView.ts
   h_ddbf152d31b140 362
 ---

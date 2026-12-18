@@ -1,0 +1,59 @@
+packages/ui/src/component/advanced/mask/ResolvedUIMask.ts
+  s_eb6dd6d1889001::t_0725b23625916b 52-62,87-88,95,97,103-116,143-146
+  s_eb6dd6d1889001::t_c7f5659d5abf89 24-44
+packages/ui/src/component/UICanvas.ts
+  s_eb6dd6d1889001::t_035dfe7195b15a 367-373,386-393,406,418
+  s_eb6dd6d1889001::t_06e36fafc8d625 432-441
+  s_eb6dd6d1889001::t_d137f2aab539cf 442
+packages/shader/src/ShaderLibrary/UI/MaskClip.glsl
+  s_eb6dd6d1889001::t_a3e71d33366c06 5,16-20,22,45-48,54,59,63,65,76-83,85-97
+packages/ui/src/component/UIRenderer.ts
+  s_eb6dd6d1889001::t_66a891bdaa5d93 50
+  s_eb6dd6d1889001::t_c4c684d5e53b61 304-312
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_eb6dd6d1889001::t_676ed1d35a684f 98
+tests/src/ui/UIMask.test.ts
+  s_eb6dd6d1889001::t_86aaec3083c9da 2,6,17,308-335
+  s_eb6dd6d1889001::t_fcb274296bfaf4 336-337
+packages/core/src/shader/ShaderProgram.ts
+  s_eb6dd6d1889001::t_676ed1d35a684f 43-44,48,122-144,186-187,198-199,211-212
+packages/ui/src/component/advanced/mask/UIMaskChain.ts
+  s_eb6dd6d1889001::t_c4c684d5e53b61 3-4,26-28,53-63,91-106
+  s_eb6dd6d1889001::t_aed314f9918b28 107
+tests/src/core/shader/MaskUniformOwnership.test.ts
+  s_eb6dd6d1889001::t_258e988a019d91 1-50
+packages/ui/src/component/advanced/mask/UIMaskShaderData.ts
+  s_eb6dd6d1889001::t_a3e71d33366c06 2,6,14-15,18,23,26-27,36-44,68-71,75,77-87,89-102,107-120,125
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_eb6dd6d1889001::t_676ed1d35a684f 120-122,137,177,184-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2dbd35e2704a0514bc9802be8c079a3d0f730e2b",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_035dfe7195b15a": 12,
+    "t_058faa9a1a3b4e": 6,
+    "t_06e36fafc8d625": 12,
+    "t_0725b23625916b": 6,
+    "t_258e988a019d91": 12,
+    "t_66a891bdaa5d93": 6,
+    "t_676ed1d35a684f": 12,
+    "t_6dfaef2f7b6fa4": 6,
+    "t_86aaec3083c9da": 6,
+    "t_a3e71d33366c06": 12,
+    "t_c4c684d5e53b61": 12,
+    "t_d2e1d2f751474c": 12
+  }
+}

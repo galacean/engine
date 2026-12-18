@@ -37,7 +37,7 @@ world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.4",
+  "git_ai_version": "1.7.8",
   "base_commit_sha": "12e8df7319d41f9655e8202defd74fccd0903bdb",
   "prompts": {},
   "humans": {

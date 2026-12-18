@@ -1,0 +1,27 @@
+packages/ui/src/component/advanced/mask/ResolvedUIMask.ts
+  s_eb6dd6d1889001::t_49f86aea747694 90-98
+packages/ui/src/component/UICanvas.ts
+  s_eb6dd6d1889001::t_fd9650f535d5c4 345-346,348-349,351-503,520,529,542,554-555,562-563,572,575-578,585,608-625,627,630-636,638
+packages/shader/src/ShaderLibrary/UI/MaskSampling.glsl
+  s_eb6dd6d1889001::t_cac3de42f06638 1,4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1088a4bb4f186c4f7e07ca4f1447adb38630a822",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_49f86aea747694": 17,
+    "t_fd9650f535d5c4": 3
+  }
+}

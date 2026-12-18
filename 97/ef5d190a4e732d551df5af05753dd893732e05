@@ -1,0 +1,56 @@
+packages/shader/src/ShaderLibrary/UI/MaskClip.glsl
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 5,16,40-42,48,53,68-75,77-80
+packages/core/src/RenderPipeline/MaskRenderStates.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 1-42
+tests/src/ui/UIMask.test.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 228-229,235-236,351,373,378-379
+packages/ui/src/component/advanced/mask/UIMaskShaderData.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 1-8,11-17,19-23,25-36,39-53,56-71,73-74,77-79,81-85,87-99
+packages/core/src/RenderPipeline/index.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 14
+tests/src/core/SpriteMask.test.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 1-10,96-132
+  s_eb6dd6d1889001::t_37927779edbb5a 133-134
+packages/ui/src/component/advanced/UIMask.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 17-18,32-34,46,51
+packages/ui/src/component/advanced/mask/ResolvedUIMask.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 1,4,8-11,13-14,19,25,28,36-40,42-51,53-59,61-72,76-78,80-88,90,92,98-99,102,104-107,109-112
+packages/ui/src/component/advanced/mask/UIMaskChain.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 32-33
+  s_eb6dd6d1889001::t_553e9e5f4ff7ad 4-5,11-16,36-65,68-73,76,78
+packages/ui/src/component/UIRenderer.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 330
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 2,17-20,25,38-40,42-43,50-62,64-66,69-75
+packages/core/src/2d/sprite/SpriteMask.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 214,222
+packages/ui/src/component/advanced/mask/UIMaskPassPlan.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 2-4,9,12,15,26,40,42-44,59,67,70,76,85-86
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_eb6dd6d1889001::t_73eb4a2b62a05a 34,99,102-106,108,110-111,113,115,117,155-158
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 12-14,16,19,22-29,31-33,35-36,38-39,55,60-65,67-85,88-98,122-131,133,135-140,142-146,150,153-154,163,165,169-175,178-179,184-185,191,196-199,203
+packages/ui/src/component/UIBounds.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 54-55,59-61,63,65-69,73-82
+packages/ui/src/component/UICanvas.ts
+  s_eb6dd6d1889001::t_2017d2a84bf9e8 402
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "97ef5d190a4e732d551df5af05753dd893732e05",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2017d2a84bf9e8": 8,
+    "t_73eb4a2b62a05a": 8
+  }
+}

@@ -13,6 +13,8 @@ world/demos/seed-world/src/planning/spatial/runtime/PlanningSpawnView.ts
   s_0ad7efa77c17be::t_38e1fbf41599a6 30,46,83-86,166-168,215-216,220-227,231-237,241-251,261-265,268-277,299,304
 world/demos/seed-world/src/DesertVegetation.ts
   s_ae6fab0fbe1884::t_7acb9f435ea887 1-457
+packages/animals/src/gameplay/animal/ConfiguredAnimal.ts
+  s_7fe30a98288265::t_bf20dcdbd299a0 1069
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -27,6 +29,14 @@ world/demos/seed-world/src/DesertVegetation.ts
         "model": "gpt-6.1-sol"
       },
       "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    },
+    "s_7fe30a98288265": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1d456-3277-7a31-a653-8428bd196f06",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
     },
     "s_ae6fab0fbe1884": {
       "agent_id": {

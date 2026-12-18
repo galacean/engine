@@ -1,0 +1,33 @@
+packages/core/src/2d/assembler/SimpleSpriteAssembler.ts
+  s_eb6dd6d1889001::t_293dca06b1d0f4 70-72,74-83
+packages/core/src/2d/assembler/SlicedSpriteAssembler.ts
+  s_eb6dd6d1889001::t_732b83875f075a 132,136-137
+packages/core/src/2d/assembler/TiledSpriteAssembler.ts
+  s_eb6dd6d1889001::t_7b94b9823ef467 146-157
+packages/core/src/2d/sprite/Sprite.ts
+  s_eb6dd6d1889001::t_22c82b733874c6 250-251,299,303,345
+packages/core/src/2d/sprite/SpriteRenderer.ts
+  s_eb6dd6d1889001::t_c84e9f8fdfd2ee 462
+packages/ui/src/component/advanced/Image.ts
+  s_eb6dd6d1889001::t_4d6bee8b1aff00 299
+packages/ui/src/component/advanced/mask/ResolvedUIMask.ts
+  s_eb6dd6d1889001::t_5b4a2a4f8a2ec4 126,129
+tests/src/ui/UIMask.test.ts
+  s_eb6dd6d1889001::t_82272b48bb8409 15-16,41-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6214751c7b0fd4e5a563faf5a04adad1df5f9f90",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

@@ -29,6 +29,9 @@ world/vite.config.mjs
   "humans": {
     "h_a3c79ce84ffdc2": {
       "author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
     }
   }
 }
