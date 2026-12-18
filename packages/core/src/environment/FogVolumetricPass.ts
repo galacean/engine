@@ -18,23 +18,28 @@ import { FogMode } from "./enums/FogMode";
 import { FogVolumetricQuality } from "./enums/FogVolumetricQuality";
 
 const MAX_LOCAL_LIGHTS = 4;
+const MAX_LOCAL_VOLUMES = 8;
 const LOW_MAX_HEIGHT = 270;
 const RADIAL_FINE_DECAY = 0.96;
 const RADIAL_COARSE_DECAY = Math.pow(RADIAL_FINE_DECAY, 8);
 
 /**
  * @internal
- * Physical 3D volumetric fog & light scattering render pass
+ * Physical 3D volumetric fog, light shafts, and `LocalFogVolume` render pass
  * (runs after Opaque/Sky, before OpaqueTexture, Transparent, and PostProcess).
  */
 export class FogVolumetricPass {
   private static _qualityHighMacro = ShaderMacro.getByName("FOG_VL_QUALITY_HIGH");
+  private static _globalFogMacro = ShaderMacro.getByName("FOG_VL_GLOBAL_FOG");
   private static _directLightMacro = ShaderMacro.getByName("FOG_VL_DIRECT_LIGHT");
+  private static _directShadowMacro = ShaderMacro.getByName("FOG_VL_DIRECT_SHADOW");
   private static _localLightsMacro = ShaderMacro.getByName("FOG_VL_LOCAL_LIGHTS");
+  private static _localVolumesMacro = ShaderMacro.getByName("FOG_VL_LOCAL_VOLUMES");
   private static _useDepthMacro = ShaderMacro.getByName("FOG_VL_USE_DEPTH");
 
   private static _invViewProjMatProp = ShaderProperty.getByName("material_InvViewProjMat");
   private static _volumetricParamsProp = ShaderProperty.getByName("material_VolumetricParams");
+  private static _globalScatteringAlbedoProp = ShaderProperty.getByName("material_GlobalScatteringAlbedo");
   private static _sunDirGProp = ShaderProperty.getByName("material_SunDirG");
   private static _sunScatterColorProp = ShaderProperty.getByName("material_SunScatterColor");
   private static _sunScreenPosProp = ShaderProperty.getByName("material_SunScreenPos");
@@ -48,6 +53,14 @@ export class FogVolumetricPass {
   private static _spotColorPenProp = ShaderProperty.getByName("material_VLSpotColorPen");
   private static _spotBoundsProp = ShaderProperty.getByName("material_VLSpotBounds");
 
+  private static _lfvCountProp = ShaderProperty.getByName("material_LFVCount");
+  private static _lfvRow0Prop = ShaderProperty.getByName("material_LFVRow0");
+  private static _lfvRow1Prop = ShaderProperty.getByName("material_LFVRow1");
+  private static _lfvRow2Prop = ShaderProperty.getByName("material_LFVRow2");
+  private static _lfvColorDensityProp = ShaderProperty.getByName("material_LFVColorDensity");
+  private static _lfvParamsProp = ShaderProperty.getByName("material_LFVParams");
+  private static _lfvBoundsProp = ShaderProperty.getByName("material_LFVBounds");
+
   private readonly _engine: Engine;
   private readonly _material: Material;
 
@@ -57,6 +70,7 @@ export class FogVolumetricPass {
   private _invViewProjMat = new Matrix();
   private _viewProjMat = new Matrix();
   private _volumetricParams = new Vector4();
+  private _globalScatteringAlbedo = new Vector4();
   private _sunDirG = new Vector4();
   private _sunScatterColor = new Vector4();
   private _sunScreenPos = new Vector4();
@@ -69,6 +83,7 @@ export class FogVolumetricPass {
   private _tempVec3 = new Vector3();
   private _tempVec4 = new Vector4();
   private _tempSphere = new BoundingSphere();
+  private _tempMat = new Matrix();
 
   private _pointPosRange = new Float32Array(MAX_LOCAL_LIGHTS * 4);
   private _pointColor = new Float32Array(MAX_LOCAL_LIGHTS * 4);
@@ -79,12 +94,25 @@ export class FogVolumetricPass {
   private _pointCount = 0;
   private _spotCount = 0;
 
+  private _lfvRow0 = new Float32Array(MAX_LOCAL_VOLUMES * 4);
+  private _lfvRow1 = new Float32Array(MAX_LOCAL_VOLUMES * 4);
+  private _lfvRow2 = new Float32Array(MAX_LOCAL_VOLUMES * 4);
+  private _lfvColorDensity = new Float32Array(MAX_LOCAL_VOLUMES * 4);
+  private _lfvParams = new Float32Array(MAX_LOCAL_VOLUMES * 4);
+  private _lfvBounds = new Float32Array(MAX_LOCAL_VOLUMES * 4);
+  private _lfvTransparentParams = new Float32Array(MAX_LOCAL_VOLUMES * 4);
+  private _lfvCount = 0;
+
   private _appliedHighQuality = false;
+  private _appliedGlobalFog = false;
   private _appliedDirectLight = false;
+  private _appliedDirectShadow = false;
   private _appliedLocalLights = false;
+  private _appliedLocalVolumes = false;
   private _appliedUseDepth = false;
 
   private _depthWarned = false;
+  private _localDepthWarned = false;
   private _shadowWarned = false;
   private _formatWarned = false;
 
@@ -96,7 +124,7 @@ export class FogVolumetricPass {
   }
 
   /**
-   * Executes the global 3D volumetric fog & light scattering pass when active and preconditions are met.
+   * Executes the volumetric fog & `LocalFogVolume` pass when active and preconditions are met.
    * @returns `true` if the pass drew into `colorTarget` (caller should restore render target state).
    */
   onRender(
@@ -113,22 +141,38 @@ export class FogVolumetricPass {
 
     this._clearTransparentBindings(camera);
 
+    const hasVisibleVolumes = scene.environment._hasVisibleLocalFogVolumes(camera);
     const isGlobalVolumetric = fog.mode === FogMode.Volumetric && fog.density > 0 && fog.volumetricMaxDistance > 0;
-    if (!isGlobalVolumetric) {
-      this.release(camera);
-      return false;
-    }
 
-    if (fog.volumetricQuality === FogVolumetricQuality.Low) {
-      const drew =
-        fog.scatteringIntensity > 0 && this._renderLow(context, colorTarget, colorViewport, depthPassEnabled, sunlight);
-      if (!drew) {
+    let drew = false;
+    if (isGlobalVolumetric && fog.volumetricQuality === FogVolumetricQuality.Low) {
+      if (fog.scatteringIntensity > 0) {
+        drew = this._renderLow(context, colorTarget, colorViewport, depthPassEnabled, sunlight);
+      }
+      if (hasVisibleVolumes) {
+        drew =
+          this._render3D(context, colorTarget, colorViewport, depthPassEnabled, flipProjection, sunlight, false) ||
+          drew;
+      } else if (!drew) {
         this.release(camera);
       }
       return drew;
     }
 
-    return this._render3D(context, colorTarget, colorViewport, depthPassEnabled, flipProjection, sunlight);
+    if (isGlobalVolumetric || hasVisibleVolumes) {
+      return this._render3D(
+        context,
+        colorTarget,
+        colorViewport,
+        depthPassEnabled,
+        flipProjection,
+        sunlight,
+        isGlobalVolumetric
+      );
+    }
+
+    this.release(camera);
+    return false;
   }
 
   release(camera?: Camera): void {
@@ -151,6 +195,7 @@ export class FogVolumetricPass {
     const shaderData = camera.shaderData;
     shaderData.setTexture(Camera._cameraVolumetricFogTextureProperty, null);
     shaderData.setVector4(Camera._cameraVolumetricScreenParamsProperty, this._cameraScreenParams.set(0, 0, 0, 0));
+    shaderData.setFloat(Camera._cameraLFVCountProperty, 0);
   }
 
   private _renderLow(
@@ -313,65 +358,87 @@ export class FogVolumetricPass {
     colorViewport: Vector4,
     depthPassEnabled: boolean,
     flipProjection: boolean,
-    sunlight: DirectLight | null
+    sunlight: DirectLight | null,
+    includeGlobalFog: boolean
   ): boolean {
     const camera = context.camera;
     const scene = camera.scene!;
     const fog = scene.environment.fog;
 
+    this._packLocalVolumes(camera);
+    const lfvCount = this._lfvCount;
+    const hasLocalVolumes = lfvCount > 0;
+
     const wantDirect = !!sunlight && sunlight.volumetricScatteringIntensity > 0;
-    this._packLocalLights(camera, fog);
+    this._packLocalLights(camera);
     const pointCount = this._pointCount;
     const spotCount = this._spotCount;
     const hasLocalLights = pointCount > 0 || spotCount > 0;
 
-    const wantGlobalExtinction = fog.maxOpacity > 0;
-    const wantGlobalScatter = fog.scatteringIntensity > 0 && (wantDirect || hasLocalLights);
+    const wantGlobalExtinction = includeGlobalFog && fog.maxOpacity > 0;
+    const wantGlobalScatter = includeGlobalFog && fog.scatteringIntensity > 0 && (wantDirect || hasLocalLights);
+    const wantGlobal = wantGlobalExtinction || wantGlobalScatter;
 
     // Legal empty combination: silently skip with zero cost and zero warnings
-    if (!wantGlobalExtinction && !wantGlobalScatter) {
+    if (!wantGlobal && !hasLocalVolumes) {
       this.release(camera);
       return false;
     }
 
     if (!depthPassEnabled) {
-      if (!this._depthWarned) {
+      if (wantGlobal && !this._depthWarned) {
         this._depthWarned = true;
         Logger.warn(
           "FogMode.Volumetric (Medium/High) requires camera.depthTextureMode = DepthTextureMode.PrePass; skipping volumetric fog pass."
+        );
+      } else if (!wantGlobal && hasLocalVolumes && !this._localDepthWarned) {
+        this._localDepthWarned = true;
+        Logger.warn(
+          "LocalFogVolume requires camera.depthTextureMode = DepthTextureMode.PrePass; skipping local fog volumes."
         );
       }
       this.release(camera);
       return false;
     }
     this._depthWarned = false;
+    this._localDepthWarned = false;
 
     const hasShadows = scene.castShadows && !!sunlight && sunlight.shadowType !== ShadowType.None;
     let useDirect = false;
+    let useDirectShadow = false;
 
-    if (wantDirect && fog.scatteringIntensity > 0) {
+    if (wantDirect) {
       if (hasShadows) {
         useDirect = true;
+        useDirectShadow = true;
         this._shadowWarned = false;
-      } else if (!this._shadowWarned) {
-        this._shadowWarned = true;
-        Logger.warn(
-          "Directional volumetric light in Medium/High quality requires scene.castShadows = true and shadowType != ShadowType.None on the sun DirectLight; skipping directional shafts."
-        );
+      } else {
+        // Directional shafts in global Medium/High require CSM shadows
+        if (includeGlobalFog && fog.scatteringIntensity > 0) {
+          if (!this._shadowWarned) {
+            this._shadowWarned = true;
+            Logger.warn(
+              "Directional volumetric light in Medium/High quality requires scene.castShadows = true and shadowType != ShadowType.None on the sun DirectLight; skipping directional shafts."
+            );
+          }
+        }
+        // Standalone LocalFogVolumes can still receive unshadowed directional illumination
+        useDirect = hasLocalVolumes;
       }
     } else {
       this._shadowWarned = false;
     }
 
-    const activeGlobal = wantGlobalExtinction || (fog.scatteringIntensity > 0 && (useDirect || hasLocalLights));
-    if (!activeGlobal) {
+    const activeGlobal =
+      wantGlobalExtinction || (includeGlobalFog && fog.scatteringIntensity > 0 && (useDirectShadow || hasLocalLights));
+    if (!activeGlobal && !hasLocalVolumes) {
       this.release(camera);
       return false;
     }
 
     const engine = this._engine;
     const rhi = engine._hardwareRenderer;
-    const needTransmittance = fog.maxOpacity > 0;
+    const needTransmittance = (activeGlobal && fog.maxOpacity > 0) || hasLocalVolumes;
     let format: TextureFormat | null = null;
     if (!needTransmittance && rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)) {
       format = TextureFormat.R11G11B10_UFloat;
@@ -382,7 +449,7 @@ export class FogVolumetricPass {
       if (!this._formatWarned) {
         this._formatWarned = true;
         Logger.warn(
-          "FogMode.Volumetric (Medium/High) requires half-float render target support; skipping volumetric pass."
+          "FogMode.Volumetric (Medium/High) and LocalFogVolume require half-float render target support; skipping volumetric pass."
         );
       }
       this.release(camera);
@@ -402,33 +469,40 @@ export class FogVolumetricPass {
 
     const { shaderData } = this._material;
     this._syncMacro(FogVolumetricPass._qualityHighMacro, isHigh, "_appliedHighQuality");
+    this._syncMacro(FogVolumetricPass._globalFogMacro, activeGlobal, "_appliedGlobalFog");
     this._syncMacro(FogVolumetricPass._directLightMacro, useDirect, "_appliedDirectLight");
+    this._syncMacro(FogVolumetricPass._directShadowMacro, useDirectShadow, "_appliedDirectShadow");
     this._syncMacro(FogVolumetricPass._localLightsMacro, hasLocalLights, "_appliedLocalLights");
+    this._syncMacro(FogVolumetricPass._localVolumesMacro, hasLocalVolumes, "_appliedLocalVolumes");
 
     shaderData.setMatrix(FogVolumetricPass._invViewProjMatProp, this._invViewProjMat);
     shaderData.setVector4(
       FogVolumetricPass._volumetricParamsProp,
       this._volumetricParams.set(fog.volumetricMaxDistance, fog.scatteringAnisotropy, fog.scatteringIntensity, 0)
     );
+    const { scatteringAlbedo: globalAlbedo, scatteringIntensity: globalIntensity } = fog;
+    shaderData.setVector4(
+      FogVolumetricPass._globalScatteringAlbedoProp,
+      this._globalScatteringAlbedo.set(
+        globalAlbedo.r * globalIntensity,
+        globalAlbedo.g * globalIntensity,
+        globalAlbedo.b * globalIntensity,
+        1
+      )
+    );
 
     if (useDirect && sunlight) {
       const sunDir = sunlight.direction;
       const toSun = this._tempVec3.set(-sunDir.x, -sunDir.y, -sunDir.z).normalize();
       const { color: sunColor } = sunlight;
-      const { scatteringAlbedo: albedo } = fog;
-      const globalScale = fog.scatteringIntensity * sunlight.volumetricScatteringIntensity;
+      const baseScale = sunlight.volumetricScatteringIntensity;
       shaderData.setVector4(
         FogVolumetricPass._sunDirGProp,
         this._sunDirG.set(toSun.x, toSun.y, toSun.z, fog.scatteringAnisotropy)
       );
       shaderData.setVector4(
         FogVolumetricPass._sunScatterColorProp,
-        this._sunScatterColor.set(
-          sunColor.r * albedo.r * globalScale,
-          sunColor.g * albedo.g * globalScale,
-          sunColor.b * albedo.b * globalScale,
-          1
-        )
+        this._sunScatterColor.set(sunColor.r * baseScale, sunColor.g * baseScale, sunColor.b * baseScale, 1)
       );
     } else {
       shaderData.setVector4(FogVolumetricPass._sunScatterColorProp, this._sunScatterColor.set(0, 0, 0, 0));
@@ -442,6 +516,16 @@ export class FogVolumetricPass {
       shaderData.setFloatArray(FogVolumetricPass._spotDirCosProp, this._spotDirCos);
       shaderData.setFloatArray(FogVolumetricPass._spotColorPenProp, this._spotColorPen);
       shaderData.setFloatArray(FogVolumetricPass._spotBoundsProp, this._spotBounds);
+    }
+
+    if (hasLocalVolumes) {
+      shaderData.setFloat(FogVolumetricPass._lfvCountProp, lfvCount);
+      shaderData.setFloatArray(FogVolumetricPass._lfvRow0Prop, this._lfvRow0);
+      shaderData.setFloatArray(FogVolumetricPass._lfvRow1Prop, this._lfvRow1);
+      shaderData.setFloatArray(FogVolumetricPass._lfvRow2Prop, this._lfvRow2);
+      shaderData.setFloatArray(FogVolumetricPass._lfvColorDensityProp, this._lfvColorDensity);
+      shaderData.setFloatArray(FogVolumetricPass._lfvParamsProp, this._lfvParams);
+      shaderData.setFloatArray(FogVolumetricPass._lfvBoundsProp, this._lfvBounds);
     }
 
     const rtA = this._rtA!;
@@ -525,7 +609,7 @@ export class FogVolumetricPass {
     // Switch published volumetric texture to Bilinear for smooth transparent pass sampling
     filteredTex.filterMode = TextureFilterMode.Bilinear;
 
-    // Publish volumetric buffer on camera.shaderData for the transparent pass
+    // Publish volumetric buffer & LocalFogVolume chord bounds on camera.shaderData for the transparent pass
     const targetW = colorTarget ? colorTarget.width : engine.canvas.width;
     const targetH = colorTarget ? colorTarget.height : engine.canvas.height;
     const rectW = Math.max(colorViewport.z * targetW, 1);
@@ -542,19 +626,129 @@ export class FogVolumetricPass {
     camShaderData.setVector4(
       Camera._cameraVolumetricParamsProperty,
       this._cameraVolParams.set(
-        fog.volumetricMaxDistance,
+        activeGlobal ? fog.volumetricMaxDistance : 0,
         camera.nearClipPlane,
         camera.farClipPlane,
         flipProjection ? 1 : -1
       )
     );
+    camShaderData.setFloat(Camera._cameraLFVCountProperty, lfvCount);
+    if (hasLocalVolumes) {
+      camShaderData.setFloatArray(Camera._cameraLFVRow0Property, this._lfvRow0);
+      camShaderData.setFloatArray(Camera._cameraLFVRow1Property, this._lfvRow1);
+      camShaderData.setFloatArray(Camera._cameraLFVRow2Property, this._lfvRow2);
+      camShaderData.setFloatArray(Camera._cameraLFVParamsProperty, this._lfvTransparentParams);
+    }
 
     return true;
   }
 
-  private _packLocalLights(camera: Camera, fog: Fog): void {
+  private _packLocalVolumes(camera: Camera): void {
+    const volumes = camera.scene!.environment._localFogVolumes;
+    const mask = camera.cullingMask;
+    const enableCull = camera.enableFrustumCulling;
+    const frustum = camera._frustum;
+    const sphere = this._tempSphere;
+    const localToWorld = this._tempMat;
+
+    let count = 0;
+    for (let i = 0, n = volumes.length; i < n && count < MAX_LOCAL_VOLUMES; i++) {
+      const vol = volumes.get(i);
+      const density = vol.density;
+      if (density <= 0 || (mask & vol.entity.layer) === 0) {
+        continue;
+      }
+
+      const size = vol.size;
+      const hx = Math.max(Math.abs(size.x) * 0.5, 1e-4);
+      const hy = Math.max(Math.abs(size.y) * 0.5, 1e-4);
+      const hz = Math.max(Math.abs(size.z) * 0.5, 1e-4);
+
+      // Scale entity worldMatrix basis columns by local half-extents so unit cube [-1, 1]^3 maps to OBB
+      const wm = vol.entity.transform.worldMatrix.elements;
+      const e = localToWorld.elements;
+      e[0] = wm[0] * hx;
+      e[1] = wm[1] * hx;
+      e[2] = wm[2] * hx;
+      e[3] = 0;
+      e[4] = wm[4] * hy;
+      e[5] = wm[5] * hy;
+      e[6] = wm[6] * hy;
+      e[7] = 0;
+      e[8] = wm[8] * hz;
+      e[9] = wm[9] * hz;
+      e[10] = wm[10] * hz;
+      e[11] = 0;
+      e[12] = wm[12];
+      e[13] = wm[13];
+      e[14] = wm[14];
+      e[15] = 1;
+
+      // Bounding sphere center is column 3; radius encloses all 8 unit-cube corners
+      const cx = e[12];
+      const cy = e[13];
+      const cz = e[14];
+      const ax = Math.hypot(e[0], e[1], e[2]);
+      const ay = Math.hypot(e[4], e[5], e[6]);
+      const az = Math.hypot(e[8], e[9], e[10]);
+      const radius = vol.shape === 1 ? Math.max(ax, ay, az) : Math.hypot(ax, ay, az);
+      if (radius <= 1e-5) continue;
+
+      if (enableCull) {
+        sphere.center.set(cx, cy, cz);
+        sphere.radius = radius;
+        if (!frustum.intersectsSphere(sphere)) continue;
+      }
+
+      // Invert localToWorld -> worldToUnitLocal (transpose rows into 3 vec4s for fast dot-product transform)
+      localToWorld.invert();
+      const inv = localToWorld.elements;
+      const o = count * 4;
+
+      // Column-major matrix elements: row 0 = (inv[0], inv[4], inv[8], inv[12])
+      this._lfvRow0[o] = inv[0];
+      this._lfvRow0[o + 1] = inv[4];
+      this._lfvRow0[o + 2] = inv[8];
+      this._lfvRow0[o + 3] = inv[12];
+
+      this._lfvRow1[o] = inv[1];
+      this._lfvRow1[o + 1] = inv[5];
+      this._lfvRow1[o + 2] = inv[9];
+      this._lfvRow1[o + 3] = inv[13];
+
+      this._lfvRow2[o] = inv[2];
+      this._lfvRow2[o + 1] = inv[6];
+      this._lfvRow2[o + 2] = inv[10];
+      this._lfvRow2[o + 3] = inv[14];
+
+      const { albedo } = vol;
+      this._lfvColorDensity[o] = albedo.r;
+      this._lfvColorDensity[o + 1] = albedo.g;
+      this._lfvColorDensity[o + 2] = albedo.b;
+      this._lfvColorDensity[o + 3] = density;
+
+      this._lfvParams[o] = vol.shape;
+      this._lfvParams[o + 1] = vol.edgeFalloff;
+      this._lfvParams[o + 2] = vol.heightFalloff;
+      this._lfvParams[o + 3] = vol.scatteringAnisotropy;
+
+      this._lfvBounds[o] = cx;
+      this._lfvBounds[o + 1] = cy;
+      this._lfvBounds[o + 2] = cz;
+      this._lfvBounds[o + 3] = radius;
+
+      this._lfvTransparentParams[o] = vol.shape;
+      this._lfvTransparentParams[o + 1] = density;
+      this._lfvTransparentParams[o + 2] = 0;
+      this._lfvTransparentParams[o + 3] = 0;
+
+      count++;
+    }
+    this._lfvCount = count;
+  }
+
+  private _packLocalLights(camera: Camera): void {
     const lightManager = camera.scene!._lightManager;
-    const { scatteringAlbedo: albedo, scatteringIntensity: globalScale } = fog;
     const enableCull = camera.enableFrustumCulling;
     const frustum = camera._frustum;
     const sphere = this._tempSphere;
@@ -576,16 +770,15 @@ export class FogVolumetricPass {
       }
 
       const o = pointCount * 4;
-      const scale = globalScale * vIntensity;
       const { color } = light;
       this._pointPosRange[o] = pos.x;
       this._pointPosRange[o + 1] = pos.y;
       this._pointPosRange[o + 2] = pos.z;
       this._pointPosRange[o + 3] = isFiniteRange ? dist : 0;
 
-      this._pointColor[o] = color.r * albedo.r * scale;
-      this._pointColor[o + 1] = color.g * albedo.g * scale;
-      this._pointColor[o + 2] = color.b * albedo.b * scale;
+      this._pointColor[o] = color.r * vIntensity;
+      this._pointColor[o + 1] = color.g * vIntensity;
+      this._pointColor[o + 2] = color.b * vIntensity;
       this._pointColor[o + 3] = 0;
       pointCount++;
     }
@@ -632,7 +825,6 @@ export class FogVolumetricPass {
       }
 
       const o = spotCount * 4;
-      const scale = globalScale * vIntensity;
       const { color } = light;
       const angleCos = Math.cos(light.angle);
       const penumbraCos = Math.cos(outerAngle);
@@ -647,9 +839,9 @@ export class FogVolumetricPass {
       this._spotDirCos[o + 2] = dir.z;
       this._spotDirCos[o + 3] = angleCos;
 
-      this._spotColorPen[o] = color.r * albedo.r * scale;
-      this._spotColorPen[o + 1] = color.g * albedo.g * scale;
-      this._spotColorPen[o + 2] = color.b * albedo.b * scale;
+      this._spotColorPen[o] = color.r * vIntensity;
+      this._spotColorPen[o + 1] = color.g * vIntensity;
+      this._spotColorPen[o + 2] = color.b * vIntensity;
       this._spotColorPen[o + 3] = penumbraCos;
 
       this._spotBounds[o] = boundX;
@@ -703,7 +895,14 @@ export class FogVolumetricPass {
   private _syncMacro(
     macro: ShaderMacro,
     enabled: boolean,
-    flag: "_appliedHighQuality" | "_appliedDirectLight" | "_appliedLocalLights" | "_appliedUseDepth"
+    flag:
+      | "_appliedHighQuality"
+      | "_appliedGlobalFog"
+      | "_appliedDirectLight"
+      | "_appliedDirectShadow"
+      | "_appliedLocalLights"
+      | "_appliedLocalVolumes"
+      | "_appliedUseDepth"
   ): void {
     if (this[flag] !== enabled) {
       this[flag] = enabled;

@@ -102,6 +102,41 @@ bool intersectRaySphereSpan(
     return segEnd > segStart;
 }
 
+// Evaluates local density inside a normalized local-space volume (q in [-1, 1]^3).
+float evalLocalFogVolumeShapeDensity(
+    vec3 q,
+    float peakDensity,
+    float shape,
+    float edgeFalloff,
+    float heightFalloff
+) {
+    float edgeWeight = 1.0;
+    if (shape > 0.5) {
+        float distNorm = length(q);
+        if (distNorm >= 1.0) {
+            return 0.0;
+        }
+        if (edgeFalloff > 1e-4) {
+            float inner = max(1.0 - edgeFalloff, 0.0);
+            float w = 1.0 - smoothstep(inner, 1.0, distNorm);
+            edgeWeight = w * w;
+        }
+    } else {
+        vec3 aq = abs(q);
+        if (max(max(aq.x, aq.y), aq.z) >= 1.0) {
+            return 0.0;
+        }
+        if (edgeFalloff > 1e-4) {
+            float inner = max(1.0 - edgeFalloff, 0.0);
+            vec3 w = vec3(1.0) - smoothstep(vec3(inner), vec3(1.0), aq);
+            float edge = w.x * w.y * w.z;
+            edgeWeight = edge * edge;
+        }
+    }
+    float heightWeight = heightFalloff > 1e-4 ? exp(-heightFalloff * (q.y * 0.5 + 0.5) * 4.0) : 1.0;
+    return peakDensity * edgeWeight * heightWeight;
+}
+
 // Reconstruct world-space ray origin, unit direction, scene hit distance, and linear01 depth from screen UV.
 void reconstructVolumetricRay(
     vec2 uv,
