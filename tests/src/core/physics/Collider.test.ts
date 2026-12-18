@@ -144,8 +144,7 @@ describe("Collider", () => {
     expect(physics.overlapSphereAll(new Vector3(10, 0, 0), 0.1)).toEqual([childCollider]);
   });
 
-  // TODO(core): Core still activates a queued collider destroyed by an earlier onEnable.
-  it.skip("keeps a collider destroyed by an earlier onEnable out of queries", () => {
+  it("keeps a collider destroyed by an earlier onEnable out of queries", () => {
     const child = new Entity(engine);
     child.addComponent(
       class extends Script {
@@ -161,23 +160,17 @@ describe("Collider", () => {
     expect(physics.raycast(new Ray(new Vector3(0, 0, 4), new Vector3(0, 0, -1)), new HitResult())).toBe(false);
   });
 
-  it.for([
+  it.each([
     [true, false],
     [false, false],
     [true, true]
-  ])("queries during removal (script first=%s, edited=%s)", ([scriptFirst, editCenter], ctx) => {
-    // TODO(core): A script added first can query a collider after its parent changed but before scene removal.
-    if (scriptFirst) ctx.skip();
+  ])("excludes a removed child during onDisable (script first=%s, center edited=%s)", (scriptFirst, editCenter) => {
     root.addComponent(Rigidbody).isKinematic = true;
     const ray = new Ray(new Vector3(0, 0, 4), new Vector3(0, 0, -1));
-    let hitDuringDisable: unknown;
+    let hitDuringDisable: boolean | undefined;
     class QueryOnDisable extends Script {
       override onDisable(): void {
-        try {
-          hitDuringDisable = physics.raycast(ray);
-        } catch (error) {
-          hitDuringDisable = error;
-        }
+        hitDuringDisable = physics.raycast(ray);
       }
     }
     const components = scriptFirst ? [QueryOnDisable, BoxCollider] : [BoxCollider, QueryOnDisable];
@@ -188,12 +181,31 @@ describe("Collider", () => {
       child.transform.position.z = 1;
       if (editCenter) child.getComponent(BoxCollider)!.center.x = 4;
       root.removeChild(child);
-      expect(hitDuringDisable).toBe(scriptFirst);
+      expect(hitDuringDisable).toBe(false);
       expect(child.scene).toBeNull();
       expect(physics.raycast(ray)).toBe(false);
     } finally {
       child.destroy();
     }
+  });
+
+  it("removes both parent and child shapes before onDisable during entity destruction", () => {
+    const parent = root.createChild();
+    parent.addComponent(BoxCollider);
+    parent.createChild().addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 0, 4), new Vector3(0, 0, -1));
+    let hitDuringDisable: boolean | undefined;
+    parent.addComponent(
+      class extends Script {
+        override onDisable(): void {
+          hitDuringDisable = physics.raycast(ray);
+        }
+      }
+    );
+
+    expect(physics.raycast(ray)).toBe(true);
+    parent.destroy();
+    expect(hitDuringDisable).toBe(false);
   });
 
   it.each([true, false])("reads the new owner in a reparent disable callback (script first=%s)", (scriptFirst) => {

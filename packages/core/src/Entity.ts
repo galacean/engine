@@ -546,6 +546,7 @@ export class Entity extends EngineObject {
 
   protected override _onDestroy(): void {
     super._onDestroy();
+    this.isActive = false;
 
     if (!this._templateOwner) {
       this._templateResource?._addReferCount(-1);
@@ -569,8 +570,6 @@ export class Entity extends EngineObject {
     } else {
       this._setParent(null);
     }
-
-    this.isActive = false;
   }
 
   /**
@@ -633,7 +632,8 @@ export class Entity extends EngineObject {
    * @internal
    */
   _processInActive(activeChangeFlag: ActiveChangeFlag): void {
-    if (this._activeChangedComponents) {
+    // Destruction can end an activation batch. Its remaining components will no longer activate.
+    if (this._activeChangedComponents && !this._destroyed) {
       throw "Note: can't set the 'main active entity' inActive in hierarchy, if the operation is in main active entity or it's children script's onEnable Event.";
     }
     this._activeChangedComponents = this._scene!._componentsManager.getActiveChangedTempList();
@@ -749,14 +749,16 @@ export class Entity extends EngineObject {
   }
 
   private _setActiveComponents(isActive: boolean, activeChangeFlag: ActiveChangeFlag): void {
-    const activeChangedComponents = this._activeChangedComponents!;
-    for (let i = 0, length = activeChangedComponents.length; i < length; ++i) {
-      const component = activeChangedComponents[i];
-      // Skip components whose scene was already cleared by an earlier callback's removeChild
-      if (!isActive && !component._entity._scene) continue;
-      component._setActive(isActive, activeChangeFlag);
+    const manager = this._scene!._componentsManager;
+    const components = this._activeChangedComponents!;
+    const count = components.length;
+    // Unregister the entire subtree before any onDisable can query, move or destroy a sibling.
+    if (!isActive && activeChangeFlag === ActiveChangeFlag.All) {
+      for (let i = 0; i < count; i++) components[i]._setActive(false, ActiveChangeFlag.Scene);
+      activeChangeFlag = ActiveChangeFlag.Hierarchy;
     }
-    this._scene!._componentsManager.putActiveChangedTempList(activeChangedComponents);
+    for (let i = 0; i < count; i++) components[i]._setActive(isActive, activeChangeFlag);
+    manager.putActiveChangedTempList(components);
     this._activeChangedComponents = null;
   }
 

@@ -33,35 +33,9 @@ export class Component extends EngineObject {
   }
 
   set enabled(value: boolean) {
-    if (value !== this._enabled) {
-      this._enabled = value;
-      if (this._entity._isActiveInScene) {
-        if (value) {
-          if (!this._phasedActiveInScene) {
-            this._phasedActiveInScene = true;
-            this._onEnableInScene();
-          }
-        } else {
-          if (this._phasedActiveInScene) {
-            this._phasedActiveInScene = false;
-            this._onDisableInScene();
-          }
-        }
-      }
-      if (this._entity.isActiveInHierarchy) {
-        if (value) {
-          if (!this._phasedActive) {
-            this._phasedActive = true;
-            this._onEnable();
-          }
-        } else {
-          if (this._phasedActive) {
-            this._phasedActive = false;
-            this._onDisable();
-          }
-        }
-      }
-    }
+    if (this._destroyed || value === this._enabled) return;
+    this._enabled = value;
+    this._setActive(value, ActiveChangeFlag.All);
   }
 
   /**
@@ -113,42 +87,39 @@ export class Component extends EngineObject {
    */
   _setActive(value: boolean, activeChangeFlag: ActiveChangeFlag): void {
     const entity = this._entity;
-
-    // Process active in scene, precautions are the same as below
-    if (activeChangeFlag & ActiveChangeFlag.Scene) {
-      if (value) {
-        if (!this._phasedActiveInScene && entity._isActiveInScene && this._enabled) {
-          this._phasedActiveInScene = true;
-          this._onEnableInScene();
-        }
-      } else {
-        if (this._phasedActiveInScene && !(entity._isActiveInScene && this._enabled)) {
+    if (!value) {
+      // Only undo phases that actually ran. A callback may have destroyed or reactivated a queued component.
+      if (activeChangeFlag & ActiveChangeFlag.Scene && this._phasedActiveInScene) {
+        if (this._destroyed || !this._enabled || !entity._isActiveInScene) {
           this._phasedActiveInScene = false;
           this._onDisableInScene();
         }
       }
-    }
-
-    // Process active in hierarchy
-    if (activeChangeFlag & ActiveChangeFlag.Hierarchy) {
-      if (value) {
-        // Awake condition is un awake && current entity is active in hierarchy
-        if (!this._awoken && entity._isActiveInHierarchy) {
-          this._awoken = true;
-          this._onAwake();
-        }
-        // Developer maybe do `isActive = false` in `onAwake` method
-        // Enable condition is phased active state is false && current component is active in hierarchy
-        if (!this._phasedActive && entity._isActiveInHierarchy && this._enabled) {
-          this._phasedActive = true;
-          this._onEnable();
-        }
-      } else {
-        // Disable condition is phased active state is true && current component is inActive in hierarchy
-        if (this._phasedActive && !(entity._isActiveInHierarchy && this._enabled)) {
+      if (activeChangeFlag & ActiveChangeFlag.Hierarchy && this._phasedActive) {
+        if (this._destroyed || !this._enabled || !entity._isActiveInHierarchy) {
           this._phasedActive = false;
           this._onDisable();
         }
+      }
+      return;
+    }
+
+    if (this._destroyed) return;
+    if (activeChangeFlag & ActiveChangeFlag.Scene) {
+      if (!this._phasedActiveInScene && entity._isActiveInScene && this._enabled) {
+        this._phasedActiveInScene = true;
+        this._onEnableInScene();
+      }
+    }
+    if (activeChangeFlag & ActiveChangeFlag.Hierarchy) {
+      if (!this._awoken && entity._isActiveInHierarchy) {
+        this._awoken = true;
+        this._onAwake();
+        if (this._destroyed) return;
+      }
+      if (!this._phasedActive && entity._isActiveInHierarchy && this._enabled) {
+        this._phasedActive = true;
+        this._onEnable();
       }
     }
   }
@@ -176,12 +147,8 @@ export class Component extends EngineObject {
    */
   protected override _onDestroy(): void {
     super._onDestroy();
-    const entity = this._entity;
-    entity._removeComponent(this);
-    if (this._enabled) {
-      entity._isActiveInScene && this._onDisableInScene();
-      entity._isActiveInHierarchy && this._onDisable();
-    }
+    this._entity._removeComponent(this);
+    this._setActive(false, ActiveChangeFlag.All);
   }
 }
 

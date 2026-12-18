@@ -186,7 +186,8 @@ export class Script extends Component {
   onPointerDrop(eventData: PointerEventData): void {}
 
   /**
-   * Called when be disabled.
+   * Called when the script becomes inactive.
+   * When a subtree leaves the scene, its components are unregistered before any script in it receives this callback.
    */
   onDisable(): void {}
 
