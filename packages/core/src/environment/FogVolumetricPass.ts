@@ -25,7 +25,7 @@ const RADIAL_COARSE_DECAY = Math.pow(RADIAL_FINE_DECAY, 8);
 /**
  * @internal
  * Physical 3D volumetric fog & light scattering render pass
- * (Stage 5: after Opaque/Sky, before OpaqueTexture, Transparent, and PostProcess).
+ * (runs after Opaque/Sky, before OpaqueTexture, Transparent, and PostProcess).
  */
 export class FogVolumetricPass {
   private static _qualityHighMacro = ShaderMacro.getByName("FOG_VL_QUALITY_HIGH");
@@ -522,10 +522,10 @@ export class FogVolumetricPass {
       RenderBufferLoadAction.Load
     );
 
-    // Switch published volumetric texture to Bilinear for smooth Stage 6 transparent sampling
+    // Switch published volumetric texture to Bilinear for smooth transparent pass sampling
     filteredTex.filterMode = TextureFilterMode.Bilinear;
 
-    // Publish volumetric buffer on camera.shaderData for Stage 6 transparent pass
+    // Publish volumetric buffer on camera.shaderData for the transparent pass
     const targetW = colorTarget ? colorTarget.width : engine.canvas.width;
     const targetH = colorTarget ? colorTarget.height : engine.canvas.height;
     const rectW = Math.max(colorViewport.z * targetW, 1);

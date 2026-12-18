@@ -27,7 +27,7 @@ import {
 import { SphericalHarmonics3 } from "@galacean/engine-math";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-describe("Global Full 3D Volumetric Fog (Stage A3)", () => {
+describe("Global 3D Volumetric Fog", () => {
   const width = 128;
   const height = 128;
 

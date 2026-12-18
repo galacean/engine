@@ -7,6 +7,7 @@ import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { DiffuseMode } from "../lighting/enums/DiffuseMode";
 import { ShaderMacro } from "../shader/ShaderMacro";
 import { ShaderProperty } from "../shader/ShaderProperty";
+import { ShadowType } from "../shadow/enum/ShadowType";
 import { TextureFormat } from "../texture/enums/TextureFormat";
 import { FogColorMode } from "./enums/FogColorMode";
 import { FogMode } from "./enums/FogMode";
@@ -229,9 +230,12 @@ export class Fog {
    * @internal
    */
   _hasActiveVolumetricLight(): boolean {
+    if (this._scatteringIntensity <= 0) {
+      return false;
+    }
     const lightManager = this._scene._lightManager;
     const sun = lightManager._sunlight;
-    if (sun && sun.volumetricScatteringIntensity > 0) {
+    if (sun && sun.volumetricScatteringIntensity > 0 && this._scene.castShadows && sun.shadowType !== ShadowType.None) {
       return true;
     }
     const pointLights = lightManager._pointLights;
@@ -266,7 +270,11 @@ export class Fog {
     if (this._maxOpacity <= 0 && !this._hasActiveVolumetricLight()) {
       return false;
     }
-    return camera.engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat);
+    const rhi = camera.engine._hardwareRenderer;
+    return (
+      rhi.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat) ||
+      (this._maxOpacity <= 0 && rhi.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat))
+    );
   }
 
   /**
@@ -277,12 +285,8 @@ export class Fog {
     const globalEnabled = this._mode !== FogMode.None && fogFlag;
     const depthPassEnabled =
       camera.depthTextureMode === DepthTextureMode.PrePass || this._scene.ambientOcclusion._isValid();
-    const hasFloatRT =
-      depthPassEnabled &&
-      fogFlag &&
-      camera.engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat);
 
-    const global3DActive = hasFloatRT && this._is3DVolumetricGlobalActive(camera, depthPassEnabled);
+    const global3DActive = this._is3DVolumetricGlobalActive(camera, depthPassEnabled);
     const fogModeValue = global3DActive ? 2 : globalEnabled ? 1 : 0;
     const isSkyColor = globalEnabled && this._colorMode === FogColorMode.Sky;
     const targetState = fogModeValue === 0 ? 0 : fogModeValue * 2 + (isSkyColor ? 1 : 0);

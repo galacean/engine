@@ -366,7 +366,7 @@ Shader "Environment/FogVolumetric" {
               float nextG = max(nextRawG, minGlobalTrans);
               float deltaG = prevG - nextG;
 
-              // Global 3D ambient / sky fog in-scattering (exact match to A1 maxOpacity cap)
+              // Global 3D ambient / sky fog in-scattering (matches analytic height fog maxOpacity cap)
               if (deltaG > 0.0) {
                 totalScatter += globalAmbientColor * deltaG;
               }

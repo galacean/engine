@@ -33,7 +33,7 @@ function cornetteShanksPhase(cosTheta: number, g: number): number {
   return num / den;
 }
 
-describe("Physical Volumetric Light Shafts (Stage A2)", () => {
+describe("Volumetric Fog & Light Shafts", () => {
   const width = 128;
   const height = 128;
 

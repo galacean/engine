@@ -75,7 +75,7 @@
             #ifdef MATERIAL_IS_TRANSPARENT
                 return computeHeightFogFactorWithStart(originY, targetY, dist, camera_FogParams.w);
             #else
-                // Stage 5 FogVolumetricPass handles [startDistance, volumetricCutoff];
+                // FogVolumetricPass handles [startDistance, volumetricCutoff];
                 // opaque surfaces integrate only the far tail beyond volumetricCutoff (zero double-fogging).
                 float effectiveStart = max(camera_FogParams.w, camera_VolumetricParams.x);
                 return computeHeightFogFactorWithStart(originY, targetY, dist, effectiveStart);

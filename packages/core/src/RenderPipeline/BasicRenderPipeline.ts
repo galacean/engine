@@ -312,7 +312,7 @@ export class BasicRenderPipeline {
       }
     }
 
-    // Volumetric fog & light scattering (Stage 5: after Opaque/Sky, before OpaqueTexture & Transparent)
+    // Volumetric fog & light scattering (after Opaque/Sky, before OpaqueTexture & Transparent)
     const volumetricActive =
       scene.environment.fog.mode === FogMode.Volumetric &&
       (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0 &&
