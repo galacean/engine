@@ -7,6 +7,19 @@
     // x: density, y: baseHeight, z: heightFalloff, w: startDistance
     vec4 camera_FogParams;
 
+    #if CAMERA_FOG_MODE == 2
+        // x: global 3D volumetric cutoff distance,
+        // y: camera near, z: camera far, w: screen flipY sign (+1 for FBO, -1 for default framebuffer)
+        vec4 camera_VolumetricParams;
+
+        #ifdef MATERIAL_IS_TRANSPARENT
+            sampler2D camera_VolumetricFogTexture;
+            highp sampler2D camera_DepthTexture;
+            // xy: 1/vpW, 1/vpH; zw: -vpX/vpW, -vpY/vpH
+            vec4 camera_VolumetricScreenParams;
+        #endif
+    #endif
+
     #ifdef CAMERA_FOG_COLOR_SKY
         #ifndef ENV_MAP_LIGHT_INCLUDED
         #define ENV_MAP_LIGHT_INCLUDED
@@ -30,32 +43,43 @@
     #endif
 
     // Analytic exponential height fog line integral along a segment of length `dist`
-    // from altitude `originY` to `targetY`. Symmetric in endpoint altitudes to avoid
-    // 0 * Inf overflow, with a 2nd-order Taylor guard near horizontal rays and heightFalloff == 0.
+    // from altitude `originY` to `targetY`, starting at `startDistance`.
+    float computeHeightFogFactorWithStart(float originY, float targetY, float dist, float startDistance) {
+        float density = camera_FogParams.x;
+        float baseHeight = camera_FogParams.y;
+        float heightFalloff = camera_FogParams.z;
+        float maxOpacity = camera_FogColor.a;
+
+        float effectiveDist = max(dist - startDistance, 0.0);
+        if (density <= 0.0 || maxOpacity <= 0.0 || effectiveDist <= 0.0) {
+            return 0.0;
+        }
+
+        float startFraction = startDistance / max(dist, 1e-6);
+        float y0 = mix(originY, targetY, startFraction);
+        float a = heightFalloff * (y0 - baseHeight);
+        float b = heightFalloff * (targetY - baseHeight);
+
+        float minExp = clamp(min(a, b), -40.0, 80.0);
+        float delta = abs(b - a);
+        float phi = delta > 1e-3 ? (1.0 - exp(-delta)) / delta : (1.0 - delta * (0.5 - delta * 0.16666667));
+        float opticalDepth = density * effectiveDist * exp(-minExp) * phi;
+
+        return min(1.0 - exp(-opticalDepth), maxOpacity);
+    }
+
     float computeHeightFogFactor(float originY, float targetY, float dist) {
         #if CAMERA_FOG_MODE == 1
-            float density = camera_FogParams.x;
-            float baseHeight = camera_FogParams.y;
-            float heightFalloff = camera_FogParams.z;
-            float startDistance = camera_FogParams.w;
-            float maxOpacity = camera_FogColor.a;
-
-            float effectiveDist = max(dist - startDistance, 0.0);
-            if (density <= 0.0 || maxOpacity <= 0.0 || effectiveDist <= 0.0) {
-                return 0.0;
-            }
-
-            float startFraction = startDistance / max(dist, 1e-6);
-            float y0 = mix(originY, targetY, startFraction);
-            float a = heightFalloff * (y0 - baseHeight);
-            float b = heightFalloff * (targetY - baseHeight);
-
-            float minExp = clamp(min(a, b), -40.0, 80.0);
-            float delta = abs(b - a);
-            float phi = delta > 1e-3 ? (1.0 - exp(-delta)) / delta : (1.0 - delta * (0.5 - delta * 0.16666667));
-            float opticalDepth = density * effectiveDist * exp(-minExp) * phi;
-
-            return min(1.0 - exp(-opticalDepth), maxOpacity);
+            return computeHeightFogFactorWithStart(originY, targetY, dist, camera_FogParams.w);
+        #elif CAMERA_FOG_MODE == 2
+            #ifdef MATERIAL_IS_TRANSPARENT
+                return computeHeightFogFactorWithStart(originY, targetY, dist, camera_FogParams.w);
+            #else
+                // FogVolumetricPass handles [startDistance, volumetricCutoff];
+                // opaque surfaces integrate only the far tail beyond volumetricCutoff (zero double-fogging).
+                float effectiveStart = max(camera_FogParams.w, camera_VolumetricParams.x);
+                return computeHeightFogFactorWithStart(originY, targetY, dist, effectiveStart);
+            #endif
         #else
             return 0.0;
         #endif
@@ -108,7 +132,7 @@
         #ifdef CAMERA_ORTHOGRAPHIC
             float dist = max(dot(positionWS - cameraPos, cameraForward), 0.0);
             vec3 rayDir = cameraForward;
-            float originY = positionWS.y - cameraForward.y * dist;
+            float originY = (positionWS - cameraForward * dist).y;
         #else
             vec3 ray = positionWS - cameraPos;
             float dist = length(ray);
@@ -117,6 +141,50 @@
         #endif
 
         float fogFactor = computeHeightFogFactor(originY, positionWS.y, dist);
+
+        #if CAMERA_FOG_MODE == 2 && defined(MATERIAL_IS_TRANSPARENT)
+            if (camera_VolumetricScreenParams.x > 0.0) {
+                vec2 rawUV = gl_FragCoord.xy * camera_VolumetricScreenParams.xy + camera_VolumetricScreenParams.zw;
+                vec2 screenUV = vec2(rawUV.x, camera_VolumetricParams.w > 0.0 ? rawUV.y : (1.0 - rawUV.y));
+                screenUV = clamp(screenUV, vec2(0.0), vec2(1.0));
+
+                vec4 volSample = texture2D(camera_VolumetricFogTexture, screenUV);
+                float rawDepth = texture2D(camera_DepthTexture, screenUV).r;
+                float nearP = camera_VolumetricParams.y;
+                float farP = camera_VolumetricParams.z;
+                #ifdef CAMERA_ORTHOGRAPHIC
+                    float opaqueDist = nearP + (farP - nearP) * rawDepth;
+                #else
+                    float eyeDepth = (nearP * farP) / max(farP - rawDepth * (farP - nearP), 1e-6);
+                    float opaqueDist = eyeDepth / max(dot(rayDir, cameraForward), 0.1);
+                #endif
+
+                float volCutoff = camera_VolumetricParams.x;
+                float nearLimit = min(opaqueDist, volCutoff);
+                float globalOpaqueFog = computeHeightFogFactorWithStart(
+                    originY,
+                    originY + rayDir.y * nearLimit,
+                    nearLimit,
+                    camera_FogParams.w
+                );
+                float globalRatio = clamp(
+                    (dist - camera_FogParams.w) / max(nearLimit - camera_FogParams.w, 1e-4),
+                    0.0,
+                    1.0
+                );
+
+                #ifdef MATERIAL_BLEND_ADDITIVE
+                    color.rgb *= (1.0 - fogFactor);
+                #else
+                    vec3 fogCol = getFogColor(rayDir);
+                    vec3 globalOpaqueAmbient = globalOpaqueFog * fogCol;
+                    vec3 excessScatter = max(volSample.rgb - globalOpaqueAmbient, vec3(0.0));
+                    color.rgb = mix(color.rgb, fogCol, fogFactor) + excessScatter * globalRatio;
+                #endif
+                return color;
+            }
+        #endif
+
         return compositeFog(color, fogFactor, rayDir);
     }
 #endif

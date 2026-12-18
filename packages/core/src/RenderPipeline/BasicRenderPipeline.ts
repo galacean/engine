@@ -5,9 +5,11 @@ import { Engine } from "../Engine";
 import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
+import { CameraEnvironmentFlags } from "../enums/CameraEnvironmentFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { FogMode } from "../environment/enums/FogMode";
+import { FogVolumetricPass } from "../environment/FogVolumetricPass";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
 import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
@@ -50,6 +52,7 @@ export class BasicRenderPipeline {
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
   private _saoPass: ScalableAmbientObscurancePass;
+  private _fogVolumetricPass: FogVolumetricPass | null = null;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
@@ -82,6 +85,8 @@ export class BasicRenderPipeline {
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     this._depthOnlyPass.release();
     this._saoPass.destroy(this._camera);
+    this._fogVolumetricPass?.destroy(this._camera);
+    this._fogVolumetricPass = null;
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
 
@@ -201,7 +206,7 @@ export class BasicRenderPipeline {
       saoPass.release(camera);
     }
 
-    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+    this._drawRenderPass(context, camera, finalClearFlags, depthPassEnabled, cubeFace, mipLevel);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
@@ -219,6 +224,7 @@ export class BasicRenderPipeline {
     context: RenderContext,
     camera: Camera,
     finalClearFlags: CameraClearFlags,
+    depthPassEnabled: boolean,
     cubeFace?: TextureCubeFace,
     mipLevel?: number
   ) {
@@ -304,6 +310,24 @@ export class BasicRenderPipeline {
       ) {
         this._drawBackgroundSolidFog(context, background);
       }
+    }
+
+    // Volumetric fog & light scattering (after Opaque/Sky, before OpaqueTexture & Transparent)
+    const volumetricActive =
+      scene.environment.fog.mode === FogMode.Volumetric &&
+      (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0 &&
+      cubeFace === undefined;
+    if (volumetricActive) {
+      const volumetricPass = (this._fogVolumetricPass ??= new FogVolumetricPass(
+        engine,
+        Engine._builtinShaders.fogVolumetric
+      ));
+      if (volumetricPass.onRender(context, colorTarget, colorViewport, depthPassEnabled, !!needFlipProjection)) {
+        context.flipProjection = needFlipProjection;
+        context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
+      }
+    } else {
+      this._fogVolumetricPass?.release(camera);
     }
 
     // Copy opaque texture

@@ -46,6 +46,12 @@ export class Camera extends Component {
   static _cameraOpaqueTextureProperty = ShaderProperty.getByName("camera_OpaqueTexture");
   /** @internal */
   static _cameraAOTextureProperty = ShaderProperty.getByName("camera_AOTexture");
+  /** @internal */
+  static _cameraVolumetricFogTextureProperty = ShaderProperty.getByName("camera_VolumetricFogTexture");
+  /** @internal */
+  static _cameraVolumetricParamsProperty = ShaderProperty.getByName("camera_VolumetricParams");
+  /** @internal */
+  static _cameraVolumetricScreenParamsProperty = ShaderProperty.getByName("camera_VolumetricScreenParams");
 
   private static _inverseViewMatrixProperty = ShaderProperty.getByName("camera_ViewInvMat");
   private static _cameraPositionProperty = ShaderProperty.getByName("camera_Position");
