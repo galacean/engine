@@ -1021,7 +1021,7 @@ describe("Rigidbody ownership", () => {
     sphere.center.set(0, 10, 0);
     sphere.collisionLayer = Layer.Layer6;
 
-    // First sync at (1, 1, 1) so _nativeScale is committed as (1, 1, 1).
+    // Sync the initial sphere at unit scale.
     update();
     // Shrink Y/Z while keeping max scale 1 so world radius remains 0.5 while center scales with Y/Z.
     sphereChild.transform.setScale(1, 0.2, 0.2);

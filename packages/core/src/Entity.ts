@@ -652,18 +652,19 @@ export class Entity extends EngineObject {
   /**
    * @internal
    */
-  _registerModifyListener(onChange: (flag: EntityModifyFlags) => void): void {
+  _registerModifyListener(onChange: (flag: number) => void): void {
     (this._modifyFlagManager ||= new UpdateFlagManager()).addListener(onChange);
   }
 
   /**
    * @internal
    */
-  _unRegisterModifyListener(onChange: (flag: EntityModifyFlags) => void): void {
+  _unRegisterModifyListener(onChange: (flag: number) => void): void {
     this._modifyFlagManager?.removeListener(onChange);
   }
 
-  private _dispatchModify(flag: EntityModifyFlags, param?: any): void {
+  /** @internal */
+  _dispatchModify(flag: number, param?: any): void {
     this._modifyFlagManager?.dispatch(flag, param);
   }
 

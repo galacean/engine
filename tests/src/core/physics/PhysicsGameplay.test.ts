@@ -679,14 +679,16 @@ describe("Physics gameplay integration", () => {
 
       collider.enabled = false;
       expect(collider.attachedRigidbody).toBe(body);
+      expect(collider._owner).toBeNull();
       expect(scene.physics.raycast(newRay, 10)).toBe(false);
       collider.enabled = true;
+      expect(collider.attachedRigidbody).toBe(body);
       expect(scene.physics.raycast(newRay, 10)).toBe(true);
     } finally {
       bodyEntity.destroy();
     }
 
-    // The old native actor can move to another scene before the Collider has synchronized its new owner.
+    // Moving the old actor to another scene must not take the transferred shape with it.
     const previousScene = new Scene(engine, "former owner destination");
     const oldEntity = scene.createRootEntity("old owner");
     const newEntity = scene.createRootEntity("new owner");
@@ -711,7 +713,7 @@ describe("Physics gameplay integration", () => {
       previousScene.destroy();
     }
 
-    // 5. Pure attachedRigidbody getter has zero side effects on transient reparenting (no extra onCollisionEnter)
+    // An unsynced round trip preserves the pair regardless of whether the getter is read.
     for (const doRead of [false, true]) {
       const ground = root.createChild(`transient-ground-${doRead}`);
       ground.transform.position.y = -0.4;
@@ -754,8 +756,7 @@ describe("Physics gameplay integration", () => {
         a.addChild(child);
 
         step(2);
-        expect(events.length).toBeGreaterThan(0);
-        expect(events.every((e) => e === "stay")).toBe(true);
+        expect(events).toEqual(["stay", "stay"]);
         expect(box.attachedRigidbody).toBe(originalBody);
       } finally {
         ground.destroy();

@@ -23,11 +23,12 @@ export class PlaneCollider extends Collider {
     return -1;
   }
 
-  protected override _geometrySupportsDynamicBody(): boolean {
+  /** @internal */
+  override _supportsDynamicBody(): boolean {
     return false;
   }
 
-  protected override _syncNativeShape(): IPhysicsShape {
+  protected override _syncGeometry(): IPhysicsShape {
     return (
       this._nativeShape ??
       this._initializeNativeShape(this.engine._nativePhysics!.createPlaneShape(this._id, this._getNativeMaterial()))

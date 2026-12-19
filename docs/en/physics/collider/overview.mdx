@@ -21,11 +21,11 @@ A Collider ([Collider](/apis/core/#Collider)) is a component that gives an Entit
 The hierarchy determines which Rigidbody owns a Collider. A `CharacterController` moves independently, always has a null `attachedRigidbody` and cannot be a trigger.
 
 - **Static**: a Collider without a [Rigidbody](/en/docs/physics/collider/rigidbody) on its Entity or any ancestor is static. It follows its own Entity; changing the Entity's transform moves (teleports) it.
-- **Owned by a Rigidbody**: the nearest Rigidbody on the Collider's Entity or its ancestors owns the Collider, and the Collider moves with that Rigidbody. `collider.attachedRigidbody` returns this owner, or `null` for a static Collider.
+- **Owned by a Rigidbody**: the nearest Rigidbody on the Collider's Entity or its ancestors owns the Collider, and the Collider moves with that Rigidbody.
 
 To build a compound shape, add several Collider components to the same Entity, or put them on child Entities under one Rigidbody. A nested Rigidbody starts its own group: Colliders below it belong to it, not to the outer Rigidbody.
 
-[PlaneCollider](/apis/core/#PlaneCollider) and a [MeshCollider](/apis/core/#MeshCollider) with `convex = false` can only be static or belong to a kinematic Rigidbody. Under a non-kinematic Rigidbody they are excluded from simulation and queries with a console error until the Rigidbody becomes kinematic.
+A [PlaneCollider](/apis/core/#PlaneCollider) or a [MeshCollider](/apis/core/#MeshCollider) with `convex = false` under a non-kinematic Rigidbody logs an error and is excluded from simulation and queries. The engine checks again on the next sync if you make the Rigidbody kinematic, remove it or make the mesh convex.
 
 ### Disable vs. Remove
 
@@ -35,7 +35,11 @@ To build a compound shape, add several Collider components to the same Entity, o
 | Disable the owning Rigidbody | The Rigidbody and all the Colliders it owns leave simulation and queries; they do **not** become static. Their `enabled` values are unchanged |
 | Remove (destroy) the owning Rigidbody | The Colliders it owned become static, or join the next Rigidbody further up the hierarchy |
 
-Before each physics step or scene query, the engine updates collider ownership. You can add a collider before its Rigidbody and query it as part of that body on the next call.
+For an ordinary Collider, `attachedRigidbody` returns the nearest Rigidbody in the current hierarchy, or `null` if none exists. Disabling a component, deactivating an Entity or using an incompatible shape does not change ownership. Reading this property does not trigger physics synchronization.
+
+If reparenting triggers `onDisable` or `onEnable`, those callbacks may still see the previous Rigidbody. To get the new owner, read `attachedRigidbody` after `addChild()` returns or the `parent` assignment completes.
+
+The next physics step or query applies pending ownership, geometry and pose changes together. If you move a Collider from A to B and back to A before synchronization, its shape stays on A and the round trip alone does not restart contact events.
 
 ## Shared Properties
 
@@ -48,7 +52,7 @@ All Collider components share these properties:
 | [**material**](/apis/core/#Collider-material) | The assigned [physics material](#physics-material), or `null` to use the shared default material | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | The collision layer of this Collider, a single layer only. See [Collision Layer](/en/docs/physics/collider/collisionLayer) | Layer.Layer0 |
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Must be a finite positive number (`0` is invalid; tiny values that underflow Float32 or overflow throw on assignment) | 0.02 |
-| [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The Rigidbody that owns this Collider, or `null` | - |
+| [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The nearest Rigidbody on this Entity or its ancestors, or `null` | - |
 
 Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Center offsets use the signed scale of the owning Rigidbody's Entity (or the Collider's own Entity when static). Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 

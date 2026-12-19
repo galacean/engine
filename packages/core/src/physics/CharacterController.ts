@@ -3,8 +3,9 @@ import { MathUtil, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../clone/CloneDecorators";
 import { Entity } from "../Entity";
 import { Collider } from "./collider/Collider";
+import { ColliderDirtyFlags } from "./enums/ColliderDirtyFlags";
 import { PhysicsUtils } from "./PhysicsUtils";
-import { Rigidbody } from "./Rigidbody";
+import type { Rigidbody } from "./Rigidbody";
 
 /**
  * A capsule that moves and slides along obstacles through {@link move}.
@@ -35,7 +36,22 @@ export class CharacterController extends Collider {
   @ignoreClone
   private readonly _syncedWorldPosition = new Vector3();
   @ignoreClone
+  private _nativeRadius = 0;
+  @ignoreClone
+  private _nativeHalfHeight = 0;
+  @ignoreClone
+  private _nativeStepOffset = 0;
+  @ignoreClone
   private readonly _nativeUpDirection = new Vector3(0, 1, 0);
+
+  protected override get _transformPoseFlag(): ColliderDirtyFlags {
+    return ColliderDirtyFlags.ShapePose;
+  }
+
+  /** Always null because character controllers move independently of rigidbodies. */
+  override get attachedRigidbody(): Rigidbody | null {
+    return null;
+  }
 
   /**
    * The capsule radius in the Entity's local space. Finite negative values are clamped to 0.
@@ -50,7 +66,7 @@ export class CharacterController extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "CharacterController radius");
     if (this._radius !== value) {
       this._radius = value;
-      this._setGeometryDirty();
+      this._markDirty(ColliderDirtyFlags.Geometry);
     }
   }
 
@@ -69,7 +85,7 @@ export class CharacterController extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "CharacterController height");
     if (this._height !== value) {
       this._height = value;
-      this._setGeometryDirty();
+      this._markDirty(ColliderDirtyFlags.Geometry);
     }
   }
 
@@ -88,7 +104,7 @@ export class CharacterController extends Collider {
     value = PhysicsUtils.clampNonNegative(value, "CharacterController stepOffset");
     if (this._stepOffset !== value) {
       this._stepOffset = value;
-      this._setGeometryDirty();
+      this._markDirty(ColliderDirtyFlags.Geometry);
     }
   }
 
@@ -184,10 +200,45 @@ export class CharacterController extends Collider {
    * @internal
    */
   override _sync(): void {
+    const flags = this._controller ? this._dirtyFlags : ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose;
+    if (flags & ColliderDirtyFlags.Geometry && !this._syncCapsuleGeometry()) return this._destroyController();
+    if (flags & ColliderDirtyFlags.ShapePose && !this._syncControllerPose()) return this._destroyController();
+
+    if (!this._controller) {
+      this._createController();
+      if (!this._controller) return;
+    }
+    this._dirtyFlags = ColliderDirtyFlags.None;
+  }
+
+  private _syncCapsuleGeometry(): boolean {
+    const controller = this._controller;
+    const absScale = Collider._getAbsoluteScale(this.entity.transform.lossyWorldScale);
+    const radius = this._radius * Math.max(absScale.x, absScale.z);
+    const scaledHeight = this._height * absScale.y;
+    if (!PhysicsUtils.isValidPositiveFloat32(radius) || !Number.isFinite(Math.fround(scaledHeight))) {
+      return false;
+    }
+    const halfHeight = Math.max(0, scaledHeight * 0.5 - radius);
+    const stepOffset = Math.min(this._stepOffset, Math.max(scaledHeight, 2 * radius));
+    if (
+      !controller ||
+      this._nativeRadius !== radius ||
+      this._nativeHalfHeight !== halfHeight ||
+      this._nativeStepOffset !== stepOffset
+    ) {
+      this._nativeRadius = radius;
+      this._nativeHalfHeight = halfHeight;
+      this._nativeStepOffset = stepOffset;
+      controller?.setCapsule(radius, halfHeight, stepOffset);
+    }
+    return true;
+  }
+
+  private _syncControllerPose(): boolean {
     const transform = this.entity.transform;
     // Reading the world matrix re-arms transform change notifications that are only sent from a clean state.
     const worldMatrix = transform.worldMatrix;
-    const lossyScale = transform.lossyWorldScale;
     const position = transform.worldPosition;
     const controller = this._controller;
     const capsulePosition = CharacterController._tempWorldPosition;
@@ -202,63 +253,54 @@ export class CharacterController extends Collider {
       CharacterController._positionDiffers(position, this._syncedWorldPosition);
     if (poseChanged) {
       Vector3.add(position, center, capsulePosition);
-      if (!PhysicsUtils.isFiniteVectorF32(capsulePosition)) return this._detach();
+      if (!PhysicsUtils.isFiniteVectorF32(capsulePosition)) return false;
       this._syncedCenter.copyFrom(center);
       this._syncedWorldPosition.copyFrom(position);
     }
 
     const upDirection = CharacterController._tempVector;
-    if (!Vector3.normalize(this._upDirection, upDirection)) return this._detach();
-    const absScale = Collider._getAbsoluteScale(lossyScale);
-    if (!controller || this._geometryDirty || this._scaleChanged(absScale)) {
-      const radius = this._radius * Math.max(absScale.x, absScale.z);
-      const scaledHeight = this._height * absScale.y;
-      if (!PhysicsUtils.isValidPositiveFloat32(radius) || !Number.isFinite(Math.fround(scaledHeight))) {
-        return this._detach();
+    if (!Vector3.normalize(this._upDirection, upDirection)) return false;
+    if (!controller) {
+      this._nativeUpDirection.copyFrom(upDirection);
+    } else {
+      if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
+        controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
       }
-      this._nativeScale.copyFrom(absScale);
-      const halfHeight = Math.max(0, scaledHeight * 0.5 - radius);
-      const stepOffset = Math.min(this._stepOffset, Math.max(scaledHeight, 2 * radius));
-      if (!controller) {
-        this._controller = this.scene!.physics._nativePhysicsScene.createCharacterController({
-          uniqueID: this._id,
-          material: this._getNativeMaterial(),
-          radius,
-          halfHeight,
-          stepOffset,
-          contactOffset: this.contactOffset,
-          collisionLayer: this._collisionLayerIndex,
-          nonWalkableMode: this._nonWalkableMode,
-          upDirection: this._nativeUpDirection.copyFrom(upDirection),
-          slopeLimit: this._slopeLimit,
-          position: capsulePosition
-        });
-        this._geometryDirty = false;
-        return;
-      }
-      controller.setCapsule(radius, halfHeight, stepOffset);
-      this._geometryDirty = false;
+      if (poseChanged) controller.setPosition(capsulePosition);
     }
-    if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
-      controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
-    }
-    if (poseChanged) controller.setPosition(capsulePosition);
+    return true;
   }
 
-  /**
-   * @internal
-   */
-  override _detach(): void {
+  private _createController(): void {
+    this._controller = this.scene!.physics._nativePhysicsScene.createCharacterController({
+      uniqueID: this._id,
+      material: this._getNativeMaterial(),
+      radius: this._nativeRadius,
+      halfHeight: this._nativeHalfHeight,
+      stepOffset: this._nativeStepOffset,
+      contactOffset: this.contactOffset,
+      collisionLayer: this._collisionLayerIndex,
+      nonWalkableMode: this._nonWalkableMode,
+      upDirection: this._nativeUpDirection,
+      slopeLimit: this._slopeLimit,
+      position: CharacterController._tempWorldPosition
+    });
+  }
+
+  /** @internal */
+  override _updateOwner(): void {
+    // The native controller manages its own capsule independently of the hierarchy.
+  }
+
+  /** @internal */
+  override _removeShape(): void {
+    this._destroyController();
+  }
+
+  private _destroyController(): void {
     const controller = this._controller;
     this._controller = null;
     controller?.destroy();
-  }
-
-  /**
-   * @internal
-   */
-  override _findRigidbody(): Rigidbody | null {
-    return null;
   }
 
   protected override _onDestroy(): void {
