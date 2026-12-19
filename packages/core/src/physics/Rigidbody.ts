@@ -803,13 +803,27 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     return actor;
   }
 
-  /**
-   * Submits scene Collider edits, including those on disabled bodies, before consuming any pending mass change.
-   */
+  /** Apply pending shape changes before computing mass properties. */
   private _getSyncedActor(): IDynamicActor | null {
-    if (this.entity._isActiveInScene) this.scene!.physics._syncBodiesAndColliders();
-    if (this._massDirty && this._nativeActor) this._syncMass();
+    if (this.entity._isActiveInScene) {
+      this.scene!.physics._syncBodiesAndColliders();
+    } else {
+      this._detachTransferredColliders();
+    }
+
+    if (this._massDirty && this._nativeActor) {
+      this._syncMass();
+    }
     return this._nativeActor;
+  }
+
+  /** A child may have changed owners before the scene could sync its shape. */
+  private _detachTransferredColliders(): void {
+    const colliders = this._ownedColliders;
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      const collider = colliders[i];
+      if (collider._ownerRigidbody !== this) collider._removeShape();
+    }
   }
 
   private _getForceActor(): IDynamicActor | null {

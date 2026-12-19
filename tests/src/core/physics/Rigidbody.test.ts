@@ -1992,6 +1992,27 @@ describe("Rigidbody", function () {
     }
   });
 
+  it("excludes a reparented collider when freezing mass properties on an inactive entity", () => {
+    const parent = rootEntity.createChild();
+    const body = parent.addComponent(Rigidbody);
+    parent.addComponent(BoxCollider);
+    const child = parent.createChild();
+    child.transform.position.x = 4;
+    const box = child.addComponent(BoxCollider);
+    expect(body.centerOfMass.x).toBeCloseTo(2);
+
+    // Deactivate the old owner before a physics step or query can transfer the shape.
+    rootEntity.addChild(child);
+    parent.isActive = false;
+    body.automaticCenterOfMass = false;
+    body.automaticInertiaTensor = false;
+    parent.isActive = true;
+
+    expect(hitsBoxAtX(box, 4)).toBe(true);
+    expect(body.centerOfMass.x).toBe(0);
+    expect(body.inertiaTensor.x).toBe(1);
+  });
+
   it("flushes mass edits on disabled Rigidbodies when reading centerOfMass or inertiaTensor", () => {
     const entity = rootEntity.createChild("disabled-mass");
     const child = entity.createChild();

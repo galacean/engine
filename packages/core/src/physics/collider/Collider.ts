@@ -29,6 +29,8 @@ import { Rigidbody } from "../Rigidbody";
 @dependentComponents(Transform, DependentMode.CheckOnly)
 export class Collider extends Component {
   private static readonly _defaultMaterials = new WeakMap<Engine, IPhysicsMaterial>();
+  // Most entities are watched by a single collider. Allocate a set only when paths overlap.
+  private static readonly _ownershipObservers = new WeakMap<Entity, Collider | Set<Collider>>();
   private static _idGenerator = 0;
   private static readonly _defaultContactOffset = 0.02;
   private static readonly _identityRotation = new Quaternion();
@@ -49,6 +51,18 @@ export class Collider extends Component {
 
   protected static _getAbsoluteScale(scale: Vector3): Vector3 {
     return Collider._tempScale.set(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
+  }
+
+  private static _onEntityModified(flag: number, entity?: Entity): void {
+    // Adding, removing or reordering siblings cannot change a collider's ancestors.
+    if (flag === EntityModifyFlags.Child || !entity) return;
+
+    const observers = Collider._ownershipObservers.get(entity)!;
+    if (observers instanceof Set) {
+      observers.forEach((collider) => collider._onOwnershipChanged(flag, entity));
+    } else {
+      observers._onOwnershipChanged(flag, entity);
+    }
   }
 
   /** @internal */
@@ -90,7 +104,7 @@ export class Collider extends Component {
   _dirtyFlags: ColliderDirtyFlags = ColliderDirtyFlags.None;
 
   @ignoreClone
-  private _ownershipListeningEntities?: Entity[];
+  private _ownershipPath?: Entity[];
   @ignoreClone
   private _nativePosition?: Vector3;
   @ignoreClone
@@ -251,7 +265,7 @@ export class Collider extends Component {
    */
   override _onDisableInScene(): void {
     this._ownerRigidbody = null;
-    this._unRegisterListener();
+    this._trimOwnershipPath();
     this.scene!.physics._removeDirtyCollider(this);
     this._removeShape();
     delete Engine._physicalObjectsMap[this._id];
@@ -343,29 +357,27 @@ export class Collider extends Component {
     return this._supportsDynamicBody();
   }
 
-  private readonly _ownershipListener = (flag: number, entity?: Entity): void => {
-    if (flag === EntityPhysicsModifyFlags.RigidbodyIsKinematicChanged) {
-      // Retry an excluded shape without reporting the same rejection if the mode changes back.
-      if (!this._owner && !this._supportsDynamicBody()) this.scene!.physics._markColliderDirty(this);
-    } else if (
-      flag === EntityPhysicsModifyFlags.RigidbodyChanged ||
-      (flag === EntityModifyFlags.Parent && entity !== this._ownerRigidbody?.entity)
-    ) {
-      const previousBody = this._ownerRigidbody;
-      this._updateOwner();
-      if (this._ownerRigidbody !== previousBody) this._markAttachmentAndPoseDirty();
+  /** @internal */
+  _updateOwner(): void {
+    let entity: Entity | null = this.entity;
+    let body: Rigidbody | null = null;
+    let depth = 0;
+
+    while (entity) {
+      // Reuse listeners up to the first node that differs from the previous path.
+      if (this._ownershipPath?.[depth] !== entity) {
+        this._trimOwnershipPath(depth);
+        this._watchEntity(entity);
+      }
+      depth++;
+      body = entity.getComponent(Rigidbody);
+      if (body) break;
+      entity = entity.parent;
     }
-  };
 
-  private _registerListener(entity: Entity): void {
-    (this._ownershipListeningEntities ||= []).push(entity);
-    entity._registerModifyListener(this._ownershipListener);
-  }
-
-  private _unRegisterListener(keep = 0): void {
-    const path = this._ownershipListeningEntities;
-    if (!path) return;
-    while (path.length > keep) path.pop()!._unRegisterModifyListener(this._ownershipListener);
+    // A new Rigidbody on the existing path can shorten it without changing any parent.
+    this._trimOwnershipPath(depth);
+    this._ownerRigidbody = body;
   }
 
   private _findRigidbody(): Rigidbody | null {
@@ -378,23 +390,55 @@ export class Collider extends Component {
     return null;
   }
 
-  /** @internal */
-  _updateOwner(): void {
-    let entity: Entity | null = this.entity;
-    let body: Rigidbody | null = null;
-    let depth = 0;
-    while (entity) {
-      if (this._ownershipListeningEntities?.[depth] !== entity) {
-        this._unRegisterListener(depth);
-        this._registerListener(entity);
+  private _onOwnershipChanged(flag: number, entity: Entity): void {
+    if (flag === EntityPhysicsModifyFlags.RigidbodyIsKinematicChanged) {
+      // Retry an excluded shape without reporting the same rejection if the mode changes back.
+      if (!this._owner && !this._supportsDynamicBody()) {
+        this.scene!.physics._markColliderDirty(this);
       }
-      depth++;
-      body = entity.getComponent(Rigidbody);
-      if (body) break;
-      entity = entity.parent;
+      return;
     }
-    this._unRegisterListener(depth);
-    this._ownerRigidbody = body;
+
+    const previousBody = this._ownerRigidbody;
+    if (flag === EntityModifyFlags.Parent) {
+      // A disabled Rigidbody added during onDisable may not be the cached owner yet.
+      if (entity === previousBody?.entity) return;
+    } else if (flag !== EntityPhysicsModifyFlags.RigidbodyChanged) {
+      return;
+    }
+
+    this._updateOwner();
+    if (this._ownerRigidbody !== previousBody) {
+      this._markAttachmentAndPoseDirty();
+    }
+  }
+
+  private _watchEntity(entity: Entity): void {
+    (this._ownershipPath ||= []).push(entity);
+    const observers = Collider._ownershipObservers.get(entity);
+    if (!observers) {
+      Collider._ownershipObservers.set(entity, this);
+      entity._registerModifyListener(Collider._onEntityModified);
+    } else if (observers instanceof Set) {
+      observers.add(this);
+    } else {
+      Collider._ownershipObservers.set(entity, new Set([observers, this]));
+    }
+  }
+
+  private _trimOwnershipPath(keepCount = 0): void {
+    const path = this._ownershipPath;
+    if (!path) return;
+    while (path.length > keepCount) {
+      const entity = path.pop()!;
+      const observers = Collider._ownershipObservers.get(entity)!;
+      if (observers instanceof Set) {
+        observers.delete(this);
+        if (observers.size) continue;
+      }
+      Collider._ownershipObservers.delete(entity);
+      entity._unRegisterModifyListener(Collider._onEntityModified);
+    }
   }
 
   private _markAttachmentAndPoseDirty(): void {

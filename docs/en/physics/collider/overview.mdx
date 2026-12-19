@@ -37,9 +37,9 @@ A [PlaneCollider](/apis/core/#PlaneCollider) or a [MeshCollider](/apis/core/#Mes
 
 For an ordinary Collider, `attachedRigidbody` returns the nearest Rigidbody in the current hierarchy, or `null` if none exists. Disabling a component, deactivating an Entity or using an incompatible shape does not change ownership. Reading this property does not trigger physics synchronization.
 
-If reparenting triggers `onDisable` or `onEnable`, those callbacks may still see the previous Rigidbody. To get the new owner, read `attachedRigidbody` after `addChild()` returns or the `parent` assignment completes.
+During reparenting, `onDisable` or `onEnable` may still see the previous Rigidbody. Read `attachedRigidbody` after `addChild()` returns or the `parent` assignment completes. If you add and disable a Rigidbody on a child in `onDisable`, wait until deactivation finishes before moving the parent. Otherwise, the child's Collider may remain attached to the previous Rigidbody.
 
-The next physics step or query applies pending ownership, geometry and pose changes together. If you move a Collider from A to B and back to A before synchronization, its shape stays on A and the round trip alone does not restart contact events.
+The next physics step or query applies pending ownership, geometry and pose changes together. Moving a Collider from Rigidbody A to B and back to A before synchronization does not restart contact events if the Entity stays active in the same Scene and the Collider stays enabled. Moving it under an inactive parent removes it from simulation, so moving it back can trigger another Enter event.
 
 ## Shared Properties
 
