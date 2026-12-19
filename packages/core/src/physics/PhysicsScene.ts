@@ -1,6 +1,5 @@
 import {
   IDynamicActor,
-  IPhysicsActor,
   IPhysicsEvents,
   IPhysicsScene,
   IPhysicsShape,
@@ -14,7 +13,7 @@ import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
 import type { DisorderedArray } from "../utils/DisorderedArray";
-import { Collider } from "./collider/Collider";
+import type { Collider } from "./collider/Collider";
 import { Collision } from "./Collision";
 import { HitResult } from "./HitResult";
 import type { IShapeOwner } from "./interface/IShapeOwner";
@@ -47,6 +46,17 @@ export class PhysicsScene implements IShapeOwner {
    */
   static _clearPools(): void {
     PhysicsScene._raycastHitPool.length = 0;
+  }
+
+  /**
+   * @internal
+   */
+  static _releaseStaticActor(collider: Collider): void {
+    // The collider may already have left its scene.
+    const actor = collider._staticActor;
+    if (!actor) return;
+    actor.destroy();
+    collider._staticActor = undefined;
   }
 
   private static _snapshotReceivers(
@@ -95,18 +105,6 @@ export class PhysicsScene implements IShapeOwner {
       }
     }
     return events.length;
-  }
-
-  private static _removeIndexed<K extends string>(list: Record<K, number>[], item: Record<K, number>, key: K): void {
-    const index = item[key];
-    if (index !== -1) {
-      const last = list.pop()!;
-      if (last !== item) {
-        list[index] = last;
-        last[key] = index;
-      }
-      item[key] = -1;
-    }
   }
 
   private static _collectColliders(
@@ -177,8 +175,7 @@ export class PhysicsScene implements IShapeOwner {
   private _restTime: number = 0;
   private _fixedTimeStep: number = 1 / 60;
 
-  // A collider keeps its static actor when its shape is replaced.
-  private readonly _staticActors = new Map<Collider, IPhysicsActor>();
+  private readonly _staticColliders: Collider[] = [];
   private _bodies: Rigidbody[] = [];
   private _bodyOrderDirty = false;
   private _dirtyBodies: Rigidbody[] = [];
@@ -806,35 +803,43 @@ export class PhysicsScene implements IShapeOwner {
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
     if (!PhysicsUtils.isValidPose(position, rotation)) return false;
-    // New actors receive their initial pose in _addShape.
-    if (collider._updateStaticPoseCache(position, rotation) && collider._owner === this) {
-      this._staticActors.get(collider)!.setWorldTransform(position, rotation);
-    }
+
+    const nativePosition = (collider._nativeWorldPosition ||= new Vector3());
+    const nativeRotation = (collider._nativeWorldRotation ||= new Quaternion());
+    if (!PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) return true;
+
+    nativePosition.copyFrom(position);
+    nativeRotation.copyFrom(rotation);
+    // A cached actor also needs edits made while the collider was disabled.
+    collider._staticActor?.setWorldTransform(position, rotation);
     return true;
   }
 
   /** @internal */
   _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
-    if (previous) return this._staticActors.get(collider)!.replaceShape(previous, shape);
+    if (previous) return collider._staticActor!.replaceShape(previous, shape);
 
-    // A transferred shape uses its last static pose until the next sync.
-    const actor = this._scene.engine._nativePhysics!.createStaticActor(
-      collider._nativeWorldPosition ?? Vector3._zero,
-      collider._nativeWorldRotation ?? PhysicsScene._identityQuaternion
-    );
+    let actor = collider._staticActor;
+    if (!actor) {
+      // The first attachment always syncs the static pose before creating the actor.
+      actor = this._scene.engine._nativePhysics!.createStaticActor(
+        collider._nativeWorldPosition!,
+        collider._nativeWorldRotation!
+      );
+      collider._staticActor = actor;
+    }
     actor.addShape(shape);
     this._nativePhysicsScene.addActor(actor);
-    this._staticActors.set(collider, actor);
+    collider._ownerIndex = this._staticColliders.push(collider) - 1;
     collider._owner = this;
   }
 
   /** @internal */
   _removeShape(collider: Collider, shape: IPhysicsShape): void {
-    const actor = this._staticActors.get(collider)!;
+    const actor = collider._staticActor!;
     actor.removeShape(shape);
     this._nativePhysicsScene.removeActor(actor);
-    actor.destroy();
-    this._staticActors.delete(collider);
+    PhysicsUtils.removeIndexed(this._staticColliders, collider, "_ownerIndex");
     collider._owner = null;
   }
 
@@ -842,7 +847,7 @@ export class PhysicsScene implements IShapeOwner {
    * @internal
    */
   _removeDirtyCollider(collider: Collider): void {
-    PhysicsScene._removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
+    PhysicsUtils.removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
   }
 
   /**
@@ -866,8 +871,8 @@ export class PhysicsScene implements IShapeOwner {
    * @internal
    */
   _removeRigidbody(body: Rigidbody): void {
-    PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
-    PhysicsScene._removeIndexed(this._pendingMassUpdates, body, "_massUpdateIndex");
+    PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    PhysicsUtils.removeIndexed(this._pendingMassUpdates, body, "_massUpdateIndex");
     const bodies = this._bodies;
     const last = bodies.pop()!;
     if (last !== body) {
@@ -890,7 +895,7 @@ export class PhysicsScene implements IShapeOwner {
    * @internal
    */
   _syncBodyPose(body: Rigidbody): void {
-    PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
     body._syncPose();
   }
 
@@ -943,7 +948,13 @@ export class PhysicsScene implements IShapeOwner {
   _destroy(): void {
     this._dispatchReceivers.length = 0;
     this._gravity._onValueChanged = null;
-    this._staticActors.forEach((_, collider) => collider._removeShape());
+    // A lifecycle callback can leave a shape registered after its entity has gone.
+    const colliders = this._staticColliders;
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      const collider = colliders[i];
+      collider._removeShape();
+      PhysicsScene._releaseStaticActor(collider);
+    }
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
   }

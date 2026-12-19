@@ -616,7 +616,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return this._nativeActor!.replaceShape(previous, shape);
     this._getOrCreateNativeActor().addShape(shape);
-    this._ownedColliders.push(collider);
+    collider._ownerIndex = this._ownedColliders.push(collider) - 1;
     collider._owner = this;
     this._onShapeChanged(collider);
   }
@@ -626,9 +626,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     // Destroying the actor releases all its shapes in one operation.
     if (!this.destroyed) {
       this._nativeActor!.removeShape(shape);
-      Utils.removeFromArray(this._ownedColliders, collider);
       this._onShapeChanged(collider);
     }
+    PhysicsUtils.removeIndexed(this._ownedColliders, collider, "_ownerIndex");
     collider._owner = null;
   }
 
@@ -735,8 +735,12 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     this._nativeActor?.destroy();
     this._nativeActor = null;
     // Reparented colliders can still be attached here until their next sync.
-    for (const collider of this._ownedColliders) collider._owner = null;
-    this._ownedColliders.length = 0;
+    const colliders = this._ownedColliders;
+    while (colliders.length) {
+      const collider = colliders.pop()!;
+      collider._ownerIndex = -1;
+      collider._owner = null;
+    }
     this.entity._dispatchModify(EntityPhysicsModifyFlags.RigidbodyChanged, this.entity);
   }
 

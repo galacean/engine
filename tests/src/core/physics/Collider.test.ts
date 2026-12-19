@@ -260,41 +260,82 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(false);
   });
 
-  it("releases the scene's static actor when a shape changes owner or detaches", () => {
-    const box = root.addComponent(BoxCollider);
-    const api = physics._nativePhysicsScene["_physX"];
-    const create = vi.spyOn(api, "_pxCreateStatic");
-    const release = vi.spyOn(api, "_pxActorRelease");
-    expect(box._owner).toBeNull();
-    expect(create).not.toHaveBeenCalled();
-    update();
-    expect(box._owner).toBe(physics);
-    const first = create.mock.results[0].value;
+  it("releases any static actor left in the scene after an earlier onEnable destroys its collider", () => {
+    const scene = new Scene(engine);
+    engine.sceneManager.addScene(scene);
+    const child = new Entity(engine);
+    child.addComponent(
+      class extends Script {
+        override onEnable(): void {
+          box.destroy();
+        }
+      }
+    );
+    const box = child.addComponent(BoxCollider);
+    try {
+      scene.addRootEntity(child);
+      scene.physics.raycast(new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0)));
+      const destroy = box._staticActor && vi.spyOn(box._staticActor, "destroy");
+      scene.destroy();
+      if (destroy) expect(destroy).toHaveBeenCalledOnce();
+      expect(box._staticActor).toBeUndefined();
+      expect(box._owner).toBeNull();
+      expect(box._ownerIndex).toBe(-1);
+    } finally {
+      scene.destroy();
+      // Core can register this collider after its destroy hook has already run.
+      box["_unRegisterListener"]();
+      box["_destroyNative"]();
+      delete Engine._physicalObjectsMap[box._id];
+    }
+  });
 
-    const body = root.addComponent(Rigidbody);
-    expect(box.attachedRigidbody).toBe(body);
-    expect(box._owner).toBe(physics);
-    expect(release).not.toHaveBeenCalled();
-    update();
-    expect(release).toHaveBeenCalledWith(first);
-    expect(box._owner).toBe(body);
-    body.enabled = false;
-    expect(box._owner).toBe(body);
+  it("reuses a static actor at the latest pose and releases it when destroyed while disabled", () => {
+    const box = root.addComponent(BoxCollider);
+    const create = vi.spyOn(engine._nativePhysics!, "createStaticActor");
+    const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const destroy = vi.spyOn(box._staticActor!, "destroy");
+
+    box.enabled = false;
+    expect(physics.raycast(ray)).toBe(false);
+    expect(destroy).not.toHaveBeenCalled();
+    root.transform.position.x = 4;
+    box.enabled = true;
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.x = 4;
+    expect(physics.raycast(ray)).toBe(true);
     expect(create).toHaveBeenCalledOnce();
 
+    box.enabled = false;
+    box.destroy();
+    expect(destroy).toHaveBeenCalledOnce();
+  });
+
+  it("releases the cached static actor only when a transfer to a Rigidbody is committed", () => {
+    const box = root.addComponent(BoxCollider);
+    const create = vi.spyOn(engine._nativePhysics!, "createStaticActor");
+    expect(create).not.toHaveBeenCalled();
+    update();
+    const destroy = vi.spyOn(box._staticActor!, "destroy");
+
+    box.enabled = false;
+    const body = root.addComponent(Rigidbody);
+    box.enabled = true;
+    expect(box.attachedRigidbody).toBe(body);
+    expect(destroy).not.toHaveBeenCalled();
+    update();
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(box._owner).toBe(body);
+
+    body.enabled = false;
+    expect(box._owner).toBe(body);
     body.destroy();
     expect(box._owner).toBeNull();
     expect(create).toHaveBeenCalledOnce();
-    expect(box.attachedRigidbody).toBeNull();
     update();
     expect(box._owner).toBe(physics);
     expect(create).toHaveBeenCalledTimes(2);
-    release.mockClear();
-    box.enabled = false;
-    expect(box._owner).toBeNull();
-    expect(release).toHaveBeenCalledWith(create.mock.results[1].value);
-    box.destroy();
-    expect(release).toHaveBeenCalledOnce();
   });
 
   it("keeps the shape and its local pose when adding and removing a Rigidbody on the same entity", () => {
@@ -340,14 +381,14 @@ describe("Collider", () => {
     expect(box.attachedRigidbody).toBe(body);
     expect(removeShape).not.toHaveBeenCalled();
     expect(attach).not.toHaveBeenCalled();
-    expect(physics["_staticActors"].has(box)).toBe(true);
+    expect(box._owner).toBe(physics);
     expect(pose).not.toHaveBeenCalled();
     expect(geometry).not.toHaveBeenCalled();
     update();
     expect(removeShape).toHaveBeenCalledExactlyOnceWith(box, shape);
     expect(removeShape).toHaveBeenCalledBefore(attach);
     expect(attach).toHaveBeenCalledExactlyOnceWith(box, shape, null);
-    expect(physics["_staticActors"].has(box)).toBe(false);
+    expect(box._owner).toBe(body);
     expect(geometry).toHaveBeenCalledOnce();
     expect(pose).toHaveBeenCalledOnce();
 
@@ -355,15 +396,12 @@ describe("Collider", () => {
     root.addChild(box.entity);
     expect(box.attachedRigidbody).toBeNull();
     expect(box._owner).toBe(body);
-    expect(physics["_staticActors"].has(box)).toBe(false);
     expect(staticPose).not.toHaveBeenCalled();
     update();
     expect(body["_ownedColliders"]).toHaveLength(0);
     expect(box._owner).toBe(physics);
-    expect(physics["_staticActors"].has(box)).toBe(true);
     expect(staticPose).toHaveBeenCalledOnce();
     box.enabled = false;
-    expect(physics["_staticActors"].has(box)).toBe(false);
     expect(box._owner).toBeNull();
   });
 
@@ -433,6 +471,7 @@ describe("Collider", () => {
     a.destroy();
     expect(box.attachedRigidbody).toBe(b);
     expect(box._owner).toBeNull();
+    expect(box._ownerIndex).toBe(-1);
     expect(physics.raycast(new Ray(new Vector3(5, 5, 0), new Vector3(0, -1, 0)))).toBe(true);
     expect(box._nativeShape).toBe(shape);
     expect(box._owner).toBe(b);
@@ -817,7 +856,7 @@ describe("Collider", () => {
     const ray = new Ray(new Vector3(2, 5, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray)).toBe(true);
     const owner = vi.spyOn(box as any, "_updateOwner");
-    const actorPose = vi.spyOn(physics["_staticActors"].get(box)!, "setWorldTransform");
+    const actorPose = vi.spyOn(box._staticActor!, "setWorldTransform");
     const geometry = vi.spyOn(box["_nativeShape"]["_physX"], "_pxShapeSetBox");
     root.transform.scale.x = -1;
     expect(physics.raycast(ray)).toBe(false);
@@ -1058,6 +1097,7 @@ describe("Collider", () => {
     body.isKinematic = false;
     expect(colliders).toHaveLength(1);
     expect(colliders[0]).toBe(capsule);
+    expect(capsule._ownerIndex).toBe(0);
     expect(first._owner).toBeNull();
     expect(second._owner).toBeNull();
     body.isKinematic = true;
@@ -1109,10 +1149,12 @@ describe("Collider", () => {
     branch.addChild(clone);
     const second = clone.getComponent(BoxCollider)!;
     expect(second._owner).toBeNull();
+    expect(second._ownerIndex).toBe(-1);
     update();
     expect(second._owner).toBe(physics);
     expect(register).toHaveBeenCalledTimes(2);
     first.destroy();
+    expect(second._ownerIndex).toBe(0);
     expect(unregister).toHaveBeenCalledOnce();
 
     const owner = root.createChild("owner");
@@ -2649,7 +2691,7 @@ describe("Collider", () => {
       expect(physics.raycast(ray, 20)).toBe(true);
 
       const events: string[] = [];
-      const actor = physics["_staticActors"].get(capsule)!;
+      const actor = capsule._staticActor!;
       const nativePhysics = engine._nativePhysics!;
       const origCreateSphere = nativePhysics.createSphereShape.bind(nativePhysics);
       const createSpy = vi.spyOn(nativePhysics, "createSphereShape").mockImplementation((...args) => {

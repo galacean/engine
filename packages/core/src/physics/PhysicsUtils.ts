@@ -15,6 +15,18 @@ export class PhysicsUtils {
     return nativePhysics;
   }
 
+  static removeIndexed<K extends string>(list: Record<K, number>[], item: Record<K, number>, key: K): void {
+    const index = item[key];
+    if (index === -1) return;
+
+    const last = list.pop()!;
+    if (last !== item) {
+      list[index] = last;
+      last[key] = index;
+    }
+    item[key] = -1;
+  }
+
   static copySilent(target: Vector3 | undefined, source: Vector3): void {
     if (!target) return;
     const notify = target._onValueChanged;

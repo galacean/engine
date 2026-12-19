@@ -1,4 +1,4 @@
-import { ICharacterController, IPhysicsMaterial, IPhysicsShape } from "@galacean/engine-design";
+import { ICharacterController, IPhysicsActor, IPhysicsMaterial, IPhysicsShape } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { Component } from "../../Component";
@@ -12,6 +12,7 @@ import { ColliderDirtyFlags } from "../enums/ColliderDirtyFlags";
 import { EntityPhysicsModifyFlags } from "../enums/EntityPhysicsModifyFlags";
 import { type IShapeOwner, ShapeModifyFlags } from "../interface/IShapeOwner";
 import { PhysicsMaterial } from "../PhysicsMaterial";
+import { PhysicsScene } from "../PhysicsScene";
 import { PhysicsUtils } from "../PhysicsUtils";
 import { Rigidbody } from "../Rigidbody";
 
@@ -56,12 +57,27 @@ export class Collider extends Component {
   /** @internal */
   @ignoreClone
   _dirtyIndex = -1;
-  /** @internal The nearest Rigidbody in the active hierarchy, or null for a static Collider. */
+  // The hierarchy can change before the native shape moves to its new owner.
+  /** @internal */
   @ignoreClone
   _ownerRigidbody: Rigidbody | null = null;
-  /** @internal The owner that actually holds the native shape. */
+  /** @internal */
   @ignoreClone
   _owner: IShapeOwner | null = null;
+  /** @internal */
+  @ignoreClone
+  _ownerIndex = -1;
+
+  // A detached collider can retain its static actor for reuse.
+  /** @internal */
+  @ignoreClone
+  _staticActor?: IPhysicsActor;
+  /** @internal */
+  @ignoreClone
+  _nativeWorldPosition?: Vector3;
+  /** @internal */
+  @ignoreClone
+  _nativeWorldRotation?: Quaternion;
 
   /** @internal The native shape, created from the current fields when first needed. */
   @ignoreClone
@@ -79,12 +95,6 @@ export class Collider extends Component {
   private _nativePosition?: Vector3;
   @ignoreClone
   private _nativeRotation?: Quaternion;
-  /** @internal */
-  @ignoreClone
-  _nativeWorldPosition?: Vector3;
-  /** @internal */
-  @ignoreClone
-  _nativeWorldRotation?: Quaternion;
 
   private _center = new Vector3();
   private _contactOffset = Collider._defaultContactOffset;
@@ -270,8 +280,8 @@ export class Collider extends Component {
       return;
     }
 
-    const owner = body ?? this.scene!.physics;
-    if (this._owner && this._owner !== owner) this._removeShape();
+    const targetOwner = body ?? this.scene!.physics;
+    if (this._owner && this._owner !== targetOwner) this._removeShape();
 
     const previousShape = this._nativeShape;
     let shape = previousShape;
@@ -281,20 +291,14 @@ export class Collider extends Component {
     }
     if (!shape) return this._removeShape();
 
-    // Creating a shape above can mark its local pose dirty.
-    const flags = this._dirtyFlags;
-    let poseValid = true;
-    if (!body && flags & ColliderDirtyFlags.ActorPose) {
-      poseValid = this.scene!.physics._syncStaticActorPose(this);
-    }
-    if (poseValid && flags & ColliderDirtyFlags.ShapePose) {
-      poseValid = this._syncShapePose(shape, body?.entity ?? this.entity);
-    }
-
-    if (poseValid) {
+    if (this._syncPose(shape, body)) {
       this._dirtyFlags &= ~(ColliderDirtyFlags.Pose | ColliderDirtyFlags.Attachment);
-      const attachedShape = this._owner ? previousShape : null;
-      if (shape !== attachedShape) owner._addShape(this, shape, attachedShape);
+      if (!this._owner) {
+        targetOwner._addShape(this, shape, null);
+        if (body) PhysicsScene._releaseStaticActor(this);
+      } else if (shape !== previousShape) {
+        targetOwner._addShape(this, shape, previousShape);
+      }
     } else {
       this._removeShape();
     }
@@ -471,18 +475,21 @@ export class Collider extends Component {
     this._center._onValueChanged = null;
     super._onDestroy();
     this.entity._updateFlagManager.removeListener(this._onTransformChanged);
+    PhysicsScene._releaseStaticActor(this);
     this._destroyNative();
     this._material && this._addResourceReferCount(this._material, -1);
     this._material = null;
   }
 
-  /** @internal */
-  _updateStaticPoseCache(position: Vector3, rotation: Quaternion): boolean {
-    const nativePosition = (this._nativeWorldPosition ||= new Vector3());
-    const nativeRotation = (this._nativeWorldRotation ||= new Quaternion());
-    if (!PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) return false;
-    nativePosition.copyFrom(position);
-    nativeRotation.copyFrom(rotation);
+  private _syncPose(shape: IPhysicsShape, body: Rigidbody | null): boolean {
+    // Creating a shape can mark its local pose dirty during this sync.
+    const flags = this._dirtyFlags;
+    if (!body && flags & ColliderDirtyFlags.ActorPose) {
+      if (!this.scene!.physics._syncStaticActorPose(this)) return false;
+    }
+    if (flags & ColliderDirtyFlags.ShapePose) {
+      return this._syncShapePose(shape, body?.entity ?? this.entity);
+    }
     return true;
   }
 

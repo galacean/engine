@@ -1181,40 +1181,39 @@ describe("Physics Test", () => {
       }
     });
 
-    it("releases remaining static actors on scene teardown and lets another scene reuse the shape", () => {
-      const scene = enginePhysX.sceneManager.activeScene;
-      const first = new PhysicsScene(scene);
-      const second = new PhysicsScene(scene);
-      const entity = new Entity(enginePhysX);
-      const collider = entity.addComponent(SphereCollider);
-      const material = physicsBackend.createPhysicsMaterial({
-        staticFriction: 0,
-        dynamicFriction: 0,
-        bounciness: 0,
-        frictionCombine: 0,
-        bounceCombine: 0
-      });
-      const shape = physicsBackend.createSphereShape(collider._id, 1, material);
-      const release = vi.spyOn(physicsBackend._physX, "_pxActorRelease");
+    it("releases only the static actors that still belong to the destroyed scene", () => {
+      const source = new Scene(enginePhysX);
+      const target = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(source);
+      enginePhysX.sceneManager.addScene(target);
+      const create = vi.spyOn(physicsBackend, "createStaticActor");
+      const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
       try {
-        collider._nativeShape = shape;
-        first._addShape(collider, shape, null);
-        expect(collider._owner).toBe(first);
-        first._destroy();
-        expect(release).toHaveBeenCalledOnce();
-        expect(collider._owner).toBeNull();
-        entity.transform.position.x = 4;
-        second._addShape(collider, shape, null);
-        second._syncStaticActorPose(collider);
-        const position = entity.transform.worldPosition;
-        expect(second._nativePhysicsScene.overlapSphereAll(position, 0.1, Layer.Everything)?.length).toBe(1);
-        collider._removeShape();
-        second._destroy();
-        expect(release).toHaveBeenCalledTimes(2);
+        const entity = source.createRootEntity();
+        const sphere = entity.addComponent(SphereCollider);
+        expect(source.physics.raycast(ray)).toBe(true);
+        const destroyMoved = vi.spyOn(sphere._staticActor!, "destroy");
+        const clone = entity.clone();
+        clone.transform.position.x = 4;
+        source.addRootEntity(clone);
+        ray.origin.x = 4;
+        expect(source.physics.raycast(ray)).toBe(true);
+        const destroyClone = vi.spyOn(clone.getComponent(SphereCollider)!._staticActor!, "destroy");
+
+        target.addRootEntity(entity);
+        ray.origin.x = 0;
+        expect(source.physics.raycast(ray)).toBe(false);
+        source.destroy();
+        expect(destroyClone).toHaveBeenCalledOnce();
+        expect(destroyMoved).not.toHaveBeenCalled();
+        expect(target.physics.raycast(ray)).toBe(true);
+        expect(create).toHaveBeenCalledTimes(2);
+        target.destroy();
+        expect(destroyMoved).toHaveBeenCalledOnce();
       } finally {
-        release.mockRestore();
-        entity.destroy();
-        material.destroy();
+        create.mockRestore();
+        source.destroy();
+        target.destroy();
       }
     });
 
