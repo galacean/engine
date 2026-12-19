@@ -171,14 +171,14 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(mesh._owner).toBe(body);
   });
 
-  it("reports the final convex setting immediately without transferring or cooking on read", () => {
+  it("keeps the same owner across convex edits without transferring or cooking on read", () => {
     const body = root.addComponent(Rigidbody);
     const mesh = addMesh(true);
     expect(physics.raycast(rayAt(0))).toBe(true);
     const detach = vi.spyOn(body, "_removeShape");
     const cook = watchCooking(false);
     mesh.convex = false;
-    expect(mesh.attachedRigidbody).toBeNull();
+    expect(mesh.attachedRigidbody).toBe(body);
     expect(mesh._owner).toBe(body);
     expect(detach).not.toHaveBeenCalled();
     expect(cook).not.toHaveBeenCalled();
@@ -252,10 +252,11 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
     body.entity.addChild(mesh.entity);
-    expect(mesh.attachedRigidbody).toBeNull();
+    expect(mesh.attachedRigidbody).toBe(body);
     expect(mesh._owner).toBe(physics);
     expect(physics.raycast(ray)).toBe(false);
     expect(mesh._owner).toBeNull();
+    expect(mesh.attachedRigidbody).toBe(body);
     expect(attach).not.toHaveBeenCalled();
     expect(nativeAttach).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalledOnce();

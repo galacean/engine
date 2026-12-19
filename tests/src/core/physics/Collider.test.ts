@@ -198,7 +198,7 @@ describe("Collider", () => {
     }
   });
 
-  it("reports no attachedRigidbody until the collider enters a scene", () => {
+  it("finds the nearest Rigidbody outside a scene without registering or attaching", () => {
     const parent = new Entity(engine);
     try {
       const box = parent.createChild().addComponent(BoxCollider);
@@ -206,7 +206,7 @@ describe("Collider", () => {
       expect(box.attachedRigidbody).toBeNull();
 
       const body = parent.addComponent(Rigidbody);
-      expect(box.attachedRigidbody).toBeNull();
+      expect(box.attachedRigidbody).toBe(body);
       expect(register).not.toHaveBeenCalled();
       expect(box._owner).toBeNull();
       expect(body["_ownedColliders"]).toHaveLength(0);
@@ -215,27 +215,63 @@ describe("Collider", () => {
     }
   });
 
-  it.each([true, false])("reports no active owner in a reparent disable callback (script first=%s)", (scriptFirst) => {
+  it.each([true, false])("reads ownership on entry and exit (script first=%s)", (scriptFirst) => {
     const source = root.addComponent(Rigidbody);
     const destination = root.createChild("inactive parent");
     destination.isActive = false;
-    destination.addComponent(Rigidbody);
+    const target = destination.addComponent(Rigidbody);
     let observed: Rigidbody | null | undefined;
-    class ReadOwnerOnDisable extends Script {
+    class ReadOwner extends Script {
+      override onEnable(): void {
+        observed = this.entity.getComponent(BoxCollider)!.attachedRigidbody;
+      }
+
       override onDisable(): void {
         observed = this.entity.getComponent(BoxCollider)!.attachedRigidbody;
       }
     }
-    const components = scriptFirst ? [ReadOwnerOnDisable, BoxCollider] : [BoxCollider, ReadOwnerOnDisable];
+    const components = scriptFirst ? [ReadOwner, BoxCollider] : [BoxCollider, ReadOwner];
     const child = new Entity(engine, "child", ...components);
     root.addChild(child);
     const box = child.getComponent(BoxCollider)!;
+    expect(observed).toBe(source);
     expect(box.getClosestPoint(new Vector3(), new Vector3())).toBe(0);
-    expect(box.attachedRigidbody).toBe(source);
     destination.addChild(child);
-    expect(observed).toBeNull();
-    expect(box.attachedRigidbody).toBeNull();
+    expect(observed).toBe(target);
+    expect(box.attachedRigidbody).toBe(target);
     expect(box._owner).toBeNull();
+  });
+
+  it("allows a raycast during reactivation before the parent change reaches the collider", () => {
+    const source = root.createChild("source");
+    source.addComponent(Rigidbody);
+    const target = root.createChild("target");
+    const body = target.addComponent(Rigidbody);
+    target.transform.position.x = 10;
+    const ray = new Ray(new Vector3(10, 3, 0), new Vector3(0, -1, 0));
+
+    const query = vi.fn(() => physics.raycast(ray));
+    class MoveOnDisable extends Script {
+      override onDisable(): void {
+        if (this.entity.parent === source) target.addChild(this.entity);
+      }
+
+      override onEnable(): void {
+        if (this.entity.parent === target) query();
+      }
+    }
+
+    const child = new Entity(engine, "child", MoveOnDisable, BoxCollider);
+    source.addChild(child);
+    source.isActive = false;
+
+    // Only require a hit once reparenting has finished.
+    expect(query).toHaveBeenCalledOnce();
+    const box = child.getComponent(BoxCollider)!;
+    expect(box.attachedRigidbody).toBe(body);
+    const hit = new HitResult();
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.collider).toBe(box);
   });
 
   it.each([
@@ -446,7 +482,7 @@ describe("Collider", () => {
     b.entity.addChild(box.entity);
     expect(box.attachedRigidbody).toBe(b);
     box.enabled = false;
-    expect(box.attachedRigidbody).toBeNull();
+    expect(box.attachedRigidbody).toBe(b);
     expect(box._owner).toBeNull();
     update();
     expect(detach).toHaveBeenCalledOnce();
@@ -1053,7 +1089,7 @@ describe("Collider", () => {
     const attachNative = vi.spyOn(body, "_addShape");
     const removeShape = vi.spyOn(body._getOrCreateNativeActor(), "removeShape");
     expect(physics.raycast(ray)).toBe(false);
-    expect(plane.attachedRigidbody).toBeNull();
+    expect(plane.attachedRigidbody).toBe(body);
     expect(plane._owner).toBeNull();
     expect(body["_ownedColliders"]).toHaveLength(0);
     const find = vi.spyOn(plane as any, "_updateOwner");
@@ -1066,7 +1102,7 @@ describe("Collider", () => {
     body.isKinematic = false;
     expect(body["_ownedColliders"]).toHaveLength(0);
     expect(physics.raycast(ray)).toBe(false);
-    expect(plane.attachedRigidbody).toBeNull();
+    expect(plane.attachedRigidbody).toBe(body);
     expect(plane._owner).toBeNull();
     expect(find).not.toHaveBeenCalled();
     expect(attachNative).toHaveBeenCalledOnce();

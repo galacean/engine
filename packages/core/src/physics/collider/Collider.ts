@@ -101,12 +101,16 @@ export class Collider extends Component {
   private _material: PhysicsMaterial | null = null;
 
   /**
-   * The current hierarchy Rigidbody if the active Collider supports it, otherwise null.
-   * Reading this property does not create or transfer the native shape.
+   * The nearest Rigidbody on this Entity or its ancestors, or null if none exists.
+   * Disabling a component or using an incompatible shape does not change ownership.
+   * @remarks During reparenting, lifecycle callbacks may still see the previous Rigidbody.
    */
   get attachedRigidbody(): Rigidbody | null {
-    const body = this._ownerRigidbody;
-    return body && this.entity._isActiveInScene && body._canAttachShape(this) ? body : null;
+    // The Entity and Collider can enter or leave the scene at different times.
+    if (this._phasedActiveInScene && this.entity._isActiveInScene) {
+      return this._ownerRigidbody;
+    }
+    return this._findRigidbody();
   }
 
   /**
@@ -364,6 +368,16 @@ export class Collider extends Component {
     while (path.length > keep) path.pop()!._unRegisterModifyListener(this._ownershipListener);
   }
 
+  private _findRigidbody(): Rigidbody | null {
+    let entity: Entity | null = this.entity;
+    while (entity) {
+      const body = entity.getComponent(Rigidbody);
+      if (body) return body;
+      entity = entity.parent;
+    }
+    return null;
+  }
+
   /** @internal */
   _updateOwner(): void {
     let entity: Entity | null = this.entity;
@@ -502,12 +516,14 @@ export class Collider extends Component {
       ? Collider._tempRotation.copyFrom(localRotation)
       : Collider._tempRotation.set(0, 0, 0, 1);
     // Carry the local center through the same transforms as a child placed at that point.
-    let current = entity;
+    let current: Entity | null = entity;
     while (current !== actorEntity) {
+      // A query during reparenting can still target a Rigidbody outside the new parent chain.
+      if (!current) return false;
       const transform = current.transform;
       Vector3.transformToVec3(position, transform.localMatrix, position);
       Quaternion.multiply(transform.rotationQuaternion, rotation, rotation);
-      current = current.parent!;
+      current = current.parent;
     }
     if (PhysicsUtils.hasNonZeroComponents(position)) {
       Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
