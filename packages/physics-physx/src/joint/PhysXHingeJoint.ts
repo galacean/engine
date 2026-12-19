@@ -1,53 +1,47 @@
-import { IHingeJoint } from "@galacean/engine-design";
+import type { PhysXApi, PxHingeJointHandle } from "../PhysXApi";
 import { MathUtil, Quaternion, Vector3 } from "@galacean/engine";
-import { PhysXCollider } from "../PhysXCollider";
-import { PhysXPhysics } from "../PhysXPhysics";
+import { IHingeJoint } from "@galacean/engine-design";
+import { PhysXActor } from "../PhysXActor";
+
 import { PhysXJoint } from "./PhysXJoint";
 
 /**
- * A joint which behaves in a similar way to a hinge or axle.
+ * PhysX revolute joint.
  */
-export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
-  protected static _xAxis = new Vector3(1, 0, 0);
-
-  private _axis: Vector3;
-  private _axisRotationQuaternion = new Quaternion();
-  private _connectedAxisRotationQuaternion = new Quaternion();
-
-  constructor(physXPhysics: PhysXPhysics, collider: PhysXCollider) {
-    super(physXPhysics);
-    this._collider = collider;
-    this._pxJoint = physXPhysics._pxPhysics.createRevoluteJoint(
-      collider._pxActor,
-      PhysXJoint._defaultVec,
-      PhysXJoint._defaultQuat,
-      null,
-      PhysXJoint._defaultVec,
-      PhysXJoint._defaultQuat
-    );
+export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements IHingeJoint {
+  private static _toLimitRadians(degrees: number): number {
+    // Largest Float32 strictly below PhysX's open limit of two pi radians.
+    const max = 6.283185005187988;
+    return MathUtil.clamp(MathUtil.degreeToRadian(degrees), -max, max);
   }
 
-  override setRotation(value: Quaternion): void {
-    const axis = this._axis;
-    this._rotation.copyFrom(value);
-    axis && this.setAxis(axis);
+  private _anchor = Vector3._zero;
+  private _connectedAnchor = Vector3._zero;
+  private readonly _axisRotationQuaternion = new Quaternion();
+  private readonly _connectedAxisRotationQuaternion = new Quaternion();
+
+  constructor(api: PhysXApi, actor: PhysXActor, connectedActor: PhysXActor | null) {
+    super(api, api._pxCreateRevoluteJoint(actor._pxActor, connectedActor?._pxActor ?? 0));
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setAxis }
-   */
   setAxis(value: Vector3): void {
-    this._axis = value;
-    const xAxis = PhysXHingeJoint._xAxis;
+    const { x, y, z } = value;
     const axisRotationQuaternion = this._axisRotationQuaternion;
-    xAxis.set(1, 0, 0);
-    const angle = Math.acos(Vector3.dot(xAxis, value));
-    Vector3.cross(xAxis, value, xAxis);
-    Quaternion.rotationAxisAngle(xAxis, angle, axisRotationQuaternion);
+    // Rotate PhysX’s local X axis onto the requested hinge axis.
+    const lateral = Math.hypot(y, z);
+    if (lateral > 0) {
+      const halfAngle = Math.atan2(lateral, x) * 0.5;
+      const sine = Math.sin(halfAngle);
+      axisRotationQuaternion.set(0, (-z / lateral) * sine, (y / lateral) * sine, Math.cos(halfAngle));
+    } else if (x < 0) {
+      // Use a stable rotation axis for the antiparallel case.
+      axisRotationQuaternion.set(0, 1, 0, 0);
+    } else {
+      axisRotationQuaternion.set(0, 0, 0, 1);
+    }
     this._setLocalPose(0, this._anchor, axisRotationQuaternion);
-    const connectedAxisRotationQuaternion = this._connectedAxisRotationQuaternion;
-    Quaternion.multiply(this._rotation, axisRotationQuaternion, connectedAxisRotationQuaternion);
-    this._setLocalPose(1, this._connectedAnchor, connectedAxisRotationQuaternion);
+    this._updateConnectedRotation();
+    this._setLocalPose(1, this._connectedAnchor, this._connectedAxisRotationQuaternion);
   }
 
   override setAnchor(value: Vector3): void {
@@ -55,72 +49,70 @@ export class PhysXHingeJoint extends PhysXJoint implements IHingeJoint {
     this._anchor = value;
   }
 
-  /**
-   * {@inheritDoc IJoint.setConnectedAnchor }
-   */
-  override setConnectedAnchor(value: Vector3): void {
+  override setConnectedAnchor(value: Vector3, rotation?: Quaternion): void {
+    if (rotation) {
+      this._connectedRotation.copyFrom(rotation);
+      this._updateConnectedRotation();
+    }
     this._setLocalPose(1, value, this._connectedAxisRotationQuaternion);
     this._connectedAnchor = value;
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.getAngle }
-   */
   getAngle(): number {
-    return MathUtil.radianToDegree(this._pxJoint.getAngle());
+    return MathUtil.radianToDegree(this._physX._pxHingeGetAngle(this._pxJoint));
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.getVelocity }
-   */
-  getVelocity(): Readonly<number> {
-    return this._pxJoint.getVelocity();
+  getVelocity(): number {
+    return this._physX._pxHingeGetVelocity(this._pxJoint);
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setHardLimitCone }
-   */
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void {
-    this._pxJoint.setHardLimit(MathUtil.degreeToRadian(lowerLimit), MathUtil.degreeToRadian(upperLimit), contactDist);
+    this._physX._pxHingeSetHardLimit(
+      this._pxJoint,
+      PhysXHingeJoint._toLimitRadians(lowerLimit),
+      PhysXHingeJoint._toLimitRadians(upperLimit),
+      MathUtil.degreeToRadian(contactDist)
+    );
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setHardLimitCone }
-   */
   setSoftLimit(lowerLimit: number, upperLimit: number, stiffness: number, damping: number): void {
-    this._pxJoint.setSoftLimit(
-      MathUtil.degreeToRadian(lowerLimit),
-      MathUtil.degreeToRadian(upperLimit),
+    this._physX._pxHingeSetSoftLimit(
+      this._pxJoint,
+      PhysXHingeJoint._toLimitRadians(lowerLimit),
+      PhysXHingeJoint._toLimitRadians(upperLimit),
       stiffness,
       damping
     );
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setDriveVelocity }
-   */
-  setDriveVelocity(velocity: number, autowake: boolean = true): void {
-    this._pxJoint.setDriveVelocity(velocity, autowake);
+  setDriveVelocity(velocity: number): void {
+    this._physX._pxHingeSetDriveVelocity(
+      this._pxJoint,
+      MathUtil.clamp(velocity, -PhysXJoint._maxFloat32, PhysXJoint._maxFloat32)
+    );
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setDriveForceLimit }
-   */
   setDriveForceLimit(limit: number): void {
-    this._pxJoint.setDriveForceLimit(limit);
+    this._physX._pxHingeSetDriveForceLimit(this._pxJoint, Math.min(limit, PhysXJoint._maxFloat32));
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setDriveGearRatio }
-   */
   setDriveGearRatio(ratio: number): void {
-    this._pxJoint.setDriveGearRatio(ratio);
+    this._physX._pxHingeSetDriveGearRatio(this._pxJoint, ratio);
   }
 
-  /**
-   * {@inheritDoc IHingeJoint.setHingeJointFlag }
-   */
-  setHingeJointFlag(flag: number, value: boolean): void {
-    this._pxJoint.setRevoluteJointFlag(flag, value);
+  setLimitEnabled(enabled: boolean): void {
+    this._physX._pxHingeSetFlag(this._pxJoint, 1, enabled ? 1 : 0); // eLIMIT_ENABLED
+  }
+
+  setDriveEnabled(enabled: boolean): void {
+    this._physX._pxHingeSetFlag(this._pxJoint, 2, enabled ? 1 : 0); // eDRIVE_ENABLED
+  }
+
+  setDriveFreeSpin(enabled: boolean): void {
+    this._physX._pxHingeSetFlag(this._pxJoint, 4, enabled ? 1 : 0); // eDRIVE_FREESPIN
+  }
+
+  private _updateConnectedRotation(): void {
+    Quaternion.multiply(this._connectedRotation, this._axisRotationQuaternion, this._connectedAxisRotationQuaternion);
   }
 }

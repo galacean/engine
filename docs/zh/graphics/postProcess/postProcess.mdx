@@ -41,7 +41,7 @@ title: 后处理总览
 - 后处理组件 2：局部模式，强度为 `1`， 相机距离碰撞体为混合距离的一半，混合后为 `mix( 0.5, 1, 1 - distance / blendDistance)` = `0.75`
 
 <Callout type="info">
-  如果想要自定义后处理，请参考 [文档](/docs/graphics/postProcess/customPostProcess/#3-融合数据)
+  如果想要自定义后处理，请参考 [文档](/docs/graphics/postProcess/customPostProcess/#4-融合数据)
 </Callout>
 
 ## 使用后处理
@@ -52,7 +52,9 @@ title: 后处理总览
 
 <Image src="https://gw.alipayobjects.com/zos/OasisHub/a6e9a327-1823-4dde-94a8-89bb4bf02e3a/2025-01-15%25252011.59.50.gif" />
 
-当然，也可以手动添加后处理组件，局部模式需要搭配碰撞体进行使用：
+局部模式需要先[启用物理](/docs/physics/overall)。把 `PostProcess` 和[碰撞器](/docs/physics/collider/overview)放在**同一个实体**上，只挂在子节点上的碰撞器不会划定范围。可以使用盒、球、胶囊或凸网格。若有多个可用的碰撞器，混合权重按相机到最近碰撞器的距离计算。
+
+碰撞器仍参与物理系统。只想划定范围而不阻挡物体时，可以使用触发器。它仍可能产生触发器事件并被场景查询命中。
 
 <Image src="https://gw.alipayobjects.com/zos/OasisHub/6eb3b8d5-27d1-419d-8bf6-65371861fb97/2025-01-15%25252014.51.12.gif" />
 
@@ -79,24 +81,24 @@ title: 后处理总览
 
 <Image src="https://gw.alipayobjects.com/zos/OasisHub/e3c55184-f51c-4a7a-9a12-ad490774dc26/image-20250115151324628-20250115151336116.png" />
 
-### 4. Pro code
-```ts
-// 获取后处理组件
-const postProcessComponent = entity.getComponent(PostProcess);
+### 4. 用脚本创建局部泛光区域
 
-// 设置后处理组件的一些属性
-postProcessComponent.isGlobal = false;
+```typescript
+import { BloomEffect, BoxCollider, PostProcess } from "@galacean/engine";
 
-// 获取已有的后处理特效
-const bloomEffect = postProcessComponent.getEffect(BloomEffect);
+const volume = scene.createRootEntity("Bloom volume");
+const box = volume.addComponent(BoxCollider);
+box.size.set(6, 3, 6);
+box.isTrigger = true;
 
-// 也可以手动添加后处理特效
-const bloomEffect = postProcessComponent.addEffect(BloomEffect);
-
-// 设置后处理特效的属性
-bloomEffect.intensity.value = 1;
-bloomEffect.threshold.value = 0.5;
+const postProcess = volume.addComponent(PostProcess);
+postProcess.isGlobal = false;
+postProcess.blendDistance = 2;
+const bloom = postProcess.addEffect(BloomEffect)!;
+bloom.intensity.value = 1;
+bloom.threshold.value = 0.5;
 ```
+
 <Callout type="info">具体的后处理效果配置，请参考 [后处理效果列表](/docs/graphics/postProcess/effects)</Callout>
 
 

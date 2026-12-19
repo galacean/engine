@@ -58,7 +58,7 @@ Flappy Bird 依赖的资源是一堆图片，点击[这里](https://mdn.alipayob
 
 ### 加上小鸟
 
-同样，我们把小鸟的 Sprite（`bird3-spr.png`）也拖到场景中。小鸟“飞”的动画是通过序列帧实现的，详见[帧动画](/docs/animation/sprite-sheet/)。
+同样，我们把小鸟的 Sprite（`bird3-spr.png`）也拖到场景中。小鸟“飞”的动画是通过序列帧实现的，详见[帧动画](/docs/animation/examples/sprite-sheet)。
 
 ### 加上管道
 
@@ -112,14 +112,13 @@ GUI 包括分数显示和重新开始按钮。我们分数（ `0.png`） 和重�
 
 ### 增加物理反馈
 
-在此项目中，我们需要为**小鸟在触碰到水管或地面**和**鼠标在点击重开按钮**时增加物理反馈，增加物理反馈只需要两步：
-
-- 添加碰撞体
-- 处理碰撞回调
+先在项目中[启用物理](/docs/physics/overall)。小鸟碰到障碍物靠[触发器事件](/docs/physics/collider/event)判断，重开按钮则使用[指针拾取](/docs/input/pointer/#触控回调)。
 
 #### 添加碰撞体
 
-碰撞体描述了事物的位姿形态，因此在添加碰撞体时应该尽量贴合物体实际显示的大小。关于碰撞器的使用详见[碰撞器](/docs/physics/collider)，此处演示为小鸟添加碰撞体。
+- 小鸟节点添加 `Rigidbody` 和 `BoxCollider`。勾选刚体的 `isKinematic`，让脚本继续控制飞行，再勾选碰撞器的 `isTrigger`。把 `Bird` 脚本挂在这个节点上。
+- 地面添加一个 `BoxCollider`。水管预制体根节点依次添加上、下两个 `BoxCollider`，供后面的脚本分别调整。它们无需刚体。若小鸟也没有刚体，双方都是静态碰撞器，无法触发 `onTriggerEnter`。
+- 重开按钮的精灵节点添加 `BoxCollider` 和 `Restart` 脚本。让[碰撞器](/docs/physics/collider/overview)贴合精灵大小，并确保相机的 `cullingMask` 包含按钮的碰撞层。
 
 <Image src="https://mdn.alipayobjects.com/huamei_jvf0dp/afts/img/A*_szwQL3V1AQAAAAAAAAAAAAADleLAQ/original" />
 
@@ -130,7 +129,7 @@ GUI 包括分数显示和重新开始按钮。我们分数（ `0.png`） 和重�
  * 挂载在小鸟节点上的脚本组件
  */
 class Bird extends Script {
-  onTriggerEnter(other: ColliderShape): void {
+  onTriggerEnter(other: Collider): void {
     // 与水管或地面发生了碰撞
   }
 }
@@ -308,7 +307,7 @@ class Bird extends Script {
     }
   }
 
-  onTriggerEnter(other: ColliderShape): void {
+  onTriggerEnter(other: Collider): void {
     GameCtrl.ins.gameState = EnumState.Crash;
   }
 
@@ -540,21 +539,20 @@ class Pipe extends Script {
     const center =
       Math.random() * (this._upLimit - this._downLimit) + this._downLimit;
 
-    const [upColliderShape, downColliderShape] = <BoxColliderShape[]>(
-      pipe.getComponent(StaticCollider).shapes
-    );
+    // 先添加上方水管的碰撞器，使预制体中的顺序与这里的读取顺序一致。
+    const [upCollider, downCollider] = pipe.getComponents(BoxCollider, []);
 
     const upPipe = pipe.findByName("up_pipe");
     const upRenderer = upPipe.getComponent(SpriteRenderer);
     const upHeight = this._up - center - this._inv / 2;
-    upColliderShape.size.set(1.2, upHeight, 1);
-    upColliderShape.position.set(0, 4.48 - upHeight / 2, 0);
+    upCollider.size.set(1.2, upHeight, 1);
+    upCollider.center.set(0, 4.48 - upHeight / 2, 0);
     upRenderer.height = upHeight;
     const downPipe = pipe.findByName("down_pipe");
     const downRenderer = downPipe.getComponent(SpriteRenderer);
     const downHeight = center - this._down - this._inv / 2;
-    downColliderShape.size.set(1.2, downHeight, 1);
-    downColliderShape.position.set(0, downHeight / 2 - 3.2, 0);
+    downCollider.size.set(1.2, downHeight, 1);
+    downCollider.center.set(0, downHeight / 2 - 3.2, 0);
     downRenderer.height = downHeight;
     pipe.transform.position.x = 4.53;
     this.entity.addChild(pipe);
@@ -741,13 +739,13 @@ Restart 按钮相对来说比较简单：
 
 ```typescript
 class Restart extends Script {
-  private collider: StaticCollider;
+  private collider: Collider;
   private spriteRenderer: SpriteRenderer;
 
   onAwake() {
     const { entity } = this;
-    this.collider = entity.getComponent(StaticCollider);
-    this.spriteRenderer = entity.getComponent(SpriteRenderer);
+    this.collider = entity.getComponent(BoxCollider)!;
+    this.spriteRenderer = entity.getComponent(SpriteRenderer)!;
     GameCtrl.ins.on("State_Change", (state: EnumState) => {
       switch (state) {
         case EnumState.Result:

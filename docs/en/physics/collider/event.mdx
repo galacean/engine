@@ -10,75 +10,121 @@ Collision events are an important part of the physics system, allowing scripts t
 ## Event Types
 
 ### Collision Events
+
 Collision events are triggered when two colliders in collider mode physically interact with each other. These events provide information about the collision, such as the contact point, normal, and the other collider involved.
 
 ### Trigger Events
-Trigger events are triggered when a collider enters, stays in, or exits a trigger area. Triggers are collision shapes with the `isTrigger` property set to true. They detect overlaps without causing physical reactions.
+
+Trigger events are triggered when a collider enters, stays in, or exits a trigger area. Triggers are Colliders with the `isTrigger` property set to true. They detect overlaps without causing physical reactions.
 
 ## Event Trigger Relationship
 
-The detailed event trigger relationship between colliders and triggers is illustrated below:
+When collision layers permit interaction between two physics objects, collision events (`onCollision*`) and trigger events (`onTrigger*`) are emitted as follows:
 
-<Image src="https://mdn.alipayobjects.com/huamei_vvspai/afts/img/A*erlGRKk7dNMAAAAAAAAAAAAADsqFAQ/original" />
+### Collision Event Matrix (Both colliders have `isTrigger = false`)
+
+|  | Static Collider (no Rigidbody) | Dynamic Rigidbody (`isKinematic = false`) | Kinematic Rigidbody (`isKinematic = true`) |
+| --- | :-: | :-: | :-: |
+| **Static Collider (no Rigidbody)** | ✗ | ✓ | ✗ |
+| **Dynamic Rigidbody (`isKinematic = false`)** | ✓ | ✓ | ✓ |
+| **Kinematic Rigidbody (`isKinematic = true`)** | ✗ | ✓ | ✗ |
+
+### Trigger Event Matrix (At least one collider has `isTrigger = true`)
+
+|  | Static Trigger (no Rigidbody) | Dynamic Rigidbody Trigger | Kinematic Rigidbody Trigger |
+| --- | :-: | :-: | :-: |
+| **Static Collider (no Rigidbody)** | ✗ | ✓ | ✓ |
+| **Dynamic Rigidbody Collider** | ✓ | ✓ | ✓ |
+| **Kinematic Rigidbody Collider** | ✓ | ✓ | ✓ |
+| **CharacterController** | ✓ | ✓ | ✓ |
+| **Static Trigger (no Rigidbody)** | ✗ | ✓ | ✓ |
+| **Dynamic Rigidbody Trigger** | ✓ | ✓ | ✓ |
+| **Kinematic Rigidbody Trigger** | ✓ | ✓ | ✓ |
+
+<Callout type="info">
+
+- **Collision events** require at least one non-kinematic Rigidbody. Even with `Rigidbody.move()`, a kinematic body generates no `onCollision*` events with a static or another kinematic body.
+- **Triggers** report overlaps. Two static colliders produce no events even if moved by their Transforms. Add a Rigidbody to the moving side for trigger events. It can be kinematic.
+- **Character controllers** cannot be triggers but receive trigger events during simulation steps. `move()` does not dispatch these events synchronously. Read its `ControllerCollisionFlag` to detect the ground or a wall.
+- **Compound bodies and joints**. Colliders owned by one Rigidbody generate no events with one another. A joint suppresses `onCollision*` between its two bodies while still allowing `onTrigger*`.
+
+</Callout>
 
 ## Collider Mode VS Trigger Mode
 
 | Mode | Description | Applicable Scenarios |
-| ---- | ---- | -------- |
+| --- | --- | --- |
 | **Collider Mode** | Triggers collider events and has actual physical collision effects | Objects requiring real physical interaction |
 | **Trigger Mode** | Only triggers event callbacks, no physical collision | Area detection, trigger mechanisms, etc. |
 
 <Callout type="positive">
-Collider mode and trigger mode are properties of collision shapes. A collider can contain multiple collision shapes, each of which can be independently set as a trigger. This means:
-A collider can have both modes simultaneously, with some shapes set to collider mode and others to trigger mode, allowing for both physical collisions and area detection
+  Trigger mode is set per Collider component. An Entity, or a Rigidbody with several Colliders, can combine both modes:
+  some Colliders handle physical collisions while others set `isTrigger` to detect areas.
 </Callout>
 
 ## Event Callbacks
 
-When two colliders collide or trigger overlaps occur, callback functions in [scripts](/en/docs/script/script) attached to the entity owning the collider will be triggered.
+When two colliders collide or trigger overlaps occur, callback functions in [scripts](/en/docs/script/script) on each Collider's owning [Rigidbody](/en/docs/physics/collider/rigidbody) Entity are called, or on the Collider's own Entity when it has no Rigidbody (static Colliders and `CharacterController`). A Collider on a child Entity under a Rigidbody reports to scripts on the Rigidbody's Entity, not on the child Entity.
+
+- Trigger callbacks receive `(other, self)`: the other Collider and the receiving Collider (`self`, which may live on a child Entity of this Rigidbody).
+- Collision callbacks receive a [Collision](/apis/core/#Collision): `collision.collider` is the other Collider and `collision.selfCollider` is the receiving Collider (identifying the exact child Collider in a compound body). `getContacts(out)` returns the number of contacts written. Read only that many entries from a reused array. Normals and impulses point from the other collider toward the receiver. The Collision data is only valid during the callback; copy what you need to keep.
+
+Within a single physics step, all trigger events (`onTrigger*`) are dispatched before collision events (`onCollision*`). Each callback is delivered only while the receiver remains active in the physics scene that produced the event. If an earlier callback deactivates the receiver or scene, or moves the receiver to another scene, its remaining callbacks are skipped.
+
+<Callout type="warning">
+  During frame execution, `entity.destroy()` and `component.destroy()` are deferred until after rendering. Inside a physics callback, set `entity.isActive = false` before `entity.destroy()` (or `component.enabled = false` before `component.destroy()`) if the entity or component must immediately leave subsequent callbacks, remaining physics substeps, scene queries, and rendering for the current frame.
+</Callout>
+
+If adding or removing a Rigidbody or reparenting a collider changes its owner, existing overlaps end without `onTriggerExit`. Overlaps detected on the next step start with `onTriggerEnter`. Replacing geometry without changing ownership preserves `onTriggerStay` while the overlap continues. Separation produces `onTriggerExit`.
 
 ### Collider Event Callbacks
-| Event Name | Trigger Timing |
-| --- | --- |
-| [**onCollisionEnter**](/apis/core/#Script-onCollisionEnter) | Triggered when collision starts |
-| [**onCollisionExit**](/apis/core/#Script-onCollisionExit) | Triggered when collision ends |
-| [**onCollisionStay**](/apis/core/#Script-onCollisionStay) | Triggered when collision continues |
+
+| Event Name                                                  | Trigger Timing                     |
+| ----------------------------------------------------------- | ---------------------------------- |
+| [**onCollisionEnter**](/apis/core/#Script-onCollisionEnter) | Triggered when collision starts    |
+| [**onCollisionExit**](/apis/core/#Script-onCollisionExit)   | Triggered when collision ends      |
+| [**onCollisionStay**](/apis/core/#Script-onCollisionStay)   | Triggered when collision continues |
 
 ### Trigger Event Callbacks
-| Event Name | Trigger Timing |
-| --- | --- |
-| [**onTriggerEnter**](/apis/core/#Script-onTriggerEnter) | Triggered when entering the trigger |
-| [**onTriggerExit**](/apis/core/#Script-onTriggerExit) | Triggered when exiting the trigger |
-| [**onTriggerStay**](/apis/core/#Script-onTriggerStay) | Triggered when staying inside the trigger |
 
+| Event Name                                              | Trigger Timing                            |
+| ------------------------------------------------------- | ----------------------------------------- |
+| [**onTriggerEnter**](/apis/core/#Script-onTriggerEnter) | Triggered when entering the trigger       |
+| [**onTriggerExit**](/apis/core/#Script-onTriggerExit)   | Triggered when exiting the trigger        |
+| [**onTriggerStay**](/apis/core/#Script-onTriggerStay)   | Triggered when staying inside the trigger |
 
 ## Script Usage
 
 ```typescript
+import { Collider, Collision, ContactPoint, Script } from "@galacean/engine";
+
 class EventHandler extends Script {
+  private _contacts: ContactPoint[] = [];
+
   // Collider events
-  onCollisionEnter(other: Collider) {
-    console.log("Collision started, object:", other.entity.name);
+  onCollisionEnter(collision: Collision) {
+    const count = collision.getContacts(this._contacts);
+    console.log("Collision started, object:", collision.collider.entity.name, "contacts:", count);
   }
 
-  onCollisionStay(other: Collider) {
-    console.log("Collision ongoing, object:", other.entity.name);
+  onCollisionStay(collision: Collision) {
+    console.log("Collision ongoing, object:", collision.collider.entity.name);
   }
 
-  onCollisionExit(other: Collider) {
-    console.log("Collision ended, object:", other.entity.name);
+  onCollisionExit(collision: Collision) {
+    console.log("Collision ended, object:", collision.collider.entity.name);
   }
 
   // Trigger events
-  onTriggerEnter(other: Collider) {
-    console.log("Trigger started, object:", other.entity.name);
+  onTriggerEnter(other: Collider, self: Collider) {
+    console.log(self.entity.name, other.entity.name);
   }
 
-  onTriggerStay(other: Collider) {
+  onTriggerStay(other: Collider, self: Collider) {
     console.log("Trigger ongoing, object:", other.entity.name);
   }
 
-  onTriggerExit(other: Collider) {
+  onTriggerExit(other: Collider, self: Collider) {
     console.log("Trigger ended, object:", other.entity.name);
   }
 }

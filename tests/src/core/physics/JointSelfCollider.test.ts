@@ -1,140 +1,88 @@
+import { WebGLEngine } from "@galacean/engine";
 import {
-  BoxColliderShape,
+  BoxCollider,
   CharacterController,
-  Collider,
-  DynamicCollider,
-  Engine,
   Entity,
   FixedJoint,
   HingeJoint,
-  SpringJoint,
-  StaticCollider
+  Rigidbody,
+  SpringJoint
 } from "@galacean/engine-core";
-import { WebGLEngine } from "@galacean/engine";
-import { Vector3 } from "@galacean/engine-math";
-import { PhysXPhysics } from "@galacean/engine-physics-physx";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createPhysics } from "../../utils/physics";
 
-type JointConstructor = typeof FixedJoint | typeof HingeJoint | typeof SpringJoint;
-type ColliderOrder = "bare" | "dynamic-first" | "static-first" | "controller-first";
+describe("Joint self body binding", () => {
+  let engine: WebGLEngine;
+  let root: Entity;
 
-const jointConstructors: JointConstructor[] = [FixedJoint, HingeJoint, SpringJoint];
-const physXPhysics = new PhysXPhysics();
-
-describe("Joint self collider binding", function () {
-  const engines: Engine[] = [];
-
-  afterEach(function () {
-    let engine: Engine;
-    while ((engine = engines.pop())) {
-      engine.destroy();
-    }
+  beforeAll(async () => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: createPhysics() });
   });
 
-  async function createEngine(): Promise<Engine> {
-    const engine = await WebGLEngine.create({
-      canvas: document.createElement("canvas"),
-      physics: physXPhysics
-    });
-    engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -9.81, 0);
-    engines.push(engine);
-    return engine;
-  }
+  beforeEach(() => {
+    root = engine.sceneManager.activeScene.createRootEntity("joint binding");
+  });
 
-  function addBoxShape(collider: Collider, offsetY = 0): void {
-    const shape = new BoxColliderShape();
-    shape.size = new Vector3(1, 1, 1);
-    if (offsetY !== 0) {
-      shape.position = new Vector3(0, offsetY, 0);
-    }
-    collider.addShape(shape);
-  }
+  afterEach(() => root.destroy());
+  afterAll(() => engine.destroy());
 
-  function setupEntity(
-    root: Entity,
-    order: ColliderOrder,
-    JointType: JointConstructor
-  ): { entity: Entity; joint: FixedJoint | HingeJoint | SpringJoint; dynamicCollider: DynamicCollider } {
-    const entity = root.createChild(`${order}-${JointType.name}`);
-    entity.transform.setPosition(0, 5, 0);
-
-    if (order === "static-first") {
-      addBoxShape(entity.addComponent(StaticCollider), 10);
-    } else if (order === "controller-first") {
-      addBoxShape(entity.addComponent(CharacterController), 10);
-    } else if (order === "dynamic-first") {
-      addBoxShape(entity.addComponent(DynamicCollider));
-      addBoxShape(entity.addComponent(StaticCollider), 10);
-    }
-
-    // Adding the joint must not pick a static collider or character controller that was added earlier.
-    const joint = entity.addComponent(JointType);
-    const dynamicCollider = entity.getComponent(DynamicCollider);
-    expect(dynamicCollider).not.toBeNull();
-    if (order !== "dynamic-first") {
-      addBoxShape(dynamicCollider!);
-    }
-
-    return { entity, joint, dynamicCollider: dynamicCollider! };
-  }
-
-  function expectNativeJointBoundToDynamic(
-    joint: FixedJoint | HingeJoint | SpringJoint,
-    dynamicCollider: DynamicCollider
-  ): void {
-    // @ts-ignore
-    const nativeJoint = joint._nativeJoint;
-    // Avoid deep object diffs here: serializing native PhysX wrappers invokes wasm getters.
-    // @ts-ignore
-    expect(joint._colliderInfo.collider === dynamicCollider).toBe(true);
-    expect(nativeJoint).not.toBeNull();
-    // @ts-ignore
-    expect(nativeJoint._collider === dynamicCollider._nativeCollider).toBe(true);
-    // @ts-ignore
-    expect(nativeJoint._pxJoint).toBeTruthy();
-  }
-
-  function simulate(engine: Engine, stepCount: number): void {
-    for (let i = 0; i < stepCount; i++) {
-      // @ts-ignore
-      engine.sceneManager.activeScene.physics._update(1 / 60);
+  function simulate(steps: number): void {
+    const physics = engine.sceneManager.activeScene.physics;
+    for (let i = 0; i < steps; i++) {
+      physics._update(physics.fixedTimeStep);
     }
   }
 
-  for (const order of ["bare", "dynamic-first", "static-first", "controller-first"] as ColliderOrder[]) {
-    for (const JointType of jointConstructors) {
-      it(`${order} -> ${JointType.name}`, async function () {
-        const engine = await createEngine();
-        const root = engine.sceneManager.activeScene.createRootEntity("root");
-        const { entity, joint, dynamicCollider } = setupEntity(root, order, JointType);
-
-        expectNativeJointBoundToDynamic(joint, dynamicCollider);
-        expect(() => simulate(engine, 10)).not.toThrow();
-
-        if (JointType === FixedJoint) {
-          expect(entity.transform.position.y).toBeGreaterThan(4.9);
+  describe.each([FixedJoint, HingeJoint, SpringJoint])("$name", (JointType) => {
+    it.each(["bare", "rigidbody-first", "collider-first", "controller-first"] as const)(
+      "constrains the Entity's Rigidbody when added %s",
+      (order) => {
+        const entity = root.createChild(order);
+        entity.transform.setPosition(0, 5, 0);
+        const existingBody = order === "rigidbody-first" ? entity.addComponent(Rigidbody) : null;
+        if (order === "collider-first") {
+          entity.addComponent(BoxCollider).center.set(0, 10, 0);
+        } else if (order === "controller-first") {
+          entity.addComponent(CharacterController).center.set(0, 10, 0);
         }
-      });
-    }
-  }
 
-  it("keeps a static collider as connectedCollider", async function () {
-    const engine = await createEngine();
-    const root = engine.sceneManager.activeScene.createRootEntity("root");
+        const joint = entity.addComponent(JointType);
+        const body = entity.getComponent(Rigidbody);
+        expect(body).toBeTruthy();
+        if (existingBody) expect(body).toBe(existingBody);
+        entity.addComponent(BoxCollider);
+        if (joint instanceof SpringJoint) {
+          joint.tolerance = 0.01;
+          joint.stiffness = 1e4;
+          joint.damping = 32;
+        }
 
-    const selfEntity = root.createChild("self");
-    selfEntity.transform.setPosition(0, 5, 0);
-    const selfCollider = selfEntity.addComponent(DynamicCollider);
-    addBoxShape(selfCollider);
+        simulate(20);
+        expect(entity.transform.worldPosition.y).toBeGreaterThan(4.9);
+        expect(entity.transform.worldPosition.y).toBeLessThan(5.1);
+        joint.enabled = false;
+        simulate(20);
+        expect(entity.transform.worldPosition.y).toBeLessThan(4.7);
+      }
+    );
+  });
 
-    const peerEntity = root.createChild("peer");
-    const peerCollider = peerEntity.addComponent(StaticCollider);
-    addBoxShape(peerCollider);
+  it("follows the connected kinematic body with a FixedJoint", () => {
+    const entity = root.createChild("self");
+    entity.transform.setPosition(0, 5, 0);
+    entity.addComponent(BoxCollider);
+    const joint = entity.addComponent(FixedJoint);
 
-    const joint = selfEntity.addComponent(FixedJoint);
-    expect(() => (joint.connectedCollider = peerCollider)).not.toThrow();
-    expect(joint.connectedCollider === peerCollider).toBe(true);
-    expectNativeJointBoundToDynamic(joint, selfCollider);
-    expect(() => simulate(engine, 10)).not.toThrow();
+    const peer = root.createChild("peer");
+    const connectedBody = peer.addComponent(Rigidbody);
+    connectedBody.isKinematic = true;
+    peer.addComponent(BoxCollider);
+    joint.connectedBody = connectedBody;
+    simulate(2);
+
+    peer.transform.setPosition(2, 0, 0);
+    simulate(10);
+    expect(entity.transform.worldPosition.x).toBeCloseTo(2, 2);
+    expect(entity.transform.worldPosition.y).toBeCloseTo(5, 2);
   });
 });

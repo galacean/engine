@@ -4,21 +4,20 @@
  */
 import {
   WebGLEngine,
-  SphereColliderShape,
-  DynamicCollider,
-  BoxColliderShape,
+  SphereCollider,
+  Rigidbody,
+  BoxCollider,
   Vector3,
   MeshRenderer,
   PointLight,
   PrimitiveMesh,
   Camera,
   Script,
-  StaticCollider,
-  ColliderShape,
+  Collider,
   PBRMaterial,
+  PhysicsMaterial,
   AmbientLight,
   AssetType,
-  BlinnPhongMaterial,
   Entity
 } from "@galacean/engine";
 
@@ -32,7 +31,6 @@ function addBox(rootEntity: Entity, cubeSize: number, x: number, y: number, z: n
 
   const boxMtl = new PBRMaterial(rootEntity.engine);
   const boxRenderer = boxEntity.addComponent(MeshRenderer);
-  boxMtl.baseColor.set(0.6, 0.3, 0.3, 1.0);
   boxMtl.roughness = 0.5;
   boxMtl.metallic = 0.0;
   boxRenderer.mesh = PrimitiveMesh.createCuboid(rootEntity.engine, cubeSize, cubeSize, cubeSize);
@@ -43,16 +41,14 @@ function addBox(rootEntity: Entity, cubeSize: number, x: number, y: number, z: n
     boxMtl.baseColor.set(0, 1, 0, 1.0);
   }
 
-  const physicsBox = new BoxColliderShape();
+  const physicsBox = boxEntity.addComponent(BoxCollider);
   physicsBox.size = new Vector3(cubeSize, cubeSize, cubeSize);
-  physicsBox.getInstanceMaterial().staticFriction = 0.1;
-  physicsBox.getInstanceMaterial().dynamicFriction = 0.2;
-  physicsBox.getInstanceMaterial().bounciness = 1;
+  const boxMaterial = new PhysicsMaterial(rootEntity.engine);
+  boxMaterial.staticFriction = 0.1;
+  boxMaterial.dynamicFriction = 0.2;
+  boxMaterial.bounciness = 1;
+  physicsBox.material = boxMaterial;
   physicsBox.isTrigger = true;
-
-  const boxCollider = boxEntity.addComponent(StaticCollider);
-  boxCollider.addShape(physicsBox);
-  return boxEntity;
 }
 
 WebGLEngine.create({
@@ -80,8 +76,8 @@ WebGLEngine.create({
   pointLight.color.set(20, 20, 20, 1);
 
   // create box test entity
-  const boxEntity1 = addBox(rootEntity, 2, 0, 0, 0, 0);
-  const boxEntity2 = addBox(rootEntity, 2, -10, 0, 0, 1);
+  addBox(rootEntity, 2, 0, 0, 0, 0);
+  addBox(rootEntity, 2, -10, 0, 0, 1);
 
   // create sphere test entity
   const radius = 1.25;
@@ -96,17 +92,16 @@ WebGLEngine.create({
   sphereRenderer.mesh = PrimitiveMesh.createSphere(engine, radius);
   sphereRenderer.setMaterial(sphereMtl);
 
-  const physicsSphere = new SphereColliderShape();
+  const physicsSphere = sphereEntity.addComponent(SphereCollider);
   physicsSphere.radius = radius;
-  physicsSphere.getInstanceMaterial().staticFriction = 0.1;
-  physicsSphere.getInstanceMaterial().dynamicFriction = 0.2;
-  physicsSphere.getInstanceMaterial().bounciness = 1;
+  const sphereMaterial = new PhysicsMaterial(engine);
+  sphereMaterial.staticFriction = 0.1;
+  sphereMaterial.dynamicFriction = 0.2;
+  sphereMaterial.bounciness = 1;
+  physicsSphere.material = sphereMaterial;
 
-  const sphereCollider = sphereEntity.addComponent(DynamicCollider);
-  sphereCollider.isKinematic = true;
-  sphereCollider.addShape(physicsSphere);
-
-  rootEntity.addComponent(MeshRenderer);
+  const sphereBody = sphereEntity.addComponent(Rigidbody);
+  sphereBody.isKinematic = true;
 
   class MoveScript extends Script {
     pos: number = -5;
@@ -127,17 +122,14 @@ WebGLEngine.create({
 
   // Collision Detection
   class CollisionScript extends Script {
-    onTriggerExit(other: ColliderShape) {
-      (<BlinnPhongMaterial>sphereRenderer.getMaterial()).baseColor.set(1, 1, 1, 1.0);
+    onTriggerExit() {
+      sphereMtl.baseColor.set(1, 1, 1, 1);
     }
 
-    onTriggerEnter(other: ColliderShape) {
-      (sphereRenderer.getMaterial() as BlinnPhongMaterial).baseColor = (
-        other.collider.entity.getComponent(MeshRenderer)?.getMaterial() as PBRMaterial
-      ).baseColor;
+    onTriggerEnter(other: Collider) {
+      const material = other.entity.getComponent(MeshRenderer).getMaterial() as PBRMaterial;
+      sphereMtl.baseColor = material.baseColor;
     }
-
-    onTriggerStay(other: ColliderShape) {}
   }
 
   sphereEntity.addComponent(CollisionScript);

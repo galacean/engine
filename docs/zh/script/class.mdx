@@ -72,31 +72,31 @@ onUpdate() {
 
 ### onPhysicsUpdate
 
-`onPhysicsUpdate` 回调函数调用频率与物理引擎更新频率保持一致。每个渲染帧可能会调用多次。
+每个固定物理步开始前调用一次。一个渲染帧内可能没有物理步，也可能有多个。碰撞和触发器事件在模拟后派发。刚体子节点上的碰撞器把这些事件发给刚体所在实体的脚本，未归属刚体时发给碰撞器所在实体。详见[碰撞事件](/docs/physics/collider/event)。
 
 ### onTriggerEnter
 
-`onTriggerEnter` 回调函数会在触发器相互接触时调用，以处理触发器相遇时的逻辑，例如在触发发生时删除实体。
+触发器开始与另一个碰撞器重叠时调用。`other` 是对方碰撞器，`self` 是己方碰撞器。
 
 ### onTriggerStay
 
-`onTriggerStay` 回调函数会在触发器接触过程中**持续**调用，每帧调用一次。
+后续物理步中，触发器持续重叠时调用。
 
 ### onTriggerExit
 
-`onTriggerExit` 回调函数会在两个触发器分离时被调用，即触发关系发生改变，只调用一次。
+检测到分离时调用。禁用或移除碰撞器会直接结束重叠关系，不会触发 Exit。
 
 ### onCollisionEnter
 
-`onCollisionEnter` 回调函数会在碰撞器碰撞时调用，以处理碰撞体相遇时的逻辑，例如在碰撞发生时删除实体。
+开始接触时调用。`collision.collider` 是对方碰撞器，`collision.selfCollider` 是己方碰撞器。需要在回调后使用的接触数据请先复制。
 
 ### onCollisionStay
 
-`onCollisionStay` 回调函数会在碰撞器碰撞过程中**持续**调用，每帧调用一次。
+物理步中检测到持续接触时调用。
 
 ### onCollisionExit
 
-`onCollisionExit` 回调函数会在两个碰撞器分离时被调用，即碰撞关系发生改变，只调用一次。
+检测到接触结束时调用。
 
 ### onUpdate
 
@@ -144,7 +144,7 @@ onLateUpdate(deltaTime: number) {
 
 ### onPointerXXX
 
-输入系统接口详见[输入交互](/docs/input/input/)。
+物理拾取直接通知命中的碰撞器所在实体。UI 按命中路径派发，详见[触控回调](/docs/input/pointer/#触控回调)。
 
 ## 实体操作
 

@@ -12,6 +12,8 @@ Collision Layer is an important concept in the physics system that controls coll
 Each [collider](/en/docs/physics/collider/overview) can be assigned to a collision layer. The engine provides 32 collision layers (Layer0 to Layer31), and each collider can only belong to one layer.
 
 ```typescript
+import { Layer } from "@galacean/engine";
+
 // Set collider to Layer1
 collider.collisionLayer = Layer.Layer1;
 ```
@@ -21,6 +23,8 @@ collider.collisionLayer = Layer.Layer1;
 The collision relationships between layers can be set using the `setColliderLayerCollision` method of [PhysicsScene](/apis/core/#PhysicsScene) to determine whether collisions can occur between two layers:
 
 ```typescript
+import { Layer } from "@galacean/engine";
+
 // Disable collision between Layer1 and Layer2
 scene.physics.setColliderLayerCollision(Layer.Layer1, Layer.Layer2, false);
 
@@ -35,4 +39,6 @@ console.log(scene.physics.getColliderLayerCollision(Layer.Layer1, Layer.Layer2))
 
 1. Each collider can only belong to one collision layer
 2. By default, collisions can occur between all collision layers
-3. Collision layer settings affect both physical collisions and trigger events 
+3. Collision layer settings affect both physical collisions and trigger events
+4. Scene queries test `layerMask` against `collider.collisionLayer`. Set the rendering layer `entity.layer` separately. `setColliderLayerCollision` controls simulation between two layers and does not exclude a layer from queries.
+5. [3D pointer picking](/en/docs/input/pointer/#touch-callbacks) uses the camera's `cullingMask` as the query mask. If a visible object cannot be picked, check that the mask includes its collider's layer.

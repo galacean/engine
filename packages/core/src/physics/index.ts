@@ -1,12 +1,17 @@
 export { CharacterController } from "./CharacterController";
-export { Collider } from "./Collider";
-export { CollisionDetectionMode, DynamicCollider, DynamicColliderConstraints } from "./DynamicCollider";
+export { Collision } from "./Collision";
+export { ContactPoint } from "./ContactPoint";
 export { HitResult } from "./HitResult";
 export { PhysicsMaterial } from "./PhysicsMaterial";
 export { PhysicsScene } from "./PhysicsScene";
-export { StaticCollider } from "./StaticCollider";
-export { Collision } from "./Collision";
-export { ContactPoint } from "./ContactPoint";
-export * from "./enums";
+export { Rigidbody } from "./Rigidbody";
+export {
+  ControllerCollisionFlag,
+  ControllerNonWalkableMode,
+  MeshColliderCookingFlag,
+  PhysicsMaterialCombineMode,
+  RigidbodyConstraints
+} from "@galacean/engine-design";
+export * from "./collider";
+export { CapsuleColliderDirection } from "./enums/CapsuleColliderDirection";
 export * from "./joint";
-export * from "./shape";

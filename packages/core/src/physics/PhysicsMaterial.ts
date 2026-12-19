@@ -1,11 +1,13 @@
-import { IPhysicsMaterial, IPhysicsMaterialProperties } from "@galacean/engine-design";
+import { IPhysicsMaterial, IPhysicsMaterialProperties, PhysicsMaterialCombineMode } from "@galacean/engine-design";
+import { MathUtil } from "@galacean/engine-math";
+import { ReferResource } from "../asset/ReferResource";
 import { Engine } from "../Engine";
-import { PhysicsMaterialCombineMode } from "./enums/PhysicsMaterialCombineMode";
+import { PhysicsUtils } from "./PhysicsUtils";
 
 /**
- * Surface friction, bounciness, and combine modes for collider shapes.
+ * Surface friction, bounciness, and combine modes for colliders.
  */
-export class PhysicsMaterial {
+export class PhysicsMaterial extends ReferResource {
   /** @internal */
   static readonly _defaultProperties: IPhysicsMaterialProperties = {
     staticFriction: 0.6,
@@ -15,28 +17,26 @@ export class PhysicsMaterial {
     bounceCombine: PhysicsMaterialCombineMode.Average
   };
 
+  /** @internal */
+  _nativeMaterial: IPhysicsMaterial;
+
   private _bounciness = PhysicsMaterial._defaultProperties.bounciness;
   private _dynamicFriction = PhysicsMaterial._defaultProperties.dynamicFriction;
   private _staticFriction = PhysicsMaterial._defaultProperties.staticFriction;
   private _bounceCombine: PhysicsMaterialCombineMode = PhysicsMaterial._defaultProperties.bounceCombine;
   private _frictionCombine: PhysicsMaterialCombineMode = PhysicsMaterial._defaultProperties.frictionCombine;
-  private _destroyed: boolean;
-
-  /** @internal */
-  _nativeMaterial: IPhysicsMaterial;
-
-  constructor() {
-    this._nativeMaterial = Engine._nativePhysics.createPhysicsMaterial(PhysicsMaterial._defaultProperties);
-  }
 
   /**
-   * The coefficient of bounciness, ranging from 0 to 1.
+   * The coefficient of bounciness, clamped to the range 0 to 1.
+   * @throws When the value is not finite.
    */
   get bounciness(): number {
     return this._bounciness;
   }
 
   set bounciness(value: number) {
+    if (!Number.isFinite(value)) throw new Error("PhysicsMaterial bounciness must be finite.");
+    value = MathUtil.clamp(value, 0, 1);
     if (this._bounciness !== value) {
       this._bounciness = value;
       this._nativeMaterial.setBounciness(value);
@@ -44,13 +44,15 @@ export class PhysicsMaterial {
   }
 
   /**
-   * The DynamicFriction value.
+   * The coefficient of dynamic friction.
+   * @throws When assigned a negative or non-finite Float32 value.
    */
   get dynamicFriction(): number {
     return this._dynamicFriction;
   }
 
   set dynamicFriction(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "PhysicsMaterial dynamicFriction");
     if (this._dynamicFriction !== value) {
       this._dynamicFriction = value;
       this._nativeMaterial.setDynamicFriction(value);
@@ -59,12 +61,14 @@ export class PhysicsMaterial {
 
   /**
    * The coefficient of static friction.
+   * @throws When assigned a negative or non-finite Float32 value.
    */
   get staticFriction(): number {
     return this._staticFriction;
   }
 
   set staticFriction(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "PhysicsMaterial staticFriction");
     if (this._staticFriction !== value) {
       this._staticFriction = value;
       this._nativeMaterial.setStaticFriction(value);
@@ -100,10 +104,23 @@ export class PhysicsMaterial {
   }
 
   /**
-   * Create an independent material with the same properties.
+   * Create a physics material.
+   * @param engine - Engine to which the physics material belongs
+   * @throws When physics is not initialized on the engine.
+   */
+  constructor(engine: Engine) {
+    const nativeMaterial = PhysicsUtils.requireNativePhysics(engine).createPhysicsMaterial(
+      PhysicsMaterial._defaultProperties
+    );
+    super(engine);
+    this._nativeMaterial = nativeMaterial;
+  }
+
+  /**
+   * Create an independent material with the same properties, owned by the same engine.
    */
   clone(): PhysicsMaterial {
-    const material = new PhysicsMaterial();
+    const material = new PhysicsMaterial(this._engine);
     material.staticFriction = this._staticFriction;
     material.dynamicFriction = this._dynamicFriction;
     material.bounciness = this._bounciness;
@@ -112,11 +129,9 @@ export class PhysicsMaterial {
     return material;
   }
 
-  /**
-   * Release this material after all shapes have stopped using it.
-   */
-  destroy() {
-    !this._destroyed && this._nativeMaterial.destroy();
-    this._destroyed = true;
+  protected override _onDestroy(): void {
+    super._onDestroy();
+    this._nativeMaterial.destroy();
+    this._nativeMaterial = null!;
   }
 }

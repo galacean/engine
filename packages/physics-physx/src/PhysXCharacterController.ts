@@ -1,198 +1,128 @@
-import { ICharacterController } from "@galacean/engine-design";
+import type { PhysXApi, PxControllerHandle, PxSceneHandle } from "./PhysXApi";
+import {
+  ControllerCollisionFlag,
+  ControllerNonWalkableMode,
+  ICharacterController,
+  CharacterControllerOptions
+} from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine";
-import { PhysXPhysics } from "./PhysXPhysics";
-import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
-import { PhysXBoxColliderShape } from "./shape/PhysXBoxColliderShape";
-import { ColliderShapeUpAxis, PhysXCapsuleColliderShape } from "./shape/PhysXCapsuleColliderShape";
-import { PhysXColliderShape } from "./shape/PhysXColliderShape";
+import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
+import type { PhysXPhysicsScene } from "./PhysXPhysicsScene";
 
 /**
- * Base class for character controllers.
+ * PhysX capsule controller attached to a scene.
  */
 export class PhysXCharacterController implements ICharacterController {
-  private static _tempVec = new Vector3();
-
-  /** @internal  */
-  _scene: PhysXPhysicsScene | null = null;
-  /** @internal */
-  _id: number;
-  /** @internal */
-  _pxController: any;
-  /** @internal */
-  _pxManager: PhysXPhysicsScene | null;
-  /** @internal */
-  _shape: PhysXColliderShape | null;
-  private _shapeScaledPosition = new Vector3();
-  private _worldPosition: Vector3 | null = null;
-  private _collisionLayer = 0;
-
-  private _physXPhysics: PhysXPhysics;
-
-  constructor(physXPhysics: PhysXPhysics) {
-    this._physXPhysics = physXPhysics;
-  }
-
   /**
-   * {@inheritDoc ICharacterController.move }
+   * @internal
    */
-  move(disp: Vector3, minDist: number, elapsedTime: number): number {
-    return this._pxController?.move(disp, minDist, elapsedTime) ?? 0;
-  }
-
-  /**
-   * {@inheritDoc ICharacterController.setWorldPosition }
-   */
-  setWorldPosition(position: Vector3): void {
-    this._worldPosition = position;
-    this._updateNativePosition();
-  }
-
-  /**
-   * {@inheritDoc ICharacterController.getWorldPosition }
-   */
-  getWorldPosition(position: Vector3): void {
-    if (this._pxController) {
-      position.copyFrom(this._pxController.getPosition());
-      position.subtract(this._shapeScaledPosition);
+  static _create(
+    scene: PhysXPhysicsScene,
+    physX: PhysXApi,
+    handle: PxSceneHandle,
+    options: CharacterControllerOptions
+  ): PhysXCharacterController | null {
+    const radius = Math.fround(options.radius);
+    const height = PhysXCharacterController._getNativeHeight(radius, options.halfHeight);
+    const stepOffset = PhysXCharacterController._getNativeStepOffset(radius, height, options.stepOffset);
+    const {
+      position: p,
+      upDirection: up,
+      uniqueID: id,
+      material,
+      contactOffset,
+      slopeLimit,
+      nonWalkableMode,
+      collisionLayer
+    } = options;
+    const pxController = physX._pxCreateController(
+      handle,
+      id,
+      (material as PhysXPhysicsMaterial)._pxMaterial,
+      radius,
+      height,
+      p.x,
+      p.y,
+      p.z,
+      up.x,
+      up.y,
+      up.z,
+      contactOffset,
+      stepOffset,
+      Math.cos((slopeLimit * Math.PI) / 180),
+      nonWalkableMode,
+      collisionLayer
+    );
+    if (!pxController) {
+      console.error("CharacterController: failed to create the controller, check its geometry and stepOffset.");
+      return null;
     }
+    return new PhysXCharacterController(scene, physX, pxController, id);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setStepOffset }
-   */
-  setStepOffset(offset: number): void {
-    this._pxController?.setStepOffset(offset);
+  private static _getNativeHeight(radius: number, halfHeight: number): number {
+    // PhysX needs a positive cylinder height, including after the proxy scales it.
+    return Math.max(Math.fround(halfHeight * 2), radius * 1e-4);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setNonWalkableMode }
-   */
-  setNonWalkableMode(flag: number): void {
-    this._pxController?.setNonWalkableMode(flag);
+  private static _getNativeStepOffset(radius: number, height: number, stepOffset: number): number {
+    const totalHeight = Math.fround(height + Math.fround(radius * 2));
+    return Math.min(Math.fround(stepOffset), totalHeight);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setUpDirection }
-   */
-  setUpDirection(up: Vector3): void {
-    this._pxController?.setUpDirection(up);
+  private constructor(
+    private readonly _scene: PhysXPhysicsScene,
+    private readonly _physX: PhysXApi,
+    private readonly _pxController: PxControllerHandle,
+    private readonly _id: number
+  ) {}
+
+  setCapsule(radius: number, halfHeight: number, stepOffset: number): void {
+    radius = Math.fround(radius);
+    const height = PhysXCharacterController._getNativeHeight(radius, halfHeight);
+    stepOffset = PhysXCharacterController._getNativeStepOffset(radius, height, stepOffset);
+    this._physX._pxControllerSetCapsule(this._pxController, radius, height, stepOffset);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.setSlopeLimit }
-   */
-  setSlopeLimit(slopeLimit: number): void {
-    this._pxController?.setSlopeLimit(Math.cos((slopeLimit * Math.PI) / 180));
+  setContactOffset(offset: number): void {
+    this._physX._pxControllerSetContactOffset(this._pxController, offset);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.addShape }
-   */
-  addShape(shape: PhysXColliderShape, layer: number): boolean {
-    this._collisionLayer = layer;
-    // Add shape should sync latest position and world scale to pxController
-    this._updateShapePosition(shape._position, shape._worldScale);
-    // When CharacterController is disabled, set shape property need check pxController whether exist because of this._pxManager is null and won't create pxController
-    this._pxManager && this._createPXController(this._pxManager, shape);
-    this._shape = shape;
-    shape._controllers.add(this);
-    this._scene?._addColliderShape(shape._id);
-    return true;
+  setMaterial(material: PhysXPhysicsMaterial): void {
+    this._physX._pxControllerSetMaterial(this._pxController, material._pxMaterial);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.removeShape }
-   */
-  removeShape(shape: PhysXColliderShape): void {
-    this._destroyPXController();
-    this._shape = null;
-    shape._controllers.delete(this);
-    this._scene?._removeColliderShape(shape._id);
-  }
-
-  /**
-   * {@inheritDoc ICollider.setCollisionLayer }
-   */
   setCollisionLayer(layer: number): void {
-    this._collisionLayer = layer;
-    const actor = this._pxController?.getActor();
-
-    if (actor) {
-      this._physXPhysics._physX.setGroup(actor, layer);
-    }
+    this._physX._pxControllerSetLayer(this._pxController, layer);
   }
 
-  /**
-   * {@inheritDoc ICharacterController.destroy }
-   */
+  move(disp: Vector3, minDist: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag {
+    const offset =
+      this._physX._pxControllerMove(this._pxController, disp.x, disp.y, disp.z, minDist, elapsedTime) >>> 3;
+    const heap: Float64Array = this._physX.HEAPF64;
+    const flags = heap[offset];
+    outPosition.copyFromArray(heap, offset + 1);
+    return flags;
+  }
+
+  setPosition(position: Vector3): void {
+    this._physX._pxControllerSetPosition(this._pxController, position.x, position.y, position.z);
+  }
+
+  setNonWalkableMode(flag: ControllerNonWalkableMode): void {
+    this._physX._pxControllerSetNonWalkableMode(this._pxController, flag);
+  }
+
+  setUpDirection(up: Vector3): void {
+    this._physX._pxControllerSetUpDirection(this._pxController, up.x, up.y, up.z);
+  }
+
+  setSlopeLimit(slopeLimit: number): void {
+    this._physX._pxControllerSetSlopeLimit(this._pxController, Math.cos((slopeLimit * Math.PI) / 180));
+  }
+
   destroy(): void {
-    this._destroyPXController();
-  }
-
-  /**
-   * @internal
-   */
-  _createPXController(pxManager: PhysXPhysicsScene, shape: PhysXColliderShape): void {
-    let desc: any;
-    if (shape instanceof PhysXBoxColliderShape) {
-      desc = new this._physXPhysics._physX.PxBoxControllerDesc();
-      desc.halfHeight = shape._halfSize.y;
-      desc.halfSideExtent = shape._halfSize.x;
-      desc.halfForwardExtent = shape._halfSize.z;
-      if (shape._rotation.lengthSquared() > 0) {
-        console.warn("Box character controller `rotation` is not supported in PhysX and will be ignored");
-      }
-    } else if (shape instanceof PhysXCapsuleColliderShape) {
-      desc = new this._physXPhysics._physX.PxCapsuleControllerDesc();
-      desc.radius = shape._radius;
-      desc.height = shape._halfHeight * 2;
-      desc.climbingMode = 1; // constraint mode
-
-      if (shape._rotation.lengthSquared() > 0) {
-        console.warn("Capsule character controller `rotation` is not supported in PhysX and will be ignored");
-      }
-      if (shape._upAxis !== ColliderShapeUpAxis.Y) {
-        console.warn("Capsule character controller `upAxis` is not supported in PhysX and will be ignored");
-      }
-    } else {
-      throw "unsupported shape type";
-    }
-
-    desc.setMaterial(shape._pxMaterial);
-    desc.contactOffset = shape._contactOffset;
-    this._pxController = pxManager._getControllerManager().createController(desc);
-    desc.delete();
-
-    this._pxController.setUUID(shape._id);
-    this._physXPhysics._physX.setGroup(this._pxController.getActor(), this._collisionLayer);
-    this._pxController.setSceneQueryEnabled(shape._pxShape.isSceneQueryEnabled());
-
-    this._updateNativePosition();
-  }
-
-  /**
-   * @internal
-   */
-  _destroyPXController(): void {
-    if (this._pxController) {
-      this._pxController.release();
-      this._pxController = null;
-    }
-  }
-
-  /**
-   * @internal
-   */
-  _updateShapePosition(shapePosition: Vector3, worldScale: Vector3): void {
-    Vector3.multiply(shapePosition, worldScale, this._shapeScaledPosition);
-    this._updateNativePosition();
-  }
-
-  private _updateNativePosition(): void {
-    const worldPosition = this._worldPosition;
-    if (this._pxController && worldPosition) {
-      Vector3.add(worldPosition, this._shapeScaledPosition, PhysXCharacterController._tempVec);
-      this._pxController.setPosition(PhysXCharacterController._tempVec);
-    }
+    this._scene._clearShapeTriggers(this._id);
+    this._physX._pxControllerRelease(this._pxController);
   }
 }

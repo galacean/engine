@@ -1,17 +1,19 @@
-import { ISpringJoint } from "@galacean/engine-design";
-import { Engine } from "../../Engine";
-import { DynamicCollider } from "../DynamicCollider";
+import { IDynamicActor, IPhysicsScene, ISpringJoint } from "@galacean/engine-design";
 import { Joint } from "./Joint";
+import { JointDirtyFlags } from "./JointDirtyFlags";
+import { PhysicsUtils } from "../PhysicsUtils";
 
 /**
  * A joint that maintains an upper or lower bound (or both) on the distance between two points on different objects.
  */
 export class SpringJoint extends Joint {
+  protected declare _nativeJoint: ISpringJoint | null;
+
   private _minDistance: number = 0;
   private _maxDistance: number = 0;
   private _tolerance: number = 0.25;
-  private _stiffness: number = 0;
-  private _damping: number = 0;
+  private _stiffness: number = 10;
+  private _damping: number = 0.2;
 
   /**
    * The minimum distance.
@@ -21,9 +23,10 @@ export class SpringJoint extends Joint {
   }
 
   set minDistance(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint minDistance");
     if (this._minDistance !== value) {
       this._minDistance = value;
-      (<ISpringJoint>this._nativeJoint)?.setMinDistance(value);
+      this._markDirty(JointDirtyFlags.MinDistance);
     }
   }
 
@@ -35,64 +38,80 @@ export class SpringJoint extends Joint {
   }
 
   set maxDistance(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint maxDistance", true);
     if (this._maxDistance !== value) {
       this._maxDistance = value;
-      (<ISpringJoint>this._nativeJoint)?.setMaxDistance(value);
+      this._markDirty(JointDirtyFlags.MaxDistance);
     }
   }
 
   /**
    * The distance beyond the allowed range at which the joint becomes active.
+   * @remarks Backends without a tolerance parameter may approximate it by expanding the distance limits.
    */
   get tolerance(): number {
     return this._tolerance;
   }
 
   set tolerance(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint tolerance");
     if (this._tolerance !== value) {
       this._tolerance = value;
-      (<ISpringJoint>this._nativeJoint)?.setTolerance(value);
+      this._markDirty(JointDirtyFlags.Tolerance);
     }
   }
 
   /**
    * The spring strength of the joint.
+   * @defaultValue 10
    */
   get stiffness(): number {
     return this._stiffness;
   }
 
   set stiffness(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint stiffness");
     if (this._stiffness !== value) {
       this._stiffness = value;
-      (<ISpringJoint>this._nativeJoint)?.setStiffness(value);
+      this._markDirty(JointDirtyFlags.Stiffness);
     }
   }
 
   /**
-   * The degree of damping of the joint spring of the joint.
+   * The damping applied by the spring.
+   * @defaultValue 0.2
    */
   get damping(): number {
     return this._damping;
   }
 
   set damping(value: number) {
+    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint damping");
     if (this._damping !== value) {
       this._damping = value;
-      (<ISpringJoint>this._nativeJoint)?.setDamping(value);
+      this._markDirty(JointDirtyFlags.Damping);
     }
   }
 
-  protected _createJoint(collider: DynamicCollider): void {
-    this._nativeJoint = Engine._nativePhysics.createSpringJoint(collider._nativeCollider);
+  protected override _createJoint(
+    physicsScene: IPhysicsScene,
+    actor: IDynamicActor,
+    connectedActor: IDynamicActor | null
+  ): ISpringJoint {
+    return physicsScene.createSpringJoint(actor, connectedActor);
   }
 
   protected override _syncNative(): void {
-    super._syncNative();
-    (<ISpringJoint>this._nativeJoint).setMinDistance(this._minDistance);
-    (<ISpringJoint>this._nativeJoint).setMaxDistance(this._maxDistance);
-    (<ISpringJoint>this._nativeJoint).setTolerance(this._tolerance);
-    (<ISpringJoint>this._nativeJoint).setStiffness(this._stiffness);
-    (<ISpringJoint>this._nativeJoint).setDamping(this._damping);
+    super._syncNative(JointDirtyFlags.Spring);
+  }
+
+  protected override _applyParameters(flags: number): void {
+    super._applyParameters(flags);
+    const nativeJoint = this._nativeJoint!;
+    if (flags & JointDirtyFlags.MinDistance) nativeJoint.setMinDistance(this._minDistance);
+    if (flags & JointDirtyFlags.MaxDistance) nativeJoint.setMaxDistance(this._maxDistance);
+    if (flags & JointDirtyFlags.Tolerance) nativeJoint.setTolerance(this._tolerance);
+    if (flags & JointDirtyFlags.Stiffness) nativeJoint.setStiffness(this._stiffness);
+    if (flags & JointDirtyFlags.Damping) nativeJoint.setDamping(this._damping);
   }
 }
