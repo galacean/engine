@@ -1,0 +1,132 @@
+docs/en/physics/joint/overview.mdx
+  s_9ba2250838ed4e::t_8802d50800d677 88
+  h_dd004f51a3e5ec 51-56,89-90
+packages/core/src/physics/joint/SpringJoint.ts
+  s_9ba2250838ed4e::t_395609cf9e7717 3,29,44,60,76,92,105-109,111-115
+tests/src/core/physics/HingeJoint.test.ts
+  s_f842f9b6c651e4::t_6cc9531b498d4a 274,280
+  s_9ba2250838ed4e::t_159c1f4cc66507 782
+  s_9ba2250838ed4e::t_91a7cf68ca3294 272
+  s_9ba2250838ed4e::t_1ce1c7db94ddaa 798-803
+  s_9ba2250838ed4e::t_aec83412f17d4a 832-833
+  s_9ba2250838ed4e::t_8802d50800d677 840,849,856-858
+  s_9ba2250838ed4e::t_a49595417600cc 784-785
+  s_9ba2250838ed4e::t_d445e24b3ba0e3 835
+  s_9ba2250838ed4e::t_e3a58a848d1d58 809
+  s_f842f9b6c651e4::t_2c04114780f2a2 275-277
+  s_61c9c147c582de::t_43c281d3b5b372 694
+  h_dd004f51a3e5ec 11,792-794
+  s_9ba2250838ed4e::t_2d16783bedfff6 781,875-877
+  s_9ba2250838ed4e::t_6ac7f9a40005bc 789-791,795-797
+  s_9ba2250838ed4e::t_8e99210ee4cc0f 744-749,752-758,761-762,772-774,777-779,786-787,807-808,811,836-839,841-848,850-855,859-874,883-884
+  s_9ba2250838ed4e::t_e770009571abd1 16,273,743,750-751,759-760,763-771,775-776,780,783,788,810,812-831,834,878,912-913,945-947
+  s_9ba2250838ed4e::t_8e04d954d17e88 879-882
+  s_9ba2250838ed4e::t_713925ffe8fbf3 804-806
+tests/src/core/physics/Joint.test.ts
+  s_9ba2250838ed4e::t_e770009571abd1 663-687
+packages/core/src/physics/PhysicsScene.ts
+  s_d2c65ec75a2f3e::t_ad9c9ad93b7689 894
+  s_d2c65ec75a2f3e::t_7c12ec188b0ef1 895
+  s_9ba2250838ed4e::t_395609cf9e7717 18,182,765,776-779,781,882-893
+  s_9ba2250838ed4e::t_948ed9577013c1 780
+packages/core/src/physics/joint/JointLimits.ts
+  s_9ba2250838ed4e::t_bb2503ba6106b7 30,45,64,79,94,98-106
+packages/core/src/physics/joint/JointDirtyFlags.ts
+  s_9ba2250838ed4e::t_395609cf9e7717 1-24
+packages/core/src/physics/joint/Joint.ts
+  s_9ba2250838ed4e::t_395609cf9e7717 10,13,26-29,33-38,157,172,239,249-251,253-255,275-277,294-304,306,330-332
+  s_9ba2250838ed4e::t_948ed9577013c1 252,284,311-313,317
+  s_6e577c7c504f4f::t_b8dfa5cd61c892 256-257
+  s_9ba2250838ed4e::t_516f8b3eb784fe 285-289
+  s_9ba2250838ed4e::t_c45b8a53b24ec4 292-293
+  s_9ba2250838ed4e::t_a22f3a49d2e208 314-316
+packages/core/src/physics/joint/JointMotor.ts
+  s_9ba2250838ed4e::t_395609cf9e7717 4,31,46,65,79
+docs/zh/physics/joint/overview.mdx
+  s_9ba2250838ed4e::t_b7e8372cfeaf7a 90
+  s_9ba2250838ed4e::t_6fa8dc1fc0fe22 89
+  s_9ba2250838ed4e::t_8802d50800d677 88
+  h_dd004f51a3e5ec 51-56
+packages/core/src/physics/joint/HingeJoint.ts
+  s_3754ebc6b108f2::t_3d9de30c6f54f3 179-184
+  s_9ba2250838ed4e::t_7130f603582536 157-164,187-188,190-195,197-201,223,225,233-237
+  h_dd004f51a3e5ec 224,226-227
+  s_9ba2250838ed4e::t_0dae1cefe725fb 8,109,218-219
+  s_9ba2250838ed4e::t_948ed9577013c1 77-78,94-95,229-230,239-240
+  s_9ba2250838ed4e::t_c45b8a53b24ec4 7,25,153,196,220,238
+  s_9ba2250838ed4e::t_a22f3a49d2e208 122-127,139-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "16f45ac2eecd933b60d989625537e66fb716641f",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_3754ebc6b108f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a218cd-a576-7eb3-aadd-5c308d16914c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_61c9c147c582de": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a1f454-911b-74d2-9c3d-6655dd8abd7a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_6e577c7c504f4f": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a1f2ce-eaa2-74f4-bbbb-10c5421a34cc",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    },
+    "s_d2c65ec75a2f3e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f2c1-96c2-77f3-a2dd-e76c94ab0c6d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_f842f9b6c651e4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a211bf-088c-75d2-9f40-2ef940fb3dae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1ce1c7db94ddaa": 188,
+    "t_2d16783bedfff6": 183,
+    "t_395609cf9e7717": 188,
+    "t_4936948f65e096": 191,
+    "t_8802d50800d677": 191,
+    "t_8e99210ee4cc0f": 183,
+    "t_948ed9577013c1": 194,
+    "t_a22f3a49d2e208": 194,
+    "t_b7e8372cfeaf7a": 191,
+    "t_c45b8a53b24ec4": 188,
+    "t_e770009571abd1": 188
+  }
+}
