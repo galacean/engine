@@ -32,7 +32,7 @@ export class CharacterController extends Collider {
   @ignoreClone
   private _controller: ICharacterController | null;
   @ignoreClone
-  private readonly _syncedCenter = new Vector3();
+  private readonly _syncedCenterOffset = new Vector3();
   @ignoreClone
   private readonly _syncedWorldPosition = new Vector3();
   @ignoreClone
@@ -176,7 +176,7 @@ export class CharacterController extends Collider {
     if (!controller) return ControllerCollisionFlag.None;
     const position = CharacterController._tempWorldPosition;
     const flags = controller.move(disp, minDist, elapsedTime, position);
-    position.subtract(this._syncedCenter);
+    position.subtract(this._syncedCenterOffset);
     const transform = this.entity.transform;
     const worldPosition = transform.worldPosition;
     if (CharacterController._positionDiffers(position, worldPosition)) {
@@ -239,23 +239,24 @@ export class CharacterController extends Collider {
     const transform = this.entity.transform;
     // Reading the world matrix re-arms transform change notifications that are only sent from a clean state.
     const worldMatrix = transform.worldMatrix;
-    const position = transform.worldPosition;
+    const worldPosition = transform.worldPosition;
     const controller = this._controller;
     const capsulePosition = CharacterController._tempWorldPosition;
-    let center = this.center;
-    if (PhysicsUtils.hasNonZeroComponents(center)) {
-      Vector3.transformNormal(center, worldMatrix, CharacterController._tempVector);
-      center = CharacterController._tempVector;
+    let centerOffset = this.center;
+    if (PhysicsUtils.hasNonZeroComponents(centerOffset)) {
+      Vector3.transformNormal(centerOffset, worldMatrix, CharacterController._tempVector);
+      centerOffset = CharacterController._tempVector;
     }
-    const poseChanged =
+    // Position and center edits can cancel out but move() still needs the new offset.
+    const needsPositionSync =
       !controller ||
-      CharacterController._positionDiffers(center, this._syncedCenter) ||
-      CharacterController._positionDiffers(position, this._syncedWorldPosition);
-    if (poseChanged) {
-      Vector3.add(position, center, capsulePosition);
+      CharacterController._positionDiffers(centerOffset, this._syncedCenterOffset) ||
+      CharacterController._positionDiffers(worldPosition, this._syncedWorldPosition);
+    if (needsPositionSync) {
+      Vector3.add(worldPosition, centerOffset, capsulePosition);
       if (!PhysicsUtils.isFiniteVectorF32(capsulePosition)) return false;
-      this._syncedCenter.copyFrom(center);
-      this._syncedWorldPosition.copyFrom(position);
+      this._syncedCenterOffset.copyFrom(centerOffset);
+      this._syncedWorldPosition.copyFrom(worldPosition);
     }
 
     const upDirection = CharacterController._tempVector;
@@ -266,7 +267,7 @@ export class CharacterController extends Collider {
       if (PhysicsUtils.differsF32(this._nativeUpDirection, upDirection)) {
         controller.setUpDirection(this._nativeUpDirection.copyFrom(upDirection));
       }
-      if (poseChanged) controller.setPosition(capsulePosition);
+      if (needsPositionSync) controller.setPosition(capsulePosition);
     }
     return true;
   }

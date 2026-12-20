@@ -44,9 +44,12 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   /** @internal */
   @ignoreClone
   _bodyIndex = -1;
-  /** @internal */
+  /**
+   * Whether the last native pose has already been published to the Entity.
+   * @internal
+   */
   @ignoreClone
-  _canSkipWriteBack = false;
+  _hasSettledPose = false;
   @ignoreClone
   private _massDirty = false;
   @ignoreClone
@@ -336,7 +339,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   set isKinematic(value: boolean) {
     if (this._isKinematic !== value) {
       const actor = this._nativeActor;
-      this._canSkipWriteBack = false;
+      this._hasSettledPose = false;
       if (!value) {
         // Detaching removes the collider from the list before the actor becomes dynamic.
         const colliders = this._ownedColliders;
@@ -469,7 +472,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     // Teleport pending transform edits first so the move starts from the current pose
     if (this._dirtyIndex !== -1) scene.physics._syncBodyPose(this);
     const actor = this._nativeActor!;
-    this._canSkipWriteBack = false;
+    this._hasSettledPose = false;
     if (rotation) actor.move(<Vector3>positionOrRotation, rotation);
     else if ("w" in positionOrRotation) actor.move(null, positionOrRotation);
     else actor.move(positionOrRotation, null);
@@ -504,7 +507,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
    * Wakes a dynamic body.
    */
   wakeUp(): void {
-    this._canSkipWriteBack = false;
+    this._hasSettledPose = false;
     if (this._phasedActiveInScene && !this._isKinematic) this._nativeActor?.wakeUp();
   }
 
@@ -657,19 +660,17 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
    * @internal
    */
   _syncPose(): void {
-    const actor = this._nativeActor!;
     this.scene!.physics._checkBodyOrder(this);
     const transform = this.entity.transform;
     const position = transform.worldPosition;
     const rotation = transform.worldRotationQuaternion;
     const lastPosition = this._lastTransformPosition;
     const lastRotation = this._lastTransformRotation;
-    if (PhysicsUtils.poseDiffersF32(position, rotation, lastPosition, lastRotation)) {
-      this._canSkipWriteBack = false;
-      lastPosition.copyFrom(position);
-      lastRotation.copyFrom(rotation);
-      actor.setWorldTransform(position, rotation);
-    }
+    if (!PhysicsUtils.poseDiffersF32(position, rotation, lastPosition, lastRotation)) return;
+    this._hasSettledPose = false;
+    lastPosition.copyFrom(position);
+    lastRotation.copyFrom(rotation);
+    this._nativeActor!.setWorldTransform(position, rotation);
   }
 
   /**
@@ -691,7 +692,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       worldRotation = transform.worldRotationQuaternion;
     }
     this._lastTransformRotation.copyFrom(worldRotation);
-    this._canSkipWriteBack = this._isKinematic || sleeping;
+    this._hasSettledPose = this._isKinematic || sleeping;
   }
 
   /**
@@ -836,14 +837,12 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     const writer = physics._writingBackBody;
     if (writer === this) return;
     if (writer) {
-      let parent = this.entity.parent;
-      while (parent) {
+      for (let parent = this.entity.parent; parent; parent = parent.parent) {
         if (parent === writer.entity) {
           // The parent's simulated motion invalidated this body's local pose, even if it sleeps.
-          this._canSkipWriteBack = false;
+          this._hasSettledPose = false;
           return;
         }
-        parent = parent.parent;
       }
     }
     if (this._dirtyIndex === -1) physics._markBodyDirty(this);

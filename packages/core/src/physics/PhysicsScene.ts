@@ -67,6 +67,7 @@ export class PhysicsScene implements IShapeOwner {
     out: (Rigidbody | Collider)[],
     offset: number
   ): number {
+    // Each event occupies four slots: [collider0, receiver0, collider1, receiver1].
     const objects = Engine._physicalObjectsMap;
     for (let i = first; i < endExclusive; i++, offset += 4) {
       const event = events[i];
@@ -129,6 +130,7 @@ export class PhysicsScene implements IShapeOwner {
     layerMaskOrResult?: Layer | T,
     outResult?: T
   ): T | undefined {
+    // Keep the parsed arguments in static fields so each cast avoids a temporary object.
     if (typeof layerMaskOrResult !== "number") {
       outResult ??= layerMaskOrResult;
       layerMaskOrResult = Layer.Everything;
@@ -983,11 +985,12 @@ export class PhysicsScene implements IShapeOwner {
   }
 
   private _writeBackPoses(): void {
-    this._bodyOrderDirty && this._sortBodies();
+    if (this._bodyOrderDirty) this._sortBodies();
     const bodies = this._bodies;
     const count = bodies.length;
     let first = 0;
-    while (first < count && bodies[first].isKinematic && bodies[first]._canSkipWriteBack) first++;
+    // Only settled kinematic bodies can skip the native read. A sleeping body may wake during this step.
+    while (first < count && bodies[first].isKinematic && bodies[first]._hasSettledPose) first++;
     if (first === count) return;
 
     const position = PhysicsScene._tempPosition;
@@ -997,7 +1000,7 @@ export class PhysicsScene implements IShapeOwner {
       const body = bodies[i];
       const bodyOffset = offset + i * 8;
       const sleeping = values[bodyOffset + 7] !== 0;
-      if (body._canSkipWriteBack && (sleeping || body.isKinematic)) continue;
+      if (body._hasSettledPose && (sleeping || body.isKinematic)) continue;
       position.copyFromArray(values, bodyOffset);
       rotation.copyFromArray(values, bodyOffset + 3);
       this._writingBackBody = body;
@@ -1045,13 +1048,12 @@ export class PhysicsScene implements IShapeOwner {
     const contactOffset = PhysicsScene._snapshotReceivers(triggerEvents, firstTriggerIndex, triggerCount, receivers, 0);
     PhysicsScene._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, contactOffset);
 
-    let offset = 0;
-    for (let i = firstTriggerIndex; i < triggerCount; i++, offset += 4) {
+    for (let i = firstTriggerIndex, offset = 0; i < triggerCount; i++, offset += 4) {
       this._dispatchPair(triggerEvents[i].state, receivers, offset);
     }
     if (contactEventCount > 0) {
       const collision = (this._collision ||= new Collision());
-      for (let i = 0; i < contactEventCount; i++, offset += 4) {
+      for (let i = 0, offset = contactOffset; i < contactEventCount; i++, offset += 4) {
         const event = contactEvents[i];
         collision._nativeCollision = event;
         this._dispatchPair(event.state, receivers, offset, collision);
