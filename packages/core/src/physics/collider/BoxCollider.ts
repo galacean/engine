@@ -1,4 +1,4 @@
-import { IBoxShape } from "@galacean/engine-design";
+import { IBoxPhysicsShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { Entity } from "../../Entity";
 import { ignoreClone } from "../../clone/CloneDecorators";
@@ -38,7 +38,7 @@ export class BoxCollider extends Collider {
     this._size._onValueChanged = this._markDirty.bind(this, ColliderDirtyFlags.Geometry);
   }
 
-  protected override _syncGeometry(shape: IBoxShape | null, scale: Vector3): IBoxShape | null {
+  protected override _syncGeometry(shape: IBoxPhysicsShape | null, scale: Vector3): IBoxPhysicsShape | null {
     const size = this._size;
     const extents = BoxCollider._tempHalfExtents.set(
       size.x * scale.x * 0.5,

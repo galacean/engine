@@ -1,4 +1,4 @@
-import { IMeshShape, MeshColliderCookingFlag } from "@galacean/engine-design";
+import { IMeshPhysicsShape, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ModelMesh } from "../../mesh/ModelMesh";
@@ -139,7 +139,7 @@ export class MeshCollider extends Collider {
     }
   }
 
-  protected override _syncGeometry(previous: IMeshShape | null, scale: Vector3): IMeshShape | null {
+  protected override _syncGeometry(previous: IMeshPhysicsShape | null, scale: Vector3): IMeshPhysicsShape | null {
     if (!this._mesh) return null;
     if (!this._convex && this._isTrigger) {
       if (!this._triggerRejected) {
@@ -179,7 +179,7 @@ export class MeshCollider extends Collider {
     this._markDirty(ColliderDirtyFlags.Geometry | (attachmentChanged ? ColliderDirtyFlags.Attachment : 0));
   }
 
-  private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {
+  private _cook(shape: IMeshPhysicsShape | null, mesh: ModelMesh, scale: Vector3): IMeshPhysicsShape | null {
     if (mesh.destroyed) throw new Error("The mesh has been destroyed.");
     const convex = this._convex;
     if (!mesh.accessible) {

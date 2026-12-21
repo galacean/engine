@@ -1,5 +1,4 @@
 import { createPhysics } from "../../utils/physics";
-import type { IMeshShape } from "@galacean/engine-design";
 import {
   BoxCollider,
   Buffer,

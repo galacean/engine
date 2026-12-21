@@ -2,16 +2,16 @@ import type { PhysXApi } from "./PhysXApi";
 import { Quaternion, SystemInfo, Vector3 } from "@galacean/engine";
 import {
   DynamicActorOptions,
-  IBoxShape,
-  ICapsuleShape,
+  IBoxPhysicsShape,
+  ICapsulePhysicsShape,
   IDynamicActor,
-  IMeshShape,
+  IMeshPhysicsShape,
   IPhysics,
   IPhysicsActor,
   IPhysicsMaterialProperties,
   IPhysicsScene,
   IPhysicsShape,
-  ISphereShape,
+  ISpherePhysicsShape,
   MeshColliderCookingFlag
 } from "@galacean/engine-design";
 import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
@@ -130,7 +130,7 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createBoxShape }
    */
-  createBoxShape(uniqueID: number, halfExtents: Vector3, material: PhysXPhysicsMaterial): IBoxShape {
+  createBoxShape(uniqueID: number, halfExtents: Vector3, material: PhysXPhysicsMaterial): IBoxPhysicsShape {
     return new PhysXShape(
       this._physX,
       this._physX._pxCreateBox(uniqueID, material._pxMaterial, halfExtents.x, halfExtents.y, halfExtents.z),
@@ -141,7 +141,7 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createSphereShape }
    */
-  createSphereShape(uniqueID: number, radius: number, material: PhysXPhysicsMaterial): ISphereShape {
+  createSphereShape(uniqueID: number, radius: number, material: PhysXPhysicsMaterial): ISpherePhysicsShape {
     return new PhysXShape(this._physX, this._physX._pxCreateSphere(uniqueID, material._pxMaterial, radius), uniqueID);
   }
 
@@ -160,7 +160,7 @@ export class PhysXPhysics implements IPhysics {
     radius: number,
     halfHeight: number,
     material: PhysXPhysicsMaterial
-  ): ICapsuleShape {
+  ): ICapsulePhysicsShape {
     return new PhysXShape(
       this._physX,
       this._physX._pxCreateCapsule(uniqueID, material._pxMaterial, radius, halfHeight),
@@ -179,7 +179,7 @@ export class PhysXPhysics implements IPhysics {
     material: PhysXPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
-  ): IMeshShape | null {
+  ): IMeshPhysicsShape | null {
     return PhysXMeshShape._create(this._physX, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
   }
 

@@ -1,4 +1,4 @@
-import { ISphereShape } from "@galacean/engine-design";
+import { ISpherePhysicsShape } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ColliderDirtyFlags } from "../enums/ColliderDirtyFlags";
@@ -31,7 +31,7 @@ export class SphereCollider extends Collider {
     }
   }
 
-  protected override _syncGeometry(shape: ISphereShape | null, scale: Vector3): ISphereShape | null {
+  protected override _syncGeometry(shape: ISpherePhysicsShape | null, scale: Vector3): ISpherePhysicsShape | null {
     const radius = this._radius * Math.max(scale.x, scale.y, scale.z);
     if (shape && Math.fround(radius) === this._nativeRadius) return shape;
     if (!PhysicsUtils.isValidPositiveFloat32(radius)) return null;

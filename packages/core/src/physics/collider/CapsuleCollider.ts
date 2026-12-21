@@ -1,4 +1,4 @@
-import { ICapsuleShape, IPhysicsShape, ISphereShape } from "@galacean/engine-design";
+import { ICapsulePhysicsShape, IPhysicsShape, ISpherePhysicsShape } from "@galacean/engine-design";
 import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { CapsuleColliderDirection } from "../enums/CapsuleColliderDirection";
@@ -125,8 +125,8 @@ export class CapsuleCollider extends Collider {
     } else {
       if (Math.fround(radius) === this._nativeRadius && Math.fround(halfHeight) === this._nativeHalfHeight)
         return shape;
-      if (isSphere) (shape as ISphereShape).setRadius(radius);
-      else (shape as ICapsuleShape).setDimensions(radius, halfHeight);
+      if (isSphere) (shape as ISpherePhysicsShape).setRadius(radius);
+      else (shape as ICapsulePhysicsShape).setDimensions(radius, halfHeight);
     }
     this._nativeRadius = Math.fround(radius);
     this._nativeHalfHeight = Math.fround(halfHeight);
