@@ -407,8 +407,9 @@ export class UITransform extends Transform {
         flags |= TransformModifyFlags.WmWp;
       }
     }
-    const changed = this._worldAssociatedChange(flags | localFlag);
-    if (selfChange || changed & flags) this._updateChildren(flags, selfChange);
+    const worldChanged = !this._isContainDirtyFlags(flags);
+    if (worldChanged || localFlag) this._worldAssociatedChange(flags | localFlag);
+    if (selfChange || worldChanged) this._updateChildren(flags, selfChange);
     selfChange && this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
   }
 

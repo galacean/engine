@@ -555,6 +555,12 @@ export const E2E_CONFIG = {
       threshold: 0.01,
       diffPercentage: 0.001
     },
+    lensFlare: {
+      category: "PostProcess",
+      caseFileName: "postProcess-lens-flare",
+      threshold: 0,
+      diffPercentage: 0
+    },
     customPass: {
       category: "PostProcess",
       caseFileName: "postProcess-customPass",

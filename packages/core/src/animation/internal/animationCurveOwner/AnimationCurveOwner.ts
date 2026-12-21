@@ -39,16 +39,11 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   fixedPoseValue: V;
   baseEvaluateData: IEvaluateData<V> = { curKeyframeIndex: 0, value: null! };
   crossEvaluateData: IEvaluateData<V> = { curKeyframeIndex: 0, value: null! };
+  referenceTargetValue: V;
   cureType: IAnimationCurveCalculator<V>;
   updateMark: number = 0;
 
   private _assembler: IAnimationCurveOwnerAssembler<V>;
-  private _writableTarget?: V;
-  private _outputValue?: V;
-
-  get referenceTargetValue(): V {
-    return this._writableTarget ?? this._assembler.getTargetValue();
-  }
 
   constructor(
     target: Entity,
@@ -68,13 +63,12 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     this._assembler = <IAnimationCurveOwnerAssembler<V>>new assemblerType();
     this._assembler.initialize(this);
 
-    // With separate read and write paths, a mutable read result may not be the write target.
-    if (cureType._isCopyMode && (!getProperty || getProperty === property)) {
-      this._writableTarget = this._assembler.getTargetValue();
+    if (cureType._isCopyMode) {
+      this.referenceTargetValue = this._assembler.getTargetValue();
     }
   }
 
-  evaluateValue(curve: AnimationCurve<V>, time: number, additive: boolean): KeyframeValueType | undefined {
+  evaluateValue(curve: AnimationCurve<V>, time: number, additive: boolean): V {
     return additive
       ? curve._evaluateAdditive(time, this.baseEvaluateData)
       : curve._evaluate(time, this.baseEvaluateData);
@@ -87,30 +81,14 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     destTime: number,
     crossWeight: number,
     additive: boolean
-  ): KeyframeValueType {
+  ): V {
     if (!this.cureType._supportInterpolationMode) {
-      return this.evaluateValue(destCurve!, destTime, false)!;
+      return this._evaluateDiscreteValue(destCurve, destTime);
     }
 
-    const srcValue =
-      srcCurve && srcCurve.keys.length
-        ? additive
-          ? srcCurve._evaluateAdditive(srcTime, this.baseEvaluateData)
-          : srcCurve._evaluate(srcTime, this.baseEvaluateData)
-        : additive
-          ? this.cureType._getZeroValue!(this.baseEvaluateData.value)
-          : this.defaultValue;
-
-    const destValue =
-      destCurve && destCurve.keys.length
-        ? additive
-          ? destCurve._evaluateAdditive(destTime, this.crossEvaluateData)
-          : destCurve._evaluate(destTime, this.crossEvaluateData)
-        : additive
-          ? this.cureType._getZeroValue!(this.crossEvaluateData.value)
-          : this.defaultValue;
-
-    return this._lerpValue(srcValue!, destValue!, crossWeight);
+    const srcValue = this._evaluateCrossFadeTrack(srcCurve, srcTime, this.baseEvaluateData, additive);
+    const destValue = this._evaluateCrossFadeTrack(destCurve, destTime, this.crossEvaluateData, additive);
+    return this._lerpValue(srcValue, destValue, crossWeight);
   }
 
   crossFadeFromPoseAndApplyValue(
@@ -118,37 +96,23 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     destTime: number,
     crossWeight: number,
     additive: boolean
-  ): KeyframeValueType {
+  ): V {
     if (!this.cureType._supportInterpolationMode) {
-      return this.evaluateValue(destCurve!, destTime, false)!;
+      return this._evaluateDiscreteValue(destCurve, destTime);
     }
 
     const srcValue = additive
-      ? this.cureType._subtractValue!(this.fixedPoseValue, this.defaultValue, this.baseEvaluateData.value)
+      ? this.cureType._isCopyMode
+        ? this.cureType._subtractValue!(this.fixedPoseValue, this.defaultValue, this.baseEvaluateData.value)
+        : this.cureType._subtractValue!(this.fixedPoseValue, this.defaultValue)
       : this.fixedPoseValue;
-    const destValue =
-      destCurve && destCurve.keys.length
-        ? additive
-          ? destCurve._evaluateAdditive(destTime, this.crossEvaluateData)
-          : destCurve._evaluate(destTime, this.crossEvaluateData)
-        : additive
-          ? this.cureType._getZeroValue!(this.crossEvaluateData.value)
-          : this.defaultValue;
+    const destValue = this._evaluateCrossFadeTrack(destCurve, destTime, this.crossEvaluateData, additive);
 
-    return this._lerpValue(srcValue!, destValue!, crossWeight);
+    return this._lerpValue(srcValue, destValue, crossWeight);
   }
 
   revertDefaultValue(): void {
-    const reference = this._writableTarget;
-    if (reference) {
-      this.cureType._setValue(this.defaultValue, reference);
-      return;
-    }
-    let value = this.defaultValue;
-    if (this.cureType._isCopyMode) {
-      value = this.cureType._setValue(value, this._getOutputValue());
-    }
-    this._assembler.setTargetValue(value);
+    this._assembler.setTargetValue(this.defaultValue);
   }
 
   getEvaluateValue(out: V): V {
@@ -161,55 +125,82 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   }
 
   saveDefaultValue(): void {
-    this.defaultValue = this.cureType._setValue(this.referenceTargetValue, this.defaultValue);
+    if (this.cureType._isCopyMode) {
+      this.cureType._setValue(this.referenceTargetValue, this.defaultValue);
+    } else {
+      this.defaultValue = this._assembler.getTargetValue();
+    }
   }
 
   saveFixedPoseValue(): void {
-    this.fixedPoseValue = this.cureType._setValue(this.referenceTargetValue, this.fixedPoseValue);
+    if (this.cureType._isCopyMode) {
+      this.cureType._setValue(this.referenceTargetValue, this.fixedPoseValue);
+    } else {
+      this.fixedPoseValue = this._assembler.getTargetValue();
+    }
   }
 
   applyValue(value: V, weight: number, additive: boolean): void {
-    const { cureType, _assembler: assembler, _writableTarget: reference } = this;
-    if (reference) {
-      if (additive) {
-        cureType._additiveValue!(value, weight, reference);
-      } else if (weight === 1) {
-        cureType._setValue(value, reference);
-      } else {
-        cureType._lerpValue!(reference, value, weight, reference);
+    if (weight === 0) return;
+
+    const cureType = this.cureType;
+
+    const directWrite = !additive && weight === 1.0;
+    if (directWrite || !cureType._supportInterpolationMode) {
+      if (directWrite || weight > 0.5) {
+        if (cureType._isCopyMode) {
+          cureType._setValue(value, this.referenceTargetValue);
+        } else {
+          this._assembler.setTargetValue(value);
+        }
       }
       return;
     }
 
     if (cureType._isCopyMode) {
-      const output = this._getOutputValue();
-      if (additive || weight !== 1) {
-        const current = assembler.getTargetValue();
-        if (current !== output) cureType._setValue(current, output);
-        value = additive
-          ? cureType._additiveValue!(value, weight, output)
-          : cureType._lerpValue!(output, value, weight, output);
+      const targetValue = this.referenceTargetValue;
+      if (additive) {
+        cureType._additiveValue!(value, weight, targetValue);
       } else {
-        value = cureType._setValue(value, output);
+        cureType._lerpValue!(targetValue, value, weight, targetValue);
       }
-    } else if (additive) {
-      value = cureType._additiveValue!(value, weight, assembler.getTargetValue());
-    } else if (weight !== 1) {
-      value = cureType._lerpValue!(assembler.getTargetValue(), value, weight);
+    } else {
+      const assembler = this._assembler;
+      const originValue = assembler.getTargetValue();
+      const result = additive
+        ? cureType._additiveValue!(value, weight, originValue)
+        : cureType._lerpValue!(originValue, value, weight);
+      assembler.setTargetValue(result);
     }
-    assembler.setTargetValue(value);
   }
 
-  private _getOutputValue(): V {
-    let output = this._outputValue;
-    if (!output) {
-      const sample = this.defaultValue as { clone(): KeyframeValueType } | { slice(): KeyframeValueType };
-      output = this._outputValue = ("clone" in sample ? sample.clone() : sample.slice()) as V;
+  private _evaluateDiscreteValue(curve: AnimationCurve<V> | null | undefined, time: number): V {
+    if (curve && curve.keyCount) {
+      return this.evaluateValue(curve, time, false);
     }
-    return output;
+    return (this.baseEvaluateData.value = this.cureType._isCopyMode
+      ? this.cureType._setValue(this.defaultValue, this.baseEvaluateData.value)
+      : this.defaultValue);
   }
 
-  private _lerpValue(srcValue: V, destValue: V, crossWeight: number): KeyframeValueType {
+  private _evaluateCrossFadeTrack(
+    curve: AnimationCurve<V> | null | undefined,
+    time: number,
+    evaluateData: IEvaluateData<V>,
+    additive: boolean
+  ): V {
+    if (curve && curve.keyCount) {
+      return additive ? curve._evaluateAdditive(time, evaluateData) : curve._evaluate(time, evaluateData);
+    }
+    if (!additive) {
+      return this.defaultValue;
+    }
+    return this.cureType._isCopyMode
+      ? this.cureType._getZeroValue!(evaluateData.value)
+      : this.cureType._getZeroValue!();
+  }
+
+  private _lerpValue(srcValue: V, destValue: V, crossWeight: number): V {
     if (this.cureType._isCopyMode) {
       return this.cureType._lerpValue!(srcValue, destValue, crossWeight, this.baseEvaluateData.value);
     } else {
