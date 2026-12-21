@@ -382,7 +382,7 @@ export class UITransform extends Transform {
     let worldFlags = 0;
     if (this._horizontalAlignment || this._verticalAlignment) {
       this._updatePositionByAlignment();
-      this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
+      this._localAssociatedChange();
       worldFlags = TransformModifyFlags.WmWp;
       !this._isContainDirtyFlags(worldFlags) && this._worldAssociatedChange(worldFlags);
     }
@@ -406,7 +406,7 @@ export class UITransform extends Transform {
           selfChange = true;
         }
         this._updatePositionByAlignment();
-        this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
+        this._localAssociatedChange();
         flags |= TransformModifyFlags.WmWp;
       }
     }

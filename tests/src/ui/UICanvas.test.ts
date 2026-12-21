@@ -2,7 +2,7 @@ import { Camera } from "@galacean/engine-core";
 import { Vector2 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { CanvasRenderMode, Image, ResolutionAdaptationMode, UICanvas, UITransform } from "@galacean/engine-ui";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 describe("UICanvas", async () => {
   const canvas = document.createElement("canvas");
@@ -17,6 +17,20 @@ describe("UICanvas", async () => {
 
   const cameraEntity = root.createChild("camera");
   const camera = cameraEntity.addComponent(Camera);
+
+  it("adapts a screen-space canvas once per camera position change", () => {
+    const parent = scene.createRootEntity();
+    const camera = parent.createChild().addComponent(Camera);
+    const canvas = parent.createChild().addComponent(UICanvas);
+    canvas.renderCamera = camera;
+    canvas.renderMode = CanvasRenderMode.ScreenSpaceCamera;
+    const adapt = vi.spyOn(canvas as any, "_adapterPoseInScreenSpace");
+    void camera.entity.transform.worldMatrix;
+    camera.entity.transform.position.x = 3;
+    expect(adapt).toHaveBeenCalledOnce();
+    adapt.mockRestore();
+    parent.destroy();
+  });
 
   it("Set and Get", () => {
     // Render Mode

@@ -22,7 +22,7 @@ import { ColliderDirtyFlags } from "@galacean/engine-core/src/physics/enums/Coll
 import { ShapeModifyFlags } from "@galacean/engine-core/src/physics/interface/IShapeOwner";
 import { Matrix, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
-import { UITransform } from "@galacean/engine-ui";
+import { HorizontalAlignmentMode, UITransform } from "@galacean/engine-ui";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 class CollisionRecorder extends Script {
@@ -70,6 +70,65 @@ describe("Collider", () => {
     expect(actual.y).toBeCloseTo(y, 4);
     expect(actual.z).toBeCloseTo(z, 4);
   }
+
+  it("queues a child shape before world listeners query the new position", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const child = root.createChild();
+    const hit = (x: number) => physics.raycast(new Ray(new Vector3(x, 0, 5), new Vector3(0, 0, -1)));
+    const hits: boolean[] = [];
+    child._updateFlagManager.addListener(() => hits.push(hit(0), hit(5)));
+    child.addComponent(BoxCollider);
+    expect(hit(0)).toBe(true);
+    void child.transform.worldMatrix;
+    child.transform.position.x = 5;
+    expect(hits).toEqual([false, true]);
+  });
+
+  it.each(["position", "worldPosition", "localMatrix", "worldMatrix"] as const)(
+    "tracks consecutive %s edits on the compound path without a render pass",
+    (property) => {
+      root.addComponent(Rigidbody).isKinematic = true;
+      const bracket = root.createChild();
+      const child = bracket.createChild();
+      child.addComponent(BoxCollider);
+      const hit = (x: number) => physics.raycast(new Ray(new Vector3(x, 0, 5), new Vector3(0, 0, -1)));
+      expect(hit(0)).toBe(true);
+      let previous = 0;
+      for (const transform of [bracket.transform, child.transform]) {
+        for (const x of [2, 4]) {
+          if (property === "position" || property === "worldPosition") {
+            transform[property].x = x;
+          } else {
+            const matrix = new Matrix();
+            Matrix.translation(new Vector3(x, 0, 0), matrix);
+            transform[property] = matrix;
+          }
+          const local = property === "position" || property === "localMatrix";
+          const expected = local && transform === child.transform ? 4 + x : x;
+          expect(hit(expected)).toBe(true);
+          expect(hit(previous)).toBe(false);
+          previous = expected;
+        }
+      }
+    }
+  );
+
+  it("raycasts the new position after a nested Transform write in a listener", () => {
+    const source = root.createChild();
+    const target = root.createChild();
+    target.addComponent(BoxCollider);
+    const hit = (x: number) => physics.raycast(new Ray(new Vector3(x, 0, 5), new Vector3(0, 0, -1)));
+    expect(hit(0)).toBe(true);
+    void source.transform.worldMatrix;
+    const hits: boolean[] = [];
+    source._updateFlagManager.addListener(() => {
+      if (hits.length) return;
+      target.transform.position.x = 5;
+      hits.push(hit(0), hit(5));
+    });
+    source.transform.position.x = 1;
+    expect(hits).toEqual([false, true]);
+  });
 
   it.each([false, true])(
     "keeps a nested Rigidbody independent of its moving parent (parent added last=%s)",
@@ -307,6 +366,41 @@ describe("Collider", () => {
     expect(hit.collider).toBe(box);
   });
 
+  it.each([false, true])("skips inactive pose reads and resyncs after reparenting in onDisable (body=%s)", (body) => {
+    if (body) root.addComponent(Rigidbody).isKinematic = true;
+    const source = root.createChild();
+    const target = root.createChild();
+    target.transform.position.x = 10;
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    class MoveOnDisable extends Script {
+      override onDisable(): void {
+        if (this.entity.parent !== source) return;
+        physics.raycast(ray);
+        target.addChild(this.entity);
+      }
+    }
+
+    const child = new Entity(engine, "child", MoveOnDisable, BoxCollider);
+    source.addChild(child);
+    const box = child.getComponent(BoxCollider)!;
+    expect(physics.raycast(ray)).toBe(true);
+    const sync = vi.spyOn(box, "_sync");
+    const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
+    child.transform.position.x = 2;
+    child.transform.rotation.y = 30;
+    child.transform.scale.x = 2;
+    source.isActive = false;
+    expect(sync).toHaveBeenCalledOnce();
+    expect(matrix).not.toHaveBeenCalled();
+    ray.origin.x = 12;
+    expect(physics.raycast(ray)).toBe(true);
+    child.transform.position.x = 4;
+    ray.origin.x = 14;
+    expect(physics.raycast(ray)).toBe(true);
+    ray.origin.x = 12;
+    expect(physics.raycast(ray)).toBe(false);
+  });
+
   it("picks up a disabled Rigidbody added while reparenting in onDisable", () => {
     const source = root.createChild("source");
     class MoveOnDisable extends Script {
@@ -377,7 +471,7 @@ describe("Collider", () => {
     } finally {
       scene.destroy();
       // Core can register this collider after its destroy hook has already run.
-      box["_trimOwnershipPath"]();
+      box["_unRegisterListener"]();
       box["_destroyNative"]();
       delete Engine._physicalObjectsMap[box._id];
     }
@@ -1742,6 +1836,299 @@ describe("Collider", () => {
     body.enabled = true;
     update();
     expect(box.getClosestPoint(new Vector3(5, 0, 0), closest)).toBeCloseTo(4.5);
+  });
+
+  it("skips compound pose work on write-back but immediately applies child and ancestor edits", () => {
+    const body = root.addComponent(Rigidbody);
+    body.linearVelocity.x = 6;
+    const bracket = root.createChild();
+    const child = bracket.createChild();
+    const box = child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(-10, 0, 0), new Vector3(1, 0, 0));
+    const hit = new HitResult();
+    update();
+    const pose = vi.spyOn(box as any, "_syncShapePose");
+    update();
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.distance).toBeCloseTo(9.7);
+    expect(pose).not.toHaveBeenCalled();
+
+    child.transform.position.x = 2;
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.distance).toBeCloseTo(11.7);
+    bracket.transform.position.x = 4;
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.distance).toBeCloseTo(15.7);
+    bracket.transform.rotation.y = 180;
+    expect(physics.raycast(ray, hit)).toBe(true);
+    expect(hit.distance).toBeCloseTo(11.7);
+  });
+
+  it("reattaches a plane after moving from a rejected body back to a kinematic body", () => {
+    const owner = root.createChild();
+    owner.addComponent(Rigidbody).isKinematic = true;
+    const other = root.createChild();
+    other.addComponent(Rigidbody);
+    const plane = owner.createChild();
+    plane.addComponent(PlaneCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const matrix = vi.spyOn(plane.transform, "worldMatrix", "get");
+    other.addChild(plane);
+    expect(physics.raycast(ray)).toBe(false);
+    expect(error).toHaveBeenCalledOnce();
+    expect(matrix).not.toHaveBeenCalled();
+    owner.addChild(plane);
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it.each([1, 3])("keeps %i ancestor subscriptions across scale and rotation changes", (depth) => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    let parent = root;
+    const ancestors: Entity[] = [];
+    for (let i = 0; i < depth; i++) {
+      parent = parent.createChild();
+      ancestors.push(parent);
+    }
+    const child = parent.createChild();
+    const localMatrix = new Matrix();
+    Matrix.translation(new Vector3(2, 0, 0), localMatrix);
+    child.transform.localMatrix = localMatrix;
+    const box = child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(2, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const changes = ancestors.flatMap((node) => [
+      vi.spyOn(node._localMatrixUpdateFlagManager!, "addListener"),
+      vi.spyOn(node._localMatrixUpdateFlagManager!, "removeListener")
+    ]);
+    // Renderers read the world matrix before the next turn.
+    expect(child.transform.worldMatrix.elements[12]).toBe(2);
+    const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
+    const lookup = vi.spyOn(box, "_updateAttachedRigidbody");
+    const pose = vi.spyOn(box as any, "_syncShapePose");
+    root.transform.rotation.y = 180;
+    ray.origin.x = -2;
+    expect(physics.raycast(ray)).toBe(true);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(pose).not.toHaveBeenCalled();
+    expect(matrix).not.toHaveBeenCalled();
+    root.transform.scale.x = 4;
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.x = -8;
+    expect(physics.raycast(ray)).toBe(true);
+    for (const change of changes) expect(change).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a child box after rotating a non-uniform bracket below a sheared matrix", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const holder = root.createChild();
+    // Equal column lengths do not guarantee orthogonal axes.
+    holder.transform.localMatrix = new Matrix(5, 0, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    const bracket = holder.createChild();
+    bracket.transform.setScale(2, 1, 1);
+    const child = bracket.createChild();
+    child.transform.rotation.z = 45;
+    child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(4, 0, 5), new Vector3(0, 0, -1));
+    physics.raycast(ray);
+    bracket.transform.rotation.z = 90;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("recovers child geometry after correcting an invalid bracket rotation", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const bracket = root.createChild();
+    bracket.transform.setScale(2, 1, 1);
+    const child = bracket.createChild();
+    child.transform.rotation.z = 45;
+    child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 0, 5), new Vector3(0, 0, -1));
+    bracket.transform.rotation.z = NaN;
+    expect(physics.raycast(ray)).toBe(false);
+    bracket.transform.rotation.z = 0;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("tracks the same bracket as a local pose, then a body, then a local pose again", () => {
+    const bracket = root.createChild();
+    const box = bracket.createChild().addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+
+    // The static ownership path already contains both ancestors.
+    const outer = root.addComponent(Rigidbody);
+    outer.isKinematic = true;
+    expect(physics.raycast(ray)).toBe(true);
+    bracket.transform.position.x = 2;
+    ray.origin.x = 2;
+    expect(physics.raycast(ray)).toBe(true);
+
+    const inner = bracket.addComponent(Rigidbody);
+    inner.isKinematic = true;
+    expect(box.attachedRigidbody).toBe(inner);
+    expect(physics.raycast(ray)).toBe(true);
+    const pose = vi.spyOn(box, "_syncShapePose");
+    bracket.transform.position.x = 4;
+    ray.origin.x = 4;
+    expect(physics.raycast(ray)).toBe(true);
+    expect(pose).not.toHaveBeenCalled();
+
+    inner.destroy();
+    expect(box.attachedRigidbody).toBe(outer);
+    expect(physics.raycast(ray)).toBe(true);
+    bracket.transform.position.x = 6;
+    ray.origin.x = 6;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("rebinds when only the upper part of the path changes under the same body", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const old = root.createChild();
+    const inner = old.createChild();
+    const box = inner.createChild().addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const replacement = root.createChild();
+    replacement.addChild(inner);
+    expect(physics.raycast(ray)).toBe(true);
+    const pose = vi.spyOn(box as any, "_syncShapePose");
+    old.transform.position.x = 3;
+    expect(physics.raycast(ray)).toBe(true);
+    expect(pose).not.toHaveBeenCalled();
+    replacement.transform.position.x = 4;
+    expect(physics.raycast(ray)).toBe(false);
+    root.addChild(inner);
+    expect(physics.raycast(ray)).toBe(true);
+    inner.transform.position.x = 2;
+    expect(physics.raycast(ray)).toBe(false);
+  });
+
+  it("keeps shared listeners when reparenting changes the depth of an ancestor", () => {
+    const outer = root.addComponent(Rigidbody);
+    const branch = root.createChild();
+    const first = branch.createChild().createChild().addComponent(BoxCollider);
+    const second = branch.createChild().addComponent(BoxCollider);
+    branch.addChild(first.entity);
+
+    const changes = [first, second].map((box) => vi.spyOn(box, "_updateAttachedRigidbody"));
+    const local = branch._localMatrixUpdateFlagManager!;
+    const remove = vi.spyOn(local, "removeListener");
+    const add = vi.spyOn(local, "addListener");
+    const inner = branch.addComponent(Rigidbody);
+    expect(first.attachedRigidbody).toBe(inner);
+    expect(second.attachedRigidbody).toBe(inner);
+    expect(remove).toHaveBeenCalledTimes(2);
+    for (const change of changes) expect(change).toHaveBeenCalledOnce();
+
+    inner.destroy();
+    expect(first.attachedRigidbody).toBe(outer);
+    expect(second.attachedRigidbody).toBe(outer);
+    expect(add).toHaveBeenCalledTimes(2);
+    for (const change of changes) expect(change).toHaveBeenCalledTimes(2);
+  });
+
+  it("switches watched ancestors on the same body and recovers after an invalid ancestor pose", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const old = root.createChild();
+    const child = old.createChild();
+    const box = child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const outer = root.createChild();
+    const inner = outer.createChild();
+    inner.addChild(child);
+    expect(physics.raycast(ray)).toBe(true);
+    const pose = vi.spyOn(box as any, "_syncShapePose");
+    old.transform.position.x = 10;
+    expect(physics.raycast(ray)).toBe(true);
+    expect(pose).not.toHaveBeenCalled();
+    outer.transform.position.x = 3;
+    expect(physics.raycast(ray)).toBe(false);
+    inner.transform.position.x = -3;
+    expect(physics.raycast(ray)).toBe(true);
+    outer.transform.position.x = NaN;
+    expect(physics.raycast(ray)).toBe(false);
+    outer.transform.position.x = 3;
+    expect(physics.raycast(ray)).toBe(true);
+    outer.transform.setScale(2, 1, 1);
+    ray.origin.x = -3.8;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("keeps listening for local pose repairs until the collider is disabled", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const bracket = root.createChild();
+    const child = bracket.createChild();
+    const box = child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+
+    const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
+    const remove = vi.spyOn(bracket._localMatrixUpdateFlagManager!, "removeListener");
+    bracket.transform.position.x = NaN;
+    expect(physics.raycast(ray)).toBe(false);
+    expect(matrix).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+
+    bracket.transform.position.x = 2;
+    ray.origin.x = 2;
+    expect(physics.raycast(ray)).toBe(true);
+    bracket.transform.position.x = NaN;
+    expect(physics.raycast(ray)).toBe(false);
+    box.enabled = false;
+    expect(remove).toHaveBeenCalledOnce();
+  });
+
+  it("recovers a plain child after its replaced UI ancestor realigns", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const bracket = root.createChild();
+    bracket.createChild().addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const layout = root.addComponent(UITransform);
+    const transform = bracket.addComponent(UITransform);
+    transform.horizontalAlignment = HorizontalAlignmentMode.Right;
+    expect(physics.raycast(ray)).toBe(true);
+    layout.size.x = NaN;
+    expect(physics.raycast(ray)).toBe(false);
+    layout.size.x = 200;
+    ray.origin.x = 50;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("does not resolve dirty world matrices when disabling or destroying a collider", () => {
+    const child = root.createChild();
+    const box = child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
+    root.transform.position.x = 2;
+    box.enabled = false;
+    expect(matrix).not.toHaveBeenCalled();
+
+    box.enabled = true;
+    ray.origin.x = 2;
+    expect(physics.raycast(ray)).toBe(true);
+    matrix.mockClear();
+    child.transform.rotation.y = 45;
+    box.destroy();
+    expect(matrix).not.toHaveBeenCalled();
+  });
+
+  it("updates root static positions and rotations without building world matrices", () => {
+    root.addComponent(BoxCollider).center.x = 2;
+    const ray = new Ray(new Vector3(2, 3, 0), new Vector3(0, -1, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    const matrix = vi.spyOn(root.transform, "worldMatrix", "get");
+    for (let i = 1; i <= 2; i++) {
+      root.transform.position.x = i * 10;
+      root.transform.rotation.y = i * 180;
+      expect(physics.raycast(ray)).toBe(false);
+      ray.origin.x = i * 10 + (i === 1 ? -2 : 2);
+      expect(physics.raycast(ray)).toBe(true);
+    }
+    expect(matrix).not.toHaveBeenCalled();
   });
 
   it("keeps a child collider at its relative pose while the body writes back its motion", () => {

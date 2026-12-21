@@ -131,6 +131,8 @@ export class Entity extends EngineObject {
   _templateOwner: ReferResource | null = null;
   /** @internal */
   _updateFlagManager: UpdateFlagManager = new UpdateFlagManager();
+  /** @internal */
+  _localMatrixUpdateFlagManager?: UpdateFlagManager;
 
   private _transform: Transform;
   // Source asset retained by live clones of this node

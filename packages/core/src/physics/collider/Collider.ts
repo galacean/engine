@@ -8,6 +8,7 @@ import { Entity } from "../../Entity";
 import { EntityModifyFlags } from "../../enums/EntityModifyFlags";
 import { Layer } from "../../Layer";
 import { Transform, TransformModifyFlags } from "../../Transform";
+import { UpdateFlagManager } from "../../UpdateFlagManager";
 import { ColliderDirtyFlags } from "../enums/ColliderDirtyFlags";
 import { EntityPhysicsModifyFlags } from "../enums/EntityPhysicsModifyFlags";
 import { type IShapeOwner, ShapeModifyFlags } from "../interface/IShapeOwner";
@@ -266,8 +267,8 @@ export class Collider extends Component {
    * @internal
    */
   override _onDisableInScene(): void {
+    this._unRegisterListener();
     this._attachedRigidbody = null;
-    this._trimOwnershipPath();
     this.scene!.physics._removeDirtyCollider(this);
     this._removeShape();
     delete Engine._physicalObjectsMap[this._id];
@@ -277,17 +278,9 @@ export class Collider extends Component {
    * @internal
    */
   _sync(): void {
-    const transform = this.entity.transform;
-    if (!this.entity._isActiveInScene) {
-      // Re-arm notifications if the collider is reparented during onDisable.
-      void transform.worldMatrix;
-      return;
-    }
+    if (!this.entity._isActiveInScene) return;
 
     const body = this._attachedRigidbody;
-    // Child shapes use local transforms and need the matrix to re-arm world change notifications.
-    if (body && body.entity !== this.entity) void transform.worldMatrix;
-
     const attachmentDirty = this._dirtyFlags & ColliderDirtyFlags.Attachment;
     if (body && (attachmentDirty || !this._owner) && !body._canAttachShape(this)) {
       this._removeShape();
@@ -308,7 +301,8 @@ export class Collider extends Component {
     const previousShape = this._nativeShape;
     let shape = previousShape;
     if (this._dirtyFlags & ColliderDirtyFlags.Geometry) {
-      shape = this._syncGeometry?.(previousShape, Collider._getAbsoluteScale(transform.lossyWorldScale)) ?? null;
+      const scale = this.entity.transform.lossyWorldScale;
+      shape = this._syncGeometry?.(previousShape, Collider._getAbsoluteScale(scale)) ?? null;
       if (shape) this._dirtyFlags &= ~ColliderDirtyFlags.Geometry;
     }
     if (!shape) return this._removeShape();
@@ -372,22 +366,13 @@ export class Collider extends Component {
   _updateAttachedRigidbody(): void {
     let entity: Entity | null = this.entity;
     let body: Rigidbody | null = null;
-    let depth = 0;
-
     while (entity) {
-      // Reuse listeners up to the first node that differs from the previous path.
-      if (this._ownershipPath?.[depth] !== entity) {
-        this._trimOwnershipPath(depth);
-        this._watchEntity(entity);
-      }
-      depth++;
       body = entity.getComponent(Rigidbody);
       if (body) break;
       entity = entity.parent;
     }
 
-    // A new Rigidbody on the existing path can shorten it without changing any parent.
-    this._trimOwnershipPath(depth);
+    this._registerListener(body?.entity);
     this._attachedRigidbody = body;
   }
 
@@ -522,24 +507,54 @@ export class Collider extends Component {
     }
   }
 
-  private _watchEntity(entity: Entity): void {
-    (this._ownershipPath ||= []).push(entity);
-    const observers = Collider._ownershipObservers.get(entity);
-    if (!observers) {
-      Collider._ownershipObservers.set(entity, this);
-      entity._registerModifyListener(Collider._onEntityModified);
-    } else if (observers instanceof Set) {
-      observers.add(this);
-    } else {
-      Collider._ownershipObservers.set(entity, new Set([observers, this]));
+  private _registerListener(bodyEntity?: Entity): void {
+    const path = (this._ownershipPath ??= []);
+    const previousBodyEntity = this._attachedRigidbody?.entity;
+    const ownershipObservers = Collider._ownershipObservers;
+    let entity: Entity | null = this.entity;
+    let count = 0;
+    while (entity) {
+      const reused = path[count] === entity;
+      if (!reused) {
+        // Drop the old suffix before an ancestor can reappear at a different depth.
+        if (count < path.length) this._unRegisterListener(count);
+        path.push(entity);
+        const observers = ownershipObservers.get(entity);
+        if (!observers) {
+          ownershipObservers.set(entity, this);
+          entity._registerModifyListener(Collider._onEntityModified);
+        } else if (observers instanceof Set) {
+          observers.add(this);
+        } else {
+          ownershipObservers.set(entity, new Set([observers, this]));
+        }
+      }
+
+      // A retained node can become or stop being the Rigidbody without changing parent.
+      const wasListening = reused && !!previousBodyEntity && entity !== previousBodyEntity;
+      const shouldListen = !!bodyEntity && entity !== bodyEntity;
+      if (shouldListen && !wasListening) {
+        (entity._localMatrixUpdateFlagManager ??= new UpdateFlagManager()).addListener(this._onShapePoseChanged);
+      } else if (wasListening && !shouldListen) {
+        entity._localMatrixUpdateFlagManager!.removeListener(this._onShapePoseChanged);
+      }
+
+      count++;
+      if (entity === bodyEntity) break;
+      entity = entity.parent;
     }
+    if (count < path.length) this._unRegisterListener(count);
   }
 
-  private _trimOwnershipPath(keepCount = 0): void {
+  private _unRegisterListener(keepCount = 0): void {
     const path = this._ownershipPath;
     if (!path) return;
+    const bodyEntity = this._attachedRigidbody?.entity;
     while (path.length > keepCount) {
       const entity = path.pop()!;
+      if (bodyEntity && entity !== bodyEntity) {
+        entity._localMatrixUpdateFlagManager!.removeListener(this._onShapePoseChanged);
+      }
       const observers = Collider._ownershipObservers.get(entity)!;
       if (observers instanceof Set) {
         observers.delete(this);
@@ -559,14 +574,13 @@ export class Collider extends Component {
   private _onTransformChanged(flags: TransformModifyFlags): void {
     if (!this._phasedActiveInScene) return;
     const scaleChanged = flags & TransformModifyFlags.WorldScale;
-    // A child can report only WorldMatrix when its world position and rotation are already dirty.
-    const poseChanged =
-      flags & (TransformModifyFlags.WorldPosition | TransformModifyFlags.WorldQuat) ||
-      (!scaleChanged && flags & TransformModifyFlags.WorldMatrix);
-
+    const body = this._attachedRigidbody;
     let dirtyFlags = scaleChanged ? ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose : 0;
-    // Moving or rotating a Rigidbody leaves shapes on its own entity in the same local pose.
-    if (poseChanged && this._attachedRigidbody?.entity !== this.entity) {
+    if (
+      !body &&
+      (flags & (TransformModifyFlags.WorldPosition | TransformModifyFlags.WorldQuat) ||
+        (!scaleChanged && flags & TransformModifyFlags.WorldMatrix))
+    ) {
       dirtyFlags |= this._transformPoseFlag;
     }
     if (dirtyFlags) this._markDirty(dirtyFlags);
