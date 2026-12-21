@@ -645,9 +645,8 @@ export class Entity extends EngineObject {
    * @internal
    */
   _setParentChange() {
-    const start = Transform._changeCount;
     this._transform._parentChange();
-    Transform._dispatchChanges(start);
+    Transform._dispatchChanges();
     this._dispatchModify(EntityModifyFlags.Parent, this);
   }
 
@@ -821,7 +820,6 @@ export class Entity extends EngineObject {
 
   private _replaceTransform(replacement: Transform): void {
     const previous = this._transform;
-    const start = Transform._changeCount;
     replacement._copyLocalPoseFrom(previous);
     this._components[0] = replacement;
     this._transform = replacement;
@@ -830,7 +828,7 @@ export class Entity extends EngineObject {
     for (let i = 0, n = children.length; i < n; i++) {
       children[i].transform._parentChange();
     }
-    Transform._dispatchChanges(start);
+    Transform._dispatchChanges();
     this._updateFlagManager.dispatch(TransformModifyFlags.WmWpWeWqWsWus);
     previous.destroy();
   }

@@ -44,6 +44,20 @@ describe("UITransform", async () => {
     expect(child.transform.lossyWorldScale.x).toBeCloseTo(2 * scale);
   });
 
+  it("exposes the aligned world position during a world position write", () => {
+    const parent = canvasEntity.createChild();
+    const child = parent.createChild();
+    const transform = child.transform as UITransform;
+    transform.horizontalAlignment = HorizontalAlignmentMode.Right;
+    const x = transform.worldPosition.x;
+    const seen: number[] = [];
+    child._updateFlagManager.addListener(() => seen.push(transform.worldPosition.x));
+    transform.worldPosition.x = x + 100;
+    expect(seen.length).toBeGreaterThan(0);
+    for (const value of seen) expect(value).toBeCloseTo(x);
+    parent.destroy();
+  });
+
   it("updates both aligned siblings before the first resize listener reads the second", () => {
     const parent = canvasEntity.createChild();
     const first = parent.createChild();

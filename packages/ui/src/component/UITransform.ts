@@ -280,17 +280,12 @@ export class UITransform extends Transform {
   }
 
   @ignoreClone
-  protected override _onPositionChanged(): void {
-    (this._horizontalAlignment || this._verticalAlignment) && this._updatePositionByAlignment();
-    super._onPositionChanged();
-  }
-
-  @ignoreClone
-  protected override _onWorldPositionChanged(): void {
-    super._onWorldPositionChanged();
+  protected override _onPositionChanged(worldPositionSet = false): void {
     if (this._horizontalAlignment || this._verticalAlignment) {
-      this._setDirtyFlagTrue(TransformModifyFlags.WorldPosition);
+      this._updatePositionByAlignment();
+      worldPositionSet = false;
     }
+    super._onPositionChanged(worldPositionSet);
   }
 
   private _updatePositionByAlignment(): void {
@@ -379,7 +374,6 @@ export class UITransform extends Transform {
   }
 
   private _updateWorldFlagWithSelfRectChange(): void {
-    const start = Transform._changeCount;
     let worldFlags = 0;
     if (this._horizontalAlignment || this._verticalAlignment) {
       this._updatePositionByAlignment();
@@ -387,7 +381,7 @@ export class UITransform extends Transform {
       this._worldAssociatedChange(worldFlags | TransformModifyFlags.LocalMatrix);
     }
     this._updateChildren(worldFlags, true);
-    Transform._dispatchChanges(start);
+    Transform._dispatchChanges();
   }
 
   private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean): void {

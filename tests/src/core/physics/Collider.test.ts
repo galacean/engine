@@ -71,6 +71,23 @@ describe("Collider", () => {
     expect(actual.z).toBeCloseTo(z, 4);
   }
 
+  it("raycasts the new position after a nested Transform write in a listener", () => {
+    const source = root.createChild();
+    const target = root.createChild();
+    target.addComponent(BoxCollider);
+    const hit = (x: number) => physics.raycast(new Ray(new Vector3(x, 0, 5), new Vector3(0, 0, -1)));
+    expect(hit(0)).toBe(true);
+    void source.transform.worldMatrix;
+    const hits: boolean[] = [];
+    source._updateFlagManager.addListener(() => {
+      if (hits.length) return;
+      target.transform.position.x = 5;
+      hits.push(hit(0), hit(5));
+    });
+    source.transform.position.x = 1;
+    expect(hits).toEqual([false, true]);
+  });
+
   it.each([false, true])(
     "keeps a nested Rigidbody independent of its moving parent (parent added last=%s)",
     (parentLast) => {
