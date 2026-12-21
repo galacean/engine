@@ -25,23 +25,7 @@ const engine = await WebGLEngine.create({
 });
 ```
 
-`new PhysXPhysics(runtimeMode?, runtime?)` defaults `runtimeMode` to `PhysXRuntimeMode.Auto` (also `WebAssembly` or `WebAssemblySIMD`).
-
-### Runtime Loading & Deployment
-
-The UMD, ESM, and CommonJS entries load the packaged runtime from `./libs/` beside the entry file. When self-hosting, copy `dist/libs/` alongside that file.
-
-In 2.0, direct npm imports and URLs on npm mirrors such as jsDelivr use `@galacean/engine-physics-physx/dist/libs/*`. The Galacean CDN serves `dist/` as the version root, so its runtime URLs use `<version>/libs/*`.
-
-In Vite development, add `@galacean/engine-physics-physx` to `optimizeDeps.exclude` so the assets resolve relative to the package.
-
-Dedicated module Workers and Node.js use the packaged `.mjs` loader by default. Web pages and classic Workers use the `.js` loader. A classic Worker loading UMD with `importScripts()` requires an explicit loader URL.
-
-To host the runtime separately, set `wasmModeUrl` for standard WASM and `wasmSIMDModeUrl` for SIMD in the second constructor argument. Keep the `.wasm` from the same release beside its loader.
-
-In a module Worker, pass an absolute loader URL for an override. For example, resolve a local loader relative to the Worker entry with `new URL("./physx/physx.release.mjs", import.meta.url).href`.
-
-For custom loading (such as mini-game subpackages, `WXWebAssembly`, or a preloaded `wasmBinary`), pass a `PhysXRuntimeLoader` callback (`() => Promise<any>`) as the second constructor argument. Wrap lazily attached globals in an arrow function (`() => ...`); `runtimeMode` is ignored when a custom loader is provided.
+`new PhysXPhysics(runtimeMode?, runtimeUrls?)` defaults `runtimeMode` to `PhysXRuntimeMode.Auto` (also `WebAssembly` or `WebAssemblySIMD`). To host the runtime separately, set `wasmModeUrl` and `wasmSIMDModeUrl` in `runtimeUrls` with the `.wasm` from the same release beside its loader.
 
 ## Backend Notes
 

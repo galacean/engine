@@ -1,23 +1,34 @@
-import { Color, MathUtil, Vector4 } from "@galacean/engine-math";
+import { Color, MathUtil, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { Material } from "../material";
 import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
-import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
-import { BloomDownScaleMode, BloomEffect, TonemappingEffect } from "./effects";
+import type { ShaderData, ShaderMacro } from "../shader";
+import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureUtils, TextureWrapMode } from "../texture";
+import { BloomDownScaleMode, BloomEffect, LensFlareEffect, LensFlareResolution, TonemappingEffect } from "./effects";
 import { PostProcessManager } from "./PostProcessManager";
 import { PostProcessPass, PostProcessPassEvent } from "./PostProcessPass";
 
 export class PostProcessUberPass extends PostProcessPass {
   static readonly UBER_SHADER_NAME = "PostProcess/Uber";
 
+  private static readonly _lensFlareMaxGhostHeight = 160;
+  private static readonly _lensFlareMaxChromaticAberration = 0.05;
+  private static readonly _lensFlareMaxStreakLength = 0.25;
+  private static readonly _lensFlareStreakTapRadius = 10;
+  private static readonly _lensFlareMaxStreakStepInTexels = 1.1;
+
   private _uberMaterial: Material;
 
   // Bloom
   private _bloomMaterial: Material;
   private _mipRT: RenderTarget[] = [];
+
+  // Lens Flare
+  private _lensFlareMaterial: Material;
+  private _lensFlareRenderTarget: RenderTarget | null = null;
 
   constructor(engine: Engine) {
     super(engine);
@@ -41,6 +52,15 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
+
+    // Lens Flare Material
+    const lensFlareMaterial = new Material(engine, Engine._builtinShaders.lensFlare);
+    lensFlareMaterial.isGCIgnored = true;
+    this._lensFlareMaterial = lensFlareMaterial;
+    const lensFlareShaderData = lensFlareMaterial.shaderData;
+    lensFlareShaderData.setVector3(LensFlareEffect._weightsProp, new Vector3());
+    lensFlareShaderData.setVector2(LensFlareEffect._shapeProp, new Vector2());
+    lensFlareShaderData.setVector2(LensFlareEffect._ghostStepProp, new Vector2());
   }
 
   /** @inheritdoc */
@@ -51,7 +71,8 @@ export class PostProcessUberPass extends PostProcessPass {
 
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
-    return bloomBlend?.isValid() || tonemappingBlend?.isValid();
+    const flareBlend = postProcessManager.getBlendEffect(LensFlareEffect);
+    return Boolean(bloomBlend?.isValid() || tonemappingBlend?.isValid() || flareBlend?.isValid());
   }
 
   /**
@@ -62,6 +83,7 @@ export class PostProcessUberPass extends PostProcessPass {
     const uberShaderData = this._uberMaterial.shaderData;
     const bloomBlend = postProcessManager.getBlendEffect(BloomEffect);
     const tonemappingBlend = postProcessManager.getBlendEffect(TonemappingEffect);
+    const flareBlend = postProcessManager.getBlendEffect(LensFlareEffect);
 
     if (bloomBlend?.isValid()) {
       this._setupBloom(bloomBlend, camera, srcTexture);
@@ -78,6 +100,14 @@ export class PostProcessUberPass extends PostProcessPass {
     } else {
       uberShaderData.disableMacro(TonemappingEffect._enableMacro);
     }
+
+    if (flareBlend?.isValid()) {
+      this._setupLensFlare(flareBlend, srcTexture);
+      uberShaderData.enableMacro(LensFlareEffect._enableMacro);
+    } else {
+      uberShaderData.disableMacro(LensFlareEffect._enableMacro);
+    }
+
     const viewport = destTarget === camera.renderTarget ? camera.viewport : PipelineUtils.defaultViewport;
     const colorLoadAction = PipelineUtils.isDefaultViewport(viewport)
       ? RenderBufferLoadAction.DontCare
@@ -93,6 +123,7 @@ export class PostProcessUberPass extends PostProcessPass {
       undefined,
       colorLoadAction
     );
+    this._releaseLensFlareRenderTarget();
     // Clear transient user texture so _uberMaterial (isGCIgnored) never pins dirtTexture across gc()
     uberShaderData.setTexture(BloomEffect._dirtTextureProp, null);
   }
@@ -104,8 +135,10 @@ export class PostProcessUberPass extends PostProcessPass {
   override _onDestroy() {
     super._onDestroy();
     this._releaseBloomRenderTargets(0);
+    this._releaseLensFlareRenderTarget();
     this._uberMaterial.destroy();
     this._bloomMaterial.destroy();
+    this._lensFlareMaterial.destroy();
   }
 
   private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D) {
@@ -138,19 +171,10 @@ export class PostProcessUberPass extends PostProcessPass {
     bloomIntensityParams.y = dirtIntensity.value;
     const tintParam = uberShaderData.getColor(BloomEffect._tintProp);
     tintParam.copyFrom(tint.value);
-    if (highQualityFiltering.value) {
-      bloomShaderData.enableMacro(BloomEffect._hqMacro);
-      uberShaderData.enableMacro(BloomEffect._hqMacro);
-    } else {
-      bloomShaderData.disableMacro(BloomEffect._hqMacro);
-      uberShaderData.disableMacro(BloomEffect._hqMacro);
-    }
+    this._setMacro(bloomShaderData, BloomEffect._hqMacro, highQualityFiltering.value);
+    this._setMacro(uberShaderData, BloomEffect._hqMacro, highQualityFiltering.value);
     uberShaderData.setTexture(BloomEffect._dirtTextureProp, dirtTexture.value);
-    if (dirtTexture.value) {
-      uberShaderData.enableMacro(BloomEffect._dirtMacro);
-    } else {
-      uberShaderData.disableMacro(BloomEffect._dirtMacro);
-    }
+    this._setMacro(uberShaderData, BloomEffect._dirtMacro, Boolean(dirtTexture.value));
 
     // Determine the iteration count
     const pixelViewport = camera.pixelViewport;
@@ -269,5 +293,192 @@ export class PostProcessUberPass extends PostProcessPass {
       }
     }
     mipRT.length = fromIndex;
+  }
+
+  private _setupLensFlare(flareBlend: LensFlareEffect, srcTexture: Texture2D): void {
+    const engine = this.engine;
+    const flareShaderData = this._lensFlareMaterial.shaderData;
+    const ghosts = flareBlend.ghostIntensity.value;
+    const halo = flareBlend.haloIntensity.value;
+    const streaks = flareBlend._getEffectiveStreakIntensity();
+    const total = ghosts + halo + streaks;
+    this._setMacro(flareShaderData, LensFlareEffect._ghostMacro, ghosts > 0);
+    this._setMacro(flareShaderData, LensFlareEffect._haloMacro, halo > 0);
+    this._setMacro(flareShaderData, LensFlareEffect._streakMacro, streaks > 0);
+
+    // Keep the mix within the source range and apply the overall gain in Uber.
+    flareShaderData.getVector3(LensFlareEffect._weightsProp).set(ghosts / total, halo / total, streaks / total);
+    const aspect = srcTexture.width / srcTexture.height;
+    flareShaderData
+      .getVector2(LensFlareEffect._shapeProp)
+      .set(aspect, flareBlend.chromaticAberration.value * PostProcessUberPass._lensFlareMaxChromaticAberration);
+    flareShaderData.setFloat(LensFlareEffect._thresholdProp, flareBlend.threshold.value);
+
+    const pool = engine._renderTargetPool;
+    const sourceFormat = srcTexture.format;
+    const isSRGB = srcTexture.isSRGBColorSpace;
+    // The flare contributes only RGB, so use the packed HDR format when available.
+    const format =
+      TextureUtils.isHDRFormat(sourceFormat) &&
+      engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R11G11B10_UFloat)
+        ? TextureFormat.R11G11B10_UFloat
+        : sourceFormat;
+    const halfWidth = Math.max(1, srcTexture.width >> 1);
+    const halfHeight = Math.max(1, srcTexture.height >> 1);
+    const halfRenderTarget = this._allocateLensFlareRenderTarget(halfWidth, halfHeight, format, isSRGB);
+    // Karis downsample
+    this._blitLensFlare(srcTexture, halfRenderTarget, 0);
+
+    let highlightRenderTarget = halfRenderTarget;
+    if (flareBlend.resolution.value !== LensFlareResolution.Half) {
+      highlightRenderTarget = this._allocateLensFlareRenderTarget(
+        Math.max(1, halfWidth >> 1),
+        Math.max(1, halfHeight >> 1),
+        format,
+        isSRGB
+      );
+      const halfTexture = halfRenderTarget.getColorTexture(0) as Texture2D;
+      this._blitLensFlare(halfTexture, highlightRenderTarget, 4);
+      pool.freeRenderTarget(halfRenderTarget);
+    }
+
+    const { width, height } = highlightRenderTarget;
+    const highlightTexture = highlightRenderTarget.getColorTexture(0) as Texture2D;
+    let streakRenderTarget: RenderTarget | null = null;
+    if (streaks > 0) {
+      const streakRadius = flareBlend.streakLength.value * PostProcessUberPass._lensFlareMaxStreakLength;
+      const blurStep = streakRadius / Math.max(aspect, 1) / PostProcessUberPass._lensFlareStreakTapRadius;
+      const maxBlurWidth = Math.max(1, Math.floor(PostProcessUberPass._lensFlareMaxStreakStepInTexels / blurStep));
+      let streakInput = highlightTexture;
+      let streakInputRenderTarget: RenderTarget | null = null;
+
+      while (streakInput.width > maxBlurWidth) {
+        const nextWidth = Math.max(1, streakInput.width >> 1);
+        const targetWidth = nextWidth > maxBlurWidth ? Math.max(1, streakInput.width >> 2) : nextWidth;
+        const downsampleRenderTarget = this._allocateLensFlareRenderTarget(targetWidth, height, format, isSRGB);
+        flareShaderData.setFloat(LensFlareEffect._streakStepProp, 0.25 / targetWidth);
+        // Streak downsample
+        this._blitLensFlare(streakInput, downsampleRenderTarget, 1);
+        pool.freeRenderTarget(streakInputRenderTarget);
+        streakInputRenderTarget = downsampleRenderTarget;
+        streakInput = downsampleRenderTarget.getColorTexture(0) as Texture2D;
+      }
+
+      streakRenderTarget = this._allocateLensFlareRenderTarget(streakInput.width, height, format, isSRGB);
+      flareShaderData.setFloat(LensFlareEffect._streakStepProp, blurStep);
+      // Streak blur
+      this._blitLensFlare(streakInput, streakRenderTarget, 2);
+      pool.freeRenderTarget(streakInputRenderTarget);
+    }
+
+    const ghostRenderTarget = ghosts > 0 ? this._blurLensFlareGhosts(highlightTexture) : null;
+    const swapRenderTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGB);
+    if (ghostRenderTarget) {
+      flareShaderData.setTexture(LensFlareEffect._ghostTextureProp, ghostRenderTarget.getColorTexture(0));
+    }
+    if (streakRenderTarget) {
+      flareShaderData.setTexture(LensFlareEffect._streakTextureProp, streakRenderTarget.getColorTexture(0));
+    }
+    // Lens flare
+    this._blitLensFlare(highlightTexture, swapRenderTarget, 3);
+    if (ghostRenderTarget) {
+      flareShaderData.setTexture(LensFlareEffect._ghostTextureProp, null);
+      pool.freeRenderTarget(ghostRenderTarget);
+    }
+    if (streakRenderTarget) {
+      flareShaderData.setTexture(LensFlareEffect._streakTextureProp, null);
+      pool.freeRenderTarget(streakRenderTarget);
+    }
+    // Soft lens flare
+    this._blitLensFlare(swapRenderTarget.getColorTexture(0) as Texture2D, highlightRenderTarget, 4);
+    pool.freeRenderTarget(swapRenderTarget);
+
+    this._lensFlareRenderTarget = highlightRenderTarget;
+    const uberShaderData = this._uberMaterial.shaderData;
+    uberShaderData.setFloat(LensFlareEffect._intensityProp, flareBlend.intensity.value * total);
+    uberShaderData.setTexture(LensFlareEffect._textureProp, highlightTexture);
+  }
+
+  private _blurLensFlareGhosts(source: Texture2D): RenderTarget {
+    const pool = this.engine._renderTargetPool;
+    const { format, isSRGBColorSpace } = source;
+    const maxGhostHeight = PostProcessUberPass._lensFlareMaxGhostHeight;
+    let input = source;
+    let inputRenderTarget: RenderTarget | null = null;
+    while (input.height > maxGhostHeight) {
+      const downsampleRenderTarget = this._allocateLensFlareRenderTarget(
+        Math.max(1, input.width >> 1),
+        Math.max(1, input.height >> 1),
+        format,
+        isSRGBColorSpace
+      );
+      this._blitLensFlare(input, downsampleRenderTarget, 4);
+      pool.freeRenderTarget(inputRenderTarget);
+      inputRenderTarget = downsampleRenderTarget;
+      input = downsampleRenderTarget.getColorTexture(0) as Texture2D;
+    }
+
+    const { width, height } = input;
+    const ghostStep = this._lensFlareMaterial.shaderData.getVector2(LensFlareEffect._ghostStepProp);
+    const ghostSwapRenderTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGBColorSpace);
+    ghostStep.set(1 / width, 0);
+    this._blitLensFlare(input, ghostSwapRenderTarget, 5);
+    pool.freeRenderTarget(inputRenderTarget);
+
+    const ghostRenderTarget = this._allocateLensFlareRenderTarget(width, height, format, isSRGBColorSpace);
+    ghostStep.set(0, 1 / height);
+    this._blitLensFlare(ghostSwapRenderTarget.getColorTexture(0) as Texture2D, ghostRenderTarget, 5);
+    pool.freeRenderTarget(ghostSwapRenderTarget);
+    return ghostRenderTarget;
+  }
+
+  private _blitLensFlare(source: Texture2D, destination: RenderTarget, passIndex: number): void {
+    Blitter._blitTexture(
+      this.engine,
+      source,
+      destination,
+      0,
+      PipelineUtils.defaultViewport,
+      this._lensFlareMaterial,
+      passIndex,
+      undefined,
+      RenderBufferLoadAction.DontCare
+    );
+  }
+
+  private _releaseLensFlareRenderTarget(): void {
+    if (this._lensFlareRenderTarget) {
+      this._uberMaterial.shaderData.setTexture(LensFlareEffect._textureProp, null);
+      this.engine._renderTargetPool.freeRenderTarget(this._lensFlareRenderTarget);
+      this._lensFlareRenderTarget = null;
+    }
+  }
+
+  private _allocateLensFlareRenderTarget(
+    width: number,
+    height: number,
+    format: TextureFormat,
+    isSRGB: boolean
+  ): RenderTarget {
+    return this.engine._renderTargetPool.allocateRenderTarget(
+      width,
+      height,
+      format,
+      null,
+      false,
+      false,
+      isSRGB,
+      1,
+      TextureWrapMode.Clamp,
+      TextureFilterMode.Bilinear
+    );
+  }
+
+  private _setMacro(shaderData: ShaderData, macro: ShaderMacro, enabled: boolean): void {
+    if (enabled) {
+      shaderData.enableMacro(macro);
+    } else {
+      shaderData.disableMacro(macro);
+    }
   }
 }

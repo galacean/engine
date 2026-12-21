@@ -1,6 +1,6 @@
 {
   "name": "@galacean/engine-physics-physx",
-  "version": "2.0.0-alpha.66",
+  "version": "2.0.0-alpha.68",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org"
@@ -15,7 +15,6 @@
   "jsdelivr": "dist/browser.min.js",
   "debug": "src/index.ts",
   "types": "types/index.d.ts",
-  "assetDirectory": "libs",
   "scripts": {
     "b:types": "tsc"
   },
@@ -27,6 +26,7 @@
   },
   "files": [
     "dist/**/*",
+    "libs/**/*",
     "types/**/*"
   ],
   "devDependencies": {
