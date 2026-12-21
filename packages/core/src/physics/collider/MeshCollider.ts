@@ -188,15 +188,9 @@ export class MeshCollider extends Collider {
       );
       return null;
     }
-    let positions: Vector3[] | null;
-    try {
-      positions = mesh.getPositions();
-    } catch (error) {
-      console.error(`MeshCollider: mesh data is not readable (${error}).`);
-      return null;
-    }
+    const positions = mesh._tryGetPositions();
     if (!positions || positions.length === 0) {
-      console.warn("MeshCollider: mesh has no position data.");
+      console.warn("MeshCollider: mesh has no readable position data.");
       return null;
     }
     const indices = convex ? null : mesh.getIndices();

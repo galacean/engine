@@ -1344,7 +1344,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
           new Buffer(engine, BufferBindFlag.VertexBuffer, shifted, BufferUsage.Static, readable),
           12
         );
-      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
 
       setPositionBuffer(false);
       collider.mesh = mesh;
@@ -1352,17 +1352,18 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       expect(hit.collider).toBe(otherBox);
       expect(physics.raycast(rayAt(0))).toBe(false);
       expect(collider.mesh).toBe(mesh);
-      expect(errors).toHaveBeenCalled();
+      expect(warnings).toHaveBeenCalled();
+      expect(() => mesh.getPositions()).toThrow("Not allowed to access data while vertex buffer readable is false.");
 
       const initialY = other.transform.position.y;
       update(2);
       expect(other.transform.position.y).toBeLessThan(initialY);
       expect(otherBody.linearVelocity.y).toBeLessThan(0);
 
-      errors.mockClear();
+      warnings.mockClear();
       collider.mesh = mesh;
       expect(physics.raycast(rayAt(0))).toBe(false);
-      expect(errors).not.toHaveBeenCalled();
+      expect(warnings).not.toHaveBeenCalled();
 
       setPositionBuffer(true);
       collider.mesh = mesh;
@@ -1370,6 +1371,16 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       collider.mesh = null;
       collider.mesh = mesh;
       expect(physics.raycast(rayAt(4), hit) && hit.collider === collider).toBe(true);
+
+      // Pending setPositions() stays readable even while the underlying POSITION buffer is unreadable.
+      setPositionBuffer(false);
+      const overridePositions = createCubeMesh(engine)
+        .getPositions()!
+        .map(({ x, y, z }) => new Vector3(x - 4, y, z));
+      mesh.setPositions(overridePositions);
+      collider.mesh = null;
+      collider.mesh = mesh;
+      expect(physics.raycast(rayAt(-4), hit) && hit.collider === collider).toBe(true);
     }
   );
 
