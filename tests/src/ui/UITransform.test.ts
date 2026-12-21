@@ -53,6 +53,37 @@ describe("UITransform", async () => {
     updateFlagMgr.removeListener(listener);
   });
 
+  it("updates a plain Transform child's world position when UI alignment moves its parent", () => {
+    const parent = root.createChild();
+    const layout = parent.addComponent(UITransform);
+    const aligned = parent.createChild();
+    const transform = aligned.transform as UITransform;
+    transform.horizontalAlignment = HorizontalAlignmentMode.Right;
+    const child = root.createChild();
+    aligned.addChild(child);
+
+    expect(child.transform.worldPosition.x).toBeCloseTo(0);
+    layout.size.x = 200;
+    expect(child.transform.worldPosition.x).toBeCloseTo(50);
+    transform.size.x = 150;
+    expect(child.transform.worldPosition.x).toBeCloseTo(25);
+    parent.destroy();
+  });
+
+  it("updates a plain Transform child's world scale when reparenting a UITransform", () => {
+    const parent = root.createChild();
+    parent.transform.scale.x = 2;
+    const ui = root.createChild();
+    ui.addComponent(UITransform);
+    const child = root.createChild();
+    ui.addChild(child);
+
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(1);
+    parent.addChild(ui);
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(2);
+    parent.destroy();
+  });
+
   describe("widget alignment", () => {
     it("horizontal alignment updates position (default parent size/pivot)", () => {
       const child = canvasEntity.createChild("child");
