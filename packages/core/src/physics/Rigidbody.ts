@@ -31,10 +31,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     }
   }
 
-  private static _hasNonZeroComponents(value: Vector3 | undefined): value is Vector3 {
-    return !!value && PhysicsUtils.hasNonZeroComponents(value);
-  }
-
   /** @internal */
   @ignoreClone
   _dirtyIndex = -1;
@@ -518,9 +514,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     if (!this._isKinematic) {
       const actor = this._nativeActor;
       const linear = actor ? actor.getLinearVelocity(Rigidbody._tempVec0) : this._linearVelocity;
-      if (Rigidbody._hasNonZeroComponents(linear)) target.linearVelocity = linear;
+      if (PhysicsUtils.hasNonZeroComponents(linear)) target.linearVelocity = linear;
       const angular = actor ? actor.getAngularVelocity(Rigidbody._tempVec0) : this._angularVelocity;
-      if (Rigidbody._hasNonZeroComponents(angular)) target.angularVelocity = angular;
+      if (PhysicsUtils.hasNonZeroComponents(angular)) target.angularVelocity = angular;
     }
     if (!this._automaticCenterOfMass && this._centerOfMass) target.centerOfMass = this._centerOfMass;
     if (!this._automaticInertiaTensor && this._inertiaTensor) target.inertiaTensor = this._inertiaTensor;
@@ -589,11 +585,11 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
         linearDamping: this._linearDamping,
         angularDamping: this._angularDamping,
         linearVelocity:
-          !this._isKinematic && Rigidbody._hasNonZeroComponents(this._linearVelocity)
+          !this._isKinematic && PhysicsUtils.hasNonZeroComponents(this._linearVelocity)
             ? this._linearVelocity
             : undefined,
         angularVelocity:
-          !this._isKinematic && Rigidbody._hasNonZeroComponents(this._angularVelocity)
+          !this._isKinematic && PhysicsUtils.hasNonZeroComponents(this._angularVelocity)
             ? this._angularVelocity
             : undefined,
         mass: this._mass,
