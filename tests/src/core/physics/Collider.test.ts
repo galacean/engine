@@ -71,6 +71,48 @@ describe("Collider", () => {
     expect(actual.z).toBeCloseTo(z, 4);
   }
 
+  it("queues a child shape before world listeners query the new position", () => {
+    root.addComponent(Rigidbody).isKinematic = true;
+    const child = root.createChild();
+    const hit = (x: number) => physics.raycast(new Ray(new Vector3(x, 0, 5), new Vector3(0, 0, -1)));
+    const hits: boolean[] = [];
+    child._updateFlagManager.addListener(() => hits.push(hit(0), hit(5)));
+    child.addComponent(BoxCollider);
+    expect(hit(0)).toBe(true);
+    void child.transform.worldMatrix;
+    child.transform.position.x = 5;
+    expect(hits).toEqual([false, true]);
+  });
+
+  it.each(["position", "worldPosition", "localMatrix", "worldMatrix"] as const)(
+    "tracks consecutive %s edits on the compound path without a render pass",
+    (property) => {
+      root.addComponent(Rigidbody).isKinematic = true;
+      const bracket = root.createChild();
+      const child = bracket.createChild();
+      child.addComponent(BoxCollider);
+      const hit = (x: number) => physics.raycast(new Ray(new Vector3(x, 0, 5), new Vector3(0, 0, -1)));
+      expect(hit(0)).toBe(true);
+      let previous = 0;
+      for (const transform of [bracket.transform, child.transform]) {
+        for (const x of [2, 4]) {
+          if (property === "position" || property === "worldPosition") {
+            transform[property].x = x;
+          } else {
+            const matrix = new Matrix();
+            Matrix.translation(new Vector3(x, 0, 0), matrix);
+            transform[property] = matrix;
+          }
+          const local = property === "position" || property === "localMatrix";
+          const expected = local && transform === child.transform ? 4 + x : x;
+          expect(hit(expected)).toBe(true);
+          expect(hit(previous)).toBe(false);
+          previous = expected;
+        }
+      }
+    }
+  );
+
   it("raycasts the new position after a nested Transform write in a listener", () => {
     const source = root.createChild();
     const target = root.createChild();
@@ -429,7 +471,7 @@ describe("Collider", () => {
     } finally {
       scene.destroy();
       // Core can register this collider after its destroy hook has already run.
-      box["_trimOwnershipPath"]();
+      box["_unRegisterListener"]();
       box["_destroyNative"]();
       delete Engine._physicalObjectsMap[box._id];
     }
@@ -1857,8 +1899,8 @@ describe("Collider", () => {
     const ray = new Ray(new Vector3(2, 3, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray)).toBe(true);
     const changes = ancestors.flatMap((node) => [
-      vi.spyOn(node._updateFlagManager, "addListener"),
-      vi.spyOn(node._updateFlagManager, "removeListener")
+      vi.spyOn(node._localMatrixUpdateFlagManager!, "addListener"),
+      vi.spyOn(node._localMatrixUpdateFlagManager!, "removeListener")
     ]);
     // Renderers read the world matrix before the next turn.
     expect(child.transform.worldMatrix.elements[12]).toBe(2);
@@ -1962,6 +2004,30 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(false);
   });
 
+  it("keeps shared listeners when reparenting changes the depth of an ancestor", () => {
+    const outer = root.addComponent(Rigidbody);
+    const branch = root.createChild();
+    const first = branch.createChild().createChild().addComponent(BoxCollider);
+    const second = branch.createChild().addComponent(BoxCollider);
+    branch.addChild(first.entity);
+
+    const changes = [first, second].map((box) => vi.spyOn(box, "_updateAttachedRigidbody"));
+    const local = branch._localMatrixUpdateFlagManager!;
+    const remove = vi.spyOn(local, "removeListener");
+    const add = vi.spyOn(local, "addListener");
+    const inner = branch.addComponent(Rigidbody);
+    expect(first.attachedRigidbody).toBe(inner);
+    expect(second.attachedRigidbody).toBe(inner);
+    expect(remove).toHaveBeenCalledTimes(2);
+    for (const change of changes) expect(change).toHaveBeenCalledOnce();
+
+    inner.destroy();
+    expect(first.attachedRigidbody).toBe(outer);
+    expect(second.attachedRigidbody).toBe(outer);
+    expect(add).toHaveBeenCalledTimes(2);
+    for (const change of changes) expect(change).toHaveBeenCalledTimes(2);
+  });
+
   it("switches watched ancestors on the same body and recovers after an invalid ancestor pose", () => {
     root.addComponent(Rigidbody).isKinematic = true;
     const old = root.createChild();
@@ -1999,7 +2065,7 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(true);
 
     const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
-    const remove = vi.spyOn(bracket._updateFlagManager, "removeListener");
+    const remove = vi.spyOn(bracket._localMatrixUpdateFlagManager!, "removeListener");
     bracket.transform.position.x = NaN;
     expect(physics.raycast(ray)).toBe(false);
     expect(matrix).not.toHaveBeenCalled();

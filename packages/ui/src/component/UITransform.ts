@@ -242,7 +242,7 @@ export class UITransform extends Transform {
    */
   override _parentChange(): void {
     this._isParentDirty = true;
-    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus, true);
+    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus);
   }
 
   /**
@@ -280,12 +280,17 @@ export class UITransform extends Transform {
   }
 
   @ignoreClone
-  protected override _onPositionChanged(worldPositionSet = false): void {
+  protected override _onPositionChanged(): void {
+    (this._horizontalAlignment || this._verticalAlignment) && this._updatePositionByAlignment();
+    super._onPositionChanged();
+  }
+
+  @ignoreClone
+  protected override _onWorldPositionChanged(): void {
+    super._onWorldPositionChanged();
     if (this._horizontalAlignment || this._verticalAlignment) {
-      this._updatePositionByAlignment();
-      worldPositionSet = false;
+      this._setDirtyFlagTrue(TransformModifyFlags.WorldPosition);
     }
-    super._onPositionChanged(worldPositionSet);
   }
 
   private _updatePositionByAlignment(): void {
@@ -377,16 +382,18 @@ export class UITransform extends Transform {
     let worldFlags = 0;
     if (this._horizontalAlignment || this._verticalAlignment) {
       this._updatePositionByAlignment();
+      this._localAssociatedChange();
       worldFlags = TransformModifyFlags.WmWp;
-      this._worldAssociatedChange(worldFlags | TransformModifyFlags.LocalMatrix);
+      !this._isContainDirtyFlags(worldFlags) && this._worldAssociatedChange(worldFlags);
     }
-    this._updateChildren(worldFlags, true);
-    Transform._dispatchChanges();
+    const children = this.entity.children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      (children[i].transform as UITransform)?._updateWorldFlagWithParentRectChange?.(worldFlags);
+    }
   }
 
-  private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean): void {
+  private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean = true): void {
     let selfChange = false;
-    let localFlag = 0;
     if (parentChange) {
       const { _horizontalAlignment: horizontalAlignment, _verticalAlignment: verticalAlignment } = this;
       if (horizontalAlignment || verticalAlignment) {
@@ -399,23 +406,19 @@ export class UITransform extends Transform {
           selfChange = true;
         }
         this._updatePositionByAlignment();
-        localFlag = TransformModifyFlags.LocalMatrix;
+        this._localAssociatedChange();
         flags |= TransformModifyFlags.WmWp;
       }
     }
-    const worldChanged = !this._isContainDirtyFlags(flags);
-    if (worldChanged || localFlag) this._worldAssociatedChange(flags | localFlag);
-    if (selfChange || worldChanged) this._updateChildren(flags, selfChange);
-    if (selfChange) this._queueChange(UITransformModifyFlags.Size);
-  }
-
-  private _updateChildren(flags: number, rectChanged: boolean): void {
-    const children = this.entity.children;
-    for (let i = 0, n = children.length; i < n; i++) {
-      const transform = children[i].transform;
-      if (transform instanceof UITransform) transform._updateWorldFlagWithParentRectChange(flags, rectChanged);
-      else if (flags) transform?._updateAllWorldFlag(flags);
+    const containDirtyFlags = this._isContainDirtyFlags(flags);
+    !containDirtyFlags && this._worldAssociatedChange(flags);
+    if (selfChange || !containDirtyFlags) {
+      const children = this.entity.children;
+      for (let i = 0, n = children.length; i < n; i++) {
+        (children[i].transform as UITransform)?._updateWorldFlagWithParentRectChange?.(flags, selfChange);
+      }
     }
+    selfChange && this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
   }
 }
 

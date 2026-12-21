@@ -6,7 +6,7 @@ import { Engine } from "./Engine";
 import { Layer } from "./Layer";
 import { Scene } from "./Scene";
 import { Script } from "./Script";
-import { Transform, TransformModifyFlags } from "./Transform";
+import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { ReferResource } from "./asset/ReferResource";
 import { EngineObject } from "./base";
@@ -131,6 +131,8 @@ export class Entity extends EngineObject {
   _templateOwner: ReferResource | null = null;
   /** @internal */
   _updateFlagManager: UpdateFlagManager = new UpdateFlagManager();
+  /** @internal */
+  _localMatrixUpdateFlagManager?: UpdateFlagManager;
 
   private _transform: Transform;
   // Source asset retained by live clones of this node
@@ -646,7 +648,6 @@ export class Entity extends EngineObject {
    */
   _setParentChange() {
     this._transform._parentChange();
-    Transform._dispatchChanges();
     this._dispatchModify(EntityModifyFlags.Parent, this);
   }
 
@@ -828,8 +829,6 @@ export class Entity extends EngineObject {
     for (let i = 0, n = children.length; i < n; i++) {
       children[i].transform._parentChange();
     }
-    Transform._dispatchChanges();
-    this._updateFlagManager.dispatch(TransformModifyFlags.WmWpWeWqWsWus);
     previous.destroy();
   }
 

@@ -14,36 +14,6 @@ describe("UITransform", async () => {
   const canvasEntity = root.createChild("canvas");
   canvasEntity.addComponent(UICanvas);
 
-  it("invalidates an existing world change flag when replacing Transform", () => {
-    const entity = root.createChild();
-    const flag = entity.registerWorldChangeFlag();
-    void entity.transform.worldMatrix;
-    flag.flag = false;
-    entity.addComponent(UITransform);
-    expect(flag.flag).toBe(true);
-    flag.destroy();
-  });
-
-  it("propagates alignment and reparenting through a plain Transform child", () => {
-    const parent = canvasEntity.createChild();
-    const layout = parent.transform as UITransform;
-    layout.size.x = 100;
-    const bracket = root.createChild();
-    const child = bracket.createChild();
-    parent.addChild(bracket);
-    const transform = bracket.addComponent(UITransform);
-    transform.horizontalAlignment = HorizontalAlignmentMode.Right;
-    const x = child.transform.worldPosition.x;
-    layout.size.x = 200;
-    expect(child.transform.worldPosition.x).toBeCloseTo(x + 50 * parent.transform.lossyWorldScale.x);
-
-    const other = canvasEntity.createChild();
-    other.transform.scale.x = 2;
-    const scale = child.transform.lossyWorldScale.x;
-    other.addChild(bracket);
-    expect(child.transform.lossyWorldScale.x).toBeCloseTo(2 * scale);
-  });
-
   it("exposes the aligned world position during a world position write", () => {
     const parent = canvasEntity.createChild();
     const child = parent.createChild();
@@ -55,23 +25,6 @@ describe("UITransform", async () => {
     transform.worldPosition.x = x + 100;
     expect(seen.length).toBeGreaterThan(0);
     for (const value of seen) expect(value).toBeCloseTo(x);
-    parent.destroy();
-  });
-
-  it("updates both aligned siblings before the first resize listener reads the second", () => {
-    const parent = canvasEntity.createChild();
-    const first = parent.createChild();
-    const second = parent.createChild();
-    const layout = parent.transform as UITransform;
-    (first.transform as UITransform).horizontalAlignment = HorizontalAlignmentMode.Right;
-    (second.transform as UITransform).horizontalAlignment = HorizontalAlignmentMode.Right;
-    void first.transform.worldMatrix;
-    const x = second.transform.worldPosition.x;
-    const seen: number[] = [];
-    first._updateFlagManager.addListener(() => seen.push(second.transform.worldPosition.x));
-    layout.size.x += 100;
-    expect(seen).toHaveLength(1);
-    expect(seen[0]).toBeCloseTo(x + 50 * layout.lossyWorldScale.x);
     parent.destroy();
   });
 

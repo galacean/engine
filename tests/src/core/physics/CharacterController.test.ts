@@ -1200,8 +1200,8 @@ describe("CharacterController", () => {
     child.transform.worldMatrix;
 
     const settledY = role.transform.worldPosition.y;
-    const roleDispatch = vi.spyOn(role._updateFlagManager, "dispatchFlags");
-    const childDispatch = vi.spyOn(child._updateFlagManager, "dispatchFlags");
+    const roleDispatch = vi.spyOn(role._updateFlagManager, "dispatch");
+    const childDispatch = vi.spyOn(child._updateFlagManager, "dispatch");
     const syncSpy = vi.spyOn(controller, "_sync");
 
     expect(move(new Vector3(0, -0.1, 0)) & ControllerCollisionFlag.Down).toBeTruthy();
