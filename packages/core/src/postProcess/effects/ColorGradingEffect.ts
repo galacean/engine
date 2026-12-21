@@ -1,7 +1,8 @@
 import { Color, Matrix, Matrix3x3, Vector3, Vector4 } from "@galacean/engine-math";
+import { Logger } from "../../base/Logger";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ShaderMacro, ShaderProperty } from "../../shader";
-import { Texture2D } from "../../texture";
+import { Texture, Texture2D } from "../../texture";
 import { PostProcessEffect } from "../PostProcessEffect";
 import {
   PostProcessEffectColorParameter,
@@ -26,6 +27,7 @@ const D65_Y = daylightY(D65_X);
 const D65_UNIT_X = D65_X / D65_Y;
 const D65_UNIT_Z = (1 - D65_X - D65_Y) / D65_Y;
 const DAYLIGHT_4000K_X_OFFSET = 0.382343625 - D65_X;
+const warnedLookupTextures = new WeakSet<Texture>();
 
 function daylightY(x: number): number {
   return 2.87 * x - 3 * x * x - 0.27509507;
@@ -36,13 +38,16 @@ function coneGainDelta(X: number, Z: number, a: number, b: number, c: number): n
   return (a * D65_UNIT_X + b + c * D65_UNIT_Z) / (a * X + b + c * Z) - 1;
 }
 
+function tintStrength({ r, g, b, a }: Color): number {
+  if (!Number.isFinite(a) || !Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return 0;
+  return Math.min(1, Math.max(0, a));
+}
+
 // Blend tint contributions by strength so a zero-strength color cannot bleed into a neighboring volume.
 class TonalColorParameter extends PostProcessEffectColorParameter {
   override _lerp(to: Color, factor: number): void {
     const from = this.value;
-    const { r, g, b, a } = to;
-    const strength = Number.isFinite(a) && Number.isFinite(r + g + b) ? Math.min(1, Math.max(0, a)) : 0;
-    const weight = strength * factor;
+    const weight = tintStrength(to) * factor;
     const blended = from.a * (1 - factor) + weight;
     if (weight > 0) Color.lerp(from, to, weight / blended, from);
     from.a = blended;
@@ -50,7 +55,7 @@ class TonalColorParameter extends PostProcessEffectColorParameter {
 }
 
 function hasTint(color: Color): boolean {
-  return color.a > 0 && (color.r !== 1 || color.g !== 1 || color.b !== 1);
+  return (color.r !== 1 || color.g !== 1 || color.b !== 1) && tintStrength(color) > 0;
 }
 
 /**
@@ -61,7 +66,7 @@ export class ColorGradingEffect extends PostProcessEffect {
   /** @internal */
   static readonly _enableMacro = ShaderMacro.getByName("ENABLE_EFFECT_COLOR_GRADING");
   /** @internal */
-  static readonly _tonalRangesMacro = ShaderMacro.getByName("ENABLE_TONAL_RANGES");
+  static readonly _gradingParams = ShaderProperty.getByName("material_ColorGradingParams");
   /** @internal */
   static readonly _shadowDeltaProp = ShaderProperty.getByName("material_ShadowGainDelta");
   /** @internal */
@@ -71,8 +76,6 @@ export class ColorGradingEffect extends PostProcessEffect {
   /** @internal */
   static readonly _lookupMacro = ShaderMacro.getByName("ENABLE_COLOR_LOOKUP");
   /** @internal */
-  static readonly _lookupBlendMacro = ShaderMacro.getByName("COLOR_LOOKUP_BLEND");
-  /** @internal */
   static readonly _lookupProp = ShaderProperty.getByName("material_ColorLookup");
   /** @internal */
   static readonly _lookupBlendProp = ShaderProperty.getByName("material_ColorLookupBlend");
@@ -80,8 +83,6 @@ export class ColorGradingEffect extends PostProcessEffect {
   static readonly _lookupWeightsProp = ShaderProperty.getByName("material_ColorLookupWeights");
   /** @internal */
   static readonly _contrastParams = ShaderProperty.getByName("material_ColorGradingContrast");
-  /** @internal */
-  static readonly _saturationProp = ShaderProperty.getByName("material_ColorGradingSaturation");
   /** @internal */
   static readonly _whiteBalanceMatrixProp = ShaderProperty.getByName("material_WhiteBalanceMatrix");
 
@@ -227,14 +228,17 @@ export class ColorGradingEffect extends PostProcessEffect {
 
   private _getLookup(): Texture2D | null {
     const texture = this.lutTexture.value;
-    if (
-      !(texture instanceof Texture2D) ||
-      texture.destroyed ||
-      texture.isSRGBColorSpace ||
-      !(this.lutIntensity.value > 0)
-    )
-      return null;
-    const size = texture.height;
-    return size > 1 && texture.width === size * size ? texture : null;
+    if (!texture || texture.destroyed || !(this.lutIntensity.value > 0)) return null;
+    const { width, height, isSRGBColorSpace } = texture;
+    if (texture instanceof Texture2D && !isSRGBColorSpace && height > 1 && width === height * height) return texture;
+
+    if (Logger.isEnabled && !warnedLookupTextures.has(texture)) {
+      warnedLookupTextures.add(texture);
+      Logger.warn(
+        `ColorGradingEffect ignored LUT "${texture.name || texture.instanceId}" (${width} × ${height}, isSRGBColorSpace = ${isSRGBColorSpace}). ` +
+          "Use an N² × N Texture2D (N > 1) with isSRGBColorSpace set to false."
+      );
+    }
+    return null;
   }
 }

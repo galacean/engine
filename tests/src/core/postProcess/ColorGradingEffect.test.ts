@@ -8,6 +8,7 @@ import {
   Engine,
   Layer,
   LensFlareEffect,
+  Logger,
   Matrix,
   MeshRenderer,
   MSAASamples,
@@ -130,6 +131,20 @@ describe("ColorGradingEffect", () => {
     }
   });
 
+  it("ignores non-finite tonal colors both before and after volume blending", () => {
+    const grading = new ColorGradingEffect();
+    const blended = new ColorGradingEffect();
+    for (const channel of ["r", "g", "b", "a"] as const) {
+      for (const invalid of [NaN, Infinity, -Infinity]) {
+        grading.shadows.value.set(0.5, 1, 1, 1);
+        grading.shadows.value[channel] = invalid;
+        expect(grading.isValid()).toBe(false);
+        blended._lerp(grading, 1);
+        expect(blended.isValid()).toBe(false);
+      }
+    }
+  });
+
   it("restores a reused white-balance matrix to identity when the controls return to neutral", () => {
     const matrix = ColorGradingEffect._computeWhiteBalanceMatrix(0.45, -0.25, new Matrix());
     const identity = new Matrix();
@@ -208,8 +223,10 @@ describe("ColorGradingEffect", () => {
     expectChannels(sample(1), [0.5, 0, 0.5, 1]);
     const global = scene.createRootEntity().addComponent(PostProcess).addEffect(ColorGradingEffect)!;
     global.lutTexture.value = createStrip(scene.engine, [2, 0, 1], 4);
+    scene.background.solidColor.r = 4;
     for (const distance of [0, 0.5, 1, 1.5, 2, 0]) {
-      expectChannels(sample(distance), [0, distance / 2, 1 - distance / 2, 1]);
+      const weight = distance / 2;
+      expectChannels(sample(distance), [0, 4 * weight, 4 * (1 - weight), 1]);
     }
   });
 
@@ -379,6 +396,20 @@ describe("Uber color grading", () => {
     expectChannels(render(), [1, 1, 1, 0.5]);
   });
 
+  it("switches between global and tonal controls without reusing the previous frame's settings", () => {
+    setOutput(camera);
+    scene.background.solidColor.set(4, 2, 0.5, 1);
+    grading.saturation.value = 0;
+    const gray = render();
+    grading.highlights.value.set(0.5, 0.25, 1, 1);
+    expectChannels(render(), [gray[0] * 0.5, gray[1] * 0.25, gray[2], 1]);
+    grading.saturation.value = NaN;
+    expectChannels(render(), [2, 0.5, 0.5, 1]);
+    grading.saturation.value = 0;
+    grading.highlights.value.a = 0;
+    expectChannels(render(), gray);
+  });
+
   it("tints HDR highlights before ACES compresses them", () => {
     setOutput(camera);
     post.addEffect(TonemappingEffect)!.mode.value = TonemappingMode.ACES;
@@ -428,13 +459,28 @@ describe("Uber color grading", () => {
     expectChannels(render(), original);
   });
 
-  it("skips invalid strips, clamps strength and releases the transient lookup binding", () => {
+  it("warns once per invalid LUT across frames and leaves an empty slot silent", () => {
+    setOutput(camera);
+    if (!Logger.isEnabled) {
+      Logger.enable();
+      onTestFinished(() => Logger.disable());
+    }
+    const warn = vi.spyOn(Logger, "warn").mockImplementation(() => {});
+    const square = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const srgb = new Texture2D(engine, 256, 16, TextureFormat.R8G8B8A8_UNorm, false, true);
+    for (const texture of [square, srgb, square, null]) {
+      grading.lutTexture.value = texture;
+      expect(grading.isValid()).toBe(false);
+      render();
+    }
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenNthCalledWith(1, expect.stringContaining("N²"));
+    expect(warn).toHaveBeenNthCalledWith(2, expect.stringContaining("isSRGBColorSpace"));
+  });
+
+  it("clamps strength and releases the transient lookup binding", () => {
     setOutput(camera);
     expect(grading.lutIntensity.value).toBe(1);
-    grading.lutTexture.value = new Texture2D(engine, 16, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
-    expect(grading.isValid()).toBe(false);
-    grading.lutTexture.value = new Texture2D(engine, 256, 16, TextureFormat.R8G8B8A8_UNorm, false, true);
-    expect(grading.isValid()).toBe(false);
     const texture = createStrip(engine);
     grading.lutTexture.value = texture;
     grading.lutIntensity.value = -1;
@@ -449,6 +495,18 @@ describe("Uber color grading", () => {
     grading.lutTexture.value = null;
     render();
     expect(texture.refCount).toBe(0);
+  });
+
+  it("maps the whole HDR color through a grayscale LUT without leaking the original highlights", () => {
+    setOutput(camera);
+    // Copy green to every channel. A pure red highlight should map to black.
+    grading.lutTexture.value = createStrip(engine, [1, 1, 1]);
+    scene.background.solidColor.set(4, 0, 0, 1);
+    expectChannels(render(), [0, 0, 0, 1]);
+    scene.background.solidColor.set(4, 2, 0.5, 1);
+    expectChannels(render(), [2, 2, 2, 1], 2);
+    grading.lutIntensity.value = 0.5;
+    expectChannels(render(), [3, 2, 1.25, 1], 2);
   });
 
   it("keeps HDR headroom and prevents a custom black lift from coloring uncovered pixels", () => {

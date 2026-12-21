@@ -59,6 +59,7 @@ export class PostProcessUberPass extends PostProcessPass {
     uberShaderData.setVector4(BloomEffect._bloomIntensityParams, new Vector4());
     uberShaderData.setVector4(BloomEffect._dirtTilingOffsetProp, new Vector4());
     uberShaderData.setColor(BloomEffect._tintProp, new Color());
+    uberShaderData.setVector3(ColorGradingEffect._gradingParams, new Vector3());
     uberShaderData.setVector3(ColorGradingEffect._shadowDeltaProp, new Vector3());
     uberShaderData.setVector3(ColorGradingEffect._midtoneGainProp, new Vector3());
     uberShaderData.setVector3(ColorGradingEffect._highlightDeltaProp, new Vector3());
@@ -181,7 +182,6 @@ export class PostProcessUberPass extends PostProcessPass {
       }
     }
     this._setMacro(uberShaderData, ColorGradingEffect._lookupMacro, !!first);
-    this._setMacro(uberShaderData, ColorGradingEffect._lookupBlendMacro, !!second);
     if (first) {
       uberShaderData.setTexture(ColorGradingEffect._lookupProp, first);
       if (second) uberShaderData.setTexture(ColorGradingEffect._lookupBlendProp, second);
@@ -192,8 +192,30 @@ export class PostProcessUberPass extends PostProcessPass {
   private _setupColorGrading(colorGradingBlend: ColorGradingEffect | undefined): void {
     const uberShaderData = this._uberMaterial.shaderData;
     this._setupColorLookup(colorGradingBlend?.enabled ? colorGradingBlend._lookupWeights : undefined);
-    if (colorGradingBlend?._hasTonalRanges()) {
-      uberShaderData.enableMacro(ColorGradingEffect._tonalRangesMacro);
+    const adjustments = colorGradingBlend?._hasAdjustments();
+    const tonalRanges = colorGradingBlend?._hasTonalRanges();
+    if (!colorGradingBlend || (!adjustments && !tonalRanges)) {
+      uberShaderData.disableMacro(ColorGradingEffect._enableMacro);
+      return;
+    }
+
+    uberShaderData.enableMacro(ColorGradingEffect._enableMacro);
+    uberShaderData
+      .getVector3(ColorGradingEffect._gradingParams)
+      .set(adjustments ? colorGradingBlend.saturation.value : 1, adjustments ? 1 : 0, tonalRanges ? 1 : 0);
+    if (adjustments) {
+      const { contrast, temperature, tint } = colorGradingBlend;
+      ColorGradingEffect._computeContrastParams(
+        contrast.value,
+        uberShaderData.getVector4(ColorGradingEffect._contrastParams)
+      );
+      ColorGradingEffect._computeWhiteBalanceMatrix(
+        temperature.value,
+        tint.value,
+        uberShaderData.getMatrix(ColorGradingEffect._whiteBalanceMatrixProp)
+      );
+    }
+    if (tonalRanges) {
       const { shadows, midtones, highlights } = colorGradingBlend;
       const mid = uberShaderData.getVector3(ColorGradingEffect._midtoneGainProp);
       const low = uberShaderData.getVector3(ColorGradingEffect._shadowDeltaProp);
@@ -201,26 +223,7 @@ export class PostProcessUberPass extends PostProcessPass {
       ColorGradingEffect._computeTonalGain(midtones.value, mid);
       ColorGradingEffect._computeTonalGain(shadows.value, low).subtract(mid);
       ColorGradingEffect._computeTonalGain(highlights.value, high).subtract(mid);
-    } else {
-      uberShaderData.disableMacro(ColorGradingEffect._tonalRangesMacro);
     }
-
-    if (!colorGradingBlend?._hasAdjustments()) {
-      uberShaderData.disableMacro(ColorGradingEffect._enableMacro);
-      return;
-    }
-    uberShaderData.enableMacro(ColorGradingEffect._enableMacro);
-    const { contrast, saturation, temperature, tint } = colorGradingBlend;
-    uberShaderData.setFloat(ColorGradingEffect._saturationProp, saturation.value);
-    ColorGradingEffect._computeContrastParams(
-      contrast.value,
-      uberShaderData.getVector4(ColorGradingEffect._contrastParams)
-    );
-    ColorGradingEffect._computeWhiteBalanceMatrix(
-      temperature.value,
-      tint.value,
-      uberShaderData.getMatrix(ColorGradingEffect._whiteBalanceMatrixProp)
-    );
   }
 
   private _setupBloom(bloomBlend: BloomEffect, camera: Camera, srcTexture: Texture2D) {

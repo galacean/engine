@@ -1,11 +1,7 @@
 #ifndef COLOR_GRADING_INCLUDED
 #define COLOR_GRADING_INCLUDED
 
-#if defined(ENABLE_EFFECT_COLOR_GRADING) || defined(ENABLE_TONAL_RANGES)
-#define APPLY_SCENE_GRADING
-#endif
-
-#if defined(APPLY_SCENE_GRADING) || defined(ENABLE_COLOR_LOOKUP)
+#if defined(ENABLE_EFFECT_COLOR_GRADING) || defined(ENABLE_COLOR_LOOKUP)
 vec3 sanitizeGradingInput(vec3 rgb) {
 	// Nonnegative finite floats have unsigned bits below the IEEE 754 encoding of +infinity.
 	rgb = mix(vec3(0.0), rgb, lessThan(floatBitsToUint(rgb), uvec3(0x7f800000u)));
@@ -13,23 +9,18 @@ vec3 sanitizeGradingInput(vec3 rgb) {
 }
 #endif
 
-#ifdef APPLY_SCENE_GRADING
-
-#ifdef ENABLE_TONAL_RANGES
+#ifdef ENABLE_EFFECT_COLOR_GRADING
+vec3 material_ColorGradingParams; // Saturation, global adjustments enabled, tonal ranges enabled.
+mat4 material_WhiteBalanceMatrix;
+vec4 material_ColorGradingContrast; // Exponent, scale, log offset, and black level.
 vec3 material_ShadowGainDelta;
 vec3 material_MidtoneGain;
 vec3 material_HighlightGainDelta;
-#endif
-
-#ifdef ENABLE_EFFECT_COLOR_GRADING
-mat4 material_WhiteBalanceMatrix;
-vec4 material_ColorGradingContrast; // Exponent, scale, log offset, and black level.
-float material_ColorGradingSaturation;
-#endif
 
 vec3 applyColorGrading(vec3 rgb, float alpha) {
+	bool adjustments = material_ColorGradingParams.y > 0.0;
 	vec3 graded = rgb;
-	#ifdef ENABLE_EFFECT_COLOR_GRADING
+	if (adjustments) {
 		graded = max(mat3(material_WhiteBalanceMatrix) * rgb, vec3(0.0));
 		float contrast = material_ColorGradingContrast.x;
 		if (contrast != 1.0) {
@@ -37,20 +28,20 @@ vec3 applyColorGrading(vec3 rgb, float alpha) {
 			float offset = material_ColorGradingContrast.z;
 			graded = max(scale * pow(graded + offset, vec3(contrast)) - offset, vec3(0.0));
 		}
-	#endif
+	}
 
 	float luminance = dot(graded, vec3(0.2126729, 0.7151522, 0.072175));
-	#ifdef ENABLE_EFFECT_COLOR_GRADING
-		graded = mix(vec3(luminance), graded, material_ColorGradingSaturation);
+	if (adjustments) {
+		graded = mix(vec3(luminance), graded, material_ColorGradingParams.x);
 		float uncovered = 1.0 - clamp(alpha, 0.0, 1.0);
 		graded -= uncovered * material_ColorGradingContrast.w;
-	#endif
-	#ifdef ENABLE_TONAL_RANGES
+	}
+	if (material_ColorGradingParams.z > 0.0) {
 		// Anchor the two smooth transitions at scene black, 18% gray and reference white.
 		float shadows = 1.0 - smoothstep(0.0, 0.18, luminance);
 		float highlights = smoothstep(0.18, 1.0, luminance);
 		graded *= material_MidtoneGain + shadows * material_ShadowGainDelta + highlights * material_HighlightGainDelta;
-	#endif
+	}
 	return clamp(graded, 0.0, HDR_SAFE_MAX);
 }
 
@@ -58,10 +49,8 @@ vec3 applyColorGrading(vec3 rgb, float alpha) {
 
 #ifdef ENABLE_COLOR_LOOKUP
 highp sampler2D material_ColorLookup;
-vec2 material_ColorLookupWeights;
-#ifdef COLOR_LOOKUP_BLEND
 highp sampler2D material_ColorLookupBlend;
-#endif
+vec2 material_ColorLookupWeights;
 
 vec3 gradingTexel(highp sampler2D lut, int size, ivec3 index) {
 	return texelFetch(lut, ivec2(index.x + index.z * size, index.y), 0).rgb;
@@ -98,17 +87,22 @@ vec3 sampleColorLookup(highp sampler2D lut, vec3 encoded, float uncovered) {
 }
 
 vec3 applyColorLookup(vec3 rgb, float alpha) {
-	vec3 base = saturate(rgb);
+	#ifdef ENABLE_EFFECT_TONEMAPPING
+		const float scale = 1.0;
+	#else
+		// Fit all channels into the LUT together so HDR highlights keep the mapped hue.
+		float scale = max(1.0, max3(rgb));
+	#endif
+	vec3 base = rgb / scale;
 	vec3 encoded = linearToSRGB(vec4(base, 1.0)).rgb;
 	float uncovered = 1.0 - saturate(alpha);
 	vec3 a = sampleColorLookup(material_ColorLookup, encoded, uncovered);
-	// Apply the display-range delta, retaining HDR headroom when tonemapping is off.
-	vec3 result = rgb + (a - base) * material_ColorLookupWeights.x;
-	#ifdef COLOR_LOOKUP_BLEND
+	vec3 result = mix(base, a, material_ColorLookupWeights.x);
+	if (material_ColorLookupWeights.y > 0.0) {
 		vec3 b = sampleColorLookup(material_ColorLookupBlend, encoded, uncovered);
 		result += (b - base) * material_ColorLookupWeights.y;
-	#endif
-	return clamp(result, 0.0, HDR_SAFE_MAX);
+	}
+	return clamp(result * scale, 0.0, HDR_SAFE_MAX);
 }
 #endif
 

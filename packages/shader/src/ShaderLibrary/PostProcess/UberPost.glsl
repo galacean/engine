@@ -7,7 +7,7 @@
 #include "ShaderLibrary/PostProcess/Tonemapping/ACESTonemapping.glsl"
 #include "ShaderLibrary/PostProcess/ColorGrading.glsl"
 
-#if defined(APPLY_SCENE_GRADING) || defined(ENABLE_COLOR_LOOKUP)
+#if defined(ENABLE_EFFECT_COLOR_GRADING) || defined(ENABLE_COLOR_LOOKUP)
 	highp sampler2D renderer_BlitTexture;
 #else
 	mediump sampler2D renderer_BlitTexture;
@@ -27,7 +27,7 @@
 #endif
 
 void frag(Varyings v) {
-	#if defined(APPLY_SCENE_GRADING) || defined(ENABLE_COLOR_LOOKUP)
+	#if defined(ENABLE_EFFECT_COLOR_GRADING) || defined(ENABLE_COLOR_LOOKUP)
 		// Keep finite intensity products above FP16 range until grading sanitizes the composite.
 		vec4 color = texture2D(renderer_BlitTexture, v.v_uv);
 		vec3 bloom, dirt, flare;
@@ -62,12 +62,12 @@ void frag(Varyings v) {
     	#endif
 	#endif
 
-	#if defined(APPLY_SCENE_GRADING) || defined(ENABLE_COLOR_LOOKUP)
+	#if defined(ENABLE_EFFECT_COLOR_GRADING) || defined(ENABLE_COLOR_LOOKUP)
 		#ifdef ENABLE_EFFECT_LENS_FLARE
 			color.rgb += flare;
 		#endif
 		color.rgb = sanitizeGradingInput(color.rgb);
-		#ifdef APPLY_SCENE_GRADING
+		#ifdef ENABLE_EFFECT_COLOR_GRADING
 			color.rgb = applyColorGrading(color.rgb, color.a);
 		#endif
 	#elif defined(ENABLE_EFFECT_LENS_FLARE)
