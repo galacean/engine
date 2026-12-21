@@ -277,12 +277,7 @@ export class Collider extends Component {
    * @internal
    */
   _sync(): void {
-    const transform = this.entity.transform;
-    if (!this.entity._isActiveInScene) {
-      // Re-arm notifications if the collider is reparented during onDisable.
-      void transform.worldMatrix;
-      return;
-    }
+    if (!this.entity._isActiveInScene) return;
 
     const body = this._attachedRigidbody;
     const attachmentDirty = this._dirtyFlags & ColliderDirtyFlags.Attachment;
@@ -305,7 +300,8 @@ export class Collider extends Component {
     const previousShape = this._nativeShape;
     let shape = previousShape;
     if (this._dirtyFlags & ColliderDirtyFlags.Geometry) {
-      shape = this._syncGeometry?.(previousShape, Collider._getAbsoluteScale(transform.lossyWorldScale)) ?? null;
+      const scale = this.entity.transform.lossyWorldScale;
+      shape = this._syncGeometry?.(previousShape, Collider._getAbsoluteScale(scale)) ?? null;
       if (shape) this._dirtyFlags &= ~ColliderDirtyFlags.Geometry;
     }
     if (!shape) return this._removeShape();
@@ -526,6 +522,9 @@ export class Collider extends Component {
     this._updateAttachedRigidbody();
     if (this._attachedRigidbody !== previousBody) {
       this._markAttachmentAndPoseDirty();
+    } else if (flag === EntityModifyFlags.Parent) {
+      // A query during onDisable may have drained the queue while the transform was still dirty.
+      this._markDirty(this._transformPoseFlag);
     }
   }
 

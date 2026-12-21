@@ -229,6 +229,49 @@ describe("Transform test", function () {
     root.destroy();
   });
 
+  it("dispatches LocalMatrix only on the edited node and only once until the matrix is read", () => {
+    const root = scene.createRootEntity();
+    const child = root.createChild();
+    const transform = root.transform;
+    void child.transform.worldMatrix;
+    const changes: number[] = [];
+    const childChanges: number[] = [];
+    root._updateFlagManager.addListener((flags) => changes.push(flags!));
+    child._updateFlagManager.addListener((flags) => childChanges.push(flags!));
+
+    transform.position.x = 1;
+    transform.position.y = 2;
+    transform.rotation.y = 30;
+    transform.scale.x = 2;
+    const localChanges = () => changes.filter((flags) => flags & TransformModifyFlags.LocalMatrix);
+    expect(localChanges()).toEqual([TransformModifyFlags.LocalMatrix]);
+    expect(childChanges.some((flags) => flags & TransformModifyFlags.LocalMatrix)).toBe(false);
+
+    void transform.localMatrix;
+    transform.rotationQuaternion.x = 0.1;
+    transform.rotationQuaternion.y = 0.2;
+    expect(localChanges()).toHaveLength(2);
+    void transform.localMatrix;
+    transform.scale.y = 3;
+    transform.scale.z = 4;
+    expect(localChanges()).toHaveLength(3);
+    root.destroy();
+  });
+
+  it("makes the updated world position visible to local matrix listeners", () => {
+    const root = scene.createRootEntity();
+    const transform = root.transform;
+    void transform.worldMatrix;
+    const positions: number[] = [];
+    root._updateFlagManager.addListener((flags) => {
+      if (flags! & TransformModifyFlags.LocalMatrix) positions.push(transform.worldMatrix.elements[12]);
+    });
+    transform.position.x = 1;
+    transform.position.x = 2;
+    expect(positions).toEqual([1, 2]);
+    root.destroy();
+  });
+
   it("propagates world changes through a Transform override that returns void", () => {
     class CustomTransform extends Transform {
       protected override _worldAssociatedChange(type: number): void {

@@ -685,9 +685,17 @@ export class Transform extends Component implements ICloneHook<Transform> {
     return parentCache;
   }
 
+  private _markLocalMatrixDirty(): boolean {
+    if (this._isContainDirtyFlag(TransformModifyFlags.LocalMatrix)) return false;
+    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
+    return true;
+  }
+
   @ignoreClone
   protected _onPositionChanged(): void {
-    this._updateWorldPositionFlag(TransformModifyFlags.LocalMatrix);
+    const localChanged = this._markLocalMatrixDirty();
+    this._updateWorldPositionFlag();
+    if (localChanged) this._entity._updateFlagManager.dispatch(TransformModifyFlags.LocalMatrix);
   }
 
   @ignoreClone
@@ -708,10 +716,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
    * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
    */
-  private _updateWorldPositionFlag(localFlag = 0): void {
-    const worldChanged = !this._isContainDirtyFlags(TransformModifyFlags.WmWp);
-    this._worldAssociatedChange(TransformModifyFlags.WmWp | localFlag);
-    if (worldChanged) {
+  private _updateWorldPositionFlag(): void {
+    if (!this._isContainDirtyFlags(TransformModifyFlags.WmWp)) {
+      this._worldAssociatedChange(TransformModifyFlags.WmWp);
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
         children[i].transform?._updateWorldPositionFlag();
@@ -728,18 +735,19 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
    */
   private _updateWorldRotationFlag() {
+    const localChanged = this._markLocalMatrixDirty();
     const parent = this._getParentTransform();
     const parentWorldUniformScaling = parent ? parent._getWorldUniformScaling() : true;
     let flags = parentWorldUniformScaling ? TransformModifyFlags.WmWeWq : TransformModifyFlags.WmWeWqWs;
-    const worldChanged = !this._isContainDirtyFlags(flags);
-    this._worldAssociatedChange(flags | TransformModifyFlags.LocalMatrix);
-    if (worldChanged) {
+    if (!this._isContainDirtyFlags(flags)) {
+      this._worldAssociatedChange(flags);
       flags = this._getWorldUniformScaling() ? TransformModifyFlags.WmWpWeWq : TransformModifyFlags.WmWpWeWqWs;
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
         children[i].transform?._updateWorldPositionAndRotationFlag(flags); // Rotation update of parent entity will trigger world position, rotation and scale update of all child entity.
       }
     }
+    if (localChanged) this._entity._updateFlagManager.dispatch(TransformModifyFlags.LocalMatrix);
   }
 
   /**
@@ -770,9 +778,8 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * @param flags - Dirty flag
    */
   private _updateWorldScaleFlag(flags: TransformModifyFlags): void {
-    const worldChanged = !this._isContainDirtyFlags(flags);
-    this._worldAssociatedChange(flags | TransformModifyFlags.LocalMatrix);
-    if (worldChanged) {
+    if (!this._isContainDirtyFlags(flags)) {
+      this._worldAssociatedChange(flags);
       flags |= TransformModifyFlags.WorldPosition;
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
@@ -893,6 +900,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
   @ignoreClone
   private _onScaleChanged(): void {
     const { x, y, z } = this._scale;
+    const localChanged = this._markLocalMatrixDirty();
     const localUniformScaling = x == y && y == z;
     if (this._localUniformScaling !== localUniformScaling) {
       this._localUniformScaling = localUniformScaling;
@@ -900,6 +908,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
     } else {
       this._updateWorldScaleFlag(TransformModifyFlags.WmWs);
     }
+    if (localChanged) this._entity._updateFlagManager.dispatch(TransformModifyFlags.LocalMatrix);
   }
 
   private _getWorldUniformScaling(): boolean {

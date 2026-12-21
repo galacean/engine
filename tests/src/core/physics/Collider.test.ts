@@ -307,6 +307,41 @@ describe("Collider", () => {
     expect(hit.collider).toBe(box);
   });
 
+  it.each([false, true])("skips inactive pose reads and resyncs after reparenting in onDisable (body=%s)", (body) => {
+    if (body) root.addComponent(Rigidbody).isKinematic = true;
+    const source = root.createChild();
+    const target = root.createChild();
+    target.transform.position.x = 10;
+    const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
+    class MoveOnDisable extends Script {
+      override onDisable(): void {
+        if (this.entity.parent !== source) return;
+        physics.raycast(ray);
+        target.addChild(this.entity);
+      }
+    }
+
+    const child = new Entity(engine, "child", MoveOnDisable, BoxCollider);
+    source.addChild(child);
+    const box = child.getComponent(BoxCollider)!;
+    expect(physics.raycast(ray)).toBe(true);
+    const sync = vi.spyOn(box, "_sync");
+    const matrix = vi.spyOn(child.transform, "worldMatrix", "get");
+    child.transform.position.x = 2;
+    child.transform.rotation.y = 30;
+    child.transform.scale.x = 2;
+    source.isActive = false;
+    expect(sync).toHaveBeenCalledOnce();
+    expect(matrix).not.toHaveBeenCalled();
+    ray.origin.x = 12;
+    expect(physics.raycast(ray)).toBe(true);
+    child.transform.position.x = 4;
+    ray.origin.x = 14;
+    expect(physics.raycast(ray)).toBe(true);
+    ray.origin.x = 12;
+    expect(physics.raycast(ray)).toBe(false);
+  });
+
   it("picks up a disabled Rigidbody added while reparenting in onDisable", () => {
     const source = root.createChild("source");
     class MoveOnDisable extends Script {
