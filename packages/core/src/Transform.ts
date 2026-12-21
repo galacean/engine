@@ -687,7 +687,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   protected _onPositionChanged(): void {
-    this._updateLocalTransformFlag(TransformModifyFlags.WmWp);
+    this._updateWorldPositionFlag(TransformModifyFlags.LocalMatrix);
   }
 
   @ignoreClone
@@ -703,35 +703,113 @@ export class Transform extends Component implements ICloneHook<Transform> {
     this._setDirtyFlagFalse(TransformModifyFlags.WorldPosition);
   }
 
-  private _updateWorldRotationFlag(): void {
-    const parent = this._getParentTransform();
-    const flags =
-      parent && !parent._getWorldUniformScaling() ? TransformModifyFlags.WmWeWqWs : TransformModifyFlags.WmWeWq;
-    this._updateLocalTransformFlag(flags);
+  /**
+   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
+   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
+   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
+   */
+  private _updateWorldPositionFlag(localFlag = 0): void {
+    const worldChanged = !this._isContainDirtyFlags(TransformModifyFlags.WmWp);
+    this._worldAssociatedChange(TransformModifyFlags.WmWp | localFlag);
+    if (worldChanged) {
+      const children = this._entity._children;
+      for (let i = 0, n = children.length; i < n; i++) {
+        children[i].transform?._updateWorldPositionFlag();
+      }
+    }
   }
 
-  private _updateLocalTransformFlag(flags: TransformModifyFlags): void {
-    // Local edits still matter to compound colliders when the world pose is already dirty.
+  /**
+   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
+   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
+   * Get worldRotationQuaternion: Will trigger the world rotation (in quaternion) update of itself and all parent entities.
+   * Get worldRotation: Will trigger the world rotation(in euler and quaternion) update of itself and world rotation(in quaternion) update of all parent entities.
+   * Get worldScale: Will trigger the scaling update of itself and all parent entities.
+   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
+   */
+  private _updateWorldRotationFlag() {
+    const parent = this._getParentTransform();
+    const parentWorldUniformScaling = parent ? parent._getWorldUniformScaling() : true;
+    let flags = parentWorldUniformScaling ? TransformModifyFlags.WmWeWq : TransformModifyFlags.WmWeWqWs;
     const worldChanged = !this._isContainDirtyFlags(flags);
     this._worldAssociatedChange(flags | TransformModifyFlags.LocalMatrix);
-    if (worldChanged) this._updateChildrenWorldFlags(flags | TransformModifyFlags.WorldPosition);
+    if (worldChanged) {
+      flags = this._getWorldUniformScaling() ? TransformModifyFlags.WmWpWeWq : TransformModifyFlags.WmWpWeWqWs;
+      const children = this._entity._children;
+      for (let i = 0, n = children.length; i < n; i++) {
+        children[i].transform?._updateWorldPositionAndRotationFlag(flags); // Rotation update of parent entity will trigger world position, rotation and scale update of all child entity.
+      }
+    }
   }
 
+  /**
+   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
+   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
+   * Get worldRotationQuaternion: Will trigger the world rotation (in quaternion) update of itself and all parent entities.
+   * Get worldRotation: Will trigger the world rotation(in euler and quaternion) update of itself and world rotation(in quaternion) update of all parent entities.
+   * Get worldScale: Will trigger the scaling update of itself and all parent entities.
+   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
+   * @param flags - Dirty flag
+   */
+  private _updateWorldPositionAndRotationFlag(flags: TransformModifyFlags): void {
+    if (!this._isContainDirtyFlags(flags)) {
+      this._worldAssociatedChange(flags);
+      flags = this._getWorldUniformScaling() ? TransformModifyFlags.WmWpWeWq : TransformModifyFlags.WmWpWeWqWs;
+      const children = this._entity._children;
+      for (let i = 0, n = children.length; i < n; i++) {
+        children[i].transform?._updateWorldPositionAndRotationFlag(flags);
+      }
+    }
+  }
+
+  /**
+   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
+   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
+   * Get worldScale: Will trigger the scaling update of itself and all parent entities.
+   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix) to be false.
+   * @param flags - Dirty flag
+   */
+  private _updateWorldScaleFlag(flags: TransformModifyFlags): void {
+    const worldChanged = !this._isContainDirtyFlags(flags);
+    this._worldAssociatedChange(flags | TransformModifyFlags.LocalMatrix);
+    if (worldChanged) {
+      flags |= TransformModifyFlags.WorldPosition;
+      const children = this._entity._children;
+      for (let i = 0, n = children.length; i < n; i++) {
+        children[i].transform?._updateWorldPositionAndScaleFlag(flags);
+      }
+    }
+  }
+
+  /**
+   * Get worldMatrix: Will trigger the worldMatrix update of itself and all parent entities.
+   * Get worldPosition: Will trigger the worldMatrix, local position update of itself and the worldMatrix update of all parent entities.
+   * Get worldScale: Will trigger the scaling update of itself and all parent entities.
+   * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix) to be false.
+   * @param flags - Dirty flag
+   */
+  private _updateWorldPositionAndScaleFlag(flags: TransformModifyFlags): void {
+    if (!this._isContainDirtyFlags(flags)) {
+      this._worldAssociatedChange(flags);
+      const children = this._entity._children;
+      for (let i = 0, n = children.length; i < n; i++) {
+        children[i].transform?._updateWorldPositionAndScaleFlag(flags);
+      }
+    }
+  }
+
+  /**
+   * Update all world transform property dirty flag, the principle is the same as above.
+   * @param flags - Dirty flag
+   */
   /** @internal */
   _updateAllWorldFlag(flags: TransformModifyFlags): void {
-    if (this._isContainDirtyFlags(flags)) return;
-    this._worldAssociatedChange(flags);
-    this._updateChildrenWorldFlags(flags);
-  }
-
-  private _updateChildrenWorldFlags(flags: TransformModifyFlags): void {
-    // Rotation can affect descendant scales from the first non-uniform node down.
-    if (flags === TransformModifyFlags.WmWpWeWq && !this._getWorldUniformScaling()) {
-      flags |= TransformModifyFlags.WorldScale;
-    }
-    const children = this._entity._children;
-    for (let i = 0, n = children.length; i < n; i++) {
-      children[i].transform?._updateAllWorldFlag(flags);
+    if (!this._isContainDirtyFlags(flags)) {
+      this._worldAssociatedChange(flags);
+      const children = this._entity._children;
+      for (let i = 0, n = children.length; i < n; i++) {
+        children[i].transform?._updateAllWorldFlag(flags);
+      }
     }
   }
 
@@ -818,9 +896,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
     const localUniformScaling = x == y && y == z;
     if (this._localUniformScaling !== localUniformScaling) {
       this._localUniformScaling = localUniformScaling;
-      this._updateLocalTransformFlag(TransformModifyFlags.WmWsWus);
+      this._updateWorldScaleFlag(TransformModifyFlags.WmWsWus);
     } else {
-      this._updateLocalTransformFlag(TransformModifyFlags.WmWs);
+      this._updateWorldScaleFlag(TransformModifyFlags.WmWs);
     }
   }
 
