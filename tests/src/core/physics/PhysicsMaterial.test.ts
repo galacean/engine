@@ -244,6 +244,7 @@ describe("PhysicsMaterial", () => {
     "loads a shared material and resets to the default without allocating (nested: %s)",
     async (nested) => {
       const collider = rootEntity.createChild().addComponent(BoxCollider);
+      sync();
       const material = new PhysicsMaterial(engine);
       const context = new ParserContext(engine, ParserType.Scene, engine.sceneManager.activeScene);
       const parser = new ReflectionParser(context, [{ url: "physics-material" }]);

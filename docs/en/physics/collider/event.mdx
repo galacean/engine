@@ -72,7 +72,11 @@ When two colliders collide or trigger overlaps occur, callback functions in [scr
 Within a single physics step, all trigger events (`onTrigger*`) are dispatched before collision events (`onCollision*`). Each callback is delivered only while the receiver remains active in the physics scene that produced the event. If an earlier callback deactivates the receiver or scene, or moves the receiver to another scene, its remaining callbacks are skipped.
 
 <Callout type="warning">
-  During frame execution, `entity.destroy()` and `component.destroy()` are deferred until after rendering. Inside a physics callback, set `entity.isActive = false` before `entity.destroy()` (or `component.enabled = false` before `component.destroy()`) if the entity or component must immediately leave subsequent callbacks, remaining physics substeps, scene queries, and rendering for the current frame.
+  During frame execution, `entity.destroy()` and `component.destroy()` are deferred until after rendering. Inside a
+  physics callback, deactivate the receiving Entity or scene before destroying it if it must immediately leave
+  subsequent callbacks, remaining physics substeps, scene queries, and rendering for the current frame. Disabling a
+  Collider removes it from later simulation and queries, but does not cancel callbacks already queued for the current
+  physics step.
 </Callout>
 
 If adding or removing a Rigidbody or reparenting a collider changes its owner, existing overlaps end without `onTriggerExit`. Overlaps detected on the next step start with `onTriggerEnter`. Replacing geometry without changing ownership preserves `onTriggerStay` while the overlap continues. Separation produces `onTriggerExit`.

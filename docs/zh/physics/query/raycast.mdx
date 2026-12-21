@@ -39,7 +39,7 @@ if (scene.physics.raycast(ray, 20, hit)) {
 只需响应点击时，给碰撞器所在实体挂载实现 `onPointerClick` 的脚本，见[触控回调](/docs/input/pointer/#触控回调)。要自行指定距离或检测在空白处按下，可在相机上挂载下面的脚本，用 [`screenPointToRay`](/apis/core/#Camera-screenPointToRay) 把触控点的画布坐标转换为射线。
 
 ```typescript
-import { Camera, HitResult, PointerButton, PointerPhase, Ray, Script } from "@galacean/engine";
+import { Camera, HitResult, PointerButton, Ray, Script } from "@galacean/engine";
 
 class Picker extends Script {
   private ray = new Ray();
@@ -50,12 +50,13 @@ class Picker extends Script {
     const camera = this.entity.getComponent(Camera);
     if (!camera || !this.scene) return;
 
-    for (const pointer of input.pointers) {
-      if (pointer.phase !== PointerPhase.Down || pointer.button !== PointerButton.Primary) continue;
-      camera.screenPointToRay(pointer.position, this.ray);
-      const found = this.scene.physics.raycast(this.ray, 50, camera.cullingMask, this.hit);
-      console.log(found ? this.hit.entity : null);
-    }
+    // 单指针示例，使用帧级按下状态以兼容同帧按下、移动或释放。
+    // 碰撞体的多指针点击请在碰撞体所在实体上使用 onPointerDown 回调。
+    const pointer = input.pointers[0];
+    if (!pointer || !input.isPointerDown(PointerButton.Primary)) return;
+    camera.screenPointToRay(pointer.position, this.ray);
+    const found = this.scene.physics.raycast(this.ray, 50, camera.cullingMask, this.hit);
+    console.log(found ? this.hit.entity : null);
   }
 }
 ```

@@ -39,7 +39,7 @@ if (scene.physics.raycast(ray, 20, hit)) {
 For ordinary clicks, attach a script with `onPointerClick` to the collider entity. See [touch callbacks](/en/docs/input/pointer/#touch-callbacks). To control the distance or detect a press on empty space, attach the following script to a camera. [`screenPointToRay`](/apis/core/#Camera-screenPointToRay) converts canvas coordinates into a ray.
 
 ```typescript
-import { Camera, HitResult, PointerButton, PointerPhase, Ray, Script } from "@galacean/engine";
+import { Camera, HitResult, PointerButton, Ray, Script } from "@galacean/engine";
 
 class Picker extends Script {
   private ray = new Ray();
@@ -50,12 +50,13 @@ class Picker extends Script {
     const camera = this.entity.getComponent(Camera);
     if (!camera || !this.scene) return;
 
-    for (const pointer of input.pointers) {
-      if (pointer.phase !== PointerPhase.Down || pointer.button !== PointerButton.Primary) continue;
-      camera.screenPointToRay(pointer.position, this.ray);
-      const found = this.scene.physics.raycast(this.ray, 50, camera.cullingMask, this.hit);
-      console.log(found ? this.hit.entity : null);
-    }
+    // Single-pointer example using frame-level press state (handles same-frame down/move/up).
+    // For multi-pointer clicks on colliders, use onPointerDown on the collider entity.
+    const pointer = input.pointers[0];
+    if (!pointer || !input.isPointerDown(PointerButton.Primary)) return;
+    camera.screenPointToRay(pointer.position, this.ray);
+    const found = this.scene.physics.raycast(this.ray, 50, camera.cullingMask, this.hit);
+    console.log(found ? this.hit.entity : null);
   }
 }
 ```

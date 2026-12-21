@@ -84,8 +84,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /**
    * The anchor in the connected body's local space, or in world space when {@link connectedBody} is null.
-   * @remarks Writing disables {@link automaticConnectedAnchor}. Native offsets scale by connected body scale;
-   * non-finite scaled or automatic results fall back to `(0, 0, 0)`.
+   * @remarks Writing disables {@link automaticConnectedAnchor}. If a connected body exists, its world scale is applied to the native offset.
+   * An invalid scaled offset in manual mode keeps the previous native value. Automatic capture uses `(0, 0, 0)` when its result is invalid.
    * @throws When any component is not a finite Float32.
    */
   get connectedAnchor(): Vector3 {
