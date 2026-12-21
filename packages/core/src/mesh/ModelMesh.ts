@@ -762,6 +762,24 @@ export class ModelMesh extends Mesh {
   /**
    * @internal
    */
+  _tryGetPositions(): Vector3[] | null {
+    const positions = this._getVertexElementData(
+      this._positions,
+      VertexAttribute.Position,
+      VertexElementIndex.Position,
+      this._readVector3VertexData,
+      false
+    );
+    if (positions === undefined) {
+      return null;
+    }
+    this._positions = positions;
+    return positions;
+  }
+
+  /**
+   * @internal
+   */
   _getVertexTypedArray(vertexDataBuffer: ArrayBufferLike, dataType: DataType): TypedArray | undefined {
     switch (dataType) {
       case DataType.BYTE:
@@ -798,7 +816,21 @@ export class ModelMesh extends Mesh {
     vertexAttribute: VertexAttribute,
     vertexElementIndex: VertexElementIndex,
     readVertexData: (vertexAttribute: VertexAttribute) => T[] | null
-  ): T[] | null {
+  ): T[] | null;
+  private _getVertexElementData<T extends VertexType>(
+    vertices: T[] | null,
+    vertexAttribute: VertexAttribute,
+    vertexElementIndex: VertexElementIndex,
+    readVertexData: (vertexAttribute: VertexAttribute) => T[] | null,
+    throwOnUnreadable: false
+  ): T[] | null | undefined;
+  private _getVertexElementData<T extends VertexType>(
+    vertices: T[] | null,
+    vertexAttribute: VertexAttribute,
+    vertexElementIndex: VertexElementIndex,
+    readVertexData: (vertexAttribute: VertexAttribute) => T[] | null,
+    throwOnUnreadable: boolean = true
+  ): T[] | null | undefined {
     const advancedVertexDataVersions = this._advancedVertexDataVersions;
     const advancedDataVersion = advancedVertexDataVersions[vertexElementIndex] ?? -1;
     const vertexElement = this._primitive._vertexElementMap[vertexAttribute];
@@ -808,6 +840,12 @@ export class ModelMesh extends Mesh {
     if (advancedDataVersion >= bufferDataVersion) {
       return vertices;
     } else {
+      if (!throwOnUnreadable && vertexElement) {
+        const buffer = this._primitive.vertexBufferBindings[vertexElement.bindingIndex]?.buffer;
+        if (buffer && !buffer.readable) {
+          return undefined;
+        }
+      }
       // Retain the old version if readback throws so the next read can retry.
       const result = readVertexData.call(this, vertexAttribute);
       advancedVertexDataVersions[vertexElementIndex] = bufferDataVersion;

@@ -4,7 +4,13 @@ import { DynamicActorOptions, IDynamicActor } from "./IDynamicActor";
 import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
 import { IPhysicsScene } from "./IPhysicsScene";
-import { IBoxShape, ICapsuleShape, IMeshShape, IPhysicsShape, ISphereShape } from "./shape/index";
+import {
+  IBoxPhysicsShape,
+  ICapsulePhysicsShape,
+  IMeshPhysicsShape,
+  IPhysicsShape,
+  ISpherePhysicsShape
+} from "./shape/index";
 
 /**
  * Creates and configures objects for the physics backend.
@@ -47,7 +53,7 @@ export interface IPhysics {
    * @param halfExtents - Half the size along each box axis, with entity scale applied
    * @param material - The material of this shape
    */
-  createBoxShape(uniqueID: number, halfExtents: Vector3, material: IPhysicsMaterial): IBoxShape;
+  createBoxShape(uniqueID: number, halfExtents: Vector3, material: IPhysicsMaterial): IBoxPhysicsShape;
 
   /**
    * Create a sphere shape.
@@ -55,7 +61,7 @@ export interface IPhysics {
    * @param radius - The radius with entity scale applied
    * @param material - The material of this shape
    */
-  createSphereShape(uniqueID: number, radius: number, material: IPhysicsMaterial): ISphereShape;
+  createSphereShape(uniqueID: number, radius: number, material: IPhysicsMaterial): ISpherePhysicsShape;
 
   /**
    * Create an infinite plane through the local origin with a +Y normal.
@@ -73,7 +79,12 @@ export interface IPhysics {
    * @param halfHeight - Strictly positive half cylindrical height with entity scale applied; degenerate spheres use {@link createSphereShape}
    * @param material - The material of this shape
    */
-  createCapsuleShape(uniqueID: number, radius: number, halfHeight: number, material: IPhysicsMaterial): ICapsuleShape;
+  createCapsuleShape(
+    uniqueID: number,
+    radius: number,
+    halfHeight: number,
+    material: IPhysicsMaterial
+  ): ICapsulePhysicsShape;
 
   /**
    * Create a shape from mesh data.
@@ -94,7 +105,7 @@ export interface IPhysics {
     material: IPhysicsMaterial,
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
-  ): IMeshShape | null;
+  ): IMeshPhysicsShape | null;
 
   /**
    * Release the physics backend.

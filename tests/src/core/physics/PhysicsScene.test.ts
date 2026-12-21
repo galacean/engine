@@ -1181,6 +1181,42 @@ describe("Physics Test", () => {
       }
     });
 
+    it("releases only the static actors that still belong to the destroyed scene", () => {
+      const source = new Scene(enginePhysX);
+      const target = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(source);
+      enginePhysX.sceneManager.addScene(target);
+      const create = vi.spyOn(physicsBackend, "createStaticActor");
+      const ray = new Ray(new Vector3(0, 5, 0), new Vector3(0, -1, 0));
+      try {
+        const entity = source.createRootEntity();
+        const sphere = entity.addComponent(SphereCollider);
+        expect(source.physics.raycast(ray)).toBe(true);
+        const destroyMoved = vi.spyOn(sphere._staticActor!, "destroy");
+        const clone = entity.clone();
+        clone.transform.position.x = 4;
+        source.addRootEntity(clone);
+        ray.origin.x = 4;
+        expect(source.physics.raycast(ray)).toBe(true);
+        const destroyClone = vi.spyOn(clone.getComponent(SphereCollider)!._staticActor!, "destroy");
+
+        target.addRootEntity(entity);
+        ray.origin.x = 0;
+        expect(source.physics.raycast(ray)).toBe(false);
+        source.destroy();
+        expect(destroyClone).toHaveBeenCalledOnce();
+        expect(destroyMoved).not.toHaveBeenCalled();
+        expect(target.physics.raycast(ray)).toBe(true);
+        expect(create).toHaveBeenCalledTimes(2);
+        target.destroy();
+        expect(destroyMoved).toHaveBeenCalledOnce();
+      } finally {
+        create.mockRestore();
+        source.destroy();
+        target.destroy();
+      }
+    });
+
     it("native hit buffers preserve all bits of shape IDs", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const native = (scene.physics as any)._nativePhysicsScene as IPhysicsScene;

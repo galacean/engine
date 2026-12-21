@@ -3,7 +3,7 @@ import { IPhysicsShape } from "./IPhysicsShape";
 /**
  * Interface of a physics capsule shape.
  */
-export interface ICapsuleShape extends IPhysicsShape {
+export interface ICapsulePhysicsShape extends IPhysicsShape {
   /**
    * Set the dimensions of the capsule aligned with the local +Y axis.
    * @param radius - Strictly positive radius with entity scale applied

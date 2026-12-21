@@ -22,6 +22,7 @@ import {
   Script,
   WrapMode
 } from "@galacean/engine-core";
+import { ColliderDirtyFlags } from "@galacean/engine-core/src/physics/enums/ColliderDirtyFlags";
 import { WebGLEngine } from "@galacean/engine";
 import { MathUtil, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,6 +105,84 @@ describe("CharacterController", () => {
       }
     }
   }
+
+  it("does not mark a static ActorPose for the controller capsule", () => {
+    expect(controller._dirtyFlags & ColliderDirtyFlags.ActorPose).toBe(0);
+    update();
+    role.transform.position.x = 2;
+    expect(controller._dirtyFlags & ColliderDirtyFlags.Pose).toBe(ColliderDirtyFlags.ShapePose);
+  });
+
+  it("retries creation on the next edit and releases each native controller exactly once", () => {
+    const create = vi.spyOn(physics._nativePhysicsScene, "createCharacterController").mockReturnValueOnce(null);
+    update();
+    expect(create).toHaveBeenCalledOnce();
+
+    controller.height = 3;
+    update();
+    const first = create.mock.results[1].value;
+    const releaseFirst = vi.spyOn(first, "destroy");
+    const setSlope = vi.spyOn(first, "setSlopeLimit");
+    const clone = role.clone();
+    clone.getComponent(CharacterController)!.slopeLimit = 30;
+    expect(setSlope).not.toHaveBeenCalled();
+    clone.destroy();
+    expect(releaseFirst).not.toHaveBeenCalled();
+
+    controller.enabled = false;
+    expect(releaseFirst).toHaveBeenCalledOnce();
+    controller.enabled = true;
+    update();
+    const second = create.mock.results[2].value;
+    const releaseSecond = vi.spyOn(second, "destroy");
+    controller.destroy();
+    expect(releaseFirst).toHaveBeenCalledOnce();
+    expect(releaseSecond).toHaveBeenCalledOnce();
+  });
+
+  it("syncs pose and geometry independently and updates both on scale changes", () => {
+    const geometry = vi.spyOn(controller as any, "_syncCapsuleGeometry");
+    const pose = vi.spyOn(controller as any, "_syncControllerPose");
+    const attach = vi.spyOn(controller as any, "_createController");
+    update();
+    expect(geometry).toHaveBeenCalledOnce();
+    expect(pose).toHaveBeenCalledOnce();
+
+    const native = controller["_controller"]!;
+    const setCapsule = vi.spyOn(native, "setCapsule");
+    const setPosition = vi.spyOn(native, "setPosition");
+    const setUp = vi.spyOn(native, "setUpDirection");
+    geometry.mockClear();
+    pose.mockClear();
+
+    controller.radius = 0.75;
+    controller.height = 4;
+    controller.stepOffset = 0.25;
+    update();
+    expect(geometry).toHaveBeenCalledOnce();
+    expect(pose).not.toHaveBeenCalled();
+    expect(setCapsule).toHaveBeenCalledWith(0.75, 1.25, 0.25);
+    expect(setPosition).not.toHaveBeenCalled();
+    expect(setUp).not.toHaveBeenCalled();
+
+    role.transform.position.x = 3;
+    controller.center.x = 1;
+    controller.upDirection.set(1, 0, 0);
+    update();
+    expect(pose).toHaveBeenCalledOnce();
+    expect(geometry).toHaveBeenCalledOnce();
+    expect(setCapsule).toHaveBeenCalledOnce();
+    expect(setPosition.mock.calls[0][0].x).toBe(4);
+    expect(setUp).toHaveBeenCalledOnce();
+
+    role.transform.scale.x = 2;
+    update();
+    expect(geometry).toHaveBeenCalledTimes(2);
+    expect(pose).toHaveBeenCalledTimes(2);
+    expect(setCapsule).toHaveBeenLastCalledWith(1.5, 0.5, 0.25);
+    expect(setPosition.mock.calls[1][0].x).toBe(5);
+    expect(attach).toHaveBeenCalledOnce();
+  });
 
   it("defaults to inline capsule geometry and standard movement settings", () => {
     const capsule = root.createChild("capsule").addComponent(CharacterController);

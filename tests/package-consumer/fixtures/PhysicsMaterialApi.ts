@@ -1,5 +1,6 @@
 import {
   BoxCollider,
+  CharacterController,
   Engine,
   Entity,
   EngineObject,
@@ -10,6 +11,10 @@ import {
 } from "@galacean/engine";
 
 declare const engine: Engine;
+declare const controller: CharacterController;
+
+// Keep the Collider getter type usable with optional chaining under strictNullChecks.
+controller.attachedRigidbody?.mass;
 
 const collider = new Entity(engine).addComponent(BoxCollider);
 const assigned: PhysicsMaterial | null = collider.material;

@@ -192,17 +192,13 @@ export class DisorderedArray<T> {
       return;
     }
 
-    const oldLength = this.length;
     let index = 0;
-    for (let i = preEnd; i < oldLength; i++) {
+    for (let i = preEnd, n = this.length; i < n; i++) {
       const element = elements[i];
       if (!element) continue;
       elements[index] = element;
       swapFn?.(element, index);
       index++;
-    }
-    for (let i = index; i < oldLength; i++) {
-      elements[i] = null!;
     }
     this.length = index;
     this._blankCount = 0;

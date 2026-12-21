@@ -15,6 +15,18 @@ export class PhysicsUtils {
     return nativePhysics;
   }
 
+  static removeIndexed<K extends string>(list: Record<K, number>[], item: Record<K, number>, key: K): void {
+    const index = item[key];
+    if (index === -1) return;
+
+    const last = list.pop()!;
+    if (last !== item) {
+      list[index] = last;
+      last[key] = index;
+    }
+    item[key] = -1;
+  }
+
   static copySilent(target: Vector3 | undefined, source: Vector3): void {
     if (!target) return;
     const notify = target._onValueChanged;
@@ -23,8 +35,8 @@ export class PhysicsUtils {
     target._onValueChanged = notify;
   }
 
-  static hasNonZeroComponents(value: Vector3): boolean {
-    return value.x !== 0 || value.y !== 0 || value.z !== 0;
+  static hasNonZeroComponents(value?: Vector3): value is Vector3 {
+    return !!value && (value.x !== 0 || value.y !== 0 || value.z !== 0);
   }
 
   static isFiniteVectorF32(value: Vector3): boolean {
@@ -53,6 +65,11 @@ export class PhysicsUtils {
       PhysicsUtils._componentDiffersF32(a.y, b.y) ||
       PhysicsUtils._componentDiffersF32(a.z, b.z)
     );
+  }
+
+  // Compare positions at the native Float64 precision.
+  static differsF64(a: Vector3, b: Vector3): boolean {
+    return a.x !== b.x || a.y !== b.y || a.z !== b.z;
   }
 
   // Compare orientations after the same normalization and Float32 conversion as the native pose.

@@ -5,7 +5,7 @@ import { IPhysicsShape } from "./IPhysicsShape";
 /**
  * Interface of a physics mesh shape.
  */
-export interface IMeshShape extends IPhysicsShape {
+export interface IMeshPhysicsShape extends IPhysicsShape {
   /**
    * Update mesh data and scale without changing the geometry type.
    * @param positions - Unscaled vertices in mesh-local space
