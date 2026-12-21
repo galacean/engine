@@ -551,6 +551,7 @@ export class TerrainLightingRuntime {
   private readonly _scene: Scene;
   private readonly _directLight: DirectLight;
   private readonly _postProcess: TerrainPostProcessRuntime;
+  private _dayPostProcessBaseline: Readonly<TerrainPostProcessPreset> = TERRAIN_DAY_POST_PROCESS_PRESET;
   private readonly _environmentAdapter: DayNightEnvironmentAdapter;
   private readonly _moonLighting: DayNightMoonLighting;
   private readonly _proceduralSky: DayNightProceduralSky;
@@ -1907,10 +1908,52 @@ export class TerrainLightingRuntime {
     );
   }
 
+  /** Updates the authored post-process baseline (`postExposure` acts as additive EV compensation over night dark-adaptation). */
+  setDayPostProcessBaseline(patch?: Partial<TerrainPostProcessPreset>): void {
+    this._assertAlive();
+    this._dayPostProcessPatch =
+      patch && Object.keys(patch).length > 0
+        ? Object.freeze({
+            ...patch,
+            ...(patch.bloomTint ? { bloomTint: Object.freeze([...patch.bloomTint] as const) } : {})
+          })
+        : undefined;
+    this._dayPostProcessBaseline = this._dayPostProcessPatch
+      ? Object.freeze({
+          ...TERRAIN_DAY_POST_PROCESS_PRESET,
+          ...this._dayPostProcessPatch,
+          bloomTint: this._dayPostProcessPatch.bloomTint ?? TERRAIN_DAY_POST_PROCESS_PRESET.bloomTint
+        })
+      : TERRAIN_DAY_POST_PROCESS_PRESET;
+    this._applyWeatherPostProcess();
+  }
+
+  private _dayPostProcessPatch?: Readonly<Partial<TerrainPostProcessPreset>>;
+
   private _applyWeatherPostProcess(): void {
+    const patch = this._dayPostProcessPatch;
+    const dayBaseline = this._dayPostProcessBaseline;
+    const nightPreset = !patch
+      ? TERRAIN_NIGHT_POST_PROCESS_PRESET
+      : {
+          ...TERRAIN_NIGHT_POST_PROCESS_PRESET,
+          // `postExposure` is EV exposure compensation (default 0 EV): preserve additive +1.0 EV night dark-adaptation
+          // and monotonic response at any hour when the user adjusts exposure during day or night.
+          ...(patch.postExposure !== undefined
+            ? { postExposure: patch.postExposure + TERRAIN_NIGHT_POST_PROCESS_PRESET.postExposure }
+            : {}),
+          ...(patch.temperature !== undefined ? { temperature: patch.temperature } : {}),
+          ...(patch.tint !== undefined ? { tint: patch.tint } : {}),
+          ...(patch.contrast !== undefined ? { contrast: patch.contrast } : {}),
+          ...(patch.saturation !== undefined ? { saturation: patch.saturation } : {}),
+          ...(patch.bloomTint !== undefined ? { bloomTint: patch.bloomTint } : {}),
+          ...(patch.bloomThreshold !== undefined ? { bloomThreshold: patch.bloomThreshold } : {}),
+          ...(patch.bloomIntensity !== undefined ? { bloomIntensity: patch.bloomIntensity } : {}),
+          ...(patch.bloomScatter !== undefined ? { bloomScatter: patch.bloomScatter } : {})
+        };
     this._postProcess.applyBlendedPreset(
-      TERRAIN_DAY_POST_PROCESS_PRESET,
-      TERRAIN_NIGHT_POST_PROCESS_PRESET,
+      dayBaseline,
+      nightPreset,
       this.system.state.nightFactor,
       this._weatherExposureOffset
     );

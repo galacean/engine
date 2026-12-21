@@ -37,6 +37,7 @@ const API_NAMES = [
   "time.update",
   "building.generate",
   "water.digRiver",
+  "water.digLake",
   "water.capabilities",
   "water.sample",
   "water.sampleDrops",

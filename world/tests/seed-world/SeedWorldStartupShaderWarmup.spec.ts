@@ -2168,4 +2168,58 @@ describe("animal presentation preparation", () => {
       )
     ).toBe(false);
   });
+
+  it("forwards primary view-culled vegetation cameraOnly/shadowOnly renderers and disposes handle under agentTrace=1", async () => {
+    const camOnlyRenderer = { id: "veg-cam-only" } as any;
+    const shadowOnlyRenderer = { id: "veg-shadow-only" } as any;
+    const disposePrimaryVeg = vi.fn();
+    const preparePrimaryVeg = vi.fn(() => ({
+      renderers: [],
+      cameraOnlyRenderers: [camOnlyRenderer],
+      shadowOnlyRenderers: [shadowOnlyRenderer],
+      dispose: disposePrimaryVeg
+    }));
+    const warmupRendererVariants = vi.fn(async (_e: any, _s: any, _c: any, _r: any, opts: any) => {
+      opts.onVariants?.([]);
+      return {
+        requested: 2,
+        compiled: 2,
+        skipped: false,
+        issues: [],
+        elapsedMilliseconds: 3,
+        longestVariantMilliseconds: 2,
+        parallelCompileSupported: true
+      };
+    });
+
+    await runSeedWorldStartupShaderWarmup({
+      precompileShaders: true,
+      engine: {} as any,
+      scene: { rootEntities: [] } as any,
+      camera: { enabled: true } as any,
+      pageUrl: new URL("http://localhost/titan-wasteland.html?bootTrace=1&aiChat=1&agentTrace=1"),
+      canvas: { dataset: {} } as any,
+      showAssistant: false,
+      isDisposed: () => false,
+      progress: () => {},
+      timed: (_name, work) => work(),
+      deferSecondaryCollection: true,
+      preparePrimaryVegetationShaderWarmup: preparePrimaryVeg,
+      prepareAssistantPresentation: () => undefined,
+      getPostProcessWarmupState: () => ({ enabled: false }) as any,
+      additionalBackgroundMaterials: [],
+      warmupOperations: {
+        hasParallelShaderCompile: () => true,
+        warmupSeedWorldRendererVariants: warmupRendererVariants as any,
+        collectSeedWorldRendererVariants: (() => []) as any
+      }
+    });
+
+    expect(preparePrimaryVeg).toHaveBeenCalledOnce();
+    expect(warmupRendererVariants).toHaveBeenCalledOnce();
+    const passedOpts = warmupRendererVariants.mock.calls[0]![4];
+    expect(passedOpts.additionalCameraOnlyRenderers).toEqual([camOnlyRenderer]);
+    expect(passedOpts.additionalShadowOnlyRenderers).toEqual([shadowOnlyRenderer]);
+    expect(disposePrimaryVeg).toHaveBeenCalledOnce();
+  });
 });

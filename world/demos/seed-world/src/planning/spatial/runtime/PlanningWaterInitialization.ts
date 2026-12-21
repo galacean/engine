@@ -13,6 +13,12 @@ import { planningOceanRepresentation } from "@galacean/engine-world-planning/sem
 import type { RuntimeEditPreparation } from "@galacean/engine-runtime-editor/runtime-editor/runtime-editor";
 import { activePlanningWaterBodies, planningWaterFrame, planningWaterSourceId, transformPlanningWater } from "../PlanningWaterSource.ts";
 import type { WaterSourceAuthoring } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterEditor";
+import { createWaterMaterialDefaults, type WaterMaterialFile } from "@galacean/engine-water/water/native/WaterMaterial";
+import {
+  buildOilPaintLakeMaterialFile,
+  isUnmodifiedStockLakeMaterialFile,
+  OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH
+} from "@galacean/engine-world-planning/spatial/oil-paint/OilPaintWaterTextures";
 
 export const waterInitializationPath = (scene: string) => `${scene}.water-authoring.json`;
 interface WaterInitialization {
@@ -88,8 +94,49 @@ export const preparePlanningWaterSource =
           : [];
       });
       let oceans = 0;
+      const worldRecord = scene
+        .queryComponents({ type: "PlanningEntityAuthoring" })
+        .find((identity) => scene.readComponent(identity.id).props?.planningId === "world");
+      const worldSpatial = worldRecord && (scene.readComponent(worldRecord.id).props?.spatialComponents as
+        | { worldTemplate?: { values?: { id?: string } } }
+        | undefined);
+      const activeTemplateId = String(worldSpatial?.worldTemplate?.values?.id ?? "");
+      const stockLakePath = "Water/Materials/lake.mat";
+      const ensureOilPaintLakeMaterial = (): boolean => {
+        if (draft.list().some((file) => file.virtualPath === OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH)) return true;
+        const raw = draft.preview().contents[stockLakePath];
+        let baseFile: WaterMaterialFile;
+        if (typeof raw === "string") {
+          const parsed = JSON.parse(raw) as WaterMaterialFile;
+          if (!parsed.shaderData || Object.keys(parsed.shaderData).length === 0) return false;
+          baseFile = parsed;
+        } else {
+          if (!draft.list().some((file) => file.virtualPath === stockLakePath)) return false;
+          baseFile = createWaterMaterialDefaults("lake");
+        }
+        const content = buildOilPaintLakeMaterialFile(baseFile, "oil-paint lake", undefined, 1.35);
+        draft.create(
+          {
+            virtualPath: OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH,
+            path: OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH,
+            type: "Material"
+          },
+          JSON.stringify(content)
+        );
+        return true;
+      };
+      const isStockLakeMatUnmodified = (): boolean => {
+        const raw = draft.preview().contents[stockLakePath];
+        if (typeof raw !== "string") return true;
+        try {
+          return isUnmodifiedStockLakeMaterialFile(JSON.parse(raw) as WaterMaterialFile);
+        } catch {
+          return false;
+        }
+      };
       for (const body of bodies) {
-        const input = scene.readComponent(body.id).props?.authoring as unknown as WaterSourceAuthoring | undefined;
+        const rawComponentProps = scene.readComponent(body.id).props;
+        const input = rawComponentProps?.authoring as unknown as WaterSourceAuthoring | undefined;
         if (input?.terrain.mode !== "host") continue;
         if (scene.queryComponents({ entityId: body.entityId, type: "WaterBodyComponent" }).length !== 1)
           throw new Error(`Seed World Water '${body.id}' requires its own author Entity.`);
@@ -102,10 +149,22 @@ export const preparePlanningWaterSource =
         if (
           input.shape.kind === "ocean" &&
           frame.active &&
-          scene.readComponent(body.id).props?.enabled !== false &&
+          rawComponentProps?.enabled !== false &&
           ++oceans > 1
         )
           throw new Error("NOT_SUPPORTED: A Scene supports one active Ocean.");
+        if (!previous.has(body.id) && activeTemplateId === "oil-paint" && input.shape.kind === "lake") {
+          const matRef = (input.material as { $ref?: string } | undefined)?.$ref;
+          if ((!matRef || (matRef === stockLakePath && isStockLakeMatUnmodified())) && ensureOilPaintLakeMaterial()) {
+            scene.updateComponent(body.id, {
+              authoring: {
+                ...(rawComponentProps?.authoring as Record<string, unknown>),
+                material: { $ref: OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH }
+              }
+            });
+            edited();
+          }
+        }
         const identity = scene.queryComponents({ entityId: body.entityId, type: "PlanningEntityAuthoring" })[0];
         if (identity) {
           const label = scene.readComponent(identity.id).props?.planningId;
@@ -165,6 +224,19 @@ export function initializePlanningWater(
     const component = water.kind === "lake" ? "lakes" : "rivers";
     if (!["lake", "river"].includes(water.kind) || removed.has(water.id) ||
       (known.has(water.id) && existing?.components[component])) continue;
+    const authoredValues = existing?.origin === "authored" ? existing.components[component]?.values : undefined;
+    const hasAuthoredGeometry =
+      water.kind === "lake"
+        ? Array.isArray(authoredValues?.shoreline) &&
+          authoredValues.shoreline.length >= 3 &&
+          authoredValues.referenceLevel !== undefined
+        : water.kind === "river" &&
+          Array.isArray(authoredValues?.points) &&
+          authoredValues.points.length >= 2;
+    if (hasAuthoredGeometry) {
+      known.add(water.id);
+      continue;
+    }
     if (water.kind === "lake" && water.lake) {
       const shape = water.lake;
       next.entities[water.id] = {

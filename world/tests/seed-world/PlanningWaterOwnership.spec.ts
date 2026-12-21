@@ -791,3 +791,111 @@ it("accepts a removed authored lake without requiring its old shoreline", () => 
   expect(result.accepted).toBe(true);
   expect(result.plan.waters.some((water) => water.id === id)).toBe(false);
 }, 60000);
+
+it("preserves authored createWater shoreline point IDs and parameter shape in initializePlanningWater without triggering a second solve", async () => {
+  const { sameSeedWorldComparableJson } = await import(
+    "../../demos/seed-world/agent-adapter/SeedWorldAgentApplication"
+  );
+  const { draft, document, plan: basePlan } = fixture(1);
+  // Existing generated water `lake:0` was already initialized by fixture(1).
+  const initializedDoc = initializePlanningWater(draft, document, basePlan);
+
+  const lakeId = "lake:authored:dig-lake-test";
+  const riverId = "river:authored:dig-river-test";
+  const authoredDoc = structuredClone(initializedDoc);
+  authoredDoc.entities[lakeId] = {
+    id: lakeId,
+    name: "Authored dug lake",
+    parent: "world",
+    origin: "authored",
+    components: {
+      lakes: {
+        base: { entity: "world", component: "lakes" },
+        values: {
+          shoreline: [
+            { id: "s0", ring: "shore", x: 480, z: 480 },
+            { id: "s1", ring: "shore", x: 520, z: 480 },
+            { id: "s2", ring: "shore", x: 520, z: 520 },
+            { id: "s3", ring: "shore", x: 480, z: 520 }
+          ],
+          referenceLevel: 12,
+          levelOffsetM: 0,
+          depthM: 2.5,
+          bankWidthM: 6,
+          radiusM: 28,
+          allowCarving: true
+        }
+      }
+    }
+  };
+  authoredDoc.entities[riverId] = {
+    id: riverId,
+    name: "Authored dug river",
+    parent: "world",
+    origin: "authored",
+    components: {
+      rivers: {
+        base: { entity: "world", component: "rivers" },
+        values: {
+          levelMode: "minimum",
+          bankWidthM: 3,
+          points: [
+            { id: "p0", x: 400, z: 400, width: 6, depth: 0.8 },
+            { id: "p1", x: 440, z: 420, width: 6, depth: 0.8 }
+          ]
+        }
+      }
+    }
+  };
+
+  const planWithAuthoredWaters = {
+    ...basePlan,
+    waters: [
+      ...basePlan.waters,
+      {
+        id: lakeId,
+        label: "Authored dug lake",
+        kind: "lake",
+        bankWidthM: 6,
+        outline: [
+          { x: 480, z: 480 },
+          { x: 520, z: 480 },
+          { x: 520, z: 520 },
+          { x: 480, z: 520 }
+        ],
+        lake: {
+          center: { x: 500, z: 500 },
+          radiusM: 28,
+          referenceLevel: 12,
+          waterLevel: 12,
+          depthM: 2.5,
+          carved: true
+        }
+      },
+      {
+        id: riverId,
+        label: "Authored dug river",
+        kind: "river",
+        bankWidthM: 3,
+        flowSpeed: 1,
+        outline: [],
+        course: {
+          points: [
+            { id: "solver-0", x: 400, z: 400, elevation: 10, width: 6, depth: 0.8 },
+            { id: "solver-1", x: 440, z: 420, elevation: 9.5, width: 6, depth: 0.8 }
+          ],
+          sections: []
+        }
+      }
+    ]
+  } as unknown as IslandPlan;
+
+  const afterInitialize = initializePlanningWater(draft, authoredDoc, planWithAuthoredWaters);
+  expect(sameSeedWorldComparableJson(authoredDoc, afterInitialize)).toBe(true);
+  const shoreline = afterInitialize.entities[lakeId]?.components.lakes?.values.shoreline as Array<{ id: string }>;
+  expect(shoreline.map((pt) => pt.id)).toEqual(["s0", "s1", "s2", "s3"]);
+  expect(afterInitialize.entities[lakeId]?.components.lakes?.values.offsetX).toBeUndefined();
+  const riverPoints = afterInitialize.entities[riverId]?.components.rivers?.values.points as Array<{ id: string }>;
+  expect(riverPoints.map((pt) => pt.id)).toEqual(["p0", "p1"]);
+  expect(waterInitialization(draft.preview()).seeds["1"]).toEqual(expect.arrayContaining(["lake:0", lakeId, riverId]));
+});

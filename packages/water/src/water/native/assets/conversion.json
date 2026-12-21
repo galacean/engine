@@ -313,10 +313,10 @@
     "type": "Shader"
   },
   {
-    "source": "packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2.shaderc",
+    "source": "packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.ce1fff392b4d5886a29eb867c106560b4a41346eab621343ee8932d8192bde38.shaderc",
     "target": "Water/Shaders/ocean-near-detailed.shaderc",
-    "sha256": "54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2",
-    "byteLength": 94737,
+    "sha256": "ce1fff392b4d5886a29eb867c106560b4a41346eab621343ee8932d8192bde38",
+    "byteLength": 95212,
     "type": "Shader"
   }
 ]

@@ -948,6 +948,31 @@ export class NaturalUnderstoryInstancedPool implements RenderViewCullingSource {
   }
 
   /**
+   * Temporarily binds `spec.mesh` onto created buckets that have not allocated an instance `view`
+   * yet (e.g. lowest-LOD shadow buckets created during primary warmup) so full/secondary shader
+   * warmup collects complete vertex-attribute macros for camera passes, and cleans up on dispose.
+   */
+  prepareWarmupBucketMeshes(): () => void {
+    const tempBuckets: InstancedBucket[] = [];
+    if (!this.disposed) {
+      for (const bucket of this.buckets.values()) {
+        if (!bucket.renderer.destroyed && !bucket.renderer.mesh) {
+          bucket.renderer.mesh = bucket.spec.mesh;
+          tempBuckets.push(bucket);
+        }
+      }
+    }
+    return () => {
+      for (let i = 0; i < tempBuckets.length; i++) {
+        const bucket = tempBuckets[i]!;
+        if (!bucket.view && !bucket.renderer.destroyed) {
+          bucket.renderer.mesh = null as unknown as MeshRenderer["mesh"];
+        }
+      }
+    };
+  }
+
+  /**
    * Returns exact renderers submitted by `cull()` on the initial spawn frame so primary
    * startup shader warmup achieves zero reveal compile misses without warming offscreen species.
    */
@@ -961,6 +986,7 @@ export class NaturalUnderstoryInstancedPool implements RenderViewCullingSource {
     const cameraOnlyRenderers: MeshRenderer[] = [];
     const shadowOnlyRenderers: MeshRenderer[] = [];
     const tempShadowMeshes: InstancedShadowView[] = [];
+    const tempBucketMeshes: InstancedBucket[] = [];
     if (this.disposed || !this.poolRoot.isActiveInHierarchy) {
       return { renderers, cameraOnlyRenderers, shadowOnlyRenderers, dispose() {} };
     }
@@ -1010,6 +1036,10 @@ export class NaturalUnderstoryInstancedPool implements RenderViewCullingSource {
               if (seenShadowBuckets.has(part.bucketKey)) continue;
               seenShadowBuckets.add(part.bucketKey);
               const bucket = this.ensureBucket(part.bucketSpec);
+              if (!bucket.renderer.destroyed && !bucket.renderer.mesh) {
+                bucket.renderer.mesh = bucket.spec.mesh;
+                tempBucketMeshes.push(bucket);
+              }
               const sv = this.ensureShadowView(bucket, 0);
               if (sv.renderer.destroyed) continue;
               if (!sv.renderer.mesh) {
@@ -1031,6 +1061,12 @@ export class NaturalUnderstoryInstancedPool implements RenderViewCullingSource {
           const sv = tempShadowMeshes[i]!;
           if (!sv.view && !sv.renderer.destroyed) {
             sv.renderer.mesh = null as unknown as MeshRenderer["mesh"];
+          }
+        }
+        for (let i = 0; i < tempBucketMeshes.length; i++) {
+          const bucket = tempBucketMeshes[i]!;
+          if (!bucket.view && !bucket.renderer.destroyed) {
+            bucket.renderer.mesh = null as unknown as MeshRenderer["mesh"];
           }
         }
       }

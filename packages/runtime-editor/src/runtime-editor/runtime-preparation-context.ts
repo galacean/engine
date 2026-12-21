@@ -1,10 +1,13 @@
 import type { RuntimeProjectPackage } from "@galacean/engine-project/runtime-editor/project/runtime-project";
-import type {
-  RuntimeProjectEdit,
-  RuntimeSceneChangeSet
+import {
+  peekRuntimeProjectRawContents,
+  type RuntimeProjectEdit,
+  type RuntimeSceneChangeSet
 } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit";
 import { sameRuntimeProjectContent } from "@galacean/engine-project/runtime-editor/project/runtime-project-content";
 import type {} from "./generated/editor-source-schema";
+
+type AssetFile = RuntimeProjectPackage["project"]["files"][number];
 
 export type PreparationReadonly<T> = T extends readonly (infer E)[]
   ? readonly PreparationReadonly<E>[]
@@ -13,13 +16,199 @@ export type PreparationReadonly<T> = T extends readonly (infer E)[]
     : T;
 
 function freeze<T>(value: T): PreparationReadonly<T> {
-  if (value && typeof value === "object") {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
     for (const child of Object.values(value)) freeze(child);
     Object.freeze(value);
   }
   return value as PreparationReadonly<T>;
 }
+
+/** Freeze top-level hierarchy tables and entity/component shells without recursing through
+ * multi-thousand-vertex terrain strokes, shorelines, or building definitions inside props. */
+function freezeSceneShallow(source: GalaceanSourceSceneFile): PreparationReadonly<GalaceanSourceSceneFile> {
+  Object.freeze(source.asset);
+  if (source.scene.rootEntities) Object.freeze(source.scene.rootEntities);
+  if (source.scene.background && typeof source.scene.background === "object") {
+    Object.freeze(source.scene.background);
+  }
+  Object.freeze(source.scene);
+  for (const entity of source.entities) {
+    if (entity.components) Object.freeze(entity.components);
+    if (entity.children) Object.freeze(entity.children);
+    if (entity.position) Object.freeze(entity.position);
+    if (entity.rotation) Object.freeze(entity.rotation);
+    if (entity.scale) Object.freeze(entity.scale);
+    if (entity.instance) Object.freeze(entity.instance);
+    Object.freeze(entity);
+  }
+  Object.freeze(source.entities);
+  for (const component of source.components) {
+    if (component.props) Object.freeze(component.props);
+    if (component.calls) Object.freeze(component.calls);
+    if (component.script) Object.freeze(component.script);
+    Object.freeze(component);
+  }
+  Object.freeze(source.components);
+  if (source.prefab) Object.freeze(source.prefab);
+  return Object.freeze(source) as PreparationReadonly<GalaceanSourceSceneFile>;
+}
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function sameFileSignature(left: AssetFile | undefined, right: AssetFile | undefined): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  if (left.virtualPath !== right.virtualPath || left.path !== right.path || left.type !== right.type) return false;
+  return left.params === right.params || same(left.params, right.params);
+}
+
+interface ParsedPrefabSummary {
+  readonly components: readonly GalaceanInlineComponentSchema[];
+  readonly childPrefabPaths: readonly string[];
+  readonly overridePayloads: readonly unknown[];
+}
+
+interface NestedAddedComponentRecord {
+  readonly componentId?: string;
+  readonly ownerSourceEntityId?: string;
+  readonly type?: string;
+  readonly refId?: string;
+  readonly scriptKey?: string;
+  readonly script?: { readonly $ref: string; readonly key?: string };
+  readonly props?: GalaceanSourceValueRecord;
+  readonly calls?: readonly unknown[];
+}
+
+interface NestedOverrideEntry {
+  readonly assetId?: string;
+  readonly rootSceneEntityId?: string;
+  readonly sourceEntityPath?: readonly string[];
+  readonly addedEntities?: readonly GalaceanAddedEntityOverride[];
+  readonly overrides?: {
+    readonly entityProps?: Record<string, unknown>;
+    readonly componentProps?: Record<string, Record<string, unknown>>;
+    readonly removedEntities?: Record<string, unknown>;
+    readonly removedComponents?: Record<string, unknown>;
+    readonly addedEntities?: Record<string, unknown>;
+    readonly addedComponents?: Record<string, Record<string, NestedAddedComponentRecord>>;
+  };
+}
+
+function visitInlineEntitySummary(
+  inline: GalaceanInlineEntitySchema | undefined,
+  outComponents: GalaceanInlineComponentSchema[],
+  outPrefabPaths: Set<string>,
+  outOverridePayloads: unknown[]
+): void {
+  if (!inline) return;
+  if (inline.instance) {
+    collectInstanceSummary(inline.instance, outComponents, outPrefabPaths, outOverridePayloads);
+  }
+  for (const comp of inline.components ?? []) {
+    if (comp) outComponents.push(comp);
+  }
+  for (const child of inline.children ?? []) {
+    visitInlineEntitySummary(child, outComponents, outPrefabPaths, outOverridePayloads);
+  }
+}
+
+function collectOverridesSummary(
+  overrides: GalaceanInstanceOverrides | undefined,
+  outComponents: GalaceanInlineComponentSchema[],
+  outPrefabPaths: Set<string>,
+  outOverridePayloads: unknown[]
+): void {
+  if (!overrides) return;
+  if (overrides.componentProps?.length) outOverridePayloads.push(overrides.componentProps);
+  for (const added of overrides.addedComponents ?? []) {
+    if (added?.component) outComponents.push(added.component);
+  }
+  for (const added of overrides.addedEntities ?? []) {
+    visitInlineEntitySummary(added?.entity, outComponents, outPrefabPaths, outOverridePayloads);
+  }
+}
+
+function collectNestedOverrideEntrySummary(
+  entry: NestedOverrideEntry | undefined,
+  outComponents: GalaceanInlineComponentSchema[],
+  outPrefabPaths: Set<string>,
+  outOverridePayloads: unknown[]
+): void {
+  if (!entry) return;
+  if (typeof entry.assetId === "string") {
+    outPrefabPaths.add(entry.assetId);
+  }
+  const addedComponents = entry.overrides?.addedComponents;
+  if (addedComponents && typeof addedComponents === "object") {
+    for (const bucket of Object.values(addedComponents)) {
+      if (!bucket || typeof bucket !== "object") continue;
+      for (const comp of Object.values(bucket)) {
+        if (!comp || typeof comp.type !== "string") continue;
+        if (comp.type === "Script" && typeof comp.refId === "string" && !comp.script) {
+          outComponents.push({
+            ...(comp as unknown as GalaceanInlineComponentSchema),
+            script: {
+              $ref: comp.refId,
+              ...(typeof comp.scriptKey === "string" ? { key: comp.scriptKey } : {})
+            }
+          });
+        } else {
+          outComponents.push(comp as unknown as GalaceanInlineComponentSchema);
+        }
+      }
+    }
+  }
+  const componentProps = entry.overrides?.componentProps;
+  if (componentProps && typeof componentProps === "object" && Object.keys(componentProps).length > 0) {
+    outOverridePayloads.push(componentProps);
+  }
+  if (Array.isArray(entry.addedEntities)) {
+    for (const added of entry.addedEntities) {
+      visitInlineEntitySummary(added?.entity, outComponents, outPrefabPaths, outOverridePayloads);
+    }
+  }
+}
+
+function collectInstanceSummary(
+  instance: GalaceanInstanceSchema,
+  outComponents: GalaceanInlineComponentSchema[],
+  outPrefabPaths: Set<string>,
+  outOverridePayloads: unknown[]
+): void {
+  if (typeof instance.asset?.$ref === "string") {
+    outPrefabPaths.add(instance.asset.$ref);
+  }
+  collectOverridesSummary(instance.overrides, outComponents, outPrefabPaths, outOverridePayloads);
+}
+
+function parsePrefabSummary(text: string): ParsedPrefabSummary | null {
+  try {
+    const source = JSON.parse(text) as GalaceanSourcePrefabFile;
+    if (
+      source?.asset?.version !== "2.0" ||
+      typeof source.root !== "string" ||
+      !Array.isArray(source.entities) ||
+      !Array.isArray(source.components)
+    ) {
+      return null;
+    }
+    const components: GalaceanInlineComponentSchema[] = [...source.components];
+    const prefabPaths = new Set<string>();
+    const overridePayloads: unknown[] = [];
+    for (const entity of source.entities) {
+      if (entity.instance) {
+        collectInstanceSummary(entity.instance, components, prefabPaths, overridePayloads);
+      }
+    }
+    return {
+      components,
+      childPrefabPaths: [...prefabPaths],
+      overridePayloads
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** Immutable parsed hierarchy, shared by readers of the same transaction/source version. */
 export class RuntimePreparationScene {
@@ -39,7 +228,7 @@ export class RuntimePreparationScene {
       !Array.isArray(source.components)
     )
       throw Error("Preparation requires editable Scene source");
-    this.source = freeze(source);
+    this.source = freezeSceneShallow(source);
     this.hasInstances = source.entities.some((entity) => !!entity.instance) || !!source.prefab;
     for (const entity of this.source.entities) {
       this.#entities.set(entity.id, entity);
@@ -93,20 +282,61 @@ export class RuntimePreparationView {
   readonly project: PreparationReadonly<RuntimeProjectPackage["project"]>;
   readonly documents: Readonly<Record<string, string>>;
   readonly version: number;
-  readonly #contents: RuntimeProjectPackage["contents"];
+  readonly #contents: Readonly<RuntimeProjectPackage["contents"]>;
   readonly #scenes: Map<string, RuntimePreparationScene>;
-  constructor(pack: RuntimeProjectPackage, scenes = new Map<string, RuntimePreparationScene>()) {
-    this.project = freeze(structuredClone(pack.project));
+  readonly #prefabs: Map<string, ParsedPrefabSummary | null>;
+  readonly #filesByPath: ReadonlyMap<string, PreparationReadonly<AssetFile>>;
+  constructor(
+    pack: Readonly<RuntimeProjectPackage>,
+    scenes = new Map<string, RuntimePreparationScene>(),
+    frozenFiles = new WeakMap<object, PreparationReadonly<AssetFile>>(),
+    prefabs = new Map<string, ParsedPrefabSummary | null>()
+  ) {
+    const freezeFile = (file: AssetFile): PreparationReadonly<AssetFile> => {
+      const cached = frozenFiles.get(file);
+      if (cached) return cached;
+      const copy: AssetFile = {
+        ...file,
+        ...(file.dependencies !== undefined
+          ? { dependencies: Object.freeze(file.dependencies.slice()) as unknown as string[] }
+          : {}),
+        ...(file.params !== undefined
+          ? { params: freeze(structuredClone(file.params)) as Record<string, unknown> }
+          : {})
+      };
+      const frozen = Object.freeze(copy) as PreparationReadonly<AssetFile>;
+      frozenFiles.set(file, frozen);
+      return frozen;
+    };
+    const files = Object.freeze(pack.project.files.map(freezeFile));
+    const filesByPath = new Map<string, PreparationReadonly<AssetFile>>();
+    for (const file of files) filesByPath.set(file.virtualPath, file);
+    this.#filesByPath = filesByPath;
+    const projectCopy: Record<string, unknown> = {
+      ...pack.project,
+      files,
+      ...(pack.project.scenes !== undefined ? { scenes: Object.freeze(pack.project.scenes.slice()) } : {}),
+      ...(pack.project.directories !== undefined
+        ? { directories: Object.freeze(pack.project.directories.slice()) }
+        : {})
+    };
+    for (const key of Object.keys(projectCopy)) {
+      if (key !== "files" && key !== "scenes" && key !== "directories") {
+        const val = projectCopy[key];
+        if (val && typeof val === "object") projectCopy[key] = freeze(structuredClone(val));
+      }
+    }
+    this.project = Object.freeze(projectCopy) as PreparationReadonly<RuntimeProjectPackage["project"]>;
     this.documents = Object.freeze({ ...pack.documents });
     this.version = pack.version;
-    this.#contents = Object.fromEntries(
-      Object.entries(pack.contents).map(([path, value]) => [
-        path,
-        typeof value === "string" ? value : new Uint8Array(value)
-      ])
-    );
+    this.#contents = { ...peekRuntimeProjectRawContents(pack) };
     this.#scenes = scenes;
+    this.#prefabs = prefabs;
     Object.freeze(this);
+  }
+  /** Internal indexed manifest lookup without allocating another Map per check. */
+  fileMap(): ReadonlyMap<string, PreparationReadonly<AssetFile>> {
+    return this.#filesByPath;
   }
   content(path: string): string | Uint8Array | undefined {
     const content = this.#contents[path];
@@ -121,6 +351,144 @@ export class RuntimePreparationView {
     let scene = this.#scenes.get(content);
     if (!scene) this.#scenes.set(content, (scene = new RuntimePreparationScene(content)));
     return scene;
+  }
+  /** Inspect a Prefab asset (and its nested Prefabs) for selected component types.
+   * Returns "unknown" if any referenced Prefab is missing, unloaded, cyclic, or malformed. */
+  inspectPrefabAsset(
+    prefabPath: string,
+    selected: (type: string) => boolean,
+    onMatchedValue?: (value: unknown) => void,
+    activeStack = new Set<string>(),
+    memo = new Map<string, "matched" | "unmatched" | "unknown">()
+  ): "matched" | "unmatched" | "unknown" {
+    if (activeStack.has(prefabPath)) return "unknown";
+    const memoized = memo.get(prefabPath);
+    if (memoized !== undefined) return memoized;
+    const file = this.#filesByPath.get(prefabPath);
+    if (!file) return "unknown";
+    if (file.type === "glTF") return "unmatched";
+    if (file.type.toLowerCase() !== "prefab") return "unknown";
+    const text = this.#contents[prefabPath];
+    if (typeof text !== "string") return "unknown";
+    let summary = this.#prefabs.get(text);
+    if (summary === undefined) {
+      summary = parsePrefabSummary(text);
+      this.#prefabs.set(text, summary);
+    }
+    if (!summary) return "unknown";
+    activeStack.add(prefabPath);
+    try {
+      let matched = false;
+      for (const comp of summary.components) {
+        if (selected(comp.type)) {
+          matched = true;
+          onMatchedValue?.(comp);
+        }
+      }
+      for (const childPath of summary.childPrefabPaths) {
+        const childResult = this.inspectPrefabAsset(childPath, selected, onMatchedValue, activeStack, memo);
+        if (childResult === "unknown") {
+          memo.set(prefabPath, "unknown");
+          return "unknown";
+        }
+        if (childResult === "matched") matched = true;
+      }
+      if (matched && onMatchedValue) {
+        for (const payload of summary.overridePayloads) onMatchedValue(payload);
+      }
+      const outcome = matched ? "matched" : "unmatched";
+      memo.set(prefabPath, outcome);
+      return outcome;
+    } finally {
+      activeStack.delete(prefabPath);
+    }
+  }
+  /** Collect all Prefab virtualPaths transitively instantiated by `sceneSource`.
+   * Returns null if any referenced Prefab is missing, unloaded, or malformed. */
+  instantiatedPrefabPaths(sceneSource: PreparationReadonly<GalaceanSourceSceneFile>): Set<string> | null {
+    const inlineComponents: GalaceanInlineComponentSchema[] = [];
+    const directPrefabs = new Set<string>();
+    const payloads: unknown[] = [];
+    for (const entity of sceneSource.entities) {
+      if (entity.instance) {
+        collectInstanceSummary(
+          entity.instance as unknown as GalaceanInstanceSchema,
+          inlineComponents,
+          directPrefabs,
+          payloads
+        );
+      }
+    }
+    const nested = (sceneSource.prefab as { nestedOverrides?: readonly NestedOverrideEntry[] } | undefined)
+      ?.nestedOverrides;
+    for (const entry of nested ?? []) {
+      collectNestedOverrideEntrySummary(entry, inlineComponents, directPrefabs, payloads);
+    }
+    const allPrefabs = new Set<string>();
+    const queue = [...directPrefabs];
+    while (queue.length > 0) {
+      const currentPath = queue.pop()!;
+      if (allPrefabs.has(currentPath)) continue;
+      const file = this.#filesByPath.get(currentPath);
+      if (!file) return null;
+      if (file.type === "glTF") continue;
+      if (file.type.toLowerCase() !== "prefab") return null;
+      const text = this.#contents[currentPath];
+      if (typeof text !== "string") return null;
+      let summary = this.#prefabs.get(text);
+      if (summary === undefined) {
+        summary = parsePrefabSummary(text);
+        this.#prefabs.set(text, summary);
+      }
+      if (!summary) return null;
+      allPrefabs.add(currentPath);
+      for (const child of summary.childPrefabPaths) {
+        if (!allPrefabs.has(child)) queue.push(child);
+      }
+    }
+    return allPrefabs;
+  }
+  /** Inspect one Scene instance entity (including its overrides and nestedOverrides) for selected component types. */
+  inspectSceneInstance(
+    sceneSource: PreparationReadonly<GalaceanSourceSceneFile>,
+    entity: PreparationReadonly<GalaceanSourceEntitySchema>,
+    selected: (type: string) => boolean,
+    onMatchedValue?: (value: unknown) => void
+  ): "matched" | "unmatched" | "unknown" {
+    if (!entity.instance) return "unmatched";
+    const inlineComponents: GalaceanInlineComponentSchema[] = [];
+    const prefabPaths = new Set<string>();
+    const overridePayloads: unknown[] = [];
+    collectInstanceSummary(
+      entity.instance as unknown as GalaceanInstanceSchema,
+      inlineComponents,
+      prefabPaths,
+      overridePayloads
+    );
+    const nested = (sceneSource.prefab as { nestedOverrides?: readonly NestedOverrideEntry[] } | undefined)
+      ?.nestedOverrides;
+    for (const entry of nested ?? []) {
+      if (entry?.rootSceneEntityId === entity.id) {
+        collectNestedOverrideEntrySummary(entry, inlineComponents, prefabPaths, overridePayloads);
+      }
+    }
+    let matched = false;
+    for (const comp of inlineComponents) {
+      if (selected(comp.type)) {
+        matched = true;
+        onMatchedValue?.(comp);
+      }
+    }
+    const memo = new Map<string, "matched" | "unmatched" | "unknown">();
+    for (const prefabPath of prefabPaths) {
+      const res = this.inspectPrefabAsset(prefabPath, selected, onMatchedValue, new Set(), memo);
+      if (res === "unknown") return "unknown";
+      if (res === "matched") matched = true;
+    }
+    if (matched && onMatchedValue) {
+      for (const payload of overridePayloads) onMatchedValue(payload);
+    }
+    return matched ? "matched" : "unmatched";
   }
 }
 
@@ -158,22 +526,29 @@ export class RuntimePreparationContext {
     readonly after: RuntimePreparationView,
     journals: Record<string, RuntimeSceneChangeSet>
   ) {
-    const a = new Map(before.project.files.map((file) => [file.virtualPath, file]));
-    const b = new Map(after.project.files.map((file) => [file.virtualPath, file]));
-    const signature = (file: (typeof before.project.files)[number] | undefined) => {
-      if (!file) return undefined;
-      const { dependencies: _, ...identity } = file;
-      return identity;
-    };
-    const paths = [...new Set([...a.keys(), ...b.keys()])];
+    const a = before.fileMap();
+    const b = after.fileMap();
+    const paths: string[] = [];
+    for (const key of a.keys()) paths.push(key);
+    for (const key of b.keys()) if (!a.has(key)) paths.push(key);
+    let fileIdentityChanged = a.size !== b.size;
+    const changedAssets: string[] = [];
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i];
+      const sameSig = sameFileSignature(a.get(path) as AssetFile | undefined, b.get(path) as AssetFile | undefined);
+      if (!sameSig) fileIdentityChanged = true;
+      if (!sameSig || !before.sameContent(after, path)) {
+        changedAssets.push(path);
+      }
+    }
     const namespace =
       before.version !== after.version ||
-      !same({ ...before.project, files: undefined }, { ...after.project, files: undefined }) ||
-      paths.some((path) => !same(signature(a.get(path)), signature(b.get(path))));
+      fileIdentityChanged ||
+      before.project.scene !== after.project.scene ||
+      before.project.engineVersion !== after.project.engineVersion ||
+      !same({ ...before.project, files: undefined }, { ...after.project, files: undefined });
     this.changes = freeze({
-      assets: paths.filter(
-        (path) => !same(signature(a.get(path)), signature(b.get(path))) || !before.sameContent(after, path)
-      ),
+      assets: changedAssets,
       documents: [...new Set([...Object.keys(before.documents), ...Object.keys(after.documents)])].filter(
         (path) => before.documents[path] !== after.documents[path]
       ),
@@ -199,48 +574,243 @@ export class RuntimePreparationContext {
     const path = after.project.scene;
     const previous = before.scene(path),
       current = after.scene(path);
-    // Linked/unknown topology may contain selected types not visible in ordinary records.
-    if (previous.hasInstances || current.hasInstances) return true;
+    const types = new Set(dependencies.scene.componentTypes);
+    const selected = (type: string) =>
+      types.has(type) || Boolean(dependencies.scene.componentTypePrefixes?.some((prefix) => type.startsWith(prefix)));
+
+    const collectWatchedAncestors = (): Set<string> | "unknown" => {
+      const ancestors = new Set<string>();
+      for (const [view, parsedScene] of [
+        [before, previous],
+        [after, current]
+      ] as const) {
+        for (const component of parsedScene.components(
+          dependencies.scene.componentTypes,
+          dependencies.scene.componentTypePrefixes
+        )) {
+          const owner = parsedScene.owner(component.id);
+          if (owner) for (const id of parsedScene.ancestors(owner)) ancestors.add(id);
+        }
+        if (parsedScene.hasInstances) {
+          for (const entity of parsedScene.source.entities) {
+            if (!entity.instance) continue;
+            const res = view.inspectSceneInstance(parsedScene.source, entity, selected);
+            if (res === "unknown") return "unknown";
+            if (res === "matched") {
+              for (const id of parsedScene.ancestors(entity.id)) ancestors.add(id);
+            }
+          }
+        }
+      }
+      return ancestors;
+    };
+
+    const watchedRootOrderChanged = (ancestors: ReadonlySet<string>): boolean => {
+      if (!ancestors.size) return false;
+      const prevRoots = previous.source.scene.rootEntities;
+      const currRoots = current.source.scene.rootEntities;
+      const prevIndex = new Map<string, number>();
+      for (let i = 0; i < prevRoots.length; i++) prevIndex.set(prevRoots[i], i);
+      const currIndex = new Map<string, number>();
+      for (let i = 0; i < currRoots.length; i++) currIndex.set(currRoots[i], i);
+      for (const id of ancestors) {
+        const p = prevIndex.get(id);
+        const c = currIndex.get(id);
+        if (p !== c) return true;
+      }
+      return false;
+    };
+
+    const entityFacts = (entity: ReturnType<RuntimePreparationScene["entity"]>) => {
+      if (!entity) return undefined;
+      const { components: _, children, ...facts } = entity;
+      return children && children.length > 0 ? { ...facts, children } : facts;
+    };
+
+    const normalizeComponent = (comp: PreparationReadonly<GalaceanSourceComponentSchema>) => {
+      const { props, calls, ...rest } = comp;
+      return {
+        ...rest,
+        ...(props && Object.keys(props).length > 0 ? { props } : {}),
+        ...(calls && calls.length > 0 ? { calls } : {})
+      };
+    };
+
+    const normalizeOrdinaryEntityRest = (entity: PreparationReadonly<GalaceanSourceEntitySchema>) => {
+      const { children: _c, components, ...rest } = entity;
+      return components && components.length > 0 ? { ...rest, components } : rest;
+    };
+
     if (previous.text !== current.text) {
       const journal = changes.scenes[path];
-      if (!journal || journal.before !== previous.text || journal.after !== current.text) return true;
-      if (dependencies.scene.settings && !same(previous.source.scene, current.source.scene)) return true;
-      const types = new Set(dependencies.scene.componentTypes);
-      const selected = (type: string) =>
-        types.has(type) || dependencies.scene.componentTypePrefixes?.some((prefix) => type.startsWith(prefix));
-      for (const id of journal.components) {
-        const old = previous.component(id),
-          next = current.component(id);
-        if ((old && selected(old.type)) || (next && selected(next.type)))
-          if (!same(old, next) || previous.owner(id) !== current.owner(id)) return true;
-      }
-      if (dependencies.scene.hierarchy) {
-        if (journal.roots && !same(previous.source.scene.rootEntities, current.source.scene.rootEntities)) return true;
-        const ancestors = new Set<string>();
-        for (const view of [previous, current])
-          for (const component of view.components(
-            dependencies.scene.componentTypes,
-            dependencies.scene.componentTypePrefixes
-          )) {
-            const owner = view.owner(component.id);
-            if (owner) for (const id of view.ancestors(owner)) ancestors.add(id);
-          }
+      if (journal && journal.before === previous.text && journal.after === current.text) {
+        if (dependencies.scene.settings) {
+          const { rootEntities: _pr, ...prevSceneSettings } = previous.source.scene;
+          const { rootEntities: _cr, ...currSceneSettings } = current.source.scene;
+          if (!same(prevSceneSettings, currSceneSettings)) return true;
+        }
+        for (const id of journal.components) {
+          const old = previous.component(id),
+            next = current.component(id);
+          if ((old && selected(old.type)) || (next && selected(next.type)))
+            if (!same(old, next) || previous.owner(id) !== current.owner(id)) return true;
+        }
         for (const id of journal.entities) {
-          if (!ancestors.has(id)) continue;
-          // Adding an unrelated Component changes ownership lists, not the watched Entity's transform/state.
-          const entityFacts = (entity: ReturnType<RuntimePreparationScene["entity"]>) => {
-            if (!entity) return undefined;
-            const { components: _, ...facts } = entity;
-            return facts;
-          };
-          if (!same(entityFacts(previous.entity(id)), entityFacts(current.entity(id)))) return true;
+          const oldEntity = previous.entity(id),
+            nextEntity = current.entity(id);
+          if ((oldEntity?.instance || nextEntity?.instance) && !same(oldEntity, nextEntity)) {
+            if (oldEntity?.instance) {
+              if (before.inspectSceneInstance(previous.source, oldEntity, selected) !== "unmatched") return true;
+            }
+            if (nextEntity?.instance) {
+              if (after.inspectSceneInstance(current.source, nextEntity, selected) !== "unmatched") return true;
+            }
+          }
+        }
+        if (dependencies.scene.hierarchy) {
+          const ancestors = collectWatchedAncestors();
+          if (ancestors === "unknown") return true;
+          if (journal.roots && watchedRootOrderChanged(ancestors)) return true;
+          for (const id of journal.entities) {
+            if (!ancestors.has(id)) continue;
+            if (!same(entityFacts(previous.entity(id)), entityFacts(current.entity(id)))) return true;
+          }
+        }
+      } else {
+        // Without a structured journal, raw non-instance writes always fall back to running the extension.
+        // RuntimeSceneEdit instance operations omit a journal, so inspect instance diffs when all non-instance
+        // records remain unchanged.
+        if (!previous.hasInstances && !current.hasInstances) return true;
+        const { rootEntities: _pr, ...prevSceneSettings } = previous.source.scene;
+        const { rootEntities: _cr, ...currSceneSettings } = current.source.scene;
+        if (!same(prevSceneSettings, currSceneSettings)) return true;
+
+        // Check ordinary top-level components: an existing component modified without a journal is a raw write.
+        // Added/removed top-level components (e.g. subtree transfer into/out of an instance) trigger if selected.
+        const prevCompIds = new Set<string>();
+        for (const comp of previous.source.components) {
+          prevCompIds.add(comp.id);
+          const nextComp = current.component(comp.id);
+          if (!nextComp) {
+            if (selected(comp.type)) return true;
+          } else if (!same(normalizeComponent(comp), normalizeComponent(nextComp))) {
+            return true;
+          }
+        }
+        for (const comp of current.source.components) {
+          if (!prevCompIds.has(comp.id) && selected(comp.type)) return true;
+        }
+
+        const allEntityIds = new Set<string>();
+        for (const e of previous.source.entities) allEntityIds.add(e.id);
+        for (const e of current.source.entities) allEntityIds.add(e.id);
+
+        const changedOrTransferredIds = new Set<string>();
+        let anyInstanceDiff = !same(previous.source.prefab, current.source.prefab);
+        for (const id of allEntityIds) {
+          const oldE = previous.entity(id);
+          const newE = current.entity(id);
+          if (oldE?.instance || newE?.instance) {
+            if (!same(oldE, newE)) {
+              anyInstanceDiff = true;
+              changedOrTransferredIds.add(id);
+              if (oldE?.instance && before.inspectSceneInstance(previous.source, oldE, selected) !== "unmatched") {
+                return true;
+              }
+              if (newE?.instance && after.inspectSceneInstance(current.source, newE, selected) !== "unmatched") {
+                return true;
+              }
+            }
+          } else if (!oldE || !newE) {
+            changedOrTransferredIds.add(id);
+          }
+        }
+
+        if (!anyInstanceDiff) return true;
+
+        // Verify that any existing ordinary entitypresent in both versions was not raw-edited
+        // (only its children list may attach/detach a changed instance or transferred entity).
+        for (const id of allEntityIds) {
+          const oldE = previous.entity(id);
+          const newE = current.entity(id);
+          if (!oldE || !newE || oldE.instance || newE.instance) continue;
+          if (!same(normalizeOrdinaryEntityRest(oldE), normalizeOrdinaryEntityRest(newE))) return true;
+          const oldChildren = oldE.children ?? [];
+          const newChildren = newE.children ?? [];
+          if (!same(oldChildren, newChildren)) {
+            const oldFiltered = oldChildren.filter((c) => !changedOrTransferredIds.has(c));
+            const newFiltered = newChildren.filter((c) => !changedOrTransferredIds.has(c));
+            if (!same(oldFiltered, newFiltered)) return true;
+          }
+        }
+
+        if (!same(previous.source.prefab, current.source.prefab)) {
+          const prevNested =
+            (previous.source.prefab as { nestedOverrides?: Array<{ rootSceneEntityId?: string }> } | undefined)
+              ?.nestedOverrides ?? [];
+          const currNested =
+            (current.source.prefab as { nestedOverrides?: Array<{ rootSceneEntityId?: string }> } | undefined)
+              ?.nestedOverrides ?? [];
+          const touchedRoots = new Set<string>();
+          for (const entry of prevNested) {
+            if (typeof entry?.rootSceneEntityId === "string") touchedRoots.add(entry.rootSceneEntityId);
+          }
+          for (const entry of currNested) {
+            if (typeof entry?.rootSceneEntityId === "string") touchedRoots.add(entry.rootSceneEntityId);
+          }
+          for (const rootId of touchedRoots) {
+            const prevForRoot = prevNested.filter((e) => e?.rootSceneEntityId === rootId);
+            const currForRoot = currNested.filter((e) => e?.rootSceneEntityId === rootId);
+            if (!same(prevForRoot, currForRoot)) {
+              const oldRoot = previous.entity(rootId);
+              const newRoot = current.entity(rootId);
+              if (!oldRoot?.instance && !newRoot?.instance) return true;
+              if (oldRoot?.instance && before.inspectSceneInstance(previous.source, oldRoot, selected) !== "unmatched")
+                return true;
+              if (newRoot?.instance && after.inspectSceneInstance(current.source, newRoot, selected) !== "unmatched")
+                return true;
+            }
+          }
+        }
+
+        if (dependencies.scene.hierarchy) {
+          const ancestors = collectWatchedAncestors();
+          if (ancestors === "unknown") return true;
+          if (watchedRootOrderChanged(ancestors)) return true;
+          for (const id of ancestors) {
+            if (!same(entityFacts(previous.entity(id)), entityFacts(current.entity(id)))) return true;
+          }
         }
       }
     }
+
     const assets = changes.assets.filter((asset) => asset !== path);
-    if (!assets.length || !dependencies.assets) return false;
+    if (!assets.length) return false;
+
+    // A changed Prefab asset instantiated by the Scene is part of the Scene's effective component topology.
+    if (previous.hasInstances || current.hasInstances) {
+      for (const [view, parsedScene] of [
+        [before, previous],
+        [after, current]
+      ] as const) {
+        if (!parsedScene.hasInstances) continue;
+        const instantiated = view.instantiatedPrefabPaths(parsedScene.source);
+        if (!instantiated) return true;
+        for (const changedPath of assets) {
+          if (instantiated.has(changedPath)) {
+            if (view.inspectPrefabAsset(changedPath, selected) !== "unmatched") return true;
+          }
+        }
+      }
+    }
+
+    if (!dependencies.assets) return false;
     if (dependencies.assets === "all") return true;
-    for (const view of [before, after]) {
+    const changedAssetSet = new Set(assets);
+    for (const [view, parsedScene] of [
+      [before, previous],
+      [after, current]
+    ] as const) {
       const inputs = new Set<string>();
       const collect = (value: unknown) => {
         if (!value || typeof value !== "object") return;
@@ -249,14 +819,22 @@ export class RuntimePreparationContext {
           else collect(child);
         }
       };
-      for (const component of view
-        .scene()
-        .components(dependencies.scene.componentTypes, dependencies.scene.componentTypePrefixes))
+      for (const component of parsedScene.components(
+        dependencies.scene.componentTypes,
+        dependencies.scene.componentTypePrefixes
+      ))
         collect(component);
-      const files = new Map(view.project.files.map((file) => [file.virtualPath, file]));
+      if (parsedScene.hasInstances) {
+        for (const entity of parsedScene.source.entities) {
+          if (!entity.instance) continue;
+          const res = view.inspectSceneInstance(parsedScene.source, entity, selected, collect);
+          if (res === "unknown") return true;
+        }
+      }
+      const files = view.fileMap();
       const pending = [...inputs];
       for (let i = 0; i < pending.length; i++) {
-        if (assets.includes(pending[i])) return true;
+        if (changedAssetSet.has(pending[i])) return true;
         const file = files.get(pending[i]);
         if (!file || file.dependencies === undefined) return true;
         for (const dependency of file.dependencies)
@@ -274,16 +852,18 @@ export class RuntimePreparationContext {
 export class RuntimePreparationViews {
   readonly before: RuntimePreparationView;
   readonly #scenes = new Map<string, RuntimePreparationScene>();
+  readonly #frozenFiles = new WeakMap<object, PreparationReadonly<AssetFile>>();
+  readonly #prefabs = new Map<string, ParsedPrefabSummary | null>();
   #revision = -1;
   #context?: RuntimePreparationContext;
   constructor(pack: RuntimeProjectPackage) {
-    this.before = new RuntimePreparationView(pack, this.#scenes);
+    this.before = new RuntimePreparationView(pack, this.#scenes, this.#frozenFiles, this.#prefabs);
   }
   current(draft: RuntimeProjectEdit): RuntimePreparationContext {
     if (this.#revision !== draft.revision) {
       this.#context = new RuntimePreparationContext(
         this.before,
-        new RuntimePreparationView(draft.preview(), this.#scenes),
+        new RuntimePreparationView(draft.peek(), this.#scenes, this.#frozenFiles, this.#prefabs),
         draft.sceneChangeSets()
       );
       this.#revision = draft.revision;

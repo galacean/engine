@@ -201,6 +201,8 @@ it("injects the active project scene path into hostNotes instead of hardcoding a
   });
   expect(withProductionScene.hostNotes).toContain('当前默认主场景虚拟路径为 "Scene/SeedWorld.scene"');
   expect(withProductionScene.hostNotes).not.toContain("Scenes/Main.scene");
+  expect(withProductionScene.hostNotes).toContain("当前交互界面为纯文本语音气泡");
+  expect(withProductionScene.hostNotes).toContain("不使用 Markdown 格式标记");
 
   // Water extension knowledge must not re-emit fallback hostNotes that contradict base defaultScenePath.
   const waterExtension = createSeedWorldWaterAgentKnowledge(["water.capabilities"], { includeDigRiver: true });

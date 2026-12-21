@@ -401,7 +401,7 @@ export class SeedWorldPicker {
   /** Wait for the next normal camera frame; consume its color and draw IDs without advancing simulation. */
   capture(
     visit: SeedWorldPickSource,
-    resolveRef: (batch: SeedWorldPickBatch) => ViewRef,
+    resolveRef: (batch: SeedWorldPickBatch, instanceKey?: string) => ViewRef,
     signal?: AbortSignal,
     budget?: ImageResourceBudget,
     ready?: () => boolean
@@ -441,7 +441,7 @@ export class SeedWorldPicker {
   /** Render identities for the current view. Pair with an existing image only if projection, viewport and scene still match. */
   captureIdentityBuffer(
     visit: SeedWorldPickSource,
-    resolveRef: (batch: SeedWorldPickBatch) => ViewRef,
+    resolveRef: (batch: SeedWorldPickBatch, instanceKey?: string) => ViewRef,
     image: GpuPhoto,
     budget?: ImageResourceBudget
   ): ViewFrame {
@@ -501,7 +501,7 @@ export class SeedWorldPicker {
 
   private captureIdentity(
     visit: SeedWorldPickSource,
-    resolveRef: (batch: SeedWorldPickBatch) => ViewRef,
+    resolveRef: (batch: SeedWorldPickBatch, instanceKey?: string) => ViewRef,
     image: GpuPhoto,
     budget?: ImageResourceBudget
   ): ViewFrame {
@@ -522,18 +522,43 @@ export class SeedWorldPicker {
         camera: captureCamera,
         consume: () => {
           const ranges = this.bindings.slice(0, this.bindingCount).map(({ base, batch }) => {
-            const ref = { ...resolveRef(batch!) },
-              instanced = !!batch!.instanced || batch!.count > 1;
+            const instanced = !!batch!.instanced || batch!.count > 1;
             if (!instanced) {
               const key = batch!.resolve(0);
+              const ref = { ...resolveRef(batch!, key) };
               if (key !== undefined) ref.instanceKey = key;
+              return { base, count: batch!.count, ref, instanced };
             }
+            const ref = { ...resolveRef(batch!) };
+            const keys = Array.from({ length: batch!.count }, (_, index) => batch!.resolve(index));
+            const byKey = new Map<string, ViewRef | undefined>();
+            let hasOverride = false;
+            const resolvedRefs = keys.map((key) => {
+              if (key === undefined) return undefined;
+              if (byKey.has(key)) {
+                const cached = byKey.get(key);
+                if (cached) hasOverride = true;
+                return cached;
+              }
+              const candidate = resolveRef(batch!, key);
+              const override =
+                candidate.entityId !== ref.entityId ||
+                candidate.componentId !== ref.componentId ||
+                candidate.componentType !== ref.componentType
+                  ? { ...candidate }
+                  : undefined;
+              byKey.set(key, override);
+              if (override) hasOverride = true;
+              return override;
+            });
+            const refs = hasOverride ? resolvedRefs : undefined;
             return {
               base,
               count: batch!.count,
               ref,
               instanced,
-              keys: instanced ? Array.from({ length: batch!.count }, (_, index) => batch!.resolve(index)) : undefined
+              keys,
+              ...(refs ? { refs } : {})
             };
           });
           const engine = captureCamera.engine ?? this.camera.engine;

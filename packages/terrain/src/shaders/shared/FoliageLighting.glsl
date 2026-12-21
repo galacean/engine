@@ -107,6 +107,10 @@ struct TerrainProjectLightingResult {
   #define TERRAIN_PROJECT_PREPARE_ALBEDO(viewDirection, albedoColor, shadowAttenuation) albedoColor
 #endif
 
+#ifndef TERRAIN_PROJECT_OIL_PALETTE_SCALE
+  #define TERRAIN_PROJECT_OIL_PALETTE_SCALE(varyings) 1.0
+#endif
+
 // Simplified 9-band Spherical Harmonics diffuse irradiance (pre-scaled on CPU).
 mediump vec3 getLightProbeIrradiance(vec3 sh[9], mediump vec3 normal) {
   mediump vec3 result = sh[0] +
@@ -308,9 +312,12 @@ TerrainProjectLightingResult evaluateTerrainProjectLightingWithShadow(
     #if defined(TERRAIN_PROJECT_SURFACE_EVALUATION_INCLUDED) || defined(TERRAIN_PROJECT_SURFACE_SHADER)
       float oilBrushScale = 0.32;
       float oilPaletteStrength = 0.0;
+    #elif defined(MATERIAL_VEGETATION_CLIMATE_FLOWER)
+      float oilBrushScale = 0.42;
+      float oilPaletteStrength = 0.0;
     #else
       float oilBrushScale = 0.42;
-      float oilPaletteStrength = 0.80;
+      float oilPaletteStrength = 0.80 * TERRAIN_PROJECT_OIL_PALETTE_SCALE(varyings);
     #endif
     applyOilPaintBrushSurface(
       surfaceData.position,

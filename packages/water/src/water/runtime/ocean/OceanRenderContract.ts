@@ -148,9 +148,20 @@ export function createOceanTuningFromRenderContract(
     },
     refraction: { enabled: appearance.refraction.enabled, strength: profile.refractionStrength ?? 0 },
     intersection: { ...base.intersection, lengthMetres: appearance.boundaryEffects[0].rangeMeters },
+    caustics: {
+      ...base.caustics,
+      ...(contract.optics.caustics !== undefined ? { enabled: contract.optics.caustics } : {})
+    },
     surfaceFoam: {
       ...base.surfaceFoam,
-      color: [((foamRgb >> 16) & 255) / 255, ((foamRgb >> 8) & 255) / 255, (foamRgb & 255) / 255, 1]
+      enabled: contract.look.foam.enabled,
+      baseAmount: Math.min(Math.max(contract.look.foam.intensity, 0), 1),
+      color: [
+        ((foamRgb >> 16) & 255) / 255,
+        ((foamRgb >> 8) & 255) / 255,
+        (foamRgb & 255) / 255,
+        base.surfaceFoam.color[3]
+      ]
     }
   });
 }

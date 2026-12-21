@@ -8,9 +8,11 @@ import { state } from "../../../packages/world-planning/tests/editor/seed-world-
 import { createSeedWorldEngineDraft } from "../../demos/seed-world/agent-adapter/SeedWorldEngineDraft";
 import {
   SeedWorldRuntimeEnginePort,
+  projectSeedWorldEnvironmentTransition,
   type SeedWorldRuntimeEnginePortOptions,
   type SeedWorldRuntimeContext
 } from "../../demos/seed-world/agent-adapter/runtime/SeedWorldRuntimeEnginePort";
+import { PlanningSeedWorldSession } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningSeedWorldSession";
 import { SEED_WORLD_HEIGHT_RANGE, type SeedWorldFields } from "@galacean/engine-world-planning/runtime/SeedWorldFields.ts";
 import { SeedWorldLandCover, type SeedWorldPlan } from "@galacean/engine-world-planning/world/SeedWorldPlanner.ts";
 import { TerrainTimeTransition } from "@galacean/engine-environment/terrain/lighting/TerrainTimeTransition.ts";
@@ -1061,6 +1063,205 @@ describe("project teleport transactions", () => {
       expect(read).toMatchObject({ok:false,receipt:{status:"aborted"},error:{execution:{status:"tool_calls_completed_before_failure",successfulToolCalls:[{tool:"entity.list"}]}}});
       expect(f.native.project.projectPackage.contents["main.scene"]).not.toContain("temporary");
     } finally { f.engine.destroy(); }
+  });
+
+  it("awaits prepareEnvironmentTransition before mutating live weather or clock, and leaves zero live state pollution on abort", async () => {
+    const events: string[] = [];
+    const weatherSystem = new WeatherSystem();
+    const environment = {
+      weatherSystem,
+      hasPrecipitationVfx: false,
+      isSurfaceClimateDry: true,
+      surfaceWaterSsrRequested: false,
+      activatePreparedPrecipitation: vi.fn(() => {
+        events.push("activatePreparedPrecipitation");
+      }),
+      setTransitionDuration: vi.fn(() => {
+        events.push("setTransitionDuration");
+      }),
+      setWeatherState: vi.fn(() => {
+        events.push("setWeatherState");
+      }),
+      getSnapshot: vi.fn(() => ({
+        weather: weatherSystem.state,
+        wind: { baseSpeedMps: 4, baseDirection: [0, 0, -1] as const }
+      }))
+    };
+    const lighting = {
+      transitionTime: vi.fn(async () => {
+        events.push("transitionTime");
+      }),
+      setSkyColor: vi.fn(() => {
+        events.push("setSkyColor");
+      })
+    };
+    let resolveWarmup!: () => void;
+    const prepareEnvironmentTransition = vi.fn(
+      (ctx: SeedWorldRuntimeContext, input: any) =>
+        new Promise<void>((resolve) => {
+          const projected = projectSeedWorldEnvironmentTransition(ctx, input);
+          expect(projected.needsPrecipitationVfx).toBe(true);
+          expect(projected.needsClimateFlip).toBe(true);
+          expect(projected.needsIblBlend).toBe(true);
+          expect(projected.needsOpaqueSsr).toBe(true);
+          expect(projected.needsVolumetricLightToggle).toBe(true);
+          events.push("prepareEnvironmentTransition:start");
+          resolveWarmup = () => {
+            events.push("prepareEnvironmentTransition:done");
+            resolve();
+          };
+        })
+    );
+    const port = createPort(
+      { environment, lighting },
+      { prepareEnvironmentTransition }
+    );
+    vi.spyOn(port, "readWorldState").mockReturnValue(null);
+    vi.spyOn(port as any, "_waitForEnvironmentTransition").mockResolvedValue(undefined);
+
+    const pending = port.updateEnvironment(
+      {
+        timeHours: 18.5,
+        weatherPreset: "rain",
+        atmosphere: { skyColorRgb: [120, 140, 170] },
+        transitionDuration: 1.5,
+        waitForIbl: false
+      },
+      new AbortController().signal
+    );
+
+    // While async shader warmup is in flight, zero live weather/sky/time mutations may occur!
+    expect(events).toEqual(["prepareEnvironmentTransition:start"]);
+    expect(environment.setTransitionDuration).not.toHaveBeenCalled();
+    expect(environment.setWeatherState).not.toHaveBeenCalled();
+    expect(lighting.setSkyColor).not.toHaveBeenCalled();
+    expect(lighting.transitionTime).not.toHaveBeenCalled();
+
+    resolveWarmup();
+    await pending;
+
+    expect(events).toEqual([
+      "prepareEnvironmentTransition:start",
+      "prepareEnvironmentTransition:done",
+      "activatePreparedPrecipitation",
+      "setTransitionDuration",
+      "setWeatherState",
+      "setSkyColor",
+      "transitionTime"
+    ]);
+
+    // Verify aborting mid-warmup leaves zero live state changes.
+    events.length = 0;
+    environment.activatePreparedPrecipitation.mockClear();
+    environment.setTransitionDuration.mockClear();
+    environment.setWeatherState.mockClear();
+    lighting.setSkyColor.mockClear();
+    lighting.transitionTime.mockClear();
+
+    const abortController = new AbortController();
+    const abortedPort = createPort(
+      { environment, lighting },
+      {
+        prepareEnvironmentTransition: (_ctx, _input, sig) =>
+          new Promise<void>((_resolve, reject) => {
+            sig.addEventListener(
+              "abort",
+              () => reject(sig.reason ?? new DOMException("Aborted", "AbortError")),
+              { once: true }
+            );
+          })
+      }
+    );
+    const abortedTask = abortedPort.updateEnvironment(
+      { timeHours: 20, weatherPreset: "storm", transitionDuration: 2, waitForIbl: false },
+      abortController.signal
+    );
+    abortController.abort(new DOMException("Aborted", "AbortError"));
+    await expect(abortedTask).rejects.toThrow();
+    expect(environment.activatePreparedPrecipitation).not.toHaveBeenCalled();
+    expect(environment.setTransitionDuration).not.toHaveBeenCalled();
+    expect(environment.setWeatherState).not.toHaveBeenCalled();
+    expect(lighting.setSkyColor).not.toHaveBeenCalled();
+    expect(lighting.transitionTime).not.toHaveBeenCalled();
+  });
+
+  it("keeps PlanningSeedWorldSession.isAssistantActive false during remote LLM streaming waits while pausing for local tools, scripts, and voice listening", () => {
+    let listener: ((event: { type: string }) => void) | undefined;
+    const mockSessionState = {
+      running: false,
+      state: "idle" as "idle" | "preparing" | "executing" | "stopping"
+    };
+    const mockPanel = {
+      busy: false,
+      listening: false,
+      session: {
+        get running() {
+          return mockSessionState.running;
+        },
+        get state() {
+          return mockSessionState.state;
+        },
+        subscribe(cb: (event: { type: string }) => void) {
+          listener = cb;
+          return () => {
+            if (listener === cb) listener = undefined;
+          };
+        },
+        dispose() {}
+      },
+      destroy() {}
+    };
+
+    const session = Object.create(PlanningSeedWorldSession.prototype) as PlanningSeedWorldSession & {
+      panel: unknown;
+      localEditDepth: number;
+      activeSessionToolCount: number;
+      activeSessionScriptCount: number;
+      attachSessionActivityTracker(p: unknown): void;
+    };
+    session.panel = mockPanel;
+    session.localEditDepth = 0;
+    session.activeSessionToolCount = 0;
+    session.activeSessionScriptCount = 0;
+    session.attachSessionActivityTracker(mockPanel);
+
+    // 1. Agent lazy preparation phase pauses bgWarmup.
+    mockPanel.busy = true;
+    mockSessionState.running = true;
+    mockSessionState.state = "preparing";
+    expect(session.isAssistantBusy).toBe(true);
+    expect(session.isAssistantActive).toBe(true);
+
+    // 2. Remote LLM streaming network wait (`model_started` with no local tool/script running):
+    // isAssistantBusy is true, but isAssistantActive MUST be false so bgWarmup is not starved!
+    mockSessionState.state = "executing";
+    listener!({ type: "task_started" });
+    listener!({ type: "model_started" });
+    expect(session.isAssistantBusy).toBe(true);
+    expect(session.isLocalTransactionActive).toBe(false);
+    expect(session.isAssistantActive).toBe(false);
+
+    // 3. Local script/tool execution pauses bgWarmup.
+    listener!({ type: "model_finished" });
+    listener!({ type: "script_started" });
+    expect(session.isAssistantActive).toBe(true);
+    listener!({ type: "tool_started" });
+    expect(session.isAssistantActive).toBe(true);
+    listener!({ type: "tool_finished" });
+    expect(session.isAssistantActive).toBe(true);
+    listener!({ type: "script_finished" });
+    expect(session.isAssistantActive).toBe(false);
+
+    // 4. Voice recording (`listening === true`) always pauses bgWarmup.
+    mockPanel.listening = true;
+    expect(session.isAssistantActive).toBe(true);
+    mockPanel.listening = false;
+    listener!({ type: "task_completed" });
+    mockPanel.busy = false;
+    mockSessionState.running = false;
+    mockSessionState.state = "idle";
+    expect(session.isAssistantBusy).toBe(false);
+    expect(session.isAssistantActive).toBe(false);
   });
 
 });

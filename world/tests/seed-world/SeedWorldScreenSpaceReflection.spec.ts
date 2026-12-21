@@ -1,11 +1,18 @@
 import { readFileSync } from "node:fs";
 import {
-  type Camera,
+  Camera,
+  HemisphereShape,
   type Material,
+  ParticleCurveMode,
+  ParticleRenderer,
+  PrefabResource,
   ScreenSpaceReflectionQuality,
   ScreenSpaceReflectionSettings,
   Shader,
-  SSRRuntimeState
+  SSRRuntimeState,
+  Texture2D,
+  TextureFormat,
+  WeatherSystem
 } from "@galacean/engine";
 import { TERRAIN_SCREEN_SPACE_REFLECTION_SETTINGS } from "@galacean/engine-environment/terrain/lighting/TerrainScreenSpaceReflectionTuning";
 import { createSurfaceMaterial } from "@galacean/engine-terrain/surface/SurfaceMaterial";
@@ -19,6 +26,7 @@ import {
   TERRAIN_DEFAULT_SURFACE_WATER_TUNING,
   WorldEnvironmentRuntime
 } from "@galacean/engine-world-planning/integrations/terrain/environment/WorldEnvironmentRuntime";
+import { TerrainPrecipitationVfx } from "@galacean/engine-world-planning/integrations/terrain/environment/TerrainPrecipitationVfx";
 import { SeedWorldTerrainRuntime } from "@galacean/engine-world-planning/runtime/SeedWorldTerrainRuntime";
 import { describe, expect, it, vi } from "vitest";
 
@@ -222,6 +230,101 @@ describe("Seed World SSR v2 configuration, diagnostics, and terrain wetness gati
       expect(surfaceMat.screenSpaceReflectionBilateral).toBe(false);
     } finally {
       findSpy.mockRestore();
+    }
+  });
+
+  it("mounts TerrainPrecipitationVfx with both scene and camera roots inactive when startHidden is true until revealed", async () => {
+    const { HeadlessEngine } = await import("../../../packages/rhi-null/src/HeadlessEngine");
+    const { ShaderCompiler } = await import("@galacean/engine-shader-compiler");
+    const engine = await HeadlessEngine.create({ shaderCompiler: new ShaderCompiler() });
+    try {
+      const scene = engine.sceneManager.activeScene;
+      const parent = scene.createRootEntity("EnvRoot");
+      const cameraEntity = scene.createRootEntity("CamRoot");
+      const camera = cameraEntity.addComponent(Camera);
+
+      const carrier = new Texture2D(engine, 256, 128, TextureFormat.R8G8B8A8_UNorm, false, false);
+      const snowTexture = new Texture2D(engine, 64, 64, TextureFormat.R8G8B8A8_UNorm, false, false);
+      const snowTemplate = scene.createRootEntity("SnowTemplate");
+      snowTemplate.isActive = false;
+      const snowRenderer = snowTemplate.addComponent(ParticleRenderer);
+      snowRenderer.generator.emission.shape = new HemisphereShape();
+      snowRenderer.generator.emission.rateOverTime.constant = 40;
+      snowRenderer.generator.main.startLifetime.mode = ParticleCurveMode.Constant;
+      snowRenderer.generator.main.startLifetime.constant = 2;
+
+      const fakePrefab = Object.create(PrefabResource.prototype) as PrefabResource;
+      (fakePrefab as unknown as { instantiate: () => typeof snowTemplate }).instantiate = () => snowTemplate.clone();
+
+      const loadSpy = vi
+        .spyOn(engine.resourceManager, "load")
+        .mockImplementation((async (item: { url?: string }) => {
+          if (item?.url?.includes("precipitation-ring")) return carrier;
+          if (item?.url?.includes("Snowflake")) return snowTexture;
+          if (item?.url?.includes("P_VFX_Snow_01")) return fakePrefab;
+          return {};
+        }) as any);
+
+      try {
+        const vfx = await TerrainPrecipitationVfx.create(
+          engine,
+          parent,
+          camera,
+          {
+            sampleHeightInterpolated: () => 0,
+            sampleRainImpact: () => false
+          },
+          undefined,
+          { startHidden: true }
+        );
+        expect(vfx.isHidden).toBe(true);
+        expect(vfx.shaderWarmupRenderers).toHaveLength(5);
+        expect(vfx.shaderWarmupWindRenderers).toHaveLength(2);
+        const precipRoot = parent.children.find((c) => c.name === "Terrain Precipitation")!;
+        const snowChild = cameraEntity.children[0]!;
+        expect(precipRoot.isActive).toBe(false);
+        expect(snowChild.isActive).toBe(false);
+
+        // Ticking update while hidden must NOT activate either root or emit particles.
+        vfx.update(0.016, 0.8, 0.5, 0.4, [0, 0, 0], [0, 0, 0], 0, 0);
+        expect(precipRoot.isActive).toBe(false);
+        expect(snowChild.isActive).toBe(false);
+
+        // Atomically revealing and updating rain activates only the rain root (snow stays inactive when snowRate=0).
+        vfx.setHidden(false);
+        vfx.update(0.016, 0.8, 0, 0.4, [0, 0, 0], [0, 0, 0], 0, 0);
+        expect(precipRoot.isActive).toBe(true);
+        expect(snowChild.isActive).toBe(false);
+
+        // Also verify WorldEnvironmentRuntime.preparePrecipitationForWarmup holds hidden until activatePreparedPrecipitation.
+        const envParent = scene.createRootEntity("EnvRuntimeRoot");
+        const envRuntime = Object.assign(Object.create(WorldEnvironmentRuntime.prototype), {
+          weatherSystem: new WeatherSystem(),
+          _scene: scene,
+          _root: envParent,
+          _camera: camera,
+          _ground: { sampleHeightInterpolated: () => 0, sampleRainImpact: () => false },
+          _waterSurface: undefined,
+          _precipitation: null,
+          _precipitationLoading: null,
+          _holdingPreparedPrecipitationCount: 0,
+          _destroyed: false
+        }) as WorldEnvironmentRuntime;
+        await envRuntime.preparePrecipitationForWarmup();
+        expect(envRuntime.hasPrecipitationVfx).toBe(true);
+        expect(envRuntime.shaderWarmupPrecipitationRenderers).toHaveLength(5);
+        expect(envParent.children[0]!.isActive).toBe(false);
+        envRuntime.activatePreparedPrecipitation();
+        expect((envRuntime as unknown as { _precipitation: TerrainPrecipitationVfx })._precipitation.isHidden).toBe(
+          false
+        );
+
+        vfx.destroy();
+      } finally {
+        loadSpy.mockRestore();
+      }
+    } finally {
+      engine.destroy();
     }
   });
 });

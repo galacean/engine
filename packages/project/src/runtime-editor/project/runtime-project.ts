@@ -57,6 +57,72 @@ export function cloneRuntimeProjectContent(content: string | Uint8Array): string
   return new Uint8Array(content);
 }
 
+const cowBinaryGetters = new WeakMap<() => string | Uint8Array, Uint8Array>();
+const cowSharedBuffers = new WeakSet<Uint8Array>();
+
+/** @internal Define a plain-object Copy-on-Write binary property (structuredClone-compatible, zero Proxy). */
+export function registerCowBinaryProperty(
+  target: Record<string, string | Uint8Array>,
+  path: string,
+  backing: Uint8Array
+): void {
+  cowSharedBuffers.add(backing);
+  const get = (): string | Uint8Array => {
+    const copy = new Uint8Array(backing);
+    Object.defineProperty(target, path, {
+      value: copy,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+    return copy;
+  };
+  const set = (next: string | Uint8Array): void => {
+    Object.defineProperty(target, path, {
+      value: next,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+  };
+  cowBinaryGetters.set(get, backing);
+  Object.defineProperty(target, path, {
+    enumerable: true,
+    configurable: true,
+    get,
+    set
+  });
+}
+
+/** @internal Return the uncopied backing Uint8Array iff `path` is an unmaterialized registered CoW getter on `contents`. */
+export function peekCowBinaryPropertyBacking(
+  contents: Readonly<Record<string, string | Uint8Array>>,
+  path: string
+): Uint8Array | undefined {
+  const desc = Object.getOwnPropertyDescriptor(contents, path);
+  if (!desc?.get) return undefined;
+  return cowBinaryGetters.get(desc.get as () => string | Uint8Array);
+}
+
+/** @internal Read raw content for `path` without triggering registered CoW binary getters. */
+export function readRuntimeProjectRawContent(
+  contents: Readonly<Record<string, string | Uint8Array>>,
+  path: string
+): string | Uint8Array | undefined {
+  const desc = Object.getOwnPropertyDescriptor(contents, path);
+  if (!desc) return undefined;
+  if (desc.get) {
+    const backing = cowBinaryGetters.get(desc.get as () => string | Uint8Array);
+    if (backing !== undefined) return backing;
+  }
+  return contents[path];
+}
+
+/** @internal True when `buf` has been shared as a CoW backing buffer and must detach before mutable export. */
+export function isCowSharedBinaryBuffer(buf: Uint8Array): boolean {
+  return cowSharedBuffers.has(buf);
+}
+
 function clonePlainValue<T>(value: T, depth = 0): T {
   if (value === null || typeof value !== "object") return value;
   if (depth > 16) return structuredClone(value);
@@ -125,7 +191,7 @@ export function cloneRuntimeProjectPackage(pack: RuntimeProjectPackage): Runtime
   const nextContents: Record<string, string | Uint8Array> = {};
   for (const path in srcContents) {
     if (!Object.hasOwn(srcContents, path)) continue;
-    const cloned = cloneRuntimeProjectContent(srcContents[path]);
+    const cloned = cloneRuntimeProjectContent(readRuntimeProjectRawContent(srcContents, path) as string | Uint8Array);
     if (path === "__proto__") {
       Object.defineProperty(nextContents, path, {
         value: cloned,
@@ -280,7 +346,7 @@ function validateRuntimeProjectInternal(value: RuntimeProjectPackage): Set<strin
   for (const path in contents) {
     if (!Object.hasOwn(contents, path)) continue;
     if (!paths.has(path)) throw new Error(`Unregistered runtime asset content '${path}'`);
-    const content = contents[path];
+    const content = readRuntimeProjectRawContent(contents, path);
     if (typeof content !== "string" && !(content instanceof Uint8Array)) {
       throw new Error(`Invalid runtime asset content '${path}'`);
     }
@@ -1007,7 +1073,9 @@ export class RuntimeProjectStorage implements RuntimeProjectBackend {
             const projects = transaction.objectStore("projects"),
               revisions = transaction.objectStore("projectRevisions"),
               files = transaction.objectStore("projectFiles");
-            const request = expected ? revisions.index("storageRevision").getKey(expected.revision) : revisions.getKey(id);
+            const request = expected
+              ? revisions.index("storageRevision").getKey(expected.revision)
+              : revisions.getKey(id);
             let failure: unknown;
             request.onsuccess = () => {
               if (isSettled()) return;
@@ -1106,37 +1174,41 @@ export class RuntimeProjectStorage implements RuntimeProjectBackend {
       }
       return Promise.resolve(removed);
     }
-    return this.withDatabaseTransaction(["projects", "projectRevisions", "projectFiles"], "readwrite", (transaction) => {
-      return this.runTimedTransaction<string[]>(transaction, "deleteMatching", (isSettled, resolve, reject) => {
-        const projects = transaction.objectStore("projects"),
-          revisions = transaction.objectStore("projectRevisions"),
-          files = transaction.objectStore("projectFiles");
-        const request = projects.getAllKeys();
-        const removed: string[] = [];
-        let failure: unknown;
-        request.onsuccess = () => {
-          if (isSettled()) return;
-          try {
-            for (const id of request.result) {
-              if (typeof id !== "string" || !matches(id)) continue;
-              projects.delete(id);
-              revisions.delete(id);
-              // All second key components are strings; an array is a strict upper bound.
-              files.delete(IDBKeyRange.bound([id], [id, []]));
-              removed.push(id);
+    return this.withDatabaseTransaction(
+      ["projects", "projectRevisions", "projectFiles"],
+      "readwrite",
+      (transaction) => {
+        return this.runTimedTransaction<string[]>(transaction, "deleteMatching", (isSettled, resolve, reject) => {
+          const projects = transaction.objectStore("projects"),
+            revisions = transaction.objectStore("projectRevisions"),
+            files = transaction.objectStore("projectFiles");
+          const request = projects.getAllKeys();
+          const removed: string[] = [];
+          let failure: unknown;
+          request.onsuccess = () => {
+            if (isSettled()) return;
+            try {
+              for (const id of request.result) {
+                if (typeof id !== "string" || !matches(id)) continue;
+                projects.delete(id);
+                revisions.delete(id);
+                // All second key components are strings; an array is a strict upper bound.
+                files.delete(IDBKeyRange.bound([id], [id, []]));
+                removed.push(id);
+              }
+            } catch (error) {
+              failure = error;
+              transaction.abort();
             }
-          } catch (error) {
-            failure = error;
-            transaction.abort();
-          }
-        };
-        transaction.oncomplete = () => {
-          for (const id of removed) this.snapshots.delete(id);
-          resolve(removed);
-        };
-        transaction.onabort = () => reject(failure ?? transaction.error ?? new Error("Project deletion aborted"));
-      });
-    });
+          };
+          transaction.oncomplete = () => {
+            for (const id of removed) this.snapshots.delete(id);
+            resolve(removed);
+          };
+          transaction.onabort = () => reject(failure ?? transaction.error ?? new Error("Project deletion aborted"));
+        });
+      }
+    );
   }
 
   private async enqueue<T>(id: string, operation: () => Promise<T>): Promise<T> {

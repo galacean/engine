@@ -324,3 +324,285 @@ it("keeps cancellation and retry isolated with declarative dependencies", async 
   await f.commit(retry);
   expect(hook).toHaveBeenCalledTimes(2);
 });
+
+it("freezes top-level Scene component props shallowly without recursively freezing deep vertex payloads", () => {
+  const f = fixture();
+  f.scene.addComponent("child", {
+    type: "ContextBeta",
+    props: {
+      stroke: {
+        vertices: [1, 2, 3, 4],
+        bounds: { min: 0, max: 1 }
+      }
+    }
+  });
+  const context = f.context();
+  const beta = context.after.scene().source.components.find((c) => c.type === "ContextBeta" && c.id !== "b")!;
+  expect(Object.isFrozen(context.after.scene().source)).toBe(true);
+  expect(Object.isFrozen(context.after.scene().source.entities)).toBe(true);
+  expect(Object.isFrozen(beta.props)).toBe(true);
+  expect(() => ((beta.props as any).stroke = null)).toThrow();
+  expect(Object.isFrozen((beta.props as any).stroke)).toBe(false);
+  expect(Object.isFrozen((beta.props as any).stroke.vertices)).toBe(false);
+});
+
+it("narrows Prefab instance dependency checks instead of waking every preparation when instances exist", () => {
+  const alphaOnly: RuntimePreparationDependencies = {
+    scene: { componentTypes: ["ContextAlpha"], hierarchy: true },
+    assets: "referenced",
+    ignoreAssetDescriptions: true
+  };
+  const f = fixture();
+  f.draft.create(
+    { virtualPath: "cabin.prefab", path: "cabin.prefab", type: "Prefab" },
+    JSON.stringify({
+      asset: { version: "2.0" },
+      root: "cabin-root",
+      entities: [{ id: "cabin-root", components: ["cabin-beta"] }],
+      components: [{ id: "cabin-beta", type: "ContextBeta", props: { value: 1 } }]
+    })
+  );
+  f.draft.create(
+    { virtualPath: "beacon.prefab", path: "beacon.prefab", type: "Prefab" },
+    JSON.stringify({
+      asset: { version: "2.0" },
+      root: "beacon-root",
+      entities: [{ id: "beacon-root", components: ["beacon-alpha"] }],
+      components: [{ id: "beacon-alpha", type: "ContextAlpha", props: { payload: { $ref: "a.json" } } }]
+    })
+  );
+  const cabin = f.scene.create({ name: "Cabin", prefab: "cabin.prefab" }).id;
+  const seededPack = f.draft.finish();
+
+  // 1. Existing unrelated Prefab instance in Scene does NOT force affected() = true on unrelated edits.
+  const draft1 = new RuntimeProjectEdit(seededPack, nativeAssetFormats(() => ({})));
+  const views1 = new RuntimePreparationViews(seededPack);
+  const scene1 = new RuntimeSceneEdit(draft1, "main.scene");
+  scene1.update("other", { position: [5, 0, 0] });
+  expect(views1.current(draft1).affected(alphaOnly)).toBe(false);
+
+  // 2. Appending or moving an unrelated Prefab instance (ContextBeta only) does NOT wake ContextAlpha watcher.
+  const draft2 = new RuntimeProjectEdit(seededPack, nativeAssetFormats(() => ({})));
+  const views2 = new RuntimePreparationViews(seededPack);
+  const scene2 = new RuntimeSceneEdit(draft2, "main.scene");
+  scene2.create({ name: "Cabin2", prefab: "cabin.prefab" });
+  scene2.update(cabin, { position: [3, 0, 2] });
+  expect(views2.current(draft2).affected(alphaOnly)).toBe(false);
+
+  // 3. Adding a ContextAlpha component override onto the cabin instance DOES wake ContextAlpha watcher.
+  const draft3 = new RuntimeProjectEdit(seededPack, nativeAssetFormats(() => ({})));
+  const views3 = new RuntimePreparationViews(seededPack);
+  new RuntimeSceneEdit(draft3, "main.scene").addComponent(cabin, { type: "ContextAlpha", props: { value: 7 } });
+  expect(views3.current(draft3).affected(alphaOnly)).toBe(true);
+
+  // 4. Instantiating beacon.prefab (contains ContextAlpha referencing a.json -> b.json) wakes ContextAlpha watcher,
+  // and subsequent edits to its ancestor transform or transitive asset b.json also wake it.
+  const draft4 = new RuntimeProjectEdit(seededPack, nativeAssetFormats(() => ({})));
+  const views4 = new RuntimePreparationViews(seededPack);
+  const scene4 = new RuntimeSceneEdit(draft4, "main.scene");
+  const holder = scene4.create({ name: "Holder" }).id;
+  scene4.create({ name: "Beacon", parentEntityId: holder, prefab: "beacon.prefab" });
+  expect(views4.current(draft4).affected(alphaOnly)).toBe(true);
+  const beaconPack = draft4.finish();
+
+  const draft5 = new RuntimeProjectEdit(beaconPack, nativeAssetFormats(() => ({})));
+  const views5 = new RuntimePreparationViews(beaconPack);
+  new RuntimeSceneEdit(draft5, "main.scene").update(holder, { position: [1, 2, 3] });
+  expect(views5.current(draft5).affected(alphaOnly)).toBe(true);
+
+  const draft6 = new RuntimeProjectEdit(beaconPack, nativeAssetFormats(() => ({})));
+  const views6 = new RuntimePreparationViews(beaconPack);
+  draft6.update("b.json", '{"updated":true}');
+  expect(views6.current(draft6).affected(alphaOnly)).toBe(true);
+});
+
+it("handles real RuntimeSceneEdit nestedOverrides (Outer -> Inner) and diamond Prefab DAGs accurately without crashing", () => {
+  const alphaOnly: RuntimePreparationDependencies = {
+    scene: { componentTypes: ["ContextAlpha"], hierarchy: true },
+    assets: "referenced",
+    ignoreAssetDescriptions: true
+  };
+  const scriptOnly: RuntimePreparationDependencies = {
+    scene: { componentTypes: ["Script"] },
+    assets: "referenced",
+    ignoreAssetDescriptions: true
+  };
+  const makeFormats = () => nativeAssetFormats(() => ({ "nested.ts": [] }));
+
+  const f = fixture();
+  const baseDraft = new RuntimeProjectEdit(f.pack, makeFormats());
+  baseDraft.create({ virtualPath: "nested.ts", path: "nested.ts", type: "script" }, "export default class {}");
+  baseDraft.create(
+    { virtualPath: "inner.prefab", path: "inner.prefab", type: "Prefab" },
+    JSON.stringify({
+      asset: { version: "2.0" },
+      root: "inner-root",
+      entities: [
+        { id: "inner-root", name: "InnerRoot", children: ["inner-child"], components: [] },
+        { id: "inner-child", name: "InnerNode", components: ["inner-beta"] }
+      ],
+      components: [{ id: "inner-beta", type: "ContextBeta", props: { value: 1 } }]
+    })
+  );
+  baseDraft.create(
+    { virtualPath: "outer.prefab", path: "outer.prefab", type: "Prefab" },
+    JSON.stringify({
+      asset: { version: "2.0" },
+      root: "outer-root",
+      entities: [
+        { id: "outer-root", name: "OuterNode", children: ["outer-slot"], components: [] },
+        { id: "outer-slot", instance: { asset: { $ref: "inner.prefab" } } }
+      ],
+      components: []
+    })
+  );
+  baseDraft.create(
+    { virtualPath: "leaf-beta.prefab", path: "leaf-beta.prefab", type: "Prefab" },
+    JSON.stringify({
+      asset: { version: "2.0" },
+      root: "leaf-root",
+      entities: [{ id: "leaf-root", name: "LeafBeta", components: ["leaf-c"] }],
+      components: [{ id: "leaf-c", type: "ContextBeta", props: { value: 2 } }]
+    })
+  );
+  baseDraft.create(
+    { virtualPath: "leaf-alpha.prefab", path: "leaf-alpha.prefab", type: "Prefab" },
+    JSON.stringify({
+      asset: { version: "2.0" },
+      root: "alpha-root",
+      entities: [{ id: "alpha-root", name: "LeafAlpha", components: ["alpha-c"] }],
+      components: [{ id: "alpha-c", type: "ContextAlpha", props: { payload: { $ref: "a.json" } } }]
+    })
+  );
+  // Diamond Prefab DAG: diamond.prefab -> wing-a.prefab & wing-b.prefab -> leaf-beta.prefab
+  for (const wing of ["wing-a.prefab", "wing-b.prefab"]) {
+    baseDraft.create(
+      { virtualPath: wing, path: wing, type: "Prefab" },
+      JSON.stringify({
+        asset: { version: "2.0" },
+        root: "wing-root",
+        entities: [
+          { id: "wing-root", name: wing, children: ["wing-leaf"], components: [] },
+          { id: "wing-leaf", instance: { asset: { $ref: "leaf-beta.prefab" } } }
+        ],
+        components: []
+      })
+    );
+  }
+  baseDraft.create(
+    { virtualPath: "diamond.prefab", path: "diamond.prefab", type: "Prefab" },
+    JSON.stringify({
+      asset: { version: "2.0" },
+      root: "diamond-root",
+      entities: [
+        { id: "diamond-root", name: "Diamond", children: ["left", "right"], components: [] },
+        { id: "left", instance: { asset: { $ref: "wing-a.prefab" } } },
+        { id: "right", instance: { asset: { $ref: "wing-b.prefab" } } }
+      ],
+      components: []
+    })
+  );
+
+  const baseScene = new RuntimeSceneEdit(baseDraft, "main.scene");
+  baseScene.create({ name: "OuterInstance", prefab: "outer.prefab" });
+  const seededPack = baseDraft.finish();
+
+  const findInnerEntityId = (scene: RuntimeSceneEdit) =>
+    scene.list().find((e) => e.name === "InnerNode")!.id;
+
+  // 1. Diamond DAG instantiation with only ContextBeta does NOT misreport cycle/"unknown" for ContextAlpha watcher.
+  {
+    const d = new RuntimeProjectEdit(seededPack, makeFormats());
+    const v = new RuntimePreparationViews(seededPack);
+    new RuntimeSceneEdit(d, "main.scene").create({ name: "DiamondCompound", prefab: "diamond.prefab" });
+    expect(v.current(d).affected(alphaOnly)).toBe(false);
+  }
+
+  // 2. Nested addComponent on InnerNode: ContextBeta skips alphaOnly; ContextAlpha wakes alphaOnly.
+  {
+    const dBeta = new RuntimeProjectEdit(seededPack, makeFormats());
+    const vBeta = new RuntimePreparationViews(seededPack);
+    const sBeta = new RuntimeSceneEdit(dBeta, "main.scene");
+    sBeta.addComponent(findInnerEntityId(sBeta), { type: "ContextBeta", props: { value: 9 } });
+    expect((vBeta.current(dBeta).after.scene().source.prefab as any)?.nestedOverrides?.length).toBeGreaterThan(0);
+    expect(vBeta.current(dBeta).affected(alphaOnly)).toBe(false);
+
+    const dAlpha = new RuntimeProjectEdit(seededPack, makeFormats());
+    const vAlpha = new RuntimePreparationViews(seededPack);
+    const sAlpha = new RuntimeSceneEdit(dAlpha, "main.scene");
+    const addedAlpha = sAlpha.addComponent(findInnerEntityId(sAlpha), {
+      type: "ContextAlpha",
+      props: { payload: { $ref: "a.json" } }
+    }).id;
+    expect(vAlpha.current(dAlpha).affected(alphaOnly)).toBe(true);
+
+    // Nested updateComponent and removeComponent on that nested ContextAlpha also trigger alphaOnly cleanly.
+    const withNestedAlphaPack = dAlpha.finish();
+    const dUpdate = new RuntimeProjectEdit(withNestedAlphaPack, makeFormats());
+    const vUpdate = new RuntimePreparationViews(withNestedAlphaPack);
+    new RuntimeSceneEdit(dUpdate, "main.scene").updateComponent(addedAlpha, { value: 42 });
+    expect(vUpdate.current(dUpdate).affected(alphaOnly)).toBe(true);
+
+    const dRemove = new RuntimeProjectEdit(withNestedAlphaPack, makeFormats());
+    const vRemove = new RuntimePreparationViews(withNestedAlphaPack);
+    new RuntimeSceneEdit(dRemove, "main.scene").removeComponent(addedAlpha);
+    expect(vRemove.current(dRemove).affected(alphaOnly)).toBe(true);
+  }
+
+  // 3. Nested updateComponent / removeComponent on InnerNode's template ContextBeta does NOT wake alphaOnly.
+  {
+    const d = new RuntimeProjectEdit(seededPack, makeFormats());
+    const v = new RuntimePreparationViews(seededPack);
+    const s = new RuntimeSceneEdit(d, "main.scene");
+    const innerId = findInnerEntityId(s);
+    const innerBetaComp = s.queryComponents({ entityId: innerId, type: "ContextBeta" })[0]!.id;
+    s.updateComponent(innerBetaComp, { value: 55 });
+    expect(v.current(d).affected(alphaOnly)).toBe(false);
+    s.removeComponent(innerBetaComp);
+    expect(v.current(d).affected(alphaOnly)).toBe(false);
+  }
+
+  // 4. Nested addComponent of Script (stored with refId in nestedOverrides.overrides.addedComponents Record)
+  // tracks referenced script asset edits via normalized script.$ref!
+  {
+    const dScript = new RuntimeProjectEdit(seededPack, makeFormats());
+    const vScript = new RuntimePreparationViews(seededPack);
+    const sScript = new RuntimeSceneEdit(dScript, "main.scene");
+    sScript.addComponent(findInnerEntityId(sScript), {
+      type: "Script",
+      script: { $ref: "nested.ts" }
+    });
+    expect(vScript.current(dScript).affected(scriptOnly)).toBe(true);
+    expect(vScript.current(dScript).affected(alphaOnly)).toBe(false);
+
+    const withNestedScriptPack = dScript.finish();
+    const dEditTs = new RuntimeProjectEdit(withNestedScriptPack, makeFormats());
+    const vEditTs = new RuntimePreparationViews(withNestedScriptPack);
+    dEditTs.update("nested.ts", "export default class Updated {}");
+    expect(vEditTs.current(dEditTs).affected(scriptOnly)).toBe(true);
+    expect(vEditTs.current(dEditTs).affected(alphaOnly)).toBe(false);
+  }
+
+  // 5. Nested create (entry.addedEntities at top level of nestedOverrides[i]) for child Prefabs.
+  {
+    const dChildBeta = new RuntimeProjectEdit(seededPack, makeFormats());
+    const vChildBeta = new RuntimePreparationViews(seededPack);
+    const sChildBeta = new RuntimeSceneEdit(dChildBeta, "main.scene");
+    sChildBeta.create({
+      name: "NestedBetaChild",
+      parentEntityId: findInnerEntityId(sChildBeta),
+      prefab: "leaf-beta.prefab"
+    });
+    expect(vChildBeta.current(dChildBeta).affected(alphaOnly)).toBe(false);
+
+    const dChildAlpha = new RuntimeProjectEdit(seededPack, makeFormats());
+    const vChildAlpha = new RuntimePreparationViews(seededPack);
+    const sChildAlpha = new RuntimeSceneEdit(dChildAlpha, "main.scene");
+    sChildAlpha.create({
+      name: "NestedAlphaChild",
+      parentEntityId: findInnerEntityId(sChildAlpha),
+      prefab: "leaf-alpha.prefab"
+    });
+    expect(vChildAlpha.current(dChildAlpha).affected(alphaOnly)).toBe(true);
+  }
+});

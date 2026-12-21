@@ -1,4 +1,4 @@
-import type { TerrainRegionUpdate, PreparedTerrainUpdate } from "./TerrainPreparedUpdate";
+import { terrainChangedRectangle, type TerrainRegionUpdate, type PreparedTerrainUpdate } from "./TerrainPreparedUpdate";
 import {
   Buffer,
   BufferBindFlag,
@@ -20,13 +20,16 @@ import {
 import { TerrainRenderer } from "../TerrainRenderer";
 import {
   createTerrainClipmapMaterialBinding,
+  type PreparedTerrainRegionUpdate,
   type TerrainAlphamapAtlasPatch,
   type TerrainFarMaterialOptions,
   type TerrainClipmapRenderBinding,
   type TerrainHeightAtlasPatch,
   type TerrainHeightAtlasFrame,
   type TerrainHeightGpuSamplingSource,
-  type TerrainLayerDiffuseColorPatch
+  type TerrainLayerDiffuseColorPatch,
+  type TerrainPreparedHeightDirtyRect,
+  type TerrainPrepareRegionUpdateOptions
 } from "./TerrainClipmapMaterial";
 import type { TerrainLayerResidencyRegionSource } from "./TerrainLayerResidency";
 import type { TerrainClipmapRegionSource } from "./TerrainHeightAtlas";
@@ -392,10 +395,38 @@ export class TerrainClipmap {
    * @returns A reversible update retained until the caller finalizes its publication.
    * @throws If the Clipmap is destroyed or the binding cannot preserve the existing residency.
    */
-  prepareRegionUpdate(update: TerrainRegionUpdate): PreparedTerrainUpdate {
+  prepareRegionUpdate(
+    update: TerrainRegionUpdate,
+    options?: TerrainPrepareRegionUpdateOptions
+  ): PreparedTerrainRegionUpdate {
     this._assertAlive();
     if (!this._materialBinding.prepareRegionUpdate) throw Error("Terrain binding does not support prepared regions");
-    const prepared = this._materialBinding.prepareRegionUpdate(update);
+    const prepared = this._materialBinding.prepareRegionUpdate(update, options);
+    return this._wrapPreparedRegionUpdate(update, prepared);
+  }
+
+  /**
+   * Time-sliced asynchronous counterpart to {@link prepareRegionUpdate} yielding on ~4.5ms frame budget.
+   */
+  async prepareRegionUpdateAsync(
+    update: TerrainRegionUpdate,
+    options?: TerrainPrepareRegionUpdateOptions
+  ): Promise<PreparedTerrainRegionUpdate> {
+    this._assertAlive();
+    const prepared = this._materialBinding.prepareRegionUpdateAsync
+      ? await this._materialBinding.prepareRegionUpdateAsync(update, options)
+      : this._materialBinding.prepareRegionUpdate
+        ? this._materialBinding.prepareRegionUpdate(update, options)
+        : undefined;
+    if (!prepared) throw Error("Terrain binding does not support prepared regions");
+    this._assertAlive();
+    return this._wrapPreparedRegionUpdate(update, prepared);
+  }
+
+  private _wrapPreparedRegionUpdate(
+    update: TerrainRegionUpdate,
+    prepared: PreparedTerrainRegionUpdate
+  ): PreparedTerrainRegionUpdate {
     const bounds = captureVerticalBounds(this._segments),
       oldFrameBounds = this._heightFrameBounds,
       oldPyramids = this._regionHeightPyramids;
@@ -419,6 +450,8 @@ export class TerrainClipmap {
       }
     };
     return {
+      heightsChanged: prepared.heightsChanged,
+      heightDirtyRects: prepared.heightDirtyRects,
       commit: () => {
         this._assertAlive();
         if (state !== "prepared") throw Error("Terrain candidate is no longer prepared");
@@ -427,7 +460,21 @@ export class TerrainClipmap {
           state = "committed";
           this._heightFrameBounds ??= bounds;
           for (const source of update.sources) this._heightFrameRegions.add(source.id);
-          this._regionHeightPyramids = buildRegionHeightPyramids(update.sources);
+          this._regionHeightPyramids =
+            prepared.heightsChanged === false &&
+            oldFrameRegions.size === 0 &&
+            (!prepared.heightDirtyRects || prepared.heightDirtyRects.size === 0) &&
+            oldPyramids.length === update.sources.length &&
+            update.sources.every(
+              (s, idx) => !s.surfaceHeights && oldPyramids[idx]?.id === s.id && !oldPyramids[idx]?.hasSurfaceHeights
+            )
+              ? oldPyramids
+              : updateRegionHeightPyramidsIncremental(
+                  oldPyramids,
+                  update.sources,
+                  prepared.heightDirtyRects,
+                  oldFrameRegions
+                );
           this._synchronizeHeightBounds();
           // This is the new canonical baseline, including subsequent animation bounds.
           this._heightFrameBounds = undefined;
@@ -464,8 +511,7 @@ export class TerrainClipmap {
   updateHeightRegion(patch: TerrainHeightAtlasPatch): void {
     this._assertAlive();
     this._materialBinding.updateHeightRegion(patch);
-    this._patchRegionHeightPyramid(patch);
-    this._heightFrameRegions.delete(patch.regionId);
+    this._settleRegionHeightPyramidPatch(patch);
     this._synchronizeHeightBounds();
   }
 
@@ -486,8 +532,7 @@ export class TerrainClipmap {
       this._heightFrameBounds ??= captureVerticalBounds(this._segments);
       this._heightFrameRegions.add(patch.regionId);
     } else {
-      this._patchRegionHeightPyramid(patch);
-      this._heightFrameRegions.delete(patch.regionId);
+      this._settleRegionHeightPyramidPatch(patch);
     }
     this._synchronizeHeightBounds();
   }
@@ -535,8 +580,7 @@ export class TerrainClipmap {
       for (const patch of patches) this._materialBinding.updateHeightRegion(patch);
     }
     for (const patch of patches) {
-      this._patchRegionHeightPyramid(patch);
-      this._heightFrameRegions.delete(patch.regionId);
+      this._settleRegionHeightPyramidPatch(patch);
     }
     this._synchronizeHeightBounds();
   }
@@ -648,6 +692,41 @@ export class TerrainClipmap {
       segment.entity.transform.setPosition(worldX, 0, worldZ);
       this._updateSegmentVerticalBounds(segment, worldX, worldZ);
     }
+  }
+
+  private _settleRegionHeightPyramidPatch(patch: TerrainHeightAtlasPatch): void {
+    if (this._heightFrameRegions.has(patch.regionId)) {
+      const pyramid = this._regionHeightPyramids.find((p) => p.id === patch.regionId);
+      const isFullRegion =
+        pyramid !== undefined &&
+        patch.sampleOrigin[0] === 0 &&
+        patch.sampleOrigin[1] === 0 &&
+        patch.sampleSize[0] === pyramid.sampleWidth &&
+        patch.sampleSize[1] === pyramid.sampleHeight;
+      const canonical =
+        pyramid && !isFullRegion && !pyramid.hasSurfaceHeights
+          ? this._materialBinding.getRegionHeightSamples?.(patch.regionId)
+          : undefined;
+      if (pyramid && canonical && canonical.length === pyramid.heightSamples.length) {
+        const dirty = terrainChangedRectangle(
+          pyramid.heightSamples,
+          canonical,
+          pyramid.sampleWidth,
+          pyramid.sampleHeight
+        );
+        if (dirty) {
+          for (let localZ = 0; localZ < dirty.height; localZ++) {
+            const rowOffset = (dirty.z + localZ) * pyramid.sampleWidth + dirty.x;
+            pyramid.heightSamples.set(canonical.subarray(rowOffset, rowOffset + dirty.width), rowOffset);
+          }
+          recomputeRegionHeightPyramidDirtyBlocks(pyramid, dirty);
+        }
+        this._heightFrameRegions.delete(patch.regionId);
+        return;
+      }
+    }
+    this._patchRegionHeightPyramid(patch);
+    this._heightFrameRegions.delete(patch.regionId);
   }
 
   private _patchRegionHeightPyramid(patch: TerrainHeightAtlasPatch): void {
@@ -1130,6 +1209,8 @@ interface RegionHeightPyramid {
   readonly sampleHeight: number;
   readonly decodeOffset: number;
   readonly decodeScale: number;
+  readonly hasSurfaceHeights: boolean;
+  readonly heightSamples: Uint16Array;
   readonly blockCols: number;
   readonly blockRows: number;
   readonly blockMinY: Float32Array;
@@ -1225,6 +1306,8 @@ function buildRegionHeightPyramids(sources: readonly TerrainClipmapRegionSource[
       sampleHeight,
       decodeOffset,
       decodeScale,
+      hasSurfaceHeights: Boolean(surfaceHeights),
+      heightSamples: heightSamples.slice(),
       blockCols,
       blockRows,
       blockMinY,
@@ -1238,10 +1321,150 @@ function buildRegionHeightPyramids(sources: readonly TerrainClipmapRegionSource[
   return pyramids;
 }
 
+function recomputeRegionHeightPyramidDirtyBlocks(
+  pyramid: RegionHeightPyramid,
+  dirtyRect: TerrainPreparedHeightDirtyRect
+): void {
+  const ox = dirtyRect.x,
+    oz = dirtyRect.z,
+    pw = dirtyRect.width,
+    ph = dirtyRect.height;
+  if (pw <= 0 || ph <= 0) return;
+  const { sampleWidth, sampleHeight, decodeOffset, decodeScale, heightSamples, blockCols, blockRows } = pyramid;
+  const bx0 = clamp(Math.floor(Math.max(0, ox - 1) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, blockCols - 1);
+  const bx1 = clamp(Math.floor((ox + pw - 1) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, blockCols - 1);
+  const bz0 = clamp(Math.floor(Math.max(0, oz - 1) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, blockRows - 1);
+  const bz1 = clamp(Math.floor((oz + ph - 1) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, blockRows - 1);
+
+  for (let bz = bz0; bz <= bz1; bz++) {
+    const sz0 = bz * HEIGHT_BOUNDS_BLOCK_SAMPLES;
+    const sz1 = Math.min(sampleHeight - 1, sz0 + HEIGHT_BOUNDS_BLOCK_SAMPLES);
+    for (let bx = bx0; bx <= bx1; bx++) {
+      const sx0 = bx * HEIGHT_BOUNDS_BLOCK_SAMPLES;
+      const sx1 = Math.min(sampleWidth - 1, sx0 + HEIGHT_BOUNDS_BLOCK_SAMPLES);
+      let bMin = Number.POSITIVE_INFINITY;
+      let bMax = Number.NEGATIVE_INFINITY;
+      for (let sz = sz0; sz <= sz1; sz++) {
+        const row = sz * sampleWidth;
+        for (let sx = sx0; sx <= sx1; sx++) {
+          const h = decodeOffset + (heightSamples[row + sx]! / 65535) * decodeScale;
+          if (h < bMin) bMin = h;
+          if (h > bMax) bMax = h;
+        }
+      }
+      const blockIdx = bz * blockCols + bx;
+      pyramid.blockMinY[blockIdx] = Number.isFinite(bMin) ? bMin : 0;
+      pyramid.blockMaxY[blockIdx] = Number.isFinite(bMax) ? bMax : 0;
+    }
+  }
+
+  const ux0 = Math.floor(bx0 / HEIGHT_BOUNDS_SUMMARY_BLOCKS);
+  const ux1 = Math.floor(bx1 / HEIGHT_BOUNDS_SUMMARY_BLOCKS);
+  const uz0 = Math.floor(bz0 / HEIGHT_BOUNDS_SUMMARY_BLOCKS);
+  const uz1 = Math.floor(bz1 / HEIGHT_BOUNDS_SUMMARY_BLOCKS);
+  for (let uz = uz0; uz <= uz1; uz++) {
+    const sbz0 = uz * HEIGHT_BOUNDS_SUMMARY_BLOCKS;
+    const sbz1 = Math.min(blockRows - 1, sbz0 + HEIGHT_BOUNDS_SUMMARY_BLOCKS - 1);
+    for (let ux = ux0; ux <= ux1; ux++) {
+      const sbx0 = ux * HEIGHT_BOUNDS_SUMMARY_BLOCKS;
+      const sbx1 = Math.min(blockCols - 1, sbx0 + HEIGHT_BOUNDS_SUMMARY_BLOCKS - 1);
+      let sMin = Number.POSITIVE_INFINITY;
+      let sMax = Number.NEGATIVE_INFINITY;
+      for (let bz = sbz0; bz <= sbz1; bz++) {
+        const row = bz * blockCols;
+        for (let bx = sbx0; bx <= sbx1; bx++) {
+          const bIdx = row + bx;
+          const bMin = pyramid.blockMinY[bIdx]!;
+          const bMax = pyramid.blockMaxY[bIdx]!;
+          if (bMin < sMin) sMin = bMin;
+          if (bMax > sMax) sMax = bMax;
+        }
+      }
+      const summaryIdx = uz * pyramid.summaryCols + ux;
+      pyramid.summaryMinY[summaryIdx] = Number.isFinite(sMin) ? sMin : 0;
+      pyramid.summaryMaxY[summaryIdx] = Number.isFinite(sMax) ? sMax : 0;
+    }
+  }
+}
+
+function updateRegionHeightPyramidsIncremental(
+  oldPyramids: readonly RegionHeightPyramid[],
+  sources: readonly TerrainClipmapRegionSource[],
+  knownDirtyRects?: ReadonlyMap<string, TerrainPreparedHeightDirtyRect>,
+  oldFrameRegions?: ReadonlySet<string>
+): RegionHeightPyramid[] {
+  const oldById = new Map(oldPyramids.map((p) => [p.id, p] as const));
+  const result: RegionHeightPyramid[] = [];
+  for (const source of sources) {
+    const sampleWidth = source.heightSampleSize[0];
+    const sampleHeight = source.heightSampleSize[1];
+    const worldWidth = source.worldSize[0];
+    const worldDepth = source.worldSize[2];
+    if (sampleWidth < 2 || sampleHeight < 2 || worldWidth <= 0 || worldDepth <= 0) continue;
+    const prev = oldById.get(source.id);
+    const canIncremental =
+      prev !== undefined &&
+      !prev.hasSurfaceHeights &&
+      !source.surfaceHeights &&
+      prev.sampleWidth === sampleWidth &&
+      prev.sampleHeight === sampleHeight &&
+      prev.minWorldX === source.worldPosition[0] &&
+      prev.minWorldZ === source.worldPosition[2] &&
+      prev.worldWidth === worldWidth &&
+      prev.worldDepth === worldDepth &&
+      prev.decodeOffset === source.heightDecodeOffset &&
+      prev.decodeScale === source.heightDecodeScale;
+    if (!canIncremental) {
+      const rebuilt = buildRegionHeightPyramids([source]);
+      if (rebuilt[0]) result.push(rebuilt[0]);
+      continue;
+    }
+    const dirty =
+      knownDirtyRects && !oldFrameRegions?.has(source.id)
+        ? knownDirtyRects.get(source.id)
+        : terrainChangedRectangle(prev.heightSamples, source.heightSamples, sampleWidth, sampleHeight);
+    if (!dirty) {
+      result.push(prev);
+      continue;
+    }
+    const nextSamples = prev.heightSamples.slice();
+    for (let localZ = 0; localZ < dirty.height; localZ++) {
+      const rowOffset = (dirty.z + localZ) * sampleWidth + dirty.x;
+      nextSamples.set(source.heightSamples.subarray(rowOffset, rowOffset + dirty.width), rowOffset);
+    }
+    const cloned: RegionHeightPyramid = {
+      ...prev,
+      heightSamples: nextSamples,
+      blockMinY: prev.blockMinY.slice(),
+      blockMaxY: prev.blockMaxY.slice(),
+      summaryMinY: prev.summaryMinY.slice(),
+      summaryMaxY: prev.summaryMaxY.slice()
+    };
+    recomputeRegionHeightPyramidDirtyBlocks(cloned, dirty);
+    result.push(cloned);
+  }
+  return result;
+}
+
 function patchRegionHeightPyramid(pyramid: RegionHeightPyramid, patch: TerrainHeightAtlasPatch): void {
   const [ox, oz] = patch.sampleOrigin;
   const [pw, ph] = patch.sampleSize;
   if (pw <= 0 || ph <= 0) return;
+  if (
+    !pyramid.hasSurfaceHeights &&
+    ox >= 0 &&
+    oz >= 0 &&
+    ox + pw <= pyramid.sampleWidth &&
+    oz + ph <= pyramid.sampleHeight
+  ) {
+    for (let localZ = 0; localZ < ph; localZ++) {
+      const srcStart = localZ * pw;
+      const dstStart = (oz + localZ) * pyramid.sampleWidth + ox;
+      pyramid.heightSamples.set(patch.samples.subarray(srcStart, srcStart + pw), dstStart);
+    }
+    recomputeRegionHeightPyramidDirtyBlocks(pyramid, { x: ox, z: oz, width: pw, height: ph });
+    return;
+  }
   let patchMin = Number.POSITIVE_INFINITY;
   let patchMax = Number.NEGATIVE_INFINITY;
   const samples = patch.samples;
@@ -1253,9 +1476,9 @@ function patchRegionHeightPyramid(pyramid: RegionHeightPyramid, patch: TerrainHe
   if (!Number.isFinite(patchMin) || !Number.isFinite(patchMax)) return;
 
   const bx0 = clamp(Math.floor(Math.max(0, ox - 1) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, pyramid.blockCols - 1);
-  const bx1 = clamp(Math.floor((ox + pw) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, pyramid.blockCols - 1);
+  const bx1 = clamp(Math.floor((ox + pw - 1) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, pyramid.blockCols - 1);
   const bz0 = clamp(Math.floor(Math.max(0, oz - 1) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, pyramid.blockRows - 1);
-  const bz1 = clamp(Math.floor((oz + ph) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, pyramid.blockRows - 1);
+  const bz1 = clamp(Math.floor((oz + ph - 1) / HEIGHT_BOUNDS_BLOCK_SAMPLES), 0, pyramid.blockRows - 1);
   for (let bz = bz0; bz <= bz1; bz++) {
     const row = bz * pyramid.blockCols;
     for (let bx = bx0; bx <= bx1; bx++) {

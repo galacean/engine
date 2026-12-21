@@ -5,7 +5,7 @@ import {
   createRiverWaterBodyAssetAsync
 } from "@galacean/engine-water/water/authoring/river/RiverWaterBodyAuthoring";
 import { createFarmlandsWaterResourceFactories } from "@galacean/engine-water/water/resources/river/FarmlandsWaterRuntimeResources";
-import { Vector3, type Camera, type Engine, type Entity, type MeshRenderer } from "@galacean/engine";
+import { Vector3, type Camera, type Engine, type Entity, type MeshRenderer, type Texture2D } from "@galacean/engine";
 import {
   SeedWorldArrayPickBatch,
   type SeedWorldPickVisitor
@@ -27,6 +27,12 @@ import {
   type PreparedNativeWaterBatch,
   type WaterBodyConfiguration
 } from "@galacean/engine-water/water/native/index";
+import {
+  WATER_MATERIAL_TEXTURE_SLOTS,
+  resolveWaterMaterialLook,
+  waterMaterialFactories,
+  waterMaterialKey
+} from "@galacean/engine-water/water/native/WaterMaterial";
 import { scopedLook } from "@galacean/engine-water/water/native/WaterResources";
 import { LAKE_WATER_LOOK_PRESET_ID, registerLakeWaterLook } from "@galacean/engine-water/water/presets/lake/index";
 import { registerOceanAuthoring } from "@galacean/engine-water/water/presets/ocean/index";
@@ -46,8 +52,13 @@ import { WORLD_TEMPLATE_ART } from "../WorldTemplateArtDirection";
 import {
   createOilPaintLakeAppearanceAsset,
   createOilPaintWaterResourceFactories,
+  isUnmodifiedStockLakeMaterialLook,
+  mergeOilPaintLakeMaterialLook,
+  OIL_PAINT_LAKE_OPTICS_PROFILE,
   OIL_PAINT_WATER_SWIRL_COLOR_RESOURCE,
-  OIL_PAINT_WATER_SWIRL_NORMAL_RESOURCE
+  OIL_PAINT_WATER_SWIRL_NORMAL_RESOURCE,
+  STOCK_LAKE_NORMAL_TEXTURE_NAME,
+  STOCK_LAKE_NORMAL_TEXTURE_PATH
 } from "../oil-paint/OilPaintWaterTextures";
 import { planningLakeRequests } from "../../semantic-study/PlanningLakeSource";
 import { planningWaterDependency } from "../../semantic-study/PlanningWaterDependency";
@@ -198,6 +209,7 @@ export class PlanningWaterRuntime {
     return this.destroyed ? [] : this.system.shaderWarmupRoots;
   }
 
+  private readonly ownedLookResources = new WeakSet<WaterLookResource>();
   constructor(private readonly options: PlanningWaterRuntimeOptions) {
     this.componentRoot = options.root.createChild("Planning native water");
     this.system = this.componentRoot.addComponent(WaterSystem);
@@ -404,21 +416,59 @@ export class PlanningWaterRuntime {
             fresh.push(body);
           }
           const useOilPaintLook = plan.parameters.worldTemplate?.id === "oil-paint" && request.asset.kind === "lake";
+          const ownLook = (lookResource: WaterLookResource): WaterLookResource => {
+            this.ownedLookResources.add(lookResource);
+            return own(lookResource);
+          };
+          let resolvedLook: WaterLookResource | undefined;
+          if (useOilPaintLook) {
+            const baseOilPaintLook = this.host.assets.getLookAuthoringSnapshot(request.instance.lookPresetId)!;
+            if (input?.material) {
+              const stockNormalTexture =
+                this.options.engine.resourceManager.getFromCache<Texture2D>(STOCK_LAKE_NORMAL_TEXTURE_PATH);
+              const customDetailSlots = WATER_MATERIAL_TEXTURE_SLOTS.lake.map(({ slot }) => {
+                const tex = input.material!.shaderData.getTexture(slot);
+                if (tex == null) return false;
+                if (stockNormalTexture && tex === stockNormalTexture) return false;
+                if (tex.name === STOCK_LAKE_NORMAL_TEXTURE_NAME) return false;
+                return true;
+              });
+              const materialLook = resolveWaterMaterialLook(input.material);
+              if (!isUnmodifiedStockLakeMaterialLook(materialLook, customDetailSlots)) {
+                for (const factory of waterMaterialFactories(input.material)) {
+                  this.host.ensureRuntimeResource(factory);
+                  this.host.registerAuthoringOnce(factory.descriptor.id, factory.descriptor.contentHash, (registry) =>
+                    registry.registerResource(factory.descriptor)
+                  );
+                }
+                const mergedLook = mergeOilPaintLakeMaterialLook(
+                  baseOilPaintLook,
+                  materialLook,
+                  customDetailSlots,
+                  `${request.instance.lookPresetId}:mat:${waterMaterialKey(input.material)}`
+                );
+                resolvedLook = ownLook(new WaterLookResource(this.options.engine, mergedLook));
+              } else {
+                resolvedLook = ownLook(new WaterLookResource(this.options.engine, baseOilPaintLook));
+              }
+            } else {
+              resolvedLook = ownLook(new WaterLookResource(this.options.engine, baseOilPaintLook));
+            }
+          } else if (!input) {
+            resolvedLook = ownLook(
+              new WaterLookResource(
+                this.options.engine,
+                this.host.assets.getLookAuthoringSnapshot(request.instance.lookPresetId)!
+              )
+            );
+          }
           const configuration: WaterBodyConfiguration = {
             ...(this.options.readBody ? { sourceSpace: "world" as const } : {}),
             asset:
               waterUpdate?.bodyId === request.bodyId && !waterUpdate.surface && body.configuration
                 ? body.configuration.asset
                 : own(new WaterBodyResource(this.options.engine, request.asset)),
-            look:
-              input && !useOilPaintLook
-                ? undefined
-                : own(
-                    new WaterLookResource(
-                      this.options.engine,
-                      this.host.assets.getLookAuthoringSnapshot(request.instance.lookPresetId)!
-                    )
-                  ),
+            look: resolvedLook,
             quality: input
               ? body!._compileQuality()
               : waterUpdate?.bodyId === request.bodyId && !waterUpdate.surface && body.configuration
@@ -533,7 +583,9 @@ export class PlanningWaterRuntime {
                 if (
                   !resource ||
                   retained.has(resource) ||
-                  (this.options.readBody && !(resource instanceof WaterBodyResource))
+                  (this.options.readBody &&
+                    !(resource instanceof WaterBodyResource) &&
+                    !(resource instanceof WaterLookResource && this.ownedLookResources.has(resource)))
                 )
                   continue;
                 try {
@@ -845,7 +897,9 @@ export class PlanningWaterRuntime {
       await finishPlanningWaterCleanup(
         bodies.flatMap(({ body, config }) =>
           this.options.readBody
-            ? []
+            ? config?.look && this.ownedLookResources.has(config.look)
+              ? [() => config.look!.destroy()]
+              : []
             : [
                 () => body.dispose(),
                 () => body.entity.destroy(),
@@ -891,7 +945,9 @@ export class PlanningWaterRuntime {
           () => this.system.dispose(),
           ...bodies.flatMap(({ body, config }) =>
             this.options.readBody
-              ? []
+              ? config?.look && this.ownedLookResources.has(config.look)
+                ? [() => config.look!.destroy()]
+                : []
               : [
                   () => body.dispose(),
                   ...(config
@@ -1075,13 +1131,7 @@ export class PlanningWaterRuntime {
         const opticsProfile = isOilPaint
           ? {
               ...tinted.optics.profile,
-              absorptionCoefficient: [1.15, 0.24, 0.22] as const,
-              scatteringCoefficient: 0.42,
-              scatteringColor: [0.08, 0.34, 0.4] as const,
-              maximumSurfaceOpticalDistance: 2.2,
-              roughness: 0.06,
-              reflectionIntensity: 0.82,
-              refractionStrength: 0.055
+              ...OIL_PAINT_LAKE_OPTICS_PROFILE
             }
           : {
               ...tinted.optics.profile,

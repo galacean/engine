@@ -21,11 +21,36 @@ const digRiver = defineSeedWorldApiContract({
   })
 });
 
-export const SEED_WORLD_WATER_EDIT_CONTRACTS = [digRiver] as const;
+const digLake = defineSeedWorldApiContract({
+  name: "water.digLake",
+  domain: "water",
+  description: "在玩家面前挖湖泊或池塘，在一次项目编辑中同步雕刻湖盆地形并创建原生湖泊水面。",
+  inputDescription: "直接调用一次。未指定距离时优先玩家正前方 20 米，自动避开现成水体并按周边地面高程设定安全水位。用户未提供尺寸或距离时传 {}。",
+  outputDescription: "返回湖泊标识、中心点、水位和闭合岸线。以外层 execute 提交及运行回执确认发布。",
+  input: z.strictObject({
+    distanceMetres: z.number().min(5).max(150).optional().describe("湖心到玩家的水平距离，默认 20 米"),
+    lengthMetres: z.number().min(6).max(100).optional().describe("湖泊横向跨度，默认 24 米"),
+    widthMetres: z.number().min(6).max(100).optional().describe("湖泊纵向跨度，默认 18 米"),
+    depthMetres: z.number().min(0.4).max(8).optional().describe("湖盆雕刻深度，默认 1.8 米")
+  }),
+  output: z.strictObject({
+    id: z.string(),
+    center: z.strictObject({ x: z.number(), z: z.number() }),
+    waterLevel: z.number(),
+    shoreline: z.array(z.strictObject({ x: z.number(), z: z.number() }))
+  })
+});
 
-/** Bind Seed World's terrain-backed river authoring to the Agent's project edit. */
+export const SEED_WORLD_WATER_EDIT_CONTRACTS = [digRiver, digLake] as const;
+
+/** Bind Seed World's terrain-backed river and lake authoring to the Agent's project edit. */
 export function createSeedWorldWaterTools(application: SeedWorldAgentApplication) {
-  return [defineSeedWorldTool(digRiver, {
-    execute: (input, { signal }) => application.digRiver(input, signal)
-  })];
+  return [
+    defineSeedWorldTool(digRiver, {
+      execute: (input, { signal }) => application.digRiver(input, signal)
+    }),
+    defineSeedWorldTool(digLake, {
+      execute: (input, { signal }) => application.digLake(input, signal)
+    })
+  ];
 }

@@ -92,8 +92,12 @@ export interface SeedWorldShaderWarmupOptions {
   readonly cacheOnly?: boolean;
   /** Main-thread work allowed before yielding to the Loading Scene. */
   readonly frameBudgetMilliseconds?: number;
+  /** Optional dynamic frame-budget callback evaluated per warmup loop iteration (e.g. lower budget while waiting on LLM streaming). */
+  readonly resolveFrameBudgetMilliseconds?: () => number;
   /** Maximum concurrent async-compiling WebGL shader programs in flight when KHR_parallel_shader_compile is available. */
   readonly maximumPendingPrograms?: number;
+  /** Optional dynamic pending-program cap evaluated per warmup loop iteration. */
+  readonly resolveMaximumPendingPrograms?: () => number;
   /**
    * Optional timer polling interval (ms) used instead of `requestAnimationFrame` when
    * `cooldownFrames === 0` and `maxFrameIntervalMs === 0` (e.g. `4` during pre-reveal startup warmup).
@@ -273,7 +277,14 @@ interface RuntimeMeshRenderer {
 
 /** Internal generator hooks used by ParticleRenderer before rendering. */
 interface RuntimeParticleGenerator {
-  readonly _useTransformFeedback: boolean;
+  readonly _useTransformFeedback?: boolean;
+  readonly _feedbackSimulator?: unknown | null;
+  readonly windOverLifetime?: { readonly enabled?: boolean };
+  readonly limitVelocityOverLifetime?: { readonly enabled?: boolean };
+  readonly noise?: { readonly enabled?: boolean };
+  readonly inheritVelocity?: { _needTransformFeedback?: () => boolean };
+  readonly velocityOverLifetime?: { _needTransformFeedback?: () => boolean };
+  _setTransformFeedback?(): void;
   _updateShaderData(data: Renderer["shaderData"]): void;
 }
 
@@ -436,7 +447,11 @@ export async function warmupSeedWorldShaderVariants(
     : normalizeSeedWorldShaderVariants(sourceEntries);
   const issues: SeedWorldShaderWarmupIssue[] = [];
   const startedAt = performance.now();
-  const frameBudgetMilliseconds = Math.max(0, options.frameBudgetMilliseconds ?? DEFAULT_FRAME_BUDGET_MILLISECONDS);
+  const resolveFrameBudgetMilliseconds = (): number =>
+    Math.max(
+      0,
+      options.resolveFrameBudgetMilliseconds?.() ?? options.frameBudgetMilliseconds ?? DEFAULT_FRAME_BUDGET_MILLISECONDS
+    );
   const maxElapsedMilliseconds =
     options.maxElapsedMilliseconds !== undefined && Number.isFinite(options.maxElapsedMilliseconds)
       ? Math.max(0, options.maxElapsedMilliseconds)
@@ -465,7 +480,8 @@ export async function warmupSeedWorldShaderVariants(
   const programs = new Map<RuntimeShaderProgram, ProgramState>();
   const pending = new Map<RuntimeShaderProgram, ProgramState>();
   // Slots belong to effective programs, not macro aliases. Refill as soon as any slot is freed.
-  const maximumPendingPrograms = Math.max(1, Math.floor(options.maximumPendingPrograms ?? 28));
+  const resolveMaximumPendingPrograms = (): number =>
+    Math.max(1, Math.floor(options.resolveMaximumPendingPrograms?.() ?? options.maximumPendingPrograms ?? 28));
   const cooldownFrames = Math.max(0, Math.floor(options.cooldownFrames ?? 0));
   const rawMaxSettledPerFrame = options.maxSettledPerFrame;
   const maxSettledPerFrame =
@@ -563,6 +579,16 @@ export async function warmupSeedWorldShaderVariants(
     }
     const variantStartedAt = performance.now();
     try {
+      const passId = (alias.pass as RuntimeShaderPass & { readonly _shaderPassId?: number })._shaderPassId;
+      const programMap =
+        typeof passId === "number"
+          ? (
+              engine as unknown as {
+                _shaderProgramMaps?: ({ readonly _ownedPrograms?: ReadonlySet<unknown> } | undefined)[];
+              }
+            )._shaderProgramMaps?.[passId]
+          : undefined;
+      const ownedProgramsBefore = programMap?._ownedPrograms?.size ?? -1;
       const feedbackVaryings = resolveTransformFeedbackVaryings(alias.entry.shader, alias.pass, macros);
       const program = (
         feedbackVaryings
@@ -604,10 +630,25 @@ export async function warmupSeedWorldShaderVariants(
           compiled++;
         }
       } else {
-        const state: ProgramState = { aliases: [alias], settled: false };
-        programs.set(program, state);
-        pending.set(program, state);
-        if (cooldownFrames > 0) cooldownRemaining = Math.max(cooldownRemaining, cooldownFrames);
+        const ownedProgramsAfter = programMap?._ownedPrograms?.size ?? -1;
+        const pendingCompilation = (program as unknown as { readonly _pendingCompilation?: boolean })
+          ._pendingCompilation;
+        const wasAlreadySettledCacheHit =
+          ownedProgramsBefore >= 0 &&
+          ownedProgramsAfter === ownedProgramsBefore &&
+          pendingCompilation === false &&
+          program.isValid &&
+          !isProgramTextureUnitOverflow(program);
+        if (wasAlreadySettledCacheHit) {
+          programs.set(program, { aliases: [], settled: true });
+          cacheSsrFallback(alias.rejectedPrograms, program, maxFragmentTextureUnits, ssrVerifyReceiverDepth);
+          compiled++;
+        } else {
+          const state: ProgramState = { aliases: [alias], settled: false };
+          programs.set(program, state);
+          pending.set(program, state);
+          if (cooldownFrames > 0) cooldownRemaining = Math.max(cooldownRemaining, cooldownFrames);
+        }
       }
     } catch (error) {
       const elapsed = performance.now() - variantStartedAt;
@@ -643,7 +684,12 @@ export async function warmupSeedWorldShaderVariants(
   let settledThisFrame = 0;
   while ((nextEntry < entries.length && !budgetExceeded) || pending.size > 0) {
     options.signal?.throwIfAborted();
-    while (nextEntry < entries.length && !budgetExceeded && pending.size < maximumPendingPrograms && canSubmitNow()) {
+    while (
+      nextEntry < entries.length &&
+      !budgetExceeded &&
+      pending.size < resolveMaximumPendingPrograms() &&
+      canSubmitNow()
+    ) {
       if (
         maxElapsedMilliseconds !== undefined &&
         nextEntry > 0 &&
@@ -653,7 +699,7 @@ export async function warmupSeedWorldShaderVariants(
         break;
       }
       submit(entries[nextEntry++]);
-      if (performance.now() - frameStartedAt >= frameBudgetMilliseconds) {
+      if (performance.now() - frameStartedAt >= resolveFrameBudgetMilliseconds()) {
         await yieldFrame();
         settledThisFrame = 0;
       }
@@ -724,7 +770,10 @@ export async function warmupSeedWorldShaderVariants(
           }
         }
       }
-      if (settledThisFrame >= maxSettledPerFrame || performance.now() - frameStartedAt >= frameBudgetMilliseconds) {
+      if (
+        settledThisFrame >= maxSettledPerFrame ||
+        performance.now() - frameStartedAt >= resolveFrameBudgetMilliseconds()
+      ) {
         if (settledThisFrame >= maxSettledPerFrame && cooldownFrames > 0) {
           cooldownRemaining = Math.max(cooldownRemaining, cooldownFrames);
         }
@@ -738,7 +787,7 @@ export async function warmupSeedWorldShaderVariants(
     if (
       !budgetExceeded &&
       nextEntry < entries.length &&
-      pending.size < maximumPendingPrograms &&
+      pending.size < resolveMaximumPendingPrograms() &&
       canSubmitNow() &&
       settledThisFrame < maxSettledPerFrame
     ) {
@@ -770,6 +819,70 @@ export async function warmupSeedWorldShaderVariants(
     throw new Error(`Seed World Shader warmup failed for ${issues.length}/${entries.length} variants: ${details}`);
   }
   return report;
+}
+
+/**
+ * Returns the subset of normalized variants that do not yet have a settled, valid
+ * `ShaderProgram` cached in `engine._shaderProgramMaps`. Pure read against existing
+ * pass program maps; never triggers shader source generation or GL compilation.
+ */
+export function filterUncompiledSeedWorldShaderVariants(
+  engine: Engine,
+  sourceEntries: readonly SeedWorldShaderVariantEntry[]
+): readonly SeedWorldShaderVariantEntry[] {
+  const entries = normalizeSeedWorldShaderVariants(sourceEntries);
+  if (entries.length === 0) return entries;
+  const programMaps = (
+    engine as unknown as {
+      _shaderProgramMaps?: (
+        | {
+            get?: (macros: ShaderMacroCollection) =>
+              | {
+                  readonly _pendingCompilation?: boolean;
+                  readonly isValid?: boolean;
+                  readonly activeTextureCount?: number;
+                }
+              | null
+              | undefined;
+          }
+        | undefined
+      )[];
+      _hardwareRenderer?: { capability?: { maxFragmentTextureUnits?: number } };
+    }
+  )._shaderProgramMaps;
+  if (!Array.isArray(programMaps)) return entries;
+  const rawMaxUnits = (
+    engine as unknown as { _hardwareRenderer?: { capability?: { maxFragmentTextureUnits?: number } } }
+  )._hardwareRenderer?.capability?.maxFragmentTextureUnits;
+  const maxFragmentTextureUnits =
+    typeof rawMaxUnits === "number" && Number.isFinite(rawMaxUnits) && rawMaxUnits > 0 ? rawMaxUnits : 0;
+  const missing: SeedWorldShaderVariantEntry[] = [];
+  for (const entry of entries) {
+    const shader = Shader.find(entry.shader);
+    const pass = shader?.subShaders[entry.si]?.passes[entry.pi] as
+      | (RuntimeShaderPass & { readonly _shaderPassId?: number })
+      | undefined;
+    const passId = pass?._shaderPassId;
+    const map = typeof passId === "number" ? programMaps[passId] : undefined;
+    if (!map?.get) {
+      missing.push(entry);
+      continue;
+    }
+    const macros = new ShaderMacroCollection();
+    for (const macro of entry.macros) {
+      macros.enable(macro.v === undefined ? ShaderMacro.getByName(macro.n) : ShaderMacro.getByName(macro.n, macro.v));
+    }
+    const cached = map.get(macros);
+    const alreadyReady =
+      Boolean(cached) &&
+      cached!._pendingCompilation === false &&
+      cached!.isValid === true &&
+      (maxFragmentTextureUnits <= 0 || (cached!.activeTextureCount ?? 0) <= maxFragmentTextureUnits);
+    if (!alreadyReady) {
+      missing.push(entry);
+    }
+  }
+  return missing;
 }
 
 /**
@@ -961,7 +1074,10 @@ function collectSeedWorldRendererVariantsInternal(
     }
   }
   // Snow follows the camera, which is a separate scene root from the generated world.
-  renderers.push(...(options.particleWindRenderers ?? []));
+  for (const renderer of options.particleWindRenderers ?? []) {
+    renderers.push(renderer);
+    forcedRenderers.add(renderer);
+  }
   const runtimeHardware = (
     engine as unknown as {
       _hardwareRenderer?: {
@@ -1313,16 +1429,30 @@ function collectSeedWorldRendererVariantsInternal(
         (engine as RuntimeEngine)._renderContext
       );
     }
+    if (isMesh && !(sourceRenderer as unknown as RuntimeMeshRenderer).mesh) {
+      continue;
+    }
+    let particleNeedsTransformFeedbackMacro = false;
     if (isParticle) {
       // Match the production generator without emitting or advancing any particles.
       // Inactive snow/rain owners otherwise never publish their module macros at startup.
       const particleRenderer = sourceRenderer as ParticleRenderer;
       const generator = particleRenderer.generator as unknown as RuntimeParticleGenerator;
+      if (supportsRendering && typeof generator._setTransformFeedback === "function") {
+        generator._setTransformFeedback();
+      }
       generator._updateShaderData(sourceRenderer.shaderData);
       const particleMacros = (sourceRenderer.shaderData as unknown as RuntimeShaderData)._macroCollection;
       const useTransformFeedback =
         Boolean(generator._useTransformFeedback) ||
+        generator._feedbackSimulator != null ||
+        Boolean(generator.windOverLifetime?.enabled) ||
+        Boolean(generator.limitVelocityOverLifetime?.enabled) ||
+        Boolean(generator.noise?.enabled) ||
+        Boolean(generator.inheritVelocity?._needTransformFeedback?.()) ||
+        Boolean(generator.velocityOverLifetime?._needTransformFeedback?.()) ||
         particleMacros.isEnable(ShaderMacro.getByName("RENDERER_TRANSFORM_FEEDBACK"));
+      particleNeedsTransformFeedbackMacro = supportsRendering && useTransformFeedback;
       const isWindParticle = Boolean(options.particleWindRenderers?.includes(particleRenderer));
       const isSubEmitterTarget = subEmitterTargets.has(particleRenderer);
       if (supportsRendering && (useTransformFeedback || isWindParticle || isSubEmitterTarget)) {
@@ -1342,6 +1472,7 @@ function collectSeedWorldRendererVariantsInternal(
         const feedbackMacros = new ShaderMacroCollection();
         feedbackMacros.unionCollection(particleMacros);
         if (useTransformFeedback) {
+          feedbackMacros.enable(ShaderMacro.getByName("RENDERER_TRANSFORM_FEEDBACK"));
           pushFeedbackPass(0, feedbackMacros);
         }
         if (isSubEmitterTarget) {
@@ -1361,6 +1492,9 @@ function collectSeedWorldRendererVariantsInternal(
     const renderer = sourceRenderer as unknown as RuntimeMeshRenderer;
     const rendererMacros = new ShaderMacroCollection();
     ShaderMacroCollection.unionCollection(cameraMacros, renderer.shaderData._macroCollection, rendererMacros);
+    if (particleNeedsTransformFeedbackMacro) {
+      rendererMacros.enable(ShaderMacro.getByName("RENDERER_TRANSFORM_FEEDBACK"));
+    }
     if (isMesh) enableMeshVertexMacros(renderer, rendererMacros);
     // Custom Asset Assembly / compact detail BufferMeshes own their instance attributes and never enter the generic batcher.
     const ownsInstanceGeometry =
@@ -1827,16 +1961,11 @@ function collectSeedWorldRendererVariantsInternal(
       }
     }
     appendShaderVariants(material.shader, macros, variants, false, target, undefined, supportsRendering);
-    // In 2D Low volumetric-light mode, rotating the camera away from the sun toggles
+    // Rotating the camera away from the sun in 2D Low mode, crossing the sunset horizon
+    // (dirToSun.y <= -0.04), or entering heavy storm attenuation toggles
     // ENABLE_EFFECT_VOLUMETRIC_LIGHT off dynamically; warm the off-state partner during
-    // full/background warmup so 360-degree exploration never misses PostProcess/Uber.
-    if (
-      state &&
-      kind === "uber" &&
-      volumetricLightActiveInPass &&
-      !options.onlyFrustumVisible &&
-      !volumetricLightWarmup.useRaymarch
-    ) {
+    // full/background/transition warmup so runtime time/weather shifts never miss PostProcess/Uber.
+    if (state && kind === "uber" && volumetricLightActiveInPass && !options.onlyFrustumVisible) {
       const noVlMacros = new ShaderMacroCollection();
       noVlMacros.unionCollection(macros);
       noVlMacros.disable(ShaderMacro.getByName("ENABLE_EFFECT_VOLUMETRIC_LIGHT"));

@@ -372,8 +372,17 @@ export class WaterRenderContractCompiler {
     let optics: ResolvedWaterOpticalProfileV1 | undefined;
     try {
       if (!isNonEmptyId(input.optics.id)) throw new TypeError("Water optical profile id must be non-empty.");
+      const caustics = input.optics.caustics;
+      if (caustics !== undefined && typeof caustics !== "boolean") {
+        throw new TypeError("$.optics.caustics must be boolean.");
+      }
       const profile = snapshotOptics(input.optics.profile);
-      optics = Object.freeze({ sourceId: input.optics.id, contentHash: hashStableValue(profile), profile });
+      optics = Object.freeze({
+        sourceId: input.optics.id,
+        contentHash: hashStableValue(caustics === undefined ? profile : { profile, caustics }),
+        profile,
+        ...(caustics !== undefined ? { caustics } : {})
+      });
     } catch (error) {
       addDiagnostic(
         diagnostics,

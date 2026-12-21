@@ -132,7 +132,11 @@
         "scale": [
           0.5,
           1
-        ]
+        ],
+        "speciesRegions": {
+          "sizeMetres": 5,
+          "transitionMetres": 3
+        }
       }
     },
     {

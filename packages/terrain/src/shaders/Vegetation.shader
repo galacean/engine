@@ -107,6 +107,14 @@ Shader "Terrain/Vegetation" {
         #endif
       };
 
+      float vegetationOilPaletteScale(Varyings varyings) {
+        #ifdef RENDERER_ASSET_ASSEMBLY_INSTANCE
+          return 1.0 - clamp(varyings.plantPigment.a, 0.0, 1.0);
+        #else
+          return 1.0;
+        #endif
+      }
+      #define TERRAIN_PROJECT_OIL_PALETTE_SCALE(varyings) vegetationOilPaletteScale(varyings)
       #include "shared/FoliageLighting.glsl"
       #ifdef MATERIAL_ENABLE_SECOND_COLOR
         #include "vegetation/VegetationSecondColor.glsl"

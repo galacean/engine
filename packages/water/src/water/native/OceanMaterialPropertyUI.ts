@@ -92,21 +92,26 @@ export const OCEAN_MATERIAL_PROPERTY_RANGES: Readonly<Record<string, readonly [n
   material_Water_look_reflectionSampling_minimumClipW: [1e-6, 1, 1e-6],
   material_Water_look_reflectionSampling_roughnessFootprintTexels: [0.5, 8, 0.1],
   material_Water_appearance_appearance_boundaryEffects_0_outputs_refractionSuppression: [0, 1, 0.01],
-  material_Water_look_foam_intensity: [0, 8, 0.01],
+  material_Water_look_foam_intensity: [0, 1, 0.01],
   material_Water_look_oceanResponse_timeScale: [0.1, 4, 0.01],
   material_AppearanceV2MacroNormalStrength: [0, 2, 0.001],
   material_Water_appearance_appearance_directionalHighlight_strength: [0, 64, 0.1],
   material_Water_appearance_appearance_directionalHighlight_exponent: [1, 8196, 1],
   material_Water_appearance_appearance_directionalHighlight_distortion: [0, 2, 0.01],
   material_AppearanceV2RefractionUvScale: [0, 8, 0.01],
-  material_Water_appearance_appearance_boundaryEffects_0_rangeMeters: [0.01, 20, 0.01]
+  material_Water_appearance_appearance_boundaryEffects_0_rangeMeters: [0.01, 20, 0.01],
+  material_Water_appearance_appearance_depthResponse_terms_0_coefficientPerMeter: [0.001, 2, 0.001],
+  material_Water_appearance_appearance_depthResponse_terms_1_coefficientPerMeter: [0.001, 20, 0.001]
 };
 
 /** Product controls with a verified Ocean runtime consumer. All other authored values stay intact. */
 export const OCEAN_MATERIAL_VISIBLE_PROPERTIES: readonly string[] = [
   "material_AppearanceV2DepthShallowColor",
   "material_AppearanceV2DepthDeepColor",
+  "material_Water_appearance_appearance_depthResponse_terms_0_coefficientPerMeter",
+  "material_Water_appearance_appearance_depthResponse_terms_1_coefficientPerMeter",
   "material_Water_optics_profile_roughness",
+  "material_Water_optics_caustics",
   "material_AppearanceV2MacroNormalStrength",
   "material_Ocean_smoothWaves",
   "material_Ocean_roughWaves",

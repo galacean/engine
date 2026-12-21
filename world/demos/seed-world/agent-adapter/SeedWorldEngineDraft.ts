@@ -7,6 +7,44 @@ import { applyEnvironmentChange, captureEnvironmentChange, environmentChangeInpu
   type SeedWorldEnvironmentChange } from "@galacean/engine-world-planning/agent-adapter/SeedWorldEnvironmentChange";
 import { toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values";
 
+const ENVIRONMENT_MERGE_OPTION_KEYS = new Set(["transitionDuration", "waitForIbl", "fromTimeHours"]);
+const ENVIRONMENT_MERGE_GROUP_KEYS = new Set(["weatherChannels", "atmosphere"]);
+
+function hasDefinedSubkeyOverlap(
+  left: Record<string, unknown> | undefined,
+  right: Record<string, unknown> | undefined
+): boolean {
+  if (!left || !right) return false;
+  for (const key of Object.keys(right)) {
+    if (right[key] !== undefined && left[key] !== undefined) return true;
+  }
+  return false;
+}
+
+function areOrthogonalEnvironmentInputs(
+  merged: SeedWorldEnvironmentUpdateInput,
+  next: SeedWorldEnvironmentUpdateInput
+): boolean {
+  const left = merged as unknown as Record<string, unknown>;
+  const right = next as unknown as Record<string, unknown>;
+  for (const key of Object.keys(right)) {
+    if (ENVIRONMENT_MERGE_OPTION_KEYS.has(key) || right[key] === undefined) continue;
+    if (ENVIRONMENT_MERGE_GROUP_KEYS.has(key)) {
+      if (
+        hasDefinedSubkeyOverlap(
+          left[key] as Record<string, unknown> | undefined,
+          right[key] as Record<string, unknown> | undefined
+        )
+      ) {
+        return false;
+      }
+      continue;
+    }
+    if (left[key] !== undefined) return false;
+  }
+  return true;
+}
+
 export interface SeedWorldDraftProjection {
   environment(state: SeedWorldLiveState, input: SeedWorldEnvironmentUpdateInput): {
     state: SeedWorldLiveState;
@@ -135,11 +173,47 @@ export function createSeedWorldEngineDraft(
     activate: async signal => {
       if (phase !== "sealed") throw new Error("Cannot activate an uncommitted editor request");
       const errors: Error[] = [];
-      for (const change of changes) {
+      for (let i = 0; i < changes.length; i++) {
         signal.throwIfAborted();
         try {
+          const change = changes[i]!;
           if (change.kind === "environment") {
-            await base.updateEnvironment(environmentChangeInput(change), signal);
+            let merged = environmentChangeInput(change);
+            while (i + 1 < changes.length && changes[i + 1]!.kind === "environment") {
+              const next = environmentChangeInput(changes[i + 1] as SeedWorldEnvironmentChange);
+              if (!areOrthogonalEnvironmentInputs(merged, next)) break;
+              i++;
+              const instantReset = next.transitionDuration === 0 && next.waitForIbl === false;
+              const prevFrom = merged.fromTimeHours;
+              const nextDuration = instantReset
+                ? 0
+                : next.transitionDuration !== undefined && merged.transitionDuration !== undefined
+                  ? Math.max(merged.transitionDuration, next.transitionDuration)
+                  : (next.transitionDuration ?? merged.transitionDuration);
+              const nextWaitForIbl = instantReset
+                ? false
+                : next.waitForIbl !== undefined || merged.waitForIbl !== undefined
+                  ? Boolean(merged.waitForIbl || next.waitForIbl)
+                  : undefined;
+              merged = {
+                ...merged,
+                ...next,
+                ...(merged.weatherChannels || next.weatherChannels
+                  ? { weatherChannels: { ...merged.weatherChannels, ...next.weatherChannels } }
+                  : {}),
+                ...(merged.atmosphere || next.atmosphere
+                  ? { atmosphere: { ...merged.atmosphere, ...next.atmosphere } }
+                  : {}),
+                ...(prevFrom !== undefined
+                  ? { fromTimeHours: prevFrom }
+                  : next.fromTimeHours !== undefined
+                    ? { fromTimeHours: next.fromTimeHours }
+                    : {}),
+                ...(nextDuration !== undefined ? { transitionDuration: nextDuration } : {}),
+                ...(nextWaitForIbl !== undefined ? { waitForIbl: nextWaitForIbl } : {})
+              };
+            }
+            await base.updateEnvironment(merged, signal);
             continue;
           }
           const command = change.forward;

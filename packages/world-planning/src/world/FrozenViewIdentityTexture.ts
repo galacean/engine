@@ -9,6 +9,7 @@ export interface FrozenViewIdentityRange {
   ref: ViewRef;
   instanced: boolean;
   keys?: (string | undefined)[];
+  refs?: (ViewRef | undefined)[];
 }
 
 /** One immutable identity/depth RGBA8 texture, frozen camera and compact draw table. */
@@ -57,9 +58,10 @@ export class FrozenViewIdentityTexture implements ViewIdentityBuffer {
     const range = this.ranges[lo - 1];
     if (!range || id >= range.base + range.count) return;
     const index = id - range.base,
-      key = range.keys?.[index];
+      key = range.keys?.[index],
+      baseRef = range.refs?.[index] ?? range.ref;
     return {
-      ...range.ref,
+      ...baseRef,
       ...(range.instanced ? { instanceIndex: index } : {}),
       ...(key === undefined ? {} : { instanceKey: key })
     };

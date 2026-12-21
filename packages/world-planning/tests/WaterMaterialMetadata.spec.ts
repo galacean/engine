@@ -8,6 +8,7 @@ import {
   waterMaterialShaderSource
 } from "@galacean/engine-water/water/native/WaterMaterialFile";
 import { OCEAN_MATERIAL_VISIBLE_PROPERTIES } from "@galacean/engine-water/water/native/OceanMaterialPropertyUI";
+import { WATER_BUILTIN_SHADER_SOURCES } from "@galacean/engine-water/water/native/WaterBuiltinShaderSources";
 import { WATER_MATERIAL_TEXTURE_SLOTS } from "@galacean/engine-water/water/native/WaterMaterialTextureSlots";
 import { WATER_QUERY_CONTRACTS } from "../src/spatial/runtime/WaterQueryContract";
 import { editTestWaterSource, publicCall } from "./WaterTestClient";
@@ -25,6 +26,18 @@ it.each(["lake", "river", "ocean"] as const)(
       expect(visible.map((item) => item.name).sort()).toEqual([...OCEAN_MATERIAL_VISIBLE_PROPERTIES].sort());
     const shader = waterMaterialShaderSource('Shader "Test" {\n}', file);
     for (const field of visible) expect(shader).toContain(`${field.name}("${field.label}"`);
+    const builtinLines = WATER_BUILTIN_SHADER_SOURCES[kind].split("\n");
+    for (const field of properties) {
+      const prefix = `${field.name}("${field.label}", `;
+      const line = builtinLines.find((candidate) => candidate.includes(prefix));
+      expect(line, `Missing property '${field.name}' in checked-in ${kind}.shader`).toBeDefined();
+      expect(line!.trimStart().startsWith("[Hide] ")).toBe(field.hidden);
+      if (field.range) {
+        expect(line).toContain(`${prefix}Range(${field.range.join(", ")}))`);
+      } else {
+        expect(line).not.toContain(`${prefix}Range(`);
+      }
+    }
     const vector = properties.find((item) => item.value && typeof item.value === "object" && !item.texture)!;
     (vector.value as any).x = 12345;
     expect(file.shaderData[vector.name].value).not.toEqual(vector.value);
@@ -105,3 +118,77 @@ it("updates water authoring through batch component.read and reads structured sc
   expect(Array.isArray(assetRes.items[0].data?.entities)).toBe(true);
   expect(assetRes.items[1]).toMatchObject({ path: "Water/lake.mat", kind: "structured" });
 });
+
+it.each(["lake", "river"] as const)(
+  "hides unconsumed physical-volume & internal fields on %s unless primaryColorClosure is physical-volume and shares validator ranges with shader properties",
+  (kind) => {
+    const file = createWaterMaterialDefaults(kind);
+    const props = waterMaterialProperties(file);
+    const byName = new Map(props.map((item) => [item.name, item]));
+
+    // Default lake (lit-scene-color-depth-ramp) and river (refracted-albedo-depth-ramp) do not consume physical-volume optics
+    expect(byName.get("material_Water_optics_profile_absorptionCoefficient")?.hidden).toBe(true);
+    expect(byName.get("material_Water_optics_profile_scatteringColor")?.hidden).toBe(true);
+    expect(byName.get("material_Water_optics_profile_scatteringCoefficient")?.hidden).toBe(true);
+    expect(byName.get("material_WaterProfile")?.hidden).toBe(true);
+    expect(byName.get("material_Water_look_oceanResponse_timeScale")?.hidden).toBe(true);
+
+    // Every default numeric value on a ranged property stays within [min, max]
+    for (const field of props) {
+      if (field.range) {
+        expect(field.range[0]).toBeLessThan(field.range[1]);
+        expect(field.range[2]).toBeGreaterThan(0);
+        if (typeof field.value === "number") {
+          expect(field.value).toBeGreaterThanOrEqual(field.range[0]);
+          expect(field.value).toBeLessThanOrEqual(field.range[1]);
+        }
+      }
+    }
+
+    if (kind === "lake") {
+      expect(byName.get("material_AppearanceV2DepthDistance")?.hidden).toBe(false);
+      expect(byName.get("material_AppearanceV2DepthDistance")?.range).toEqual([0.01, 1000, 0.01]);
+      expect(byName.get("material_Water_optics_profile_reflectionIntensity")?.hidden).toBe(false);
+      expect(byName.get("material_Water_optics_profile_reflectionIntensity")?.range).toEqual([0, 8, 0.01]);
+    } else {
+      expect(
+        byName.get("material_Water_appearance_appearance_depthResponse_opacityCoefficientPerMeter")?.hidden
+      ).toBe(false);
+      expect(
+        byName.get("material_Water_appearance_appearance_depthResponse_opacityCoefficientPerMeter")?.range
+      ).toEqual([0, 20, 0.001]);
+      expect(byName.get("material_Water_appearance_appearance_depthResponse_maximumOpacity")?.hidden).toBe(false);
+      expect(byName.get("material_Water_appearance_appearance_depthResponse_maximumOpacity")?.range).toEqual([
+        0, 1, 0.001
+      ]);
+    }
+
+    // Native shader properties share the exact same [Hide] and Range(...) SSOT
+    const shader = waterMaterialShaderSource('Shader "Test" {\n}', file);
+    for (const field of props) {
+      if (field.hidden) {
+        expect(shader).toContain(`[Hide] ${field.name}("${field.label}"`);
+      } else {
+        expect(shader).not.toContain(`[Hide] ${field.name}("${field.label}"`);
+      }
+      if (field.range) {
+        expect(shader).toContain(`${field.name}("${field.label}", Range(${field.range.join(", ")}))`);
+      }
+    }
+
+    // Switching primaryColorClosure to physical-volume (enum index 0) re-exposes volume scattering/absorption fields
+    const physicalVolumeFile = structuredClone(file);
+    const closureField = byName.get("material_Water_appearance_appearance_primaryColorClosure")!;
+    const physicalIndex = closureField.options!.find((opt) => opt.label === "physical-volume")!.value;
+    physicalVolumeFile.shaderData.material_Water_appearance_appearance_primaryColorClosure = {
+      type: "Integer",
+      value: physicalIndex
+    };
+    const physicalProps = new Map(waterMaterialProperties(physicalVolumeFile).map((item) => [item.name, item]));
+    expect(physicalProps.get("material_Water_optics_profile_absorptionCoefficient")?.hidden).toBe(false);
+    expect(physicalProps.get("material_Water_optics_profile_scatteringColor")?.hidden).toBe(false);
+    expect(physicalProps.get("material_Water_optics_profile_scatteringCoefficient")?.hidden).toBe(false);
+    expect(physicalProps.get("material_WaterProfile")?.hidden).toBe(true);
+    expect(physicalProps.get("material_Water_look_oceanResponse_timeScale")?.hidden).toBe(true);
+  }
+);

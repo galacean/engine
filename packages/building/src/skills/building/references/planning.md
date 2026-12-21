@@ -65,9 +65,9 @@ return await editor.entity.create({ scene, name: "小房子", prefab: asset.path
 - 后续修改已有建筑时，不保存另一份 plan，也不用启动时重建脚本：房屋墙高（`shared.house.height`）、屋顶轮廓/高度（`shared.house.roof`）和共用墙体材质/铺法改组节点上的 `BuildingGroupComponent.definition.shared`；窗户、门和抹灰面改对应构件的 `BuildingPartComponent`。需要重新生成时，由作者操作明确替换基础构件。
 - 可复用的 Prefab 通常保持局部原点，在 `entity.create` 中设置实例位置。不要把同一个世界位置同时写入两处。
 
-## 检查本次发布
+## 检查本次发布（仅排查错误时使用）
 
-在下一次 execute 中读取场景 BuildingManager 的 `buildStatus`：
+外层 `execute` 提交激活时宿主已等待 `BuildingManager` 完成本轮生成；若回执为 `committed` 且无 `runtimeErrors`，说明建筑已发布完成，**直接结束并汇报**，无需再开一轮 `execute` 查询 `buildStatus`。仅当回执出现 `runtimeErrors` 或用户要求检查建筑编译状态时，才读取场景 `BuildingManager` 的 `buildStatus`：
 
 ```js
 const roots = await tools.runtime.entity.children({ limit: 100 });
@@ -114,9 +114,9 @@ for (let i = 0; i < entityIds.length; i += 32) {
 
 用户说的“墙的颜色”是抹灰面：例如“换成白墙”“刷成奶油黄”。在一次 execute 中完成：
 
-1. 先确定房屋组的 Source 身份。用 `pick` 命中墙体后，命中的运行时节点本身通常没有作者映射；用 `runtime.entity.inspect` 沿 `parentId` 向上找，直到找到带作者映射的外层建筑组帧实体（`building-group:[...]`），或者直接复用已有引用。`BuildingGroupComponent` 与构件均不挂在外层帧实体上，层级是：外层帧实体（`building-group:[...]`）→ 唯一子节点（`group-node`，挂载 `BuildingGroupComponent`）→ 各构件节点（`part-node`，挂载 `BuildingPartComponent`）。**不要手拼嵌套转义的节点 ID**，直接对帧实体调用 `editor.entity.read` 沿 `children` 逐级取精确 ID。抹灰节点 id 以 `-plaster"]` 结尾。对这个节点用 `editor.component.query` 找到 `BuildingPartComponent`，再用 `editor.component.read` 读出它的 `definition`。
+1. 先确定房屋组的 Source 身份。用 `pick` 命中建筑后，返回的命中项及其 `entityPath` 直接携带作者映射（外层帧实体 `building-group:[...]` → 唯一子节点 `group-node`，挂载 `BuildingGroupComponent` → 各构件节点 `part-node`，挂载 `BuildingPartComponent`）；若命中远景代理节点，直接从 `entityPath` 中取带 `authoring` 的 `group-node` 或帧实体（无 `authoring` 时再用 `runtime.entity.inspect` 沿 `parentId` 向上找）。**不要手拼嵌套转义的节点 ID**，直接用 `entityPath` 中的 `authoring.entityId` 调用 `editor.entity.read` 沿 `children` 取精确构件 ID。抹灰节点 id 以 `-plaster"]` 结尾。对这个节点用 `editor.component.query` 找到 `BuildingPartComponent`，再用 `editor.component.read` 读出它的 `definition`。
 2. 只改 `definition.algorithm.params.unitParams`，写入 `{ wear: 0, color: 4, colorRgb: [r, g, b] }`；其余字段原样保留。用 `editor.component.update({ scene, id, props: { definition } })` 写回。
-3. 按[检查本次发布](#检查本次发布)确认生成完成后就汇报，不要逐档试色，也不要为了比色反复拍照。
+3. 外层 `execute` 返回 `committed` 且无 `runtimeErrors` 即已完成发布，直接汇报结果，不要额外查询 `buildStatus`，不要逐档试色，也不要为了比色反复拍照。
 
 房屋没有 `plaster` 构件时，没有抹灰面，只能改砖色：在房屋组的 `shared.appearance.wall` 中选择 `wallColor`，浅色只有浅灰石砖。要整面纯色墙，需要先说明这个限制。
 
@@ -127,5 +127,5 @@ for (let i = 0; i < entityIds.length; i += 32) {
 
 ## 完成判定与停止规则
 
-- **何时停止**：外层 `execute` 返回 `committed` 且无 `runtimeErrors`，随后读取 `BuildingManager.buildStatus` 显示 `pending === false`、`errors.length === 0`（且 `diagnostics` 无失败项），即证明建筑已生成并完成发布；直接向用户汇报位置与特征即可。
+- **何时停止**：外层 `execute` 返回 `committed` 且无 `runtimeErrors`，即证明建筑已生成并完成发布；直接向用户汇报位置与特征即可（仅在出现 `runtimeErrors` 时才查询 `BuildingManager.buildStatus` 排查 `errors`/`diagnostics`）。
 - **不要无止境拆解验证**：不要逐个遍历子节点的 `BuildingPartComponent` 反查渲染网格，也不要把 `tools.runtime.*` 返回的数字 `componentId`/`entityId` 传给 `editor.component.*`/`editor.entity.*`。

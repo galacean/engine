@@ -19,6 +19,9 @@ import {
 /** Public objects are exactly the runtime kinds backed by the persistent object-removal schema. */
 type PublicObject = Readonly<SeedWorldObject> & Readonly<{ objectKind: SeedWorldRemovableObjectKind }>;
 
+const OBJECT_BACKED_ASSET_KINDS = new Set<string>([...SEED_WORLD_REMOVABLE_OBJECT_KINDS, "forest", "shrubland"]);
+const WOODY_VEGETATION_ASSET_KINDS = new Set<string>(["tree", "shrub", "forest", "shrubland"]);
+
 export type SeedWorldAssetCandidate = Omit<SeedWorldSelectionItem, "type"> &
   Readonly<{
     distanceMetres?: number;
@@ -55,15 +58,21 @@ export class SeedWorldAssetManager {
       for (const domain of requestedDomains) if (!kindDomains.has(domain)) requestedDomains.delete(domain);
     }
     if (!requestedDomains.size) return Object.freeze([]);
+    const selectorNeedsObjects = !selector.kinds || selector.kinds.some((kind) => OBJECT_BACKED_ASSET_KINDS.has(kind));
+    const selectorNeedsWoodyVegetation =
+      !selector.kinds || selector.kinds.some((kind) => WOODY_VEGETATION_ASSET_KINDS.has(kind));
     const authoredAll = this._authoredAssets(
       revision,
-      new Set<SeedWorldAssetDomain>(["terrain", "water", "vegetation"])
+      new Set<SeedWorldAssetDomain>(["terrain", "water", "vegetation"]),
+      selectorNeedsWoodyVegetation
     );
     const authored = authoredAll.filter(({ ref }) => requestedDomains.has(ref.domain));
     const authoredParents = new Map(authoredAll.map(({ ref }) => [ref.id, ref]));
-    const needsObjects = requestedDomains.has("object") || requestedDomains.has("vegetation");
+    const needsObjects = selectorNeedsObjects && (requestedDomains.has("object") || requestedDomains.has("vegetation"));
     const allObjects = needsObjects ? this._objectAssets(revision, authoredParents) : [];
-    const naturalVegetation = needsObjects
+    const needsNaturalVegetationGroups =
+      needsObjects && selectorNeedsWoodyVegetation && requestedDomains.has("vegetation");
+    const naturalVegetation = needsNaturalVegetationGroups
       ? this._groupNaturalVegetation(revision, allObjects)
       : Object.freeze({ objects: allObjects, groups: Object.freeze([] as SeedWorldAssetCandidate[]) });
     const objects = naturalVegetation.objects.filter(({ ref }) => requestedDomains.has(ref.domain));
@@ -105,8 +114,22 @@ export class SeedWorldAssetManager {
   }
 
   get(ref: Readonly<SeedWorldRef>): SeedWorldAssetCandidate | undefined {
-    return this.list({ domains: [ref.domain], kinds: [ref.kind] }).find(
-      ({ ref: candidate }) => candidate.id === ref.id && candidate.source === ref.source
+    if (ref.source === "authored" && ref.domain === "terrain") {
+      const revision = this._revision();
+      return this._authoredAssets(revision, new Set<SeedWorldAssetDomain>(["terrain"]), false).find(
+        ({ ref: candidate }) =>
+          candidate.id === ref.id &&
+          candidate.kind === ref.kind &&
+          candidate.domain === ref.domain &&
+          candidate.source === ref.source
+      );
+    }
+    return this.list({ domains: [ref.domain], kinds: [ref.kind], sources: [ref.source] }).find(
+      ({ ref: candidate }) =>
+        candidate.id === ref.id &&
+        candidate.kind === ref.kind &&
+        candidate.domain === ref.domain &&
+        candidate.source === ref.source
     );
   }
 
@@ -157,11 +180,13 @@ export class SeedWorldAssetManager {
 
   private _authoredAssets(
     revision: number,
-    requestedDomains: ReadonlySet<SeedWorldAssetDomain>
+    requestedDomains: ReadonlySet<SeedWorldAssetDomain>,
+    includeWoodyMembers = true
   ): SeedWorldAssetCandidate[] {
-    const realizedVegetationMembers = requestedDomains.has("vegetation")
-      ? authoredVegetationMembers(this._engine)
-      : new Map<string, readonly SeedWorldObject[]>();
+    const realizedVegetationMembers =
+      includeWoodyMembers && requestedDomains.has("vegetation")
+        ? authoredVegetationMembers(this._engine)
+        : new Map<string, readonly SeedWorldObject[]>();
     return this._engine.readAuthoringSnapshot().resources.flatMap((resource) => {
       const ref = authoredResourceRef(resource, revision);
       if (!ref || !requestedDomains.has(ref.domain)) return [];

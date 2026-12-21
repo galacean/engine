@@ -758,3 +758,260 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
     targetTokens: 24_000
   });
 });
+
+it("detects consecutive same-tool write -> snapshot oscillation on the 3rd cycle without false-triggering on multi-stage distinct write tools", async () => {
+  const { defineTool } = await import("../src/ai-chat/agent-types");
+  const z = await import("zod");
+  const image = { blob: fixtureBlob("data:image/png;base64,YQ=="), width: 1, height: 1 };
+  const makeWriteTool = (name: string) =>
+    defineTool({
+      name,
+      effect: "edit",
+      input: z.strictObject({ v: z.number() }),
+      output: z.object({ v: z.number() }),
+      execute: ({ v }) => ({ v })
+    });
+  const tools = [makeWriteTool("demo.stepA"), makeWriteTool("demo.stepB"), makeWriteTool("demo.stepC")];
+  const makeDef = (): AgentLoopOptions["definition"] => ({
+    ...definition,
+    toolNames: tools.map((t) => t.name),
+    captureSnapshot: async () => ({ image, metadata: { view: 1 } }),
+    beginEdit: async () => {
+      let dirty = false;
+      const boundTools = tools.map((t) =>
+        defineTool({
+          name: t.name,
+          effect: "edit",
+          input: z.strictObject({ v: z.number() }),
+          output: z.object({ v: z.number() }),
+          execute: ({ v }) => {
+            dirty = true;
+            return { v };
+          }
+        })
+      );
+      return {
+        tools: boundTools,
+        hasChanges: () => dirty,
+        prepare: async () => {},
+        commit: async () => ({ transactionId: "tx-test" }),
+        discard: async () => {}
+      };
+    },
+    scriptApi: {
+      hostNotes: "API",
+      entries: [],
+      modules: [
+        {
+          id: "tools/demo.steps.d.ts",
+          source:
+            "declare global { namespace AgentTools { interface DemoApi { stepA(input: { v: number }): Promise<{ v: number }>; stepB(input: { v: number }): Promise<{ v: number }>; stepC(input: { v: number }): Promise<{ v: number }>; } interface SeedWorldAgentScriptTools { readonly demo: DemoApi; } } const tools: AgentTools.SeedWorldAgentScriptTools; } export {};",
+          imports: [],
+          toolNames: tools.map((t) => t.name)
+        }
+      ]
+    }
+  });
+  const execCall = (id: string, code: string): AsapChatResult => ({
+    content: "",
+    finishReason: "tool_calls",
+    toolCalls: [{ id, type: "function", function: { name: "execute", arguments: JSON.stringify({ code }) } }]
+  });
+  const batchCalls = (
+    items: readonly ({ kind: "execute"; id: string; code: string } | { kind: "snapshot"; id: string })[]
+  ): AsapChatResult => ({
+    content: "",
+    finishReason: "tool_calls",
+    toolCalls: items.map((item) =>
+      item.kind === "snapshot"
+        ? { id: item.id, type: "function", function: { name: "snapshot", arguments: "{}" } }
+        : { id: item.id, type: "function", function: { name: "execute", arguments: JSON.stringify({ code: item.code }) } }
+    )
+  });
+  const countOscillationGuidances = (roundIndex: number) =>
+    messages(roundIndex).filter(
+      (m) =>
+        m.role === "user" &&
+        typeof m.content === "string" &&
+        m.content.includes('type="loop_guidance"') &&
+        m.content.includes("同一类操作执行“修改 -> 拍照观察”循环")
+    ).length;
+  const hasOscillationGuidance = (roundIndex: number) => countOscillationGuidances(roundIndex) > 0;
+
+  // 1. Positive (alternating turns) + Post-threshold read-only snapshot deduplication:
+  //    3 consecutive cycles on `demo.stepA -> snapshot` inject loop_guidance on cycle 3,
+  //    and a follow-up pure read-only `snapshot` (no new write) must NOT inject a second oscillation loop_guidance.
+  request
+    .mockResolvedValueOnce(execCall("e1", "return await tools.demo.stepA({ v: 1 });"))
+    .mockResolvedValueOnce(tool("s1", "snapshot"))
+    .mockResolvedValueOnce(execCall("e2", "return await tools.demo.stepA({ v: 2 });"))
+    .mockResolvedValueOnce(tool("s2", "snapshot"))
+    .mockResolvedValueOnce(execCall("e3", "return await tools.demo.stepA({ v: 3 });"))
+    .mockResolvedValueOnce(tool("s3", "snapshot"))
+    .mockResolvedValueOnce(tool("s4-readonly", "snapshot"))
+    .mockResolvedValueOnce(final());
+
+  const loop1 = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop1.run("oscillating parameter tuning", {});
+
+  expect(hasOscillationGuidance(2)).toBe(false);
+  expect(hasOscillationGuidance(4)).toBe(false);
+  expect(hasOscillationGuidance(5)).toBe(false);
+  expect(countOscillationGuidances(6)).toBe(1);
+  // Round 7 only ran a read-only snapshot with no new write -> still exactly 1 oscillation guidance in transcript!
+  expect(countOscillationGuidances(7)).toBe(1);
+  const guidanceMsg = messages(6).find(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="loop_guidance"')
+  )!;
+  expect(guidanceMsg.content).toContain("本任务已连续 3 次对同一类操作执行“修改 -> 拍照观察”循环");
+  expect(guidanceMsg.content).toContain("系统边界");
+  expect(guidanceMsg.content).not.toContain("主观色调");
+
+  // 2. Negative (anti-false-positive): 3 consecutive cycles across DISTINCT write tools (`stepA -> snapshot -> stepB -> snapshot -> stepC -> snapshot`) must NOT inject loop_guidance.
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(execCall("m1", "return await tools.demo.stepA({ v: 1 });"))
+    .mockResolvedValueOnce(tool("ms1", "snapshot"))
+    .mockResolvedValueOnce(execCall("m2", "return await tools.demo.stepB({ v: 1 });"))
+    .mockResolvedValueOnce(tool("ms2", "snapshot"))
+    .mockResolvedValueOnce(execCall("m3", "return await tools.demo.stepC({ v: 1 });"))
+    .mockResolvedValueOnce(tool("ms3", "snapshot"))
+    .mockResolvedValueOnce(final());
+
+  const loop2 = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop2.run("multi-stage legitimate workflow", {});
+
+  for (let round = 0; round <= 6; round++) {
+    expect(
+      messages(round).some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="loop_guidance"'))
+    ).toBe(false);
+  }
+
+  // 3. Same-batch `[execute(stepA), snapshot]` x 3: first 2 rounds do not trigger, round 3 triggers accurately.
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "b1e", code: "return await tools.demo.stepA({ v: 1 });" },
+        { kind: "snapshot", id: "b1s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "b2e", code: "return await tools.demo.stepA({ v: 2 });" },
+        { kind: "snapshot", id: "b2s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "b3e", code: "return await tools.demo.stepA({ v: 3 });" },
+        { kind: "snapshot", id: "b3s" }
+      ])
+    )
+    .mockResolvedValueOnce(final());
+
+  const loop3 = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop3.run("same-batch write then snapshot", {});
+
+  expect(countOscillationGuidances(1)).toBe(0);
+  expect(countOscillationGuidances(2)).toBe(0);
+  expect(countOscillationGuidances(3)).toBe(1);
+
+  // 4a. Ordered `[snapshot, execute(stepA)]` on Round 1 (snapshot BEFORE first write = 0 completed cycles):
+  //     Round 2 `[execute(stepA), snapshot]` (1st cycle) and Round 3 `[execute(stepA), snapshot]` (2nd cycle) must NOT trigger early;
+  //     Round 4 `[execute(stepA), snapshot]` (3rd cycle) triggers accurately.
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "snapshot", id: "p1s" },
+        { kind: "execute", id: "p1e", code: "return await tools.demo.stepA({ v: 1 });" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "p2e", code: "return await tools.demo.stepA({ v: 2 });" },
+        { kind: "snapshot", id: "p2s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "p3e", code: "return await tools.demo.stepA({ v: 3 });" },
+        { kind: "snapshot", id: "p3s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "p4e", code: "return await tools.demo.stepA({ v: 4 });" },
+        { kind: "snapshot", id: "p4s" }
+      ])
+    )
+    .mockResolvedValueOnce(final());
+
+  const loop4a = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop4a.run("snapshot before first write must not count as post-write observation", {});
+
+  expect(countOscillationGuidances(1)).toBe(0);
+  expect(countOscillationGuidances(2)).toBe(0);
+  expect(countOscillationGuidances(3)).toBe(0);
+  expect(countOscillationGuidances(4)).toBe(1);
+
+  // 4b. Ordered Round 1 `[execute(stepA)]` -> Round 2 `[snapshot, execute(stepA)]` (1st cycle + queues 2nd write)
+  //     -> Round 3 `[snapshot, execute(stepA)]` (2nd cycle + queues 3rd write) -> Round 4 `[snapshot]` (3rd cycle):
+  //     must trigger accurately on Round 4 without losing the trailing write of `[snapshot, execute]`.
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(execCall("q1e", "return await tools.demo.stepA({ v: 1 });"))
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "snapshot", id: "q2s" },
+        { kind: "execute", id: "q2e", code: "return await tools.demo.stepA({ v: 2 });" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "snapshot", id: "q3s" },
+        { kind: "execute", id: "q3e", code: "return await tools.demo.stepA({ v: 3 });" }
+      ])
+    )
+    .mockResolvedValueOnce(tool("q4s", "snapshot"))
+    .mockResolvedValueOnce(final());
+
+  const loop4b = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop4b.run("snapshot then next write in same batch preserves pending write", {});
+
+  expect(countOscillationGuidances(1)).toBe(0);
+  expect(countOscillationGuidances(2)).toBe(0);
+  expect(countOscillationGuidances(3)).toBe(0);
+  expect(countOscillationGuidances(4)).toBe(1);
+
+  // 4c. Same-batch `[execute(stepA), execute(stepB), snapshot]` after 2 cycles of `stepA -> snapshot`:
+  //     crossing into `stepB` before `snapshot` resets cycles so `snapshot` only completes cycle 1 of `stepB` (no false positive).
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "d1e", code: "return await tools.demo.stepA({ v: 1 });" },
+        { kind: "snapshot", id: "d1s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "d2e", code: "return await tools.demo.stepA({ v: 2 });" },
+        { kind: "snapshot", id: "d2s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "d3a", code: "return await tools.demo.stepA({ v: 3 });" },
+        { kind: "execute", id: "d3b", code: "return await tools.demo.stepB({ v: 1 });" },
+        { kind: "snapshot", id: "d3s" }
+      ])
+    )
+    .mockResolvedValueOnce(final());
+
+  const loop4c = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop4c.run("domain switch before snapshot resets cycle counter", {});
+
+  expect(countOscillationGuidances(3)).toBe(0);
+});

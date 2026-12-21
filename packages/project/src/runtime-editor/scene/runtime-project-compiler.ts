@@ -45,14 +45,17 @@ export function compileProjectResources(pack: RuntimeProjectPackage, unavailable
 /** The detached caller controls scheduling and cancellation between resource checks. */
 export async function compileProjectResourcesAsync(
   pack: RuntimeProjectPackage,
-  checkpoint: () => Promise<void> | undefined
+  checkpoint: () => Promise<void> | undefined,
+  unavailableScript?: (path: string) => boolean
 ) {
-  const compile = projectCompiler(pack);
+  const compile = projectCompiler(pack, unavailableScript);
+  const results: (string | Uint8Array | undefined)[] = [];
   for (const file of pack.project.files) {
-    compile(file.virtualPath);
+    results.push(compile(file.virtualPath));
     const pending = checkpoint();
     if (pending) await pending;
   }
+  return results;
 }
 
 function projectCompiler(pack: RuntimeProjectPackage, unavailableScript?: (path: string) => boolean) {

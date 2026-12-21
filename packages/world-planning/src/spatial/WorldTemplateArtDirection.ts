@@ -365,7 +365,7 @@ type Rgb = readonly [number, number, number];
  * than copied from its foliage/ground palette. Neutral wavelength controls
  * remove the original profile's interpolated green sunset. Night scattering is
  * a separate native Moon channel: the daytime gradient does not tint it. */
-const atmosphere = (zenith: Rgb, horizon: Rgb, moon: Rgb = [1, 1, 1], moonEnergy = 0) => ({
+const atmosphere = (zenith: Rgb, horizon: Rgb, moon: Rgb = [0.76, 0.86, 1], moonEnergy = 0.28) => ({
   skyTintR: 0.21404114,
   skyTintG: 0.21404114,
   skyTintB: 0.21404114,
@@ -680,7 +680,7 @@ export const WORLD_TEMPLATE_ART: Readonly<Record<string, WorldTemplateArtDirecti
     spawnOffset: [-3, -53],
     azimuthDegrees: 358,
     lookAtOffset: [4.5, -2, 0],
-    solarPosition: { latitude: 32, dayOfYear: 172, northOffset: 112 },
+    solarPosition: { latitude: 32, dayOfYear: 170, northOffset: 112 },
     sandRippleFadeM: 150,
     initialPlanning: {
       landMode: "continuous",
@@ -1610,31 +1610,7 @@ export const WORLD_TEMPLATE_ART: Readonly<Record<string, WorldTemplateArtDirecti
       "SM_Plant_01_03",
       "SM_Plant_02_01",
       "SM_Plant_02_02",
-      "SM_Plant_02_03",
-      "SM_Flower_01_01",
-      "SM_Flower_01_02",
-      "SM_Flower_01_03",
-      "SM_Flower_02_01",
-      "SM_Flower_02_02",
-      "SM_Flower_02_03",
-      "SM_Flower_03_01",
-      "SM_Flower_03_02",
-      "SM_Flower_03_03",
-      "SM_Flower_04_01",
-      "SM_Flower_04_02",
-      "SM_Flower_04_03",
-      "SM_Flower_05_01",
-      "SM_Flower_05_02",
-      "SM_Flower_05_03",
-      "SM_Flower_06_01",
-      "SM_Flower_06_02",
-      "SM_Flower_06_03",
-      "SM_Flower_07_01",
-      "SM_Flower_07_02",
-      "SM_Flower_07_03",
-      "SM_Flower_08_01",
-      "SM_Flower_08_02",
-      "SM_Flower_08_03"
+      "SM_Plant_02_03"
     ],
     // Dramatically prune leaf cards on trees (10% kept = -90% leaves) and shrubs (18% kept = -82% leaves)
     // for an open, sunlit painterly canopy with visible branches & massively reduced alpha-test overdraw.
@@ -1720,7 +1696,7 @@ export const WORLD_TEMPLATE_ART: Readonly<Record<string, WorldTemplateArtDirecti
       "cartoon/tree/highlands-fir-3-candidate/v1": "#4c7a32"
     },
     bark: "#a87d5e",
-    flowers: "#f0a43c",
+    // Keep `flowers` unset so unlocked multi-color wildflower species (SM_Flower_01..08) preserve their authentic red/violet/blue/yellow/pink petal baseColors.
     // Unified warm earthy autumn stone across distant mountain peaks, lakeside boulders, and tree-root companion stones.
     stone: "#e2c49c",
     stoneBoost: 2.45,
@@ -1790,7 +1766,7 @@ export const WORLD_TEMPLATE_ART: Readonly<Record<string, WorldTemplateArtDirecti
       "vegetation.shrubs": 0.03,
       "vegetation.herbs": 0,
       "vegetation.cover": 0,
-      "vegetation.flowers": 0,
+      "vegetation.flowers": 0.85,
       "vegetation.litter": 0
     },
     // Native spawn POI: area weight (`sizeWeight`) + radial falloff (`falloffRatio`) + configurable crown overlap
@@ -1822,7 +1798,7 @@ export const WORLD_TEMPLATE_ART: Readonly<Record<string, WorldTemplateArtDirecti
         "vegetation.shrubs": [0.24, 0.34],
         "vegetation.herbs": [0, 0],
         "vegetation.cover": [0, 0],
-        "vegetation.flowers": [0, 0],
+        "vegetation.flowers": [0.75, 0.95],
         "vegetation.litter": [0, 0],
         companionStoneDensity: [0.58, 0.7]
       }

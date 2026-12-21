@@ -36,7 +36,25 @@ import {
   compileProjectResource,
   suppressUnavailableScriptPayloads
 } from "@galacean/engine-project/runtime-editor/scene/runtime-project-compiler";
-import type { RuntimeProjectPackage } from "@galacean/engine-project/runtime-editor/project/runtime-project";
+import {
+  lookupRuntimeProjectTextAsset,
+  type RuntimeProjectPackage
+} from "@galacean/engine-project/runtime-editor/project/runtime-project";
+
+const parsedMaterialShaders = new Map<string, { shader: unknown; hasShaderRef: boolean }>();
+
+export function assertRegisteredMaterialShader(virtualPath: string, content: string): void {
+  let info = parsedMaterialShaders.get(content);
+  if (!info) {
+    const material = JSON.parse(content);
+    info = { shader: material.shader, hasShaderRef: Boolean(material.shaderRef) };
+    if (parsedMaterialShaders.size > 2048) parsedMaterialShaders.clear();
+    parsedMaterialShaders.set(content, info);
+  }
+  if (!Shader.find(info.shader as string) && !info.hasShaderRef) {
+    throw new Error(`Material '${virtualPath}' references unregistered shader '${info.shader}' without a shaderRef`);
+  }
+}
 
 type ComponentClass = new (entity: Entity) => Component;
 const removedValue = (before: unknown, after: unknown): boolean => {
@@ -91,6 +109,21 @@ export class RuntimeSceneProjection {
   private bindingClassRevision = -1;
   private hasSceneInstances: boolean;
   private disposed = false;
+  private lastValidation?: {
+    sceneText: string;
+    compiledText: string;
+    previous: GalaceanSourceSceneFile;
+    previousRuntime: SceneFile;
+    bindingRevision: number;
+    scriptPaths: readonly string[];
+    source: GalaceanSourceSceneFile;
+    runtime: SceneFile;
+  };
+  private lastInstanceMembers?: {
+    source: GalaceanSourceSceneFile;
+    prefabTexts: ReadonlyMap<string, string | undefined>;
+    members: RuntimeInstanceSource;
+  };
 
   constructor(
     private readonly scene: Scene,
@@ -273,20 +306,56 @@ export class RuntimeSceneProjection {
     );
   }
 
+  private resolveInstanceMembers(source: GalaceanSourceSceneFile, pack: RuntimeProjectPackage): RuntimeInstanceSource {
+    const cached = this.lastInstanceMembers;
+    if (cached && cached.source === source) {
+      let valid = true;
+      for (const [path, expectedText] of cached.prefabTexts) {
+        if (lookupRuntimeProjectTextAsset(pack, path)?.text !== expectedText) {
+          valid = false;
+          break;
+        }
+      }
+      if (valid) return cached.members;
+    }
+    const prefabTexts = new Map<string, string | undefined>();
+    const members = new RuntimeInstanceSource(source, (path) => {
+      const asset = lookupRuntimeProjectTextAsset(pack, path);
+      prefabTexts.set(path, asset?.text);
+      return asset;
+    });
+    this.lastInstanceMembers = { source, prefabTexts, members };
+    return members;
+  }
+
   /** Checks supported source changes without constructing or modifying Engine objects. */
   validate(pack: RuntimeProjectPackage): { source: GalaceanSourceSceneFile; runtime: SceneFile } {
-    const source = this.source(pack);
+    const sceneText = pack.contents[this.path];
+    if (typeof sceneText !== "string") throw new Error(`Missing Scene source '${this.path}'`);
     for (const file of pack.project.files) {
       if (file.type !== "Material") continue;
       const content = pack.contents[file.virtualPath];
       if (typeof content !== "string") continue;
-      const material = JSON.parse(content);
-      if (!Shader.find(material.shader) && !material.shaderRef) {
-        throw new Error(
-          `Material '${file.virtualPath}' references unregistered shader '${material.shader}' without a shaderRef`
-        );
+      assertRegisteredMaterialShader(file.virtualPath, content);
+    }
+    const cached = this.lastValidation;
+    if (
+      cached &&
+      cached.sceneText === sceneText &&
+      cached.previous === this.previous &&
+      cached.previousRuntime === this.previousRuntime &&
+      cached.bindingRevision === Loader._bindingRevision
+    ) {
+      const compiled = compileProjectResource(pack, this.path);
+      if (
+        compiled === cached.compiledText &&
+        (cached.scriptPaths.length === 0 ||
+          cached.scriptPaths.every((ref) => pack.project.files.some((file) => file.virtualPath === ref)))
+      ) {
+        return { source: cached.source, runtime: cached.runtime };
       }
     }
+    const source = this.source(pack);
     const compiled = compileProjectResource(pack, this.path);
     if (typeof compiled !== "string") throw new Error("Scene compilation produced no runtime data");
     const runtime: SceneFile = JSON.parse(compiled);
@@ -298,9 +367,11 @@ export class RuntimeSceneProjection {
     const oldRuntimeComponents = new Map(
       this.previous.components.map((component, index) => [component.id, this.previousRuntime.components[index]])
     );
+    const scriptPaths = new Set<string>();
     for (const component of source.components) {
       // New Script classes are evaluated only after publication. Native classes are already registered.
       if (component.type !== "Script") this.componentClass(component, pack);
+      else if (typeof component.script?.$ref === "string") scriptPaths.add(component.script.$ref);
       const prior = priorComponents.get(component.id);
       if (prior && (prior.type !== component.type || !same(prior.script, component.script)))
         throw new Error("Replace a component explicitly when changing its class");
@@ -317,7 +388,76 @@ export class RuntimeSceneProjection {
         throw new Error("Replace the component explicitly when changing constructor-style calls");
       }
     }
+    this.lastValidation = {
+      sceneText,
+      compiledText: compiled,
+      previous: this.previous,
+      previousRuntime: this.previousRuntime,
+      bindingRevision: Loader._bindingRevision,
+      scriptPaths: [...scriptPaths],
+      source,
+      runtime
+    };
     return { source, runtime };
+  }
+
+  private hasExternalSceneAssetChange(pack: RuntimeProjectPackage, affected: ReadonlySet<string>): boolean {
+    if (affected.size === 0 || (affected.size === 1 && affected.has(this.path))) return false;
+    const filesByPath = new Map(pack.project.files.map((file) => [file.virtualPath, file]));
+    for (const changedPath of affected) {
+      if (changedPath === this.path) continue;
+      if (filesByPath.get(changedPath)?.type.toLowerCase() === "script") return true;
+    }
+    const root = filesByPath.get(this.path);
+    if (!root || root.dependencies === undefined) return true;
+    const visited = new Set<string>();
+    const queue = [...root.dependencies];
+    for (let i = 0; i < queue.length; i++) {
+      const dep = queue[i];
+      if (visited.has(dep)) continue;
+      visited.add(dep);
+      if (affected.has(dep)) return true;
+      const depFile = filesByPath.get(dep);
+      if (!depFile || depFile.dependencies === undefined) return true;
+      for (const next of depFile.dependencies) {
+        if (!visited.has(next)) queue.push(next);
+      }
+    }
+    return false;
+  }
+
+  private instancesReferenceChanges(source: GalaceanSourceSceneFile, changes: RuntimeSceneChanges): boolean {
+    if (!changes.entities.size && !changes.components.size) return false;
+    const hasChangedRef = (value: unknown): boolean => {
+      if (!value || typeof value !== "object") return false;
+      if (Array.isArray(value)) return value.some(hasChangedRef);
+      const record = value as Record<string, unknown>;
+      const comp = record.$component;
+      if (typeof comp === "string" && changes.components.has(comp)) return true;
+      if (comp && typeof comp === "object") {
+        const inst = (comp as { instance?: unknown }).instance;
+        if (typeof inst === "string" && changes.entities.has(inst)) return true;
+      }
+      const ent = record.$entity;
+      if (typeof ent === "string" && changes.entities.has(ent)) return true;
+      if (ent && typeof ent === "object") {
+        const inst = (ent as { instance?: unknown }).instance;
+        if (typeof inst === "string" && changes.entities.has(inst)) return true;
+      }
+      return Object.values(record).some(hasChangedRef);
+    };
+    for (const entity of source.entities) {
+      const overrides = entity.instance?.overrides;
+      if (!overrides) continue;
+      if (
+        hasChangedRef(overrides.componentProps) ||
+        hasChangedRef(overrides.addedComponents) ||
+        hasChangedRef(overrides.addedEntities)
+      ) {
+        return true;
+      }
+    }
+    return hasChangedRef(source.prefab);
   }
 
   /** Compute the net delta after every draft writer/preparation has finished, including undo.
@@ -342,7 +482,7 @@ export class RuntimeSceneProjection {
         ({ type, virtualPath }) => type === "Prefab" && changedAssets.includes(virtualPath)
       );
       if ((sceneChanged || prefabChanged) && source.entities.some((entity) => entity.instance)) {
-        const members = new RuntimeInstanceSource(source, pack);
+        const members = this.resolveInstanceMembers(source, pack);
         for (const [
           id,
           {
@@ -355,37 +495,47 @@ export class RuntimeSceneProjection {
       }
     }
     const preparation = Object.freeze({ changedAssets: Object.freeze([...changedAssets]) });
+    const affectedAssets = this.assetChanges.affected(pack);
     if (
       journal &&
       journal.before === this.appliedSceneContent &&
       journal.after === pack.contents[this.path] &&
       !this.needsResync &&
-      !source.entities.some((record) => record.instance) &&
-      !this.previous.entities.some((record) => record.instance) &&
       same(source.prefab, this.previous.prefab) &&
-      [...this.assetChanges.affected(pack)].every((path) => path === this.path)
+      !this.hasExternalSceneAssetChange(pack, affectedAssets)
     ) {
       const records = new RuntimeSceneRecords(source, runtime, this.records, journal);
-      const changes = new RuntimeSceneChanges(this.records, records, journal);
-      // The journal selects work. Source order still determines observable setter
-      // and lifecycle order, including consumers brought in by the reference closure.
-      const entityRecords = [...changes.entities]
-        .filter((id) => records.entities.has(id))
-        .sort((a, b) => records.entityOrder.get(a)! - records.entityOrder.get(b)!)
-        .map((id) => records.entities.get(id)!);
-      const componentRecords = [...changes.components]
-        .filter((id) => records.components.has(id))
-        .sort((a, b) => records.componentOrder.get(a)! - records.componentOrder.get(b)!)
-        .map((id) => records.components.get(id)!);
-      this.preparations.set(preparation, {
-        baseline: this.records,
-        records,
-        changes,
-        inputs: new RuntimeProjectInputs(pack, { rootTypes: ["Scene"] }),
-        referenceIds: runtimeSourceReferenceIds(source),
-        entityRecords,
-        componentRecords
-      });
+      const touchesInstanceEntity = journal.entities.some((id) =>
+        Boolean(this.records.entities.get(id)?.instance || records.entities.get(id)?.instance)
+      );
+      if (!touchesInstanceEntity) {
+        const changes = new RuntimeSceneChanges(this.records, records, journal);
+        if (!this.instancesReferenceChanges(source, changes)) {
+          // The journal selects work. Source order still determines observable setter
+          // and lifecycle order, including consumers brought in by the reference closure.
+          const entityRecords = [...changes.entities]
+            .filter((id) => records.entities.has(id))
+            .sort((a, b) => records.entityOrder.get(a)! - records.entityOrder.get(b)!)
+            .map((id) => records.entities.get(id)!);
+          const componentRecords = [...changes.components]
+            .filter((id) => records.components.has(id))
+            .sort((a, b) => records.componentOrder.get(a)! - records.componentOrder.get(b)!)
+            .map((id) => records.components.get(id)!);
+          this.preparations.set(preparation, {
+            baseline: this.records,
+            records,
+            changes,
+            inputs: new RuntimeProjectInputs(pack, { rootTypes: ["Scene"] }),
+            referenceIds: runtimeSourceReferenceIds(source, {
+              resolveInstanceSourceFile: (path) => readSourcePrefab(pack, path),
+              resolveInstanceAssetKind: (path) =>
+                pack.project.files.find((file) => file.virtualPath === path)?.type === "glTF" ? "glTF" : "Prefab"
+            }),
+            entityRecords,
+            componentRecords
+          });
+        }
+      }
     }
     return preparation;
   }
@@ -427,7 +577,7 @@ export class RuntimeSceneProjection {
         resolveInstanceAssetKind: (path) =>
           pack.project.files.find((file) => file.virtualPath === path)?.type === "glTF" ? "glTF" : "Prefab"
       });
-    const members = prepared ? this.previousMembers : new RuntimeInstanceSource(source, pack);
+    const members = prepared ? this.previousMembers : this.resolveInstanceMembers(source, pack);
     const entityOwner = (id: string) => members.entities.get(id)?.root ?? id;
     const componentOwner = (id: string) => {
       const member = members.components.get(id);
@@ -750,8 +900,17 @@ export class RuntimeSceneProjection {
       const liveReferences = (value: any): any => {
         if (!value || typeof value !== "object") return value;
         if (Array.isArray(value)) return value.map(liveReferences);
+        const resolveLiveEntity = (id: string): Entity | undefined => {
+          const direct = this.entities.get(id);
+          if (direct) return direct;
+          const member = members.entities.get(id);
+          if (!member) return undefined;
+          let current = this.entities.get(member.root);
+          for (const index of member.path) current = current?.children[index];
+          return current;
+        };
         const entityPath = (path: number[]): Entity => {
-          let entity = prepared ? this.entities.get(referenceIds.entities[path[0]])! : context.entityInstances[path[0]];
+          let entity = prepared ? resolveLiveEntity(referenceIds.entities[path[0]]) : context.entityInstances[path[0]];
           for (const index of path.slice(1)) entity = entity?.children[index];
           if (!entity) throw new Error("Cannot resolve applied entity reference");
           return entity;
@@ -905,7 +1064,7 @@ export class RuntimeSceneProjection {
     }
     // Awaited setters and hooks can mutate an unrelated binding after the
     // plan guard. Only bindings observed changing need rechecking.
-    const hasSceneInstances = prepared ? false : source.entities.some((record) => record.instance);
+    const hasSceneInstances = prepared ? this.hasSceneInstances : source.entities.some((record) => record.instance);
     if (
       !hasSceneInstances &&
       !(classRevision === Loader._bindingRevision
