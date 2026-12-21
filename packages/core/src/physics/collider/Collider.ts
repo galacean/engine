@@ -93,15 +93,17 @@ export class Collider extends Component {
   @ignoreClone
   _nativeWorldRotation?: Quaternion;
 
-  /** @internal The native shape, created from the current fields when first needed. */
+  // The native shape, created from the current fields when first needed.
+  /** @internal */
   @ignoreClone
   _nativeShape: IPhysicsShape | null;
-  /** Index of the single collision layer. */
-  protected _collisionLayerIndex = 0;
-  protected _isTrigger = false;
   /** @internal */
   @ignoreClone
   _dirtyFlags: ColliderDirtyFlags = ColliderDirtyFlags.None;
+
+  /** Index of the single collision layer. */
+  protected _collisionLayerIndex = 0;
+  protected _isTrigger = false;
 
   @ignoreClone
   private _ownershipPath?: Entity[];
@@ -208,6 +210,10 @@ export class Collider extends Component {
     }
   }
 
+  protected get _transformPoseFlag(): ColliderDirtyFlags {
+    return this._attachedRigidbody ? ColliderDirtyFlags.ShapePose : ColliderDirtyFlags.ActorPose;
+  }
+
   /**
    * @internal
    */
@@ -267,7 +273,9 @@ export class Collider extends Component {
     delete Engine._physicalObjectsMap[this._id];
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _sync(): void {
     const transform = this.entity.transform;
     if (!this.entity._isActiveInScene) {
@@ -323,7 +331,9 @@ export class Collider extends Component {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _removeShape(): void {
     this._owner?._removeShape(this, this._nativeShape!);
     // Invalid geometry or pose can recover on a later edit, even before the first attachment.
@@ -341,7 +351,10 @@ export class Collider extends Component {
     this.scene!.physics._markColliderDirty(this);
   }
 
-  /** @internal Whether the configured geometry supports a non-kinematic Rigidbody. */
+  // Whether the configured geometry supports a non-kinematic Rigidbody.
+  /**
+   * @internal
+   */
   _supportsDynamicBody(): boolean {
     return true;
   }
@@ -353,7 +366,9 @@ export class Collider extends Component {
     return this._supportsDynamicBody();
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _updateAttachedRigidbody(): void {
     let entity: Entity | null = this.entity;
     let body: Rigidbody | null = null;
@@ -376,81 +391,40 @@ export class Collider extends Component {
     this._attachedRigidbody = body;
   }
 
-  private _onOwnershipChanged(flag: number, entity: Entity): void {
-    if (flag === EntityPhysicsModifyFlags.RigidbodyIsKinematicChanged) {
-      // Retry an excluded shape without reporting the same rejection if the mode changes back.
-      if (!this._owner && !this._supportsDynamicBody()) {
-        this.scene!.physics._markColliderDirty(this);
-      }
-      return;
+  /**
+   * @internal
+   */
+  _syncShapePose(shape: IPhysicsShape, actorEntity: Entity): boolean {
+    const entity = this.entity;
+    const position = Collider._tempPosition.copyFrom(this._center);
+    const localRotation = this._getLocalRotation?.();
+    const rotation = localRotation
+      ? Collider._tempRotation.copyFrom(localRotation)
+      : Collider._tempRotation.set(0, 0, 0, 1);
+    // Carry the local center through the same transforms as a child placed at that point.
+    let current: Entity | null = entity;
+    while (current !== actorEntity) {
+      // A query during reparenting can still target a Rigidbody outside the new parent chain.
+      if (!current) return false;
+      const transform = current.transform;
+      Vector3.transformToVec3(position, transform.localMatrix, position);
+      Quaternion.multiply(transform.rotationQuaternion, rotation, rotation);
+      current = current.parent;
     }
-
-    const previousBody = this._attachedRigidbody;
-    if (flag === EntityModifyFlags.Parent) {
-      // A disabled Rigidbody added during onDisable may not be the cached owner yet.
-      if (entity === previousBody?.entity) return;
-    } else if (flag !== EntityPhysicsModifyFlags.RigidbodyChanged) {
-      return;
+    if (PhysicsUtils.hasNonZeroComponents(position)) {
+      Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
     }
+    if (!PhysicsUtils.isValidPose(position, rotation)) return false;
 
-    this._updateAttachedRigidbody();
-    if (this._attachedRigidbody !== previousBody) {
-      this._markAttachmentAndPoseDirty();
+    const nativePosition = this._nativePosition ?? Vector3._zero;
+    const nativeRotation = this._nativeRotation ?? Collider._identityRotation;
+    if (PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) {
+      (this._nativePosition ||= new Vector3()).copyFrom(position);
+      (this._nativeRotation ||= new Quaternion()).copyFrom(rotation);
+      shape.setLocalPose(position, rotation);
+      this._owner?._onShapeChanged?.(this);
     }
-  }
-
-  private _watchEntity(entity: Entity): void {
-    (this._ownershipPath ||= []).push(entity);
-    const observers = Collider._ownershipObservers.get(entity);
-    if (!observers) {
-      Collider._ownershipObservers.set(entity, this);
-      entity._registerModifyListener(Collider._onEntityModified);
-    } else if (observers instanceof Set) {
-      observers.add(this);
-    } else {
-      Collider._ownershipObservers.set(entity, new Set([observers, this]));
-    }
-  }
-
-  private _trimOwnershipPath(keepCount = 0): void {
-    const path = this._ownershipPath;
-    if (!path) return;
-    while (path.length > keepCount) {
-      const entity = path.pop()!;
-      const observers = Collider._ownershipObservers.get(entity)!;
-      if (observers instanceof Set) {
-        observers.delete(this);
-        if (observers.size) continue;
-      }
-      Collider._ownershipObservers.delete(entity);
-      entity._unRegisterModifyListener(Collider._onEntityModified);
-    }
-  }
-
-  private _markAttachmentAndPoseDirty(): void {
-    // Transform notifies before Parent, so ActorPose may still refer to the previous static owner.
-    this._dirtyFlags &= ~ColliderDirtyFlags.ActorPose;
-    this._markDirty(ColliderDirtyFlags.Attachment | ColliderDirtyFlags.ShapePose | this._transformPoseFlag);
-  }
-
-  protected get _transformPoseFlag(): ColliderDirtyFlags {
-    return this._attachedRigidbody ? ColliderDirtyFlags.ShapePose : ColliderDirtyFlags.ActorPose;
-  }
-
-  private _onTransformChanged(flags: TransformModifyFlags): void {
-    if (!this._phasedActiveInScene) return;
-    const scaleChanged = flags & TransformModifyFlags.WorldScale;
-    // A child can report only WorldMatrix when its world position and rotation are already dirty.
-    const poseChanged =
-      flags & (TransformModifyFlags.WorldPosition | TransformModifyFlags.WorldQuat) ||
-      (!scaleChanged && flags & TransformModifyFlags.WorldMatrix);
-
-    let dirtyFlags = scaleChanged ? ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose : 0;
-    // Moving or rotating a Rigidbody leaves shapes on its own entity in the same local pose.
-    if (poseChanged && this._attachedRigidbody?.entity !== this.entity) {
-      dirtyFlags |= this._transformPoseFlag;
-    }
-    if (dirtyFlags) this._markDirty(dirtyFlags);
+    return true;
   }
 
   protected _onShapePoseChanged(): void {
@@ -525,6 +499,79 @@ export class Collider extends Component {
     this._material = null;
   }
 
+  private _onOwnershipChanged(flag: number, entity: Entity): void {
+    if (flag === EntityPhysicsModifyFlags.RigidbodyIsKinematicChanged) {
+      // Retry an excluded shape without reporting the same rejection if the mode changes back.
+      if (!this._owner && !this._supportsDynamicBody()) {
+        this.scene!.physics._markColliderDirty(this);
+      }
+      return;
+    }
+
+    const previousBody = this._attachedRigidbody;
+    if (flag === EntityModifyFlags.Parent) {
+      // A disabled Rigidbody added during onDisable may not be the cached owner yet.
+      if (entity === previousBody?.entity) return;
+    } else if (flag !== EntityPhysicsModifyFlags.RigidbodyChanged) {
+      return;
+    }
+
+    this._updateAttachedRigidbody();
+    if (this._attachedRigidbody !== previousBody) {
+      this._markAttachmentAndPoseDirty();
+    }
+  }
+
+  private _watchEntity(entity: Entity): void {
+    (this._ownershipPath ||= []).push(entity);
+    const observers = Collider._ownershipObservers.get(entity);
+    if (!observers) {
+      Collider._ownershipObservers.set(entity, this);
+      entity._registerModifyListener(Collider._onEntityModified);
+    } else if (observers instanceof Set) {
+      observers.add(this);
+    } else {
+      Collider._ownershipObservers.set(entity, new Set([observers, this]));
+    }
+  }
+
+  private _trimOwnershipPath(keepCount = 0): void {
+    const path = this._ownershipPath;
+    if (!path) return;
+    while (path.length > keepCount) {
+      const entity = path.pop()!;
+      const observers = Collider._ownershipObservers.get(entity)!;
+      if (observers instanceof Set) {
+        observers.delete(this);
+        if (observers.size) continue;
+      }
+      Collider._ownershipObservers.delete(entity);
+      entity._unRegisterModifyListener(Collider._onEntityModified);
+    }
+  }
+
+  private _markAttachmentAndPoseDirty(): void {
+    // Transform notifies before Parent, so ActorPose may still refer to the previous static owner.
+    this._dirtyFlags &= ~ColliderDirtyFlags.ActorPose;
+    this._markDirty(ColliderDirtyFlags.Attachment | ColliderDirtyFlags.ShapePose | this._transformPoseFlag);
+  }
+
+  private _onTransformChanged(flags: TransformModifyFlags): void {
+    if (!this._phasedActiveInScene) return;
+    const scaleChanged = flags & TransformModifyFlags.WorldScale;
+    // A child can report only WorldMatrix when its world position and rotation are already dirty.
+    const poseChanged =
+      flags & (TransformModifyFlags.WorldPosition | TransformModifyFlags.WorldQuat) ||
+      (!scaleChanged && flags & TransformModifyFlags.WorldMatrix);
+
+    let dirtyFlags = scaleChanged ? ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose : 0;
+    // Moving or rotating a Rigidbody leaves shapes on its own entity in the same local pose.
+    if (poseChanged && this._attachedRigidbody?.entity !== this.entity) {
+      dirtyFlags |= this._transformPoseFlag;
+    }
+    if (dirtyFlags) this._markDirty(dirtyFlags);
+  }
+
   private _syncPose(shape: IPhysicsShape, body: Rigidbody | null): boolean {
     // Creating a shape can mark its local pose dirty during this sync.
     const flags = this._dirtyFlags;
@@ -533,40 +580,6 @@ export class Collider extends Component {
     }
     if (flags & ColliderDirtyFlags.ShapePose) {
       return this._syncShapePose(shape, body?.entity ?? this.entity);
-    }
-    return true;
-  }
-
-  /** @internal */
-  _syncShapePose(shape: IPhysicsShape, actorEntity: Entity): boolean {
-    const entity = this.entity;
-    const position = Collider._tempPosition.copyFrom(this._center);
-    const localRotation = this._getLocalRotation?.();
-    const rotation = localRotation
-      ? Collider._tempRotation.copyFrom(localRotation)
-      : Collider._tempRotation.set(0, 0, 0, 1);
-    // Carry the local center through the same transforms as a child placed at that point.
-    let current: Entity | null = entity;
-    while (current !== actorEntity) {
-      // A query during reparenting can still target a Rigidbody outside the new parent chain.
-      if (!current) return false;
-      const transform = current.transform;
-      Vector3.transformToVec3(position, transform.localMatrix, position);
-      Quaternion.multiply(transform.rotationQuaternion, rotation, rotation);
-      current = current.parent;
-    }
-    if (PhysicsUtils.hasNonZeroComponents(position)) {
-      Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
-    }
-    if (!PhysicsUtils.isValidPose(position, rotation)) return false;
-
-    const nativePosition = this._nativePosition ?? Vector3._zero;
-    const nativeRotation = this._nativeRotation ?? Collider._identityRotation;
-    if (PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) {
-      (this._nativePosition ||= new Vector3()).copyFrom(position);
-      (this._nativeRotation ||= new Quaternion()).copyFrom(rotation);
-      shape.setLocalPose(position, rotation);
-      this._owner?._onShapeChanged?.(this);
     }
     return true;
   }

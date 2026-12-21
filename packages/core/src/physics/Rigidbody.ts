@@ -40,10 +40,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   /** @internal */
   @ignoreClone
   _bodyIndex = -1;
-  /**
-   * Whether the last native pose has already been published to the Entity.
-   * @internal
-   */
+  // Whether the last native pose has already been published to the Entity.
+  /** @internal */
   @ignoreClone
   _hasSettledPose = false;
   @ignoreClone
@@ -606,12 +604,17 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     return actor;
   }
 
-  /** @internal Check the configured geometry before creating or cooking a shape. */
+  // Check the configured geometry before creating or cooking a shape.
+  /**
+   * @internal
+   */
   _canAttachShape(collider: Collider): boolean {
     return this._isKinematic || collider._supportsDynamicBody();
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return this._nativeActor!.replaceShape(previous, shape);
     this._getOrCreateNativeActor().addShape(shape);
@@ -620,7 +623,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     this._onShapeChanged(collider);
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _removeShape(collider: Collider, shape: IPhysicsShape): void {
     // Destroying the actor releases all its shapes in one operation.
     if (!this.destroyed) {
@@ -631,7 +636,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     collider._owner = null;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _onShapeChanged(collider: Collider, type?: ShapeModifyFlags): void {
     // A trigger contributes no mass, but switching to a trigger removes its previous contribution.
     if (collider.isTrigger && type !== ShapeModifyFlags.IsTrigger) return;

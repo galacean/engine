@@ -663,7 +663,9 @@ export class Entity extends EngineObject {
     this._modifyFlagManager?.removeListener(onChange);
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _dispatchModify(flag: number, param?: any): void {
     this._modifyFlagManager?.dispatch(flag, param);
   }

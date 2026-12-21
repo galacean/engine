@@ -219,6 +219,9 @@ export class PhysicsScene implements IShapeOwner {
     this._fixedTimeStep = value;
   }
 
+  /**
+   * @internal
+   */
   constructor(scene: Scene) {
     this._scene = scene;
     this._gravity._onValueChanged = () => {
@@ -808,7 +811,9 @@ export class PhysicsScene implements IShapeOwner {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _syncStaticActorPose(collider: Collider): boolean {
     const transform = collider.entity.transform;
     const position = transform.worldPosition;
@@ -826,7 +831,9 @@ export class PhysicsScene implements IShapeOwner {
     return true;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
     if (previous) return collider._staticActor!.replaceShape(previous, shape);
 
@@ -845,7 +852,9 @@ export class PhysicsScene implements IShapeOwner {
     collider._owner = this;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   _removeShape(collider: Collider, shape: IPhysicsShape): void {
     const actor = collider._staticActor!;
     actor.removeShape(shape);

@@ -39,10 +39,6 @@ export class CharacterController extends Collider {
   @ignoreClone
   private readonly _nativeUpDirection = new Vector3(0, 1, 0);
 
-  protected override get _transformPoseFlag(): ColliderDirtyFlags {
-    return ColliderDirtyFlags.ShapePose;
-  }
-
   /** Always null because character controllers move independently of rigidbodies. */
   override get attachedRigidbody(): Rigidbody | null {
     return null;
@@ -149,6 +145,10 @@ export class CharacterController extends Collider {
     }
   }
 
+  protected override get _transformPoseFlag(): ColliderDirtyFlags {
+    return ColliderDirtyFlags.ShapePose;
+  }
+
   /**
    * @internal
    */
@@ -204,6 +204,33 @@ export class CharacterController extends Collider {
       if (!this._controller) return;
     }
     this._dirtyFlags = ColliderDirtyFlags.None;
+  }
+
+  /**
+   * @internal
+   */
+  override _updateAttachedRigidbody(): void {
+    // The native controller manages its own capsule independently of the hierarchy.
+  }
+
+  /**
+   * @internal
+   */
+  override _removeShape(): void {
+    this._destroyController();
+  }
+
+  protected override _onDestroy(): void {
+    this._upDirection._onValueChanged = null;
+    super._onDestroy();
+  }
+
+  protected override _setIsTrigger(value: boolean): void {
+    if (value) throw new Error("CharacterController cannot be a trigger.");
+  }
+
+  protected override _getNative(): ICharacterController | null {
+    return this._controller;
   }
 
   private _syncCapsuleGeometry(): boolean {
@@ -283,32 +310,9 @@ export class CharacterController extends Collider {
     });
   }
 
-  /** @internal */
-  override _updateAttachedRigidbody(): void {
-    // The native controller manages its own capsule independently of the hierarchy.
-  }
-
-  /** @internal */
-  override _removeShape(): void {
-    this._destroyController();
-  }
-
   private _destroyController(): void {
     const controller = this._controller;
     this._controller = null;
     controller?.destroy();
-  }
-
-  protected override _onDestroy(): void {
-    this._upDirection._onValueChanged = null;
-    super._onDestroy();
-  }
-
-  protected override _setIsTrigger(value: boolean): void {
-    if (value) throw new Error("CharacterController cannot be a trigger.");
-  }
-
-  protected override _getNative(): ICharacterController | null {
-    return this._controller;
   }
 }

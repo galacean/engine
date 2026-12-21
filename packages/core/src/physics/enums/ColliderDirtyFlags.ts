@@ -1,4 +1,6 @@
-/** @internal */
+/**
+ * @internal
+ */
 export const enum ColliderDirtyFlags {
   None = 0,
   ActorPose = 0x1,

@@ -23,7 +23,9 @@ export class PlaneCollider extends Collider {
     return -1;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   override _supportsDynamicBody(): boolean {
     return false;
   }

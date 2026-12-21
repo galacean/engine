@@ -124,7 +124,9 @@ export class MeshCollider extends Collider {
     if (!this._mesh || this._cookDirty) this._destroyNative();
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   override _supportsDynamicBody(): boolean {
     return this._convex || !this._mesh;
   }
