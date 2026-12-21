@@ -35,9 +35,9 @@ A [PlaneCollider](/apis/core/#PlaneCollider) or a [MeshCollider](/apis/core/#Mes
 | Disable the owning Rigidbody | The Rigidbody and all the Colliders it owns leave simulation and queries; they do **not** become static. Their `enabled` values are unchanged |
 | Remove (destroy) the owning Rigidbody | The Colliders it owned become static, or join the next Rigidbody further up the hierarchy |
 
-For an ordinary Collider, `attachedRigidbody` returns the nearest Rigidbody in the current hierarchy, or `null` if none exists. Disabling a component, deactivating an Entity or using an incompatible shape does not change ownership. Reading this property does not trigger physics synchronization.
+For an ordinary Collider, `attachedRigidbody` returns the nearest Rigidbody in the current hierarchy while the Collider is enabled on an active Entity in a Scene, or `null` when the Collider is disabled, its Entity is inactive, or no Rigidbody exists. Disabling the owning Rigidbody or using an incompatible shape does not clear `attachedRigidbody`. Reading this property does not trigger physics synchronization.
 
-During reparenting, `onDisable` or `onEnable` may still see the previous Rigidbody. Read `attachedRigidbody` after `addChild()` returns or the `parent` assignment completes. If you add and disable a Rigidbody on a child in `onDisable`, wait until deactivation finishes before moving the parent. Otherwise, the child's Collider may remain attached to the previous Rigidbody.
+During activation, deactivation or reparenting, an `onEnable` or `onDisable` callback that runs before the Collider updates its own lifecycle state may still observe the previous attachment. Read `attachedRigidbody` after `addChild()` returns or the `parent` assignment completes. If you add and disable a Rigidbody on a child in `onDisable`, wait until deactivation finishes before moving the parent. Otherwise, the child's Collider may remain attached to the previous Rigidbody.
 
 The next physics step or query applies pending ownership, geometry and pose changes together. Moving a Collider from Rigidbody A to B and back to A before synchronization does not restart contact events if the Entity stays active in the same Scene and the Collider stays enabled. Moving it under an inactive parent removes it from simulation, so moving it back can trigger another Enter event.
 
@@ -52,7 +52,7 @@ All Collider components share these properties:
 | [**material**](/apis/core/#Collider-material) | The assigned [physics material](#physics-material), or `null` to use the shared default material | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | The collision layer of this Collider, a single layer only. See [Collision Layer](/en/docs/physics/collider/collisionLayer) | Layer.Layer0 |
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Must be a finite positive number (`0` is invalid; tiny values that underflow Float32 or overflow throw on assignment) | 0.02 |
-| [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The nearest Rigidbody on this Entity or its ancestors, or `null` | - |
+| [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The Rigidbody attached to this active Collider, or `null` when disabled, inactive, or static | - |
 
 Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Center offsets use the signed scale of the owning Rigidbody's Entity (or the Collider's own Entity when static). Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 

@@ -289,7 +289,7 @@ export class CharacterController extends Collider {
   }
 
   /** @internal */
-  override _updateOwner(): void {
+  override _updateAttachedRigidbody(): void {
     // The native controller manages its own capsule independently of the hierarchy.
   }
 

@@ -823,7 +823,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     const colliders = this._ownedColliders;
     for (let i = colliders.length - 1; i >= 0; i--) {
       const collider = colliders[i];
-      if (collider._ownerRigidbody !== this) collider._removeShape();
+      if (collider._attachedRigidbody !== this) collider._removeShape();
     }
   }
 
