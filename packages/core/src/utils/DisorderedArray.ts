@@ -146,13 +146,11 @@ export class DisorderedArray<T> {
     this._elements.length = this.length;
   }
 
-  /** @internal */
-  _startLoop(): void {
+  private _startLoop(): void {
     ++this._loopCounter;
   }
 
-  /** @internal */
-  _endLoop(swapFn: ((e: T, idx: number) => void) | undefined): void {
+  private _endLoop(swapFn: ((e: T, idx: number) => void) | undefined): void {
     if (--this._loopCounter !== 0) {
       return;
     }
@@ -192,17 +190,13 @@ export class DisorderedArray<T> {
       return;
     }
 
-    const oldLength = this.length;
     let index = 0;
-    for (let i = preEnd; i < oldLength; i++) {
+    for (let i = preEnd, n = this.length; i < n; i++) {
       const element = elements[i];
       if (!element) continue;
       elements[index] = element;
       swapFn?.(element, index);
       index++;
-    }
-    for (let i = index; i < oldLength; i++) {
-      elements[i] = null!;
     }
     this.length = index;
     this._blankCount = 0;
