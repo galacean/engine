@@ -272,6 +272,145 @@ describe("Transform test", function () {
     root.destroy();
   });
 
+  it("marks the entire subtree before listeners and drains nested changes before resuming", () => {
+    const parent = scene.createRootEntity();
+    const first = parent.createChild();
+    const leaf = first.createChild();
+    const sibling = parent.createChild();
+    const other = scene.createRootEntity();
+    const nested = other.createChild();
+    leaf.transform.position.x = 2;
+    const dirty = sibling.registerWorldChangeFlag();
+    void leaf.transform.worldMatrix;
+    void sibling.transform.worldMatrix;
+    void nested.transform.worldMatrix;
+    dirty.flag = false;
+    const events: string[] = [];
+    parent._updateFlagManager.addListener((flags) => {
+      if (!(flags! & TransformModifyFlags.WorldMatrix)) return;
+      events.push("parent begin");
+      expect(dirty.flag).toBe(true);
+      expect(leaf.transform.worldMatrix.elements[12]).toBe(12);
+      other.transform.position.x = 4;
+      events.push("parent end");
+    });
+    other._updateFlagManager.addListener((flags) => {
+      if (flags! & TransformModifyFlags.WorldMatrix) events.push("other");
+    });
+    nested._updateFlagManager.addListener(() => events.push("nested"));
+    first._updateFlagManager.addListener(() => {
+      expect(sibling.transform.worldMatrix.elements[12]).toBe(10);
+      events.push("first");
+    });
+    leaf._updateFlagManager.addListener(() => events.push("leaf"));
+    sibling._updateFlagManager.addListener(() => events.push("sibling"));
+
+    parent.transform.position.x = 10;
+    expect(events).toEqual(["parent begin", "other", "nested", "parent end", "first", "leaf", "sibling"]);
+    dirty.destroy();
+    parent.destroy();
+    other.destroy();
+  });
+
+  it("preserves each rotation mask when a nested edit targets a child still awaiting notification", () => {
+    const parent = scene.createRootEntity();
+    const child = parent.createChild();
+    const sibling = parent.createChild();
+    for (const node of [parent, child, sibling]) {
+      void node.transform.worldMatrix;
+      void node.transform.worldPosition;
+      void node.transform.worldRotation;
+      void node.transform.lossyWorldScale;
+    }
+    const events: [string, number][] = [];
+    parent._updateFlagManager.addListener((flags) => {
+      events.push(["parent", flags!]);
+      if (flags! & TransformModifyFlags.WorldMatrix) {
+        // Clear the child's cached dirty bits before its outer notification runs.
+        void child.transform.worldPosition;
+        void child.transform.worldRotation;
+        child.transform.setScale(2, 2, 2);
+      }
+    });
+    child._updateFlagManager.addListener((flags) => events.push(["child", flags!]));
+    sibling._updateFlagManager.addListener((flags) => events.push(["sibling", flags!]));
+
+    parent.transform.rotation.y = 45;
+    expect(events).toEqual([
+      ["parent", TransformModifyFlags.WmWeWq],
+      ["child", TransformModifyFlags.WmWs],
+      ["child", TransformModifyFlags.LocalMatrix],
+      ["child", TransformModifyFlags.WmWpWeWq],
+      ["sibling", TransformModifyFlags.WmWpWeWq],
+      ["parent", TransformModifyFlags.LocalMatrix]
+    ]);
+    parent.destroy();
+  });
+
+  it.each(["worldPosition", "worldMatrix", "worldRotation", "worldRotationQuaternion"])(
+    "keeps a nested edit to the same node after assigning %s",
+    (property) => {
+      const root = scene.createRootEntity();
+      const transform = root.transform;
+      const rotate = property.startsWith("worldRotation");
+      void transform.worldMatrix;
+      let calls = 0;
+      root._updateFlagManager.addListener((flags) => {
+        if (!(flags! & TransformModifyFlags.WorldMatrix)) return;
+        if (++calls !== 1) return;
+        void transform.worldMatrix;
+        if (rotate) transform.rotation.y = 60;
+        else transform.position.x = 6;
+      });
+
+      if (property === "worldPosition") transform.worldPosition.x = 1;
+      else if (property === "worldMatrix") {
+        const matrix = new Matrix();
+        Matrix.translation(new Vector3(1, 0, 0), matrix);
+        transform.worldMatrix = matrix;
+      } else if (property === "worldRotation") transform.worldRotation.y = 20;
+      else transform.setWorldRotationQuaternion(0, 0, 0, 1);
+
+      expect(calls).toBe(2);
+      if (rotate) {
+        expect(transform.worldRotation.y).toBeCloseTo(60);
+        expect(transform.worldRotationQuaternion.y).toBeCloseTo(0.5);
+      } else {
+        expect(transform.worldPosition.x).toBe(6);
+        expect(transform.worldMatrix.elements[12]).toBe(6);
+      }
+      root.destroy();
+    }
+  );
+
+  it("restores the outer range when a nested listener throws", () => {
+    const parent = scene.createRootEntity();
+    const child = parent.createChild();
+    const other = scene.createRootEntity();
+    const skipped = other.createChild();
+    void child.transform.worldMatrix;
+    void skipped.transform.worldMatrix;
+    const events: string[] = [];
+    const fail = () => {
+      throw new Error("nested listener");
+    };
+    other._updateFlagManager.addListener(fail);
+    skipped._updateFlagManager.addListener(() => events.push("skipped"));
+    child._updateFlagManager.addListener(() => events.push("child"));
+    parent._updateFlagManager.addListener((flags) => {
+      if (!(flags! & TransformModifyFlags.WorldMatrix)) return;
+      expect(() => other.transform.position.x++).toThrow("nested listener");
+      other._updateFlagManager.removeListener(fail);
+      void skipped.transform.worldMatrix;
+      other.transform.position.x++;
+    });
+
+    parent.transform.position.x = 3;
+    expect(events).toEqual(["skipped", "child"]);
+    parent.destroy();
+    other.destroy();
+  });
+
   it("propagates world changes through a Transform override that returns void", () => {
     class CustomTransform extends Transform {
       protected override _worldAssociatedChange(type: number): void {

@@ -2,6 +2,7 @@ import { MathUtil, Matrix, Matrix3x3, Quaternion, Vector3 } from "@galacean/engi
 import { BoolUpdateFlag } from "./BoolUpdateFlag";
 import { Component } from "./Component";
 import { Entity } from "./Entity";
+import type { UpdateFlagManager } from "./UpdateFlagManager";
 import { ignoreClone } from "./clone/CloneDecorators";
 import type { ICloneHook } from "./clone/ICloneHook";
 
@@ -10,6 +11,37 @@ import type { ICloneHook } from "./clone/ICloneHook";
  * @remarks A `Transform` subclass must not declare component dependencies.
  */
 export class Transform extends Component implements ICloneHook<Transform> {
+  private static readonly _changedTransformList: (UpdateFlagManager | null)[] = [];
+  private static readonly _changedFlags: number[] = [];
+
+  // World setters call local setters. Finish updating both caches before notifying listeners.
+  private static _worldWriteDepth = 0;
+
+  /** @internal */
+  static _changeCount = 0;
+
+  /** @internal */
+  static _dispatchChanges(start: number): void {
+    const end = Transform._changeCount;
+    if (start === end || Transform._worldWriteDepth) return;
+    const list = Transform._changedTransformList;
+
+    // Nested setters append after end and drain only their own range.
+    const flags = Transform._changedFlags;
+    let i = start;
+    try {
+      for (; i < end; i++) {
+        const manager = list[i]!;
+        list[i] = null;
+        manager.dispatchListeners(flags[i]);
+      }
+    } finally {
+      // Drop any unvisited references if a listener threw.
+      if (i < end) list.length = start;
+      Transform._changeCount = start;
+    }
+  }
+
   private static _tempQuat0: Quaternion = new Quaternion();
   private static _tempVec30: Vector3 = new Vector3();
   private static _tempVec31: Vector3 = new Vector3();
@@ -281,6 +313,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
     rotationQuaternion._onValueChanged = this._onRotationQuaternionChanged;
     // @ts-ignore
     scale._onValueChanged = this._onScaleChanged;
+    const start = Transform._changeCount;
     const localUniformScaling = scale.x === scale.y && scale.y === scale.z;
     if (this._localUniformScaling !== localUniformScaling) {
       this._localUniformScaling = localUniformScaling;
@@ -288,6 +321,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
     } else {
       this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWs);
     }
+    Transform._dispatchChanges(start);
   }
 
   /**
@@ -308,18 +342,25 @@ export class Transform extends Component implements ICloneHook<Transform> {
   }
 
   set worldMatrix(value: Matrix) {
-    if (this._worldMatrix !== value) {
-      this._worldMatrix.copyFrom(value);
+    const start = Transform._changeCount;
+    Transform._worldWriteDepth++;
+    try {
+      if (this._worldMatrix !== value) {
+        this._worldMatrix.copyFrom(value);
+      }
+      const parent = this._getParentTransform();
+      if (parent) {
+        Matrix.invert(parent.worldMatrix, Transform._tempMat42);
+        Matrix.multiply(Transform._tempMat42, value, this._localMatrix);
+      } else {
+        this._localMatrix.copyFrom(value);
+      }
+      this.localMatrix = this._localMatrix;
+      this._onWorldMatrixChanging();
+    } finally {
+      Transform._worldWriteDepth--;
+      Transform._dispatchChanges(start);
     }
-    const parent = this._getParentTransform();
-    if (parent) {
-      Matrix.invert(parent.worldMatrix, Transform._tempMat42);
-      Matrix.multiply(Transform._tempMat42, value, this._localMatrix);
-    } else {
-      this._localMatrix.copyFrom(value);
-    }
-    this.localMatrix = this._localMatrix;
-    this._onWorldMatrixChanging();
   }
 
   /**
@@ -631,7 +672,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * @inheritdoc
    */
   _onClone(target: Transform): void {
+    const start = Transform._changeCount;
     target._copyLocalPoseFrom(this);
+    Transform._dispatchChanges(start);
   }
 
   protected _onLocalMatrixChanging(): void {
@@ -662,7 +705,17 @@ export class Transform extends Component implements ICloneHook<Transform> {
     const dispatchFlags = type & ~this._dirtyFlag;
     if (!dispatchFlags) return;
     this._dirtyFlag |= type;
-    this._entity._updateFlagManager.dispatch(dispatchFlags);
+    this._queueChange(dispatchFlags);
+  }
+
+  /** Record the exact bits for this notification before a listener can read and clear them. */
+  protected _queueChange(flags: number): void {
+    const manager = this._entity._updateFlagManager;
+    if (manager.dispatchFlags(flags)) {
+      const index = Transform._changeCount++;
+      Transform._changedTransformList[index] = manager;
+      Transform._changedFlags[index] = flags;
+    }
   }
 
   protected _getParentTransform(): Transform | null {
@@ -693,22 +746,31 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   protected _onPositionChanged(): void {
+    const start = Transform._changeCount;
     const localChanged = this._markLocalMatrixDirty();
     this._updateWorldPositionFlag();
-    if (localChanged) this._entity._updateFlagManager.dispatch(TransformModifyFlags.LocalMatrix);
+    if (localChanged) this._queueChange(TransformModifyFlags.LocalMatrix);
+    Transform._dispatchChanges(start);
   }
 
   @ignoreClone
   protected _onWorldPositionChanged(): void {
-    const worldPosition = this._worldPosition;
-    const parent = this._getParentTransform();
-    if (parent) {
-      Matrix.invert(parent.worldMatrix, Transform._tempMat41);
-      Vector3.transformCoordinate(worldPosition, Transform._tempMat41, this._position);
-    } else {
-      this._position.copyFrom(worldPosition);
+    const start = Transform._changeCount;
+    Transform._worldWriteDepth++;
+    try {
+      const worldPosition = this._worldPosition;
+      const parent = this._getParentTransform();
+      if (parent) {
+        Matrix.invert(parent.worldMatrix, Transform._tempMat41);
+        Vector3.transformCoordinate(worldPosition, Transform._tempMat41, this._position);
+      } else {
+        this._position.copyFrom(worldPosition);
+      }
+      this._setDirtyFlagFalse(TransformModifyFlags.WorldPosition);
+    } finally {
+      Transform._worldWriteDepth--;
+      Transform._dispatchChanges(start);
     }
-    this._setDirtyFlagFalse(TransformModifyFlags.WorldPosition);
   }
 
   /**
@@ -735,6 +797,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * In summary, any update of related variables will cause the dirty mark of one of the full process (worldMatrix or worldRotationQuaternion) to be false.
    */
   private _updateWorldRotationFlag() {
+    const start = Transform._changeCount;
     const localChanged = this._markLocalMatrixDirty();
     const parent = this._getParentTransform();
     const parentWorldUniformScaling = parent ? parent._getWorldUniformScaling() : true;
@@ -747,7 +810,8 @@ export class Transform extends Component implements ICloneHook<Transform> {
         children[i].transform?._updateWorldPositionAndRotationFlag(flags); // Rotation update of parent entity will trigger world position, rotation and scale update of all child entity.
       }
     }
-    if (localChanged) this._entity._updateFlagManager.dispatch(TransformModifyFlags.LocalMatrix);
+    if (localChanged) this._queueChange(TransformModifyFlags.LocalMatrix);
+    Transform._dispatchChanges(start);
   }
 
   /**
@@ -866,14 +930,21 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   private _onWorldRotationChanged(): void {
-    const worldRotation = this._worldRotation;
-    Quaternion.rotationEuler(
-      MathUtil.degreeToRadian(worldRotation.x),
-      MathUtil.degreeToRadian(worldRotation.y),
-      MathUtil.degreeToRadian(worldRotation.z),
-      this._worldRotationQuaternion
-    );
-    this._setDirtyFlagFalse(TransformModifyFlags.WorldEuler);
+    const start = Transform._changeCount;
+    Transform._worldWriteDepth++;
+    try {
+      const worldRotation = this._worldRotation;
+      Quaternion.rotationEuler(
+        MathUtil.degreeToRadian(worldRotation.x),
+        MathUtil.degreeToRadian(worldRotation.y),
+        MathUtil.degreeToRadian(worldRotation.z),
+        this._worldRotationQuaternion
+      );
+      this._setDirtyFlagFalse(TransformModifyFlags.WorldEuler);
+    } finally {
+      Transform._worldWriteDepth--;
+      Transform._dispatchChanges(start);
+    }
   }
 
   @ignoreClone
@@ -885,21 +956,29 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   private _onWorldRotationQuaternionChanged(): void {
-    const worldRotationQuaternion = this._worldRotationQuaternion;
-    const parent = this._getParentTransform();
-    if (parent) {
-      const invParentQuaternion = Transform._tempQuat0;
-      Quaternion.invert(parent.worldRotationQuaternion, invParentQuaternion);
-      Quaternion.multiply(invParentQuaternion, worldRotationQuaternion, this._rotationQuaternion);
-    } else {
-      this._rotationQuaternion.copyFrom(worldRotationQuaternion);
+    const start = Transform._changeCount;
+    Transform._worldWriteDepth++;
+    try {
+      const worldRotationQuaternion = this._worldRotationQuaternion;
+      const parent = this._getParentTransform();
+      if (parent) {
+        const invParentQuaternion = Transform._tempQuat0;
+        Quaternion.invert(parent.worldRotationQuaternion, invParentQuaternion);
+        Quaternion.multiply(invParentQuaternion, worldRotationQuaternion, this._rotationQuaternion);
+      } else {
+        this._rotationQuaternion.copyFrom(worldRotationQuaternion);
+      }
+      this._setDirtyFlagFalse(TransformModifyFlags.WorldQuat);
+    } finally {
+      Transform._worldWriteDepth--;
+      Transform._dispatchChanges(start);
     }
-    this._setDirtyFlagFalse(TransformModifyFlags.WorldQuat);
   }
 
   @ignoreClone
   private _onScaleChanged(): void {
     const { x, y, z } = this._scale;
+    const start = Transform._changeCount;
     const localChanged = this._markLocalMatrixDirty();
     const localUniformScaling = x == y && y == z;
     if (this._localUniformScaling !== localUniformScaling) {
@@ -908,7 +987,8 @@ export class Transform extends Component implements ICloneHook<Transform> {
     } else {
       this._updateWorldScaleFlag(TransformModifyFlags.WmWs);
     }
-    if (localChanged) this._entity._updateFlagManager.dispatch(TransformModifyFlags.LocalMatrix);
+    if (localChanged) this._queueChange(TransformModifyFlags.LocalMatrix);
+    Transform._dispatchChanges(start);
   }
 
   private _getWorldUniformScaling(): boolean {

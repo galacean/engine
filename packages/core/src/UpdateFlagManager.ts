@@ -65,6 +65,11 @@ export class UpdateFlagManager {
    * @param param - Event param
    */
   dispatch(type?: number, param?: unknown): void {
+    if (this.dispatchFlags(type, param)) this.dispatchListeners(type, param);
+  }
+
+  /** Update flags immediately and report whether any listeners need notification. */
+  dispatchFlags(type?: number, param?: unknown): boolean {
     this.version++;
 
     const updateFlags = this._updateFlags;
@@ -72,6 +77,10 @@ export class UpdateFlagManager {
       updateFlags[i].dispatch(type, param);
     }
 
+    return this._listeners.length !== 0;
+  }
+
+  dispatchListeners(type?: number, param?: unknown): void {
     const listeners = this._listeners;
     for (let i = listeners.length - 1; i >= 0; i--) {
       listeners[i](type, param);

@@ -44,6 +44,23 @@ describe("UITransform", async () => {
     expect(child.transform.lossyWorldScale.x).toBeCloseTo(2 * scale);
   });
 
+  it("updates both aligned siblings before the first resize listener reads the second", () => {
+    const parent = canvasEntity.createChild();
+    const first = parent.createChild();
+    const second = parent.createChild();
+    const layout = parent.transform as UITransform;
+    (first.transform as UITransform).horizontalAlignment = HorizontalAlignmentMode.Right;
+    (second.transform as UITransform).horizontalAlignment = HorizontalAlignmentMode.Right;
+    void first.transform.worldMatrix;
+    const x = second.transform.worldPosition.x;
+    const seen: number[] = [];
+    first._updateFlagManager.addListener(() => seen.push(second.transform.worldPosition.x));
+    layout.size.x += 100;
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBeCloseTo(x + 50 * layout.lossyWorldScale.x);
+    parent.destroy();
+  });
+
   it("size & pivot get/set and dispatch", () => {
     // Use an isolated parent to avoid affecting other cases
     const dispatchEntity = root.createChild("parent-for-dispatch");

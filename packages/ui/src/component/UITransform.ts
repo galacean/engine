@@ -379,6 +379,7 @@ export class UITransform extends Transform {
   }
 
   private _updateWorldFlagWithSelfRectChange(): void {
+    const start = Transform._changeCount;
     let worldFlags = 0;
     if (this._horizontalAlignment || this._verticalAlignment) {
       this._updatePositionByAlignment();
@@ -386,6 +387,7 @@ export class UITransform extends Transform {
       this._worldAssociatedChange(worldFlags | TransformModifyFlags.LocalMatrix);
     }
     this._updateChildren(worldFlags, true);
+    Transform._dispatchChanges(start);
   }
 
   private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean): void {
@@ -410,7 +412,7 @@ export class UITransform extends Transform {
     const worldChanged = !this._isContainDirtyFlags(flags);
     if (worldChanged || localFlag) this._worldAssociatedChange(flags | localFlag);
     if (selfChange || worldChanged) this._updateChildren(flags, selfChange);
-    selfChange && this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
+    if (selfChange) this._queueChange(UITransformModifyFlags.Size);
   }
 
   private _updateChildren(flags: number, rectChanged: boolean): void {
