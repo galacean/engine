@@ -73,6 +73,9 @@ export class Scene extends EngineObject {
   _sceneManager: SceneManager | null;
   /** @internal */
   _rootEntities: Entity[] = [];
+  // Incremented when an active entity reparents under another active parent in this scene.
+  /** @internal */
+  _activeReparentVersion = 0;
 
   private _background: Background = new Background(this._engine);
   private _shaderData: ShaderData = new ShaderData(ShaderDataGroup.Scene);
