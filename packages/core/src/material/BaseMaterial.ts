@@ -210,10 +210,17 @@ export class BaseMaterial extends Material {
     }
   }
 
+  /**
+   * @internal
+   */
   protected _shouldUseTransparentQueue(): boolean {
+    // The BaseMaterial constructor calls this before subclass fields are initialized, so overrides must not read them.
     return this._isTransparent;
   }
 
+  /**
+   * @internal
+   */
   protected _updateRenderQueues(): void {
     const { shaderData } = this;
     const baseQueue = shaderData.getFloat(BaseMaterial._alphaCutoffProp)

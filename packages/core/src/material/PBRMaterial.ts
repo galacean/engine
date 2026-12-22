@@ -775,6 +775,9 @@ export class PBRMaterial extends BaseMaterial {
     return dest;
   }
 
+  /**
+   * @internal
+   */
   protected override _shouldUseTransparentQueue(): boolean {
     // Transmission samples the opaque texture even when alpha blending is disabled.
     return super._shouldUseTransparentQueue() || this.transmission > 0;
