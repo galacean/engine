@@ -46,6 +46,19 @@ export class PhysXDynamicActor extends PhysXActor<PxDynamicActorHandle> implemen
 
   updateMassAndInertia(mass: number, centerOfMass: Vector3 | null, inertiaTensor: Vector3 | null): void {
     this._setMass(true, mass, centerOfMass, inertiaTensor);
+    if (inertiaTensor) return;
+
+    // PhysX stores inverse moments. Scaling by the requested mass can overflow their reciprocals,
+    // which then read back as zero. Only an explicitly authored zero should lock an axis.
+    const offset = this._physX._pxBodyGetInertiaTensor(this._pxActor) >>> 2;
+    const heap = this._physX.HEAPF32;
+    for (let i = offset; i < offset + 3; i++) {
+      const moment = heap[i];
+      if (moment < 2 ** -126 || !Number.isFinite(moment)) {
+        this.setMassProperties(undefined, undefined, Vector3._one);
+        break;
+      }
+    }
   }
 
   getCenterOfMass(out: Vector3): Vector3 {

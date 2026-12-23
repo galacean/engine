@@ -3,6 +3,7 @@ import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { Entity } from "../../Entity";
 import { PhysicsUtils } from "../PhysicsUtils";
+import { PhysicsVector3 } from "../PhysicsVector3";
 import { Joint } from "./Joint";
 import { JointDirtyFlags } from "./JointDirtyFlags";
 import { JointLimitMode, JointLimits } from "./JointLimits";
@@ -14,16 +15,14 @@ import { JointMotor } from "./JointMotor";
 export class HingeJoint extends Joint {
   private static readonly _tempAxis = new Vector3();
 
-  private static _validateAxis(value: Vector3): void {
-    if (!(Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z))) {
-      throw new Error("HingeJoint axis must have finite components.");
-    }
+  private static _isValidAxis(value: Vector3): boolean {
+    return Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z);
   }
 
   protected declare _nativeJoint: IHingeJoint | null;
 
   private readonly _onMotorChanged: (flags: JointDirtyFlags) => void;
-  private readonly _axis = new Vector3(1, 0, 0);
+  private readonly _axis = new PhysicsVector3(1, 0, 0);
   private _useLimits = false;
   private _useMotor = false;
   private _useSpring = false;
@@ -44,7 +43,6 @@ export class HingeJoint extends Joint {
   }
 
   set axis(value: Vector3) {
-    HingeJoint._validateAxis(value);
     if (value !== this._axis) this._axis.copyFrom(value);
   }
 
@@ -149,7 +147,7 @@ export class HingeJoint extends Joint {
    */
   constructor(entity: Entity) {
     super(entity);
-    this._axis._onValueChanged = this._syncAxis.bind(this);
+    this._axis.watch("HingeJoint axis", this._syncAxis.bind(this), HingeJoint._isValidAxis, "finite");
     this._onMotorChanged = this._markDirty.bind(this);
     this._onLimitsChanged = this._onLimitsChanged.bind(this);
   }
@@ -202,7 +200,6 @@ export class HingeJoint extends Joint {
   }
 
   private _syncAxis(): void {
-    HingeJoint._validateAxis(this._axis);
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._applyAxis(nativeJoint)) this._wakeBodies();
   }

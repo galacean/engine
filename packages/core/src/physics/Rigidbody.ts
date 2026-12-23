@@ -13,6 +13,7 @@ import { EntityPhysicsModifyFlags } from "./enums/EntityPhysicsModifyFlags";
 import { type IShapeOwner, ShapeModifyFlags } from "./interface/IShapeOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
+import { PhysicsVector3 } from "./PhysicsVector3";
 
 /**
  * Simulates the motion of an Entity and its compound collision shape.
@@ -25,10 +26,12 @@ import { PhysicsUtils } from "./PhysicsUtils";
 export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShapeOwner {
   private static readonly _tempVec0 = new Vector3();
 
-  private static _validateInertiaTensor(value: Vector3): void {
-    if (!(value.x >= 0 && value.y >= 0 && value.z >= 0 && PhysicsUtils.isFiniteVectorF32(value))) {
-      throw new Error("Rigidbody inertiaTensor must have nonnegative, finite Float32 components.");
-    }
+  private static _isValidInertiaTensor(value: Vector3): boolean {
+    return (
+      (value.x === 0 || PhysicsUtils.isValidPositiveFloat32(value.x)) &&
+      (value.y === 0 || PhysicsUtils.isValidPositiveFloat32(value.y)) &&
+      (value.z === 0 || PhysicsUtils.isValidPositiveFloat32(value.z))
+    );
   }
 
   /** @internal */
@@ -60,14 +63,14 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   private _linearDamping = 0;
   private _angularDamping = 0.05;
   @ignoreClone
-  private _linearVelocity?: Vector3;
+  private _linearVelocity?: PhysicsVector3;
   @ignoreClone
-  private _angularVelocity?: Vector3;
+  private _angularVelocity?: PhysicsVector3;
   private _mass = 1.0;
   @ignoreClone
-  private _centerOfMass?: Vector3;
+  private _centerOfMass?: PhysicsVector3;
   @ignoreClone
-  private _inertiaTensor?: Vector3;
+  private _inertiaTensor?: PhysicsVector3;
   private _maxAngularVelocity = 100;
   private _maxDepenetrationVelocity = 10;
   private _solverIterations = 4;
@@ -119,12 +122,11 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   get linearVelocity(): Vector3 {
     const velocity = (this._linearVelocity ??= this._createVelocity(VelocityType.Linear));
     const actor = this._nativeActor;
-    if (actor) PhysicsUtils.copySilent(velocity, actor.getLinearVelocity(Rigidbody._tempVec0));
+    if (actor) velocity.copySilent(actor.getLinearVelocity(Rigidbody._tempVec0));
     return velocity;
   }
 
   set linearVelocity(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody linearVelocity");
     (this._linearVelocity ??= this._createVelocity(VelocityType.Linear)).copyFrom(value);
   }
 
@@ -136,12 +138,11 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   get angularVelocity(): Vector3 {
     const velocity = (this._angularVelocity ??= this._createVelocity(VelocityType.Angular));
     const actor = this._nativeActor;
-    if (actor) PhysicsUtils.copySilent(velocity, actor.getAngularVelocity(Rigidbody._tempVec0));
+    if (actor) velocity.copySilent(actor.getAngularVelocity(Rigidbody._tempVec0));
     return velocity;
   }
 
   set angularVelocity(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody angularVelocity");
     (this._angularVelocity ??= this._createVelocity(VelocityType.Angular)).copyFrom(value);
   }
 
@@ -175,7 +176,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     if (this._automaticCenterOfMass !== value) {
       if (value) {
         if (this._nativeActor) this._markMassDirty();
-        else PhysicsUtils.copySilent(this._centerOfMass, Vector3._zero);
+        else this._centerOfMass?.copySilent(Vector3._zero);
       } else {
         this._readMassProperty(MassProperty.CenterOfMass);
       }
@@ -194,7 +195,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   }
 
   set centerOfMass(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "Rigidbody centerOfMass");
     (this._centerOfMass ??= this._createMassVector(MassProperty.CenterOfMass)).copyFrom(value);
   }
 
@@ -210,7 +210,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     if (this._automaticInertiaTensor !== value) {
       if (value) {
         if (this._nativeActor) this._markMassDirty();
-        else PhysicsUtils.copySilent(this._inertiaTensor, Vector3._one);
+        else this._inertiaTensor?.copySilent(Vector3._one);
       } else {
         const actor = this._readMassProperty(MassProperty.InertiaTensor);
         // Reapply the diagonal along the body axes instead of the computed principal axes.
@@ -224,7 +224,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
    * The diagonal inertia tensor of mass relative to the center of mass.
    * @remarks Writing disables {@link automaticInertiaTensor} and applies along the Rigidbody's local axes.
    * Zero locks rotation around the corresponding axis.
-   * @throws When any component is negative or not a finite Float32.
+   * @throws When a component is neither zero nor a positive normal Float32.
    */
   get inertiaTensor(): Vector3 {
     this._automaticInertiaTensor && this._readMassProperty(MassProperty.InertiaTensor);
@@ -232,7 +232,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   }
 
   set inertiaTensor(value: Vector3) {
-    Rigidbody._validateInertiaTensor(value);
     (this._inertiaTensor ??= this._createMassVector(MassProperty.InertiaTensor)).copyFrom(value);
   }
 
@@ -346,13 +345,13 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       this._isKinematic = value;
       this.entity._dispatchModify(EntityPhysicsModifyFlags.RigidbodyIsKinematicChanged, this.entity);
       if (!actor) {
-        PhysicsUtils.copySilent(this._linearVelocity, Vector3._zero);
-        PhysicsUtils.copySilent(this._angularVelocity, Vector3._zero);
+        this._linearVelocity?.copySilent(Vector3._zero);
+        this._angularVelocity?.copySilent(Vector3._zero);
       } else if (!value) {
         const linear = this._linearVelocity;
         const angular = this._angularVelocity;
-        if (linear) PhysicsUtils.copySilent(linear, actor.getLinearVelocity(Rigidbody._tempVec0));
-        if (angular) PhysicsUtils.copySilent(angular, actor.getAngularVelocity(Rigidbody._tempVec0));
+        if (linear) linear.copySilent(actor.getLinearVelocity(Rigidbody._tempVec0));
+        if (angular) angular.copySilent(actor.getAngularVelocity(Rigidbody._tempVec0));
       }
       if (!value) this.wakeUp();
     }
@@ -483,8 +482,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       this._getSyncedActor()!.sleep();
     } else {
       const actor = this._nativeActor;
-      PhysicsUtils.copySilent(this._linearVelocity, Vector3._zero);
-      PhysicsUtils.copySilent(this._angularVelocity, Vector3._zero);
+      this._linearVelocity?.copySilent(Vector3._zero);
+      this._angularVelocity?.copySilent(Vector3._zero);
       actor?.setLinearVelocity(Vector3._zero);
       actor?.setAngularVelocity(Vector3._zero);
     }
@@ -758,37 +757,37 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     if (this._bodyIndex !== -1) this.scene!.physics._queueMassUpdate(this);
   }
 
-  private _createVelocity(type: VelocityType): Vector3 {
+  private _createVelocity(type: VelocityType): PhysicsVector3 {
     const angular = type === VelocityType.Angular;
-    const velocity = new Vector3();
-    velocity._onValueChanged = () => {
-      PhysicsUtils.validateFiniteVectorF32(
-        velocity,
-        angular ? "Rigidbody angularVelocity" : "Rigidbody linearVelocity"
-      );
-      if (!this._isKinematic) {
-        if (angular) this._nativeActor?.setAngularVelocity(velocity);
-        else this._nativeActor?.setLinearVelocity(velocity);
-      }
-    };
+    const velocity = new PhysicsVector3();
+    velocity.watch(angular ? "Rigidbody angularVelocity" : "Rigidbody linearVelocity", () => {
+      if (this._isKinematic) return;
+      if (angular) this._nativeActor?.setAngularVelocity(velocity);
+      else this._nativeActor?.setLinearVelocity(velocity);
+    });
     return velocity;
   }
 
-  private _createMassVector(property: MassProperty): Vector3 {
-    const inertia = property === MassProperty.InertiaTensor;
-    const vector = inertia ? new Vector3(1, 1, 1) : new Vector3();
-    vector._onValueChanged = () => {
-      if (inertia) {
-        Rigidbody._validateInertiaTensor(vector);
-        this._automaticInertiaTensor = false;
-        this._nativeActor?.setMassProperties(undefined, undefined, vector);
-      } else {
-        PhysicsUtils.validateFiniteVectorF32(vector, "Rigidbody centerOfMass");
-        this._automaticCenterOfMass = false;
-        this._nativeActor?.setMassProperties(undefined, vector);
-      }
-    };
-    return vector;
+  private _createMassVector(property: MassProperty): PhysicsVector3 {
+    if (property === MassProperty.InertiaTensor) {
+      const tensor = new PhysicsVector3(1, 1, 1);
+      tensor.watch(
+        "Rigidbody inertiaTensor",
+        () => {
+          this._automaticInertiaTensor = false;
+          this._nativeActor?.setMassProperties(undefined, undefined, tensor);
+        },
+        Rigidbody._isValidInertiaTensor,
+        "nonnegative, finite Float32 (zero or normal)"
+      );
+      return tensor;
+    }
+    const center = new PhysicsVector3();
+    center.watch("Rigidbody centerOfMass", () => {
+      this._automaticCenterOfMass = false;
+      this._nativeActor?.setMassProperties(undefined, center);
+    });
+    return center;
   }
 
   /**
@@ -799,10 +798,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     if (!actor) return null;
     if (property === MassProperty.InertiaTensor) {
       this._inertiaTensor ??= this._createMassVector(MassProperty.InertiaTensor);
-      PhysicsUtils.copySilent(this._inertiaTensor, actor.getInertiaTensor(Rigidbody._tempVec0));
+      this._inertiaTensor.copySilent(actor.getInertiaTensor(Rigidbody._tempVec0));
     } else {
       this._centerOfMass ??= this._createMassVector(MassProperty.CenterOfMass);
-      PhysicsUtils.copySilent(this._centerOfMass, actor.getCenterOfMass(Rigidbody._tempVec0));
+      this._centerOfMass.copySilent(actor.getCenterOfMass(Rigidbody._tempVec0));
     }
     return actor;
   }

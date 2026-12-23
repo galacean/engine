@@ -164,6 +164,7 @@ describe("Physics Test", () => {
       try {
         physicsScene.gravity = new Vector3(0, -10, 0);
         expect(() => (physicsScene.gravity = new Vector3(0, NaN, 0))).toThrow(/finite Float32/);
+        expect(() => (physicsScene.gravity.y = Infinity)).toThrow(/finite Float32/);
         expect(physicsScene.gravity.y).toBe(-10);
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(Number.isFinite(root.transform.position.y)).toBe(true);
@@ -247,6 +248,68 @@ describe("Physics Test", () => {
         }
       }
     );
+
+    it("skips a removed script when an interrupted Enter leaves a hole before the next Stay", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity();
+      root.createChild().addComponent(BoxCollider).isTrigger = true;
+      const target = root.createChild();
+      target.addComponent(Rigidbody).isKinematic = true;
+      target.addComponent(BoxCollider);
+      target.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            this.enabled = false;
+            throw new Error("interrupted enter");
+          }
+        }
+      );
+      const stay = vi.fn();
+      target.addComponent(
+        class extends Script {
+          override onTriggerStay = stay;
+        }
+      );
+
+      const step = () => physicsScene._update(physicsScene.fixedTimeStep);
+      expect(step).toThrow("interrupted enter");
+      step();
+      expect(stay).toHaveBeenCalledOnce();
+      root.destroy();
+    });
+
+    it.each(["scene", "entity", "collider"])("queries inside a trigger callback after disabling the %s", (mode) => {
+      const scene = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(scene);
+      const sensor = scene.createRootEntity();
+      const trigger = sensor.addComponent(BoxCollider);
+      trigger.isTrigger = true;
+      const probe = scene.createRootEntity();
+      probe.addComponent(Rigidbody).isKinematic = true;
+      probe.addComponent(BoxCollider);
+      const hits: HitResult[] = [];
+      const later = vi.fn();
+      sensor.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            if (mode === "scene") scene.isActive = false;
+            else if (mode === "entity") sensor.isActive = false;
+            else trigger.enabled = false;
+            scene.physics.raycastAll(new Ray(new Vector3(0, 0, 3), new Vector3(0, 0, -1)), hits);
+          }
+        }
+      );
+      sensor.addComponent(
+        class extends Script {
+          override onTriggerEnter = later;
+        }
+      );
+
+      scene.physics._update(scene.physics.fixedTimeStep);
+      expect(hits.some((hit) => hit.collider === trigger)).toBe(mode === "scene");
+      expect(hits.some((hit) => hit.entity === probe)).toBe(true);
+      expect(later).toHaveBeenCalledTimes(mode === "collider" ? 1 : 0);
+      scene.destroy();
+    });
 
     it("delivers Enter after a sibling moves the receiver to another scene during onDisable", () => {
       const start = performance.now();
@@ -426,13 +489,14 @@ describe("Physics Test", () => {
 
     it("fixedTimeStep", () => {
       const physics = enginePhysX.sceneManager.scenes[0].physics;
-      const fixedTimeStep = 1 / 50;
-      physics.fixedTimeStep = fixedTimeStep;
-      expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
+      physics.fixedTimeStep = 1 / 50;
+      expect(physics.fixedTimeStep).toBe(1 / 50);
+      physics.fixedTimeStep = 1e-4;
+      expect(physics.fixedTimeStep).toBe(1e-4);
 
-      for (const invalid of [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 1e39]) {
-        expect(() => (physics.fixedTimeStep = invalid)).toThrow(/positive, normal Float32/);
-        expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
+      for (const invalid of [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 2 ** -126, 1e-30, 0.000099, 1e39]) {
+        expect(() => (physics.fixedTimeStep = invalid)).toThrow(/fixedTimeStep/);
+        expect(physics.fixedTimeStep).toBe(1e-4);
       }
     });
 

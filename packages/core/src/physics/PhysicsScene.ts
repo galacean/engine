@@ -19,6 +19,7 @@ import { HitResult } from "./HitResult";
 import type { IShapeOwner } from "./interface/IShapeOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
+import { PhysicsVector3 } from "./PhysicsVector3";
 import { Rigidbody } from "./Rigidbody";
 
 /**
@@ -85,7 +86,11 @@ export class PhysicsScene implements IShapeOwner {
     const count = scripts.length;
     const elements = scripts._elements;
     let first = 0;
-    while (first < count && elements[first].onTriggerStay === PhysicsScene._defaultTriggerStay) first++;
+    while (first < count) {
+      const script = elements[first];
+      if (script && script.onTriggerStay !== PhysicsScene._defaultTriggerStay) break;
+      first++;
+    }
     return first;
   }
 
@@ -188,7 +193,7 @@ export class PhysicsScene implements IShapeOwner {
   private _collision: Collision;
   private _dispatchReceivers: (Rigidbody | Collider)[] = [];
 
-  private _gravity: Vector3 = new Vector3(0, -9.81, 0);
+  private _gravity = new PhysicsVector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
 
   /**
@@ -200,21 +205,20 @@ export class PhysicsScene implements IShapeOwner {
   }
 
   set gravity(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "PhysicsScene gravity");
     if (this._gravity !== value) this._gravity.copyFrom(value);
   }
 
   /**
-   * The fixed time step in seconds at which physics are performed.
-   * @throws When the value does not round to a positive, normal Float32.
+   * The simulation step in seconds. Minimum 0.0001 seconds (10,000 Hz).
+   * @throws When the step is below 0.0001 seconds or is not a finite Float32.
    */
   get fixedTimeStep(): number {
     return this._fixedTimeStep;
   }
 
   set fixedTimeStep(value: number) {
-    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
-      throw new Error("PhysicsScene fixedTimeStep must round to a positive, normal Float32.");
+    if (value < 1e-4 || !Number.isFinite(Math.fround(value))) {
+      throw new Error("PhysicsScene fixedTimeStep must be a positive, normal Float32 of at least 0.0001 seconds.");
     }
     this._fixedTimeStep = value;
   }
@@ -224,10 +228,7 @@ export class PhysicsScene implements IShapeOwner {
    */
   constructor(scene: Scene) {
     this._scene = scene;
-    this._gravity._onValueChanged = () => {
-      PhysicsUtils.validateFiniteVectorF32(this._gravity, "PhysicsScene gravity");
-      this._nativePhysicsScene?.setGravity(this._gravity);
-    };
+    this._gravity.watch("PhysicsScene gravity", () => this._nativePhysicsScene?.setGravity(this._gravity));
 
     const nativePhysics = scene.engine._nativePhysics;
     if (nativePhysics) {

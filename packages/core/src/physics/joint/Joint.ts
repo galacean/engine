@@ -9,6 +9,7 @@ import { ignoreClone } from "../../clone/CloneDecorators";
 import type { ICloneHook } from "../../clone/ICloneHook";
 import type { PhysicsScene } from "../PhysicsScene";
 import { PhysicsUtils } from "../PhysicsUtils";
+import { PhysicsVector3 } from "../PhysicsVector3";
 import { Rigidbody } from "../Rigidbody";
 import { JointDirtyFlags } from "./JointDirtyFlags";
 
@@ -77,7 +78,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set anchor(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "Joint anchor");
     const anchor = this._bodyInfo.anchor;
     value !== anchor && anchor.copyFrom(value);
   }
@@ -93,7 +93,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set connectedAnchor(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "Joint connectedAnchor");
     const anchor = this._connectedBodyInfo.anchor;
     value !== anchor && anchor.copyFrom(value);
   }
@@ -178,8 +177,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    */
   constructor(entity: Entity) {
     super(entity);
-    this._bodyInfo.anchor._onValueChanged = this._onAnchorChanged.bind(this);
-    this._connectedBodyInfo.anchor._onValueChanged = this._onConnectedAnchorChanged.bind(this);
+    this._bodyInfo.anchor.watch("Joint anchor", this._onAnchorChanged.bind(this));
+    this._connectedBodyInfo.anchor.watch("Joint connectedAnchor", this._onConnectedAnchorChanged.bind(this));
 
     this._onSelfTransformChanged = this._onSelfTransformChanged.bind(this);
     this._onConnectedTransformChanged = this._onConnectedTransformChanged.bind(this);
@@ -368,13 +367,12 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
     if (automatic) {
       if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
-      PhysicsUtils.copySilent(this._connectedBodyInfo.anchor, point);
+      this._connectedBodyInfo.anchor.copySilent(point);
     }
     return this._syncAnchor(nativeJoint, this._connectedBodyInfo, updateRotation ? rotation : undefined);
   }
 
   private _onAnchorChanged(): void {
-    PhysicsUtils.validateFiniteVectorF32(this._bodyInfo.anchor, "Joint anchor");
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._syncAnchor(nativeJoint, this._bodyInfo)) {
       if (this._automaticConnectedAnchor) this._syncConnectedFrame(nativeJoint, false);
@@ -384,7 +382,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /** Writing the connected anchor selects manual mode. */
   private _onConnectedAnchorChanged(): void {
-    PhysicsUtils.validateFiniteVectorF32(this._connectedBodyInfo.anchor, "Joint connectedAnchor");
     this._automaticConnectedAnchor = false;
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._syncAnchor(nativeJoint, this._connectedBodyInfo)) this._wakeBodies();
@@ -426,7 +423,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
 class JointBodyInfo extends DataObject {
   @ignoreClone
-  anchor = new Vector3();
+  anchor = new PhysicsVector3();
   @ignoreClone
   nativeAnchor = new Vector3();
   massScale: number = 1;

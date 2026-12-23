@@ -179,6 +179,34 @@ describe("Rigidbody", function () {
     expect(formatValue(box.transform.position.x)).eq(1);
   });
 
+  it("retains the last valid components through actor creation and mass updates", () => {
+    useFixedTimeStep();
+    const entity = new Entity(engine);
+    const body = entity.addComponent(Rigidbody);
+    entity.addComponent(BoxCollider);
+    body.linearVelocity.set(2, 0, 0);
+    body.angularVelocity.set(0, 3, 0);
+    body.centerOfMass.set(0, 1, 0);
+    body.inertiaTensor.set(1, 2, 3);
+    expect(() => body.linearVelocity.set(4, NaN, 0)).toThrow(/finite Float32/);
+    expect(() => (body.angularVelocity.x = Infinity)).toThrow(/finite Float32/);
+    expect(() => (body.centerOfMass.y = NaN)).toThrow(/finite Float32/);
+    expect(() => (body.inertiaTensor.x = 1e-40)).toThrow(/inertiaTensor/);
+
+    rootEntity.addChild(entity);
+    expect(body.linearVelocity.x).toBe(2);
+    expect(body.angularVelocity.y).toBe(3);
+    expect(body.centerOfMass.y).toBe(1);
+    expect(body.inertiaTensor.x).toBe(1);
+    body.automaticCenterOfMass = true;
+    expect(() => (body.inertiaTensor.y = NaN)).toThrow(/inertiaTensor/);
+    body.mass = 2;
+    engine.update();
+    expect(Number.isFinite(entity.transform.position.x)).toBe(true);
+    expect(Number.isFinite(body.angularVelocity.y)).toBe(true);
+    expect(body.inertiaTensor.y).toBe(2);
+  });
+
   it("rejects non-finite initial velocities and submits valid velocities on a detached clone", () => {
     useFixedTimeStep();
     const api = backend._physX;
@@ -556,6 +584,35 @@ describe("Rigidbody", function () {
     engine.sceneManager.activeScene.physics._update(1);
     expect(formatValue(boxCollider.inertiaTensor.y)).eq(2);
     expect(boxCollider.angularVelocity.y).toBeCloseTo(0.07927, 5);
+  });
+
+  it("rejects subnormal inertia without changing the computed tensor or locking an axis", () => {
+    const entity = rootEntity.createChild();
+    const body = entity.addComponent(Rigidbody);
+    entity.addComponent(BoxCollider);
+    const tensor = body.inertiaTensor;
+    const initial = tensor.clone();
+    expect(() => (body.inertiaTensor = new Vector3(1e-40, 1, 1))).toThrow(/inertiaTensor/);
+    expect(() => (tensor.z = 1e-50)).toThrow(/inertiaTensor/);
+    expect(Vector3.equals(tensor, initial)).toBe(true);
+    expect(body.automaticInertiaTensor).toBe(true);
+    tensor.set(0, 1, 2 ** -126);
+    expect(body.inertiaTensor.x).toBe(0);
+  });
+
+  it("keeps automatically scaled inertia finite when its reciprocal overflows Float32", () => {
+    useFixedTimeStep();
+    const entity = rootEntity.createChild();
+    const body = entity.addComponent(Rigidbody);
+    entity.addComponent(BoxCollider).size.set(0.1, 0.1, 0.1);
+    body.mass = 1e-36;
+    engine.update();
+    expect(Number.isFinite(entity.transform.position.y)).toBe(true);
+    expect(Number.isFinite(body.angularVelocity.x)).toBe(true);
+    expect(body.inertiaTensor).toMatchObject({ x: 1, y: 1, z: 1 });
+    expect(body.automaticInertiaTensor).toBe(true);
+    body.mass = 1;
+    expect(body.inertiaTensor.x).toBeCloseTo(0.01 / 6, 6);
   });
 
   it("automaticInertiaTensor", function () {
