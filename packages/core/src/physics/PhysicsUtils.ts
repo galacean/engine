@@ -89,13 +89,11 @@ export class PhysicsUtils {
     return PhysicsUtils.differsF32(pos, prevPos) || PhysicsUtils.rotationDiffersF32(rot, prevRot);
   }
 
-  // Whether the value rounds to a positive, normal, finite Float32.
   static isValidPositiveFloat32(value: number): boolean {
     const f = Math.fround(value);
     return f >= PhysicsUtils._minNormalFloat32 && Number.isFinite(f);
   }
 
-  // Only an explicit zero may lock an axis or give a body infinite mass.
   static isZeroOrPositiveFloat32(value: number): boolean {
     return value === 0 || PhysicsUtils.isValidPositiveFloat32(value);
   }

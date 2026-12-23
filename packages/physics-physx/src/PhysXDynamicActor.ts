@@ -51,8 +51,7 @@ export class PhysXDynamicActor extends PhysXActor<PxDynamicActorHandle> implemen
     this._setMass(true, mass, centerOfMass, inertiaTensor);
     if (inertiaTensor) return;
 
-    // PhysX stores inverse moments. Scaling by the requested mass can overflow their reciprocals,
-    // which then read back as zero. Only an explicitly authored zero should lock an axis.
+    // An overflowing inverse moment reads back as zero.
     const { x, y, z } = this.getInertiaTensor(PhysXDynamicActor._tempInertia);
     if (Math.min(x, y, z) < PhysXDynamicActor._minNormalFloat32 || !Number.isFinite(Math.max(x, y, z))) {
       this.setMassProperties(undefined, undefined, Vector3._one);

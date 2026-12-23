@@ -575,7 +575,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       const transform = this.entity.transform;
       const position = transform.worldPosition;
       const rotation = transform.worldRotationQuaternion;
-      // In-place edits write to Vector3 before validation throws. A new actor has no previous values to restore.
+      // Vector3 writes components before validation runs.
       const linear = this._linearVelocity;
       const angular = this._angularVelocity;
       const center = this._automaticCenterOfMass ? undefined : this._centerOfMass;
@@ -728,7 +728,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       }
     }
     if (computeAutomatic) {
-      // Keep the actor's manual value if an in-place edit failed before this recomputation.
       if (center && !PhysicsUtils.isFiniteVectorF32(center)) {
         PhysicsUtils.copySilent(center, actor.getCenterOfMass(Rigidbody._tempVec0));
       }
