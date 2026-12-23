@@ -31,7 +31,6 @@ import { Rigidbody } from "./Rigidbody";
  * on a miss.
  */
 export class PhysicsScene implements IShapeOwner {
-  // Cap the simulation frequency to keep tiny steps from stalling the update loop.
   private static readonly _minFixedTimeStep = 1 / 10_000;
   private static readonly _identityQuaternion = new Quaternion(0, 0, 0, 1);
   private static readonly _defaultTriggerStay = Script.prototype.onTriggerStay;
