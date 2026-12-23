@@ -13,7 +13,9 @@ float getAARoughnessFactor(vec3 normal) {
 }
 
 float getEffectiveRoughness(float roughness, vec3 normal) {
-    return clamp(roughness + getAARoughnessFactor(normal), MIN_PERCEPTUAL_ROUGHNESS, 1.0);
+    // Treat NaN derivatives as fully rough before clamp can turn them into a glossy edge.
+    float value = roughness + getAARoughnessFactor(normal);
+    return value < 1.0 ? max(value, MIN_PERCEPTUAL_ROUGHNESS) : 1.0;
 }
 
 #endif

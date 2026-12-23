@@ -88,8 +88,8 @@ void depthNormalsFragment(Varyings varyings) {
     vec3 surfaceNormal = normalize(cross(dFdx(varyings.positionWS), dFdy(varyings.positionWS))) * camera_ProjectionParams.x;
   #endif
 
+  float roughness = 1.0;
   #ifdef MATERIAL_HAS_ROUGHNESS
-    float roughness = 1.0;
     if (camera_DepthNormalsRoughness > 0.5) {
       roughness = material_Roughness;
       #ifdef MATERIAL_HAS_ROUGHNESS_METALLIC_TEXTURE
@@ -97,10 +97,8 @@ void depthNormalsFragment(Varyings varyings) {
       #endif
       roughness = getEffectiveRoughness(roughness, surfaceNormal);
     }
-    gl_FragColor = packDepthNormals(surfaceNormal, roughness);
-  #else
-    gl_FragColor = packDepthNormals(surfaceNormal, 1.0);
   #endif
+  gl_FragColor = packUnitDepthNormals(surfaceNormal, roughness);
 }
 
 #endif

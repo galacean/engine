@@ -1,3 +1,4 @@
+// Keep RenderState in sync with the inline DepthOnly passes in PBR.shader and Unlit.shader.
 Shader "Pipeline/DepthOnly" {
   SubShader "Default" {
     Pass "DepthOnly" {

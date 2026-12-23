@@ -1,7 +1,7 @@
 import { Color } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
-import { ShaderProperty } from "../shader";
+import { ShaderMacro, ShaderProperty } from "../shader";
 import { TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 import { RenderTarget } from "../texture/RenderTarget";
 import { CullingResults } from "./CullingResults";
@@ -14,6 +14,7 @@ import { PipelineStage } from "./enums/PipelineStage";
  * @internal
  */
 export class DepthPrepass extends PipelinePass {
+  private static readonly _octMacro = ShaderMacro.getByName("CAMERA_DEPTH_NORMALS_OCT");
   private static readonly _depthNormalsRoughnessProp = ShaderProperty.getByName("camera_DepthNormalsRoughness");
   private static readonly _clearColor = new Color(0, 0, 0, 0);
 
@@ -41,7 +42,7 @@ export class DepthPrepass extends PipelinePass {
       this._normalTextureFormat = TextureFormat.R16G16B16A16_SFloat;
     } else {
       this._normalTextureFormat = TextureFormat.R8G8B8A8_UNorm;
-      camera.shaderData.enableMacro("CAMERA_DEPTH_NORMALS_OCT");
+      camera.shaderData.enableMacro(DepthPrepass._octMacro);
     }
     DepthPrepass._resetCameraBindings(camera);
   }

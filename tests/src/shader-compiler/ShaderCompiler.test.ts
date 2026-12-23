@@ -10,10 +10,11 @@ import {
   StencilOperation
 } from "@galacean/engine-core";
 import { ShaderMacroProcessor } from "@galacean/engine-core/src/shader/ShaderMacroProcessor";
+import { DepthNormalsSource, PBRSource as PrecompiledPBRSource, UnlitSource } from "@galacean/engine-shader";
 import { ShaderCompiler as ShaderCompilerRelease } from "@galacean/engine-shader-compiler";
 import { ShaderPrecompiler } from "@galacean/engine-shader-compiler/precompile";
 import { ShaderAnalyzer } from "@galacean/engine-shader-analyzer";
-import { ShaderSourceParser } from "@galacean/engine-shader-parser/internal";
+import { Lexer, ShaderSourceParser } from "@galacean/engine-shader-parser/internal";
 import { glslValidate } from "./ShaderValidate";
 
 import { Camera, Logger, Material, MeshRenderer, ModelMesh, Shader, Vector3, WebGLEngine } from "@galacean/engine";
@@ -532,6 +533,22 @@ describe("ShaderCompiler", async () => {
       expect(unlitFrag).to.not.include("material_Roughness");
     }
   });
+
+  it.each([DepthNormalsSource, PrecompiledPBRSource, UnlitSource])(
+    "$name reuses the unit surface normal when writing RGBA16F",
+    ({ subShaders }) => {
+      const pass = subShaders[0].passes.find((pass) => pass.name === "DepthNormals")!;
+      const countNormalizations = (oct: boolean) => {
+        const macros = new Map([["RENDERER_HAS_NORMAL", ""]]);
+        if (oct) macros.set("CAMERA_DEPTH_NORMALS_OCT", "");
+        const source = ShaderMacroProcessor.evaluate(pass.fragmentShaderInstructions!, macros);
+        return Array.from(new Lexer(source, {}).tokenize()).filter((token) => token.lexeme === "normalize").length;
+      };
+      const octCount = countNormalizations(true);
+      expect(octCount).to.be.greaterThan(0);
+      expect(countNormalizations(false)).to.equal(octCount);
+    }
+  );
 
   it("render state", async () => {
     const demoShader = await readFile("src/shader-compiler/shaders/render-state.shader");

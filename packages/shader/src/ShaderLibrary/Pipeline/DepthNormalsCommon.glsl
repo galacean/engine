@@ -3,13 +3,17 @@
 
 // RGBA16F stores signed world normals directly. RGBA8 uses 12+12-bit octahedral encoding.
 // Both formats store roughness in alpha and reserve clear black for empty texels.
-vec4 packDepthNormals(vec3 unitWorldNormal, float roughness) {
-  highp vec3 n = unitWorldNormal;
+highp float depthNormalL1(highp vec3 n) {
   highp float l1 = abs(n.x) + abs(n.y) + abs(n.z);
-  if (!(l1 > 0.0) || isinf(l1)) {
+  return l1 > 0.0 && !isinf(l1) ? l1 : 0.0;
+}
+
+// Built-in passes already normalize the surface normal and compute bounded roughness.
+vec4 packUnitDepthNormals(highp vec3 n, float roughness) {
+  highp float l1 = depthNormalL1(n);
+  if (l1 == 0.0) {
     return vec4(0.0);
   }
-  roughness = clamp(roughness, 0.0, 1.0);
   #ifdef CAMERA_DEPTH_NORMALS_OCT
     highp vec2 oct = n.xy / l1;
     if (n.z < 0.0) {
@@ -22,6 +26,19 @@ vec4 packDepthNormals(vec3 unitWorldNormal, float roughness) {
     return vec4(hi * (1.0 / 255.0), (lo.x * 16.0 + lo.y) * (1.0 / 255.0), roughness);
   #else
     return vec4(n, roughness);
+  #endif
+}
+
+// Custom passes can supply non-unit normals and unbounded roughness.
+vec4 packDepthNormals(highp vec3 n, float roughness) {
+  roughness = roughness < 1.0 ? max(roughness, 0.0) : 1.0;
+  #ifdef CAMERA_DEPTH_NORMALS_OCT
+    // Octahedral projection already divides by the L1 norm.
+    return packUnitDepthNormals(n, roughness);
+  #else
+    // Scale first to keep the squared length in range during normalization.
+    highp float l1 = depthNormalL1(n);
+    return l1 == 0.0 ? vec4(0.0) : vec4(normalize(n / l1), roughness);
   #endif
 }
 

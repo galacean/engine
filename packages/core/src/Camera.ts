@@ -112,6 +112,7 @@ export class Camera extends Component {
   isAlphaOutputRequired = false;
 
   /** @internal */
+  @ignoreClone
   _enableDepthNormalsRoughness = false;
   /** @internal */
   @ignoreClone

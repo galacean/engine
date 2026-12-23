@@ -1,3 +1,4 @@
+// Keep RenderState in sync with the inline DepthNormals passes in PBR.shader and Unlit.shader.
 Shader "Pipeline/DepthNormals" {
   SubShader "Default" {
     Pass "DepthNormals" {

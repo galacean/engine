@@ -326,6 +326,50 @@ describe.each(["RGBA16F", "RGBA8"])("BasicRenderPipeline (%s)", (format) => {
     expectNormalClose(readDepthNormal(camera), [-0.6, 0, 0.8], 0.005);
   });
 
+  it("keeps a valid PBR edge pixel rough when its neighbor has a degenerate normal", () => {
+    camera.isOrthographic = true;
+    camera.orthographicSize = SIZE / 2;
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    camera._enableDepthNormalsRoughness = true;
+
+    // One world unit per pixel. At x = -0.5 the helper lane interpolates opposite normals to zero.
+    const mesh = new ModelMesh(engine);
+    mesh.setPositions([new Vector3(-2.5, -2, 0), new Vector3(1.5, -2, 0), new Vector3(-2.5, 2, 0)]);
+    mesh.addSubMesh(0, 3);
+    const material = new PBRMaterial(engine);
+    material.roughness = 0.8;
+    addMesh(mesh, material);
+
+    for (const sign of [1, -1, 1]) {
+      mesh.setNormals([new Vector3(0, 0, 1), new Vector3(0, 0, sign), new Vector3(0, 0, 1)]);
+      mesh.uploadData(false);
+      engine.update();
+      const pixel = readDepthNormal(camera, (SIZE / 2 - 1.5) / SIZE, (SIZE / 2 - 0.5) / SIZE);
+      expectNormalClose(pixel, [0, 0, 1]);
+      expect(pixel[3]).toBeCloseTo(sign === 1 ? 0.8 : 1.0, 2);
+    }
+  });
+
+  it("keeps the depth mode and resets the roughness request when cloning a camera", () => {
+    const material = new PBRMaterial(engine);
+    material.roughness = 0.25;
+    addMesh(PrimitiveMesh.createPlane(engine, 6, 6), material, [0, 0, 0], [90, 0, 0]);
+    camera.depthTextureMode = DepthTextureMode.DepthNormals;
+    camera._enableDepthNormalsRoughness = true;
+    camera.render();
+
+    const clone = camera.entity.clone();
+    root.addChild(clone);
+    const clonedCamera = clone.getComponent(Camera)!;
+    expect(clonedCamera.depthTextureMode).toBe(DepthTextureMode.DepthNormals);
+    engine.update();
+
+    const pixel = readDepthNormal(clonedCamera);
+    expectNormalClose(pixel, [0, 0, 1]);
+    expect(pixel[3]).toBeCloseTo(1.0, 2);
+    expect(readDepthNormal(camera)[3]).toBeCloseTo(0.25, 2);
+  });
+
   it("shares DepthPrepass with SAO and toggles roughness without recompiling", () => {
     const pipeline = camera._renderPipeline;
     const prepass = (pipeline as any)._depthPrepass;
@@ -678,12 +722,7 @@ describe.each(["RGBA16F", "RGBA8"])("BasicRenderPipeline (%s)", (format) => {
     const verifyMat = new Material(engine, verifyUnpackShader);
 
     try {
-      const normalize3 = (x: number, y: number, z: number): [number, number, number] => {
-        const inv = 1 / Math.hypot(x, y, z);
-        return [x * inv, y * inv, z * inv];
-      };
-
-      const validCases: [[number, number, number], number][] = [
+      const validCases: [[number, number, number], number, number?][] = [
         [[1, 0, 0], 0.0],
         [[-1, 0, 0], 0.25],
         [[0, 1, 0], 0.5],
@@ -691,18 +730,21 @@ describe.each(["RGBA16F", "RGBA8"])("BasicRenderPipeline (%s)", (format) => {
         [[0, 0, 1], 1.0],
         // South pole with roughness=0 must never collide with empty clear sentinel (0, 0, 0, 0)
         [[0, 0, -1], 0.0],
-        [normalize3(0.3, -0.7, -0.6), 0.35],
-        [normalize3(-1e-4, -1e-4, -1.0), 0.0],
-        [normalize3(-0.6, 0.5, 0.62), 0.82]
+        [[0.3, -0.7, -0.6], 0.35],
+        [[-1e-4, -1e-4, -1.0], 0.0],
+        [[-0.6, 0.5, 0.62], 0.82],
+        [[0.125, -0.25, 0.25], -0.1, 0.0],
+        [[1e20, -2e20, 2e20], 1.2, 1.0],
+        [[0, 0, 1], NaN, 1.0]
       ];
 
-      for (const [[nx, ny, nz], roughness] of validCases) {
+      for (const [[nx, ny, nz], roughness, expectedRoughness = roughness] of validCases) {
         packMat.shaderData.setVector3("u_normal", new Vector3(nx, ny, nz));
         packMat.shaderData.setFloat("u_roughness", roughness);
         blit(whiteTex, packedRT, packMat);
 
-        verifyMat.shaderData.setVector3("u_expNormal", new Vector3(nx, ny, nz));
-        verifyMat.shaderData.setFloat("u_expRoughness", roughness);
+        verifyMat.shaderData.setVector3("u_expNormal", new Vector3(nx, ny, nz).normalize());
+        verifyMat.shaderData.setFloat("u_expRoughness", expectedRoughness);
         const p = blitToReadback(packedTex, verifyMat);
         expect(p[0], `valid flag for (${nx},${ny},${nz})`).toBe(255);
         expect(p[1], `normal accuracy for (${nx},${ny},${nz})`).toBe(255);
