@@ -89,18 +89,19 @@ export class PhysicsUtils {
     return PhysicsUtils.differsF32(pos, prevPos) || PhysicsUtils.rotationDiffersF32(rot, prevRot);
   }
 
-  // Whether the value is a positive, normal, finite Float32 extent safe for native physics geometry.
+  // Whether the value rounds to a positive, normal, finite Float32.
   static isValidPositiveFloat32(value: number): boolean {
     const f = Math.fround(value);
     return f >= PhysicsUtils._minNormalFloat32 && Number.isFinite(f);
   }
 
-  static isValidBoxExtents(halfExtents: Vector3): boolean {
-    return (
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.x) &&
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.y) &&
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.z)
-    );
+  // Only an explicit zero may lock an axis or give a body infinite mass.
+  static isZeroOrPositiveFloat32(value: number): boolean {
+    return value === 0 || PhysicsUtils.isValidPositiveFloat32(value);
+  }
+
+  static isValidVec3(value: Vector3, validator: (component: number) => boolean): boolean {
+    return validator(value.x) && validator(value.y) && validator(value.z);
   }
 
   // Returns the cylindrical half-height, zero for a sphere, or NaN for invalid dimensions.

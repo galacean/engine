@@ -492,7 +492,7 @@ export class PhysicsScene implements IShapeOwner {
     let hits: PhysicsQueryResult | undefined;
     if (
       distance > 0 &&
-      PhysicsUtils.isValidBoxExtents(halfExtents) &&
+      PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32) &&
       Vector3.normalize(direction, normalizedDirection)
     ) {
       this._syncBodiesAndColliders();
@@ -703,7 +703,7 @@ export class PhysicsScene implements IShapeOwner {
     colliders?: Collider[]
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
-    if (PhysicsUtils.isValidBoxExtents(halfExtents)) {
+    if (PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32)) {
       this._syncBodiesAndColliders();
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
     }

@@ -25,16 +25,8 @@ import { PhysicsUtils } from "./PhysicsUtils";
 export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShapeOwner {
   private static readonly _tempVec0 = new Vector3();
 
-  private static _isValidInertiaTensor(value: Vector3): boolean {
-    return (
-      (value.x === 0 || PhysicsUtils.isValidPositiveFloat32(value.x)) &&
-      (value.y === 0 || PhysicsUtils.isValidPositiveFloat32(value.y)) &&
-      (value.z === 0 || PhysicsUtils.isValidPositiveFloat32(value.z))
-    );
-  }
-
   private static _validateInertiaTensor(value: Vector3): void {
-    if (!Rigidbody._isValidInertiaTensor(value)) {
+    if (!PhysicsUtils.isValidVec3(value, PhysicsUtils.isZeroOrPositiveFloat32)) {
       throw new Error(
         "Rigidbody inertiaTensor must have nonnegative, finite Float32 components. Nonzero values must be normal."
       );
@@ -164,7 +156,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   }
 
   set mass(value: number) {
-    if (value !== 0 && !PhysicsUtils.isValidPositiveFloat32(value)) {
+    if (!PhysicsUtils.isZeroOrPositiveFloat32(value)) {
       throw new Error("Rigidbody mass must be zero or a positive, normal, finite Float32.");
     }
     if (this._mass !== value) {
@@ -591,7 +583,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       if (linear && !PhysicsUtils.isFiniteVectorF32(linear)) PhysicsUtils.copySilent(linear, Vector3._zero);
       if (angular && !PhysicsUtils.isFiniteVectorF32(angular)) PhysicsUtils.copySilent(angular, Vector3._zero);
       if (center && !PhysicsUtils.isFiniteVectorF32(center)) PhysicsUtils.copySilent(center, Vector3._zero);
-      if (inertia && !Rigidbody._isValidInertiaTensor(inertia)) PhysicsUtils.copySilent(inertia, Vector3._one);
+      if (inertia && !PhysicsUtils.isValidVec3(inertia, PhysicsUtils.isZeroOrPositiveFloat32)) {
+        PhysicsUtils.copySilent(inertia, Vector3._one);
+      }
       this._nativeActor = actor = this.engine._nativePhysics!.createDynamicActor({
         position,
         rotation,
@@ -738,7 +732,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       if (center && !PhysicsUtils.isFiniteVectorF32(center)) {
         PhysicsUtils.copySilent(center, actor.getCenterOfMass(Rigidbody._tempVec0));
       }
-      if (inertia && !Rigidbody._isValidInertiaTensor(inertia)) {
+      if (inertia && !PhysicsUtils.isValidVec3(inertia, PhysicsUtils.isZeroOrPositiveFloat32)) {
         PhysicsUtils.copySilent(inertia, actor.getInertiaTensor(Rigidbody._tempVec0));
       }
       actor.updateMassAndInertia(mass, center, inertia);
