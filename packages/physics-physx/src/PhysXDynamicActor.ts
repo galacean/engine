@@ -7,6 +7,9 @@ import { PhysXActor } from "./PhysXActor";
  * Dynamic PhysX rigid actor controlled by forces or kinematic motion.
  */
 export class PhysXDynamicActor extends PhysXActor<PxDynamicActorHandle> implements IDynamicActor {
+  private static readonly _tempInertia = new Vector3();
+  private static readonly _minNormalFloat32 = 2 ** -126;
+
   getWorldTransform(outPosition: Vector3, outRotation: Quaternion): void {
     const offset = this._physX._pxBodyGetWorldPose(this._pxActor) >>> 2;
     const heap = this._physX.HEAPF32;
@@ -50,14 +53,9 @@ export class PhysXDynamicActor extends PhysXActor<PxDynamicActorHandle> implemen
 
     // PhysX stores inverse moments. Scaling by the requested mass can overflow their reciprocals,
     // which then read back as zero. Only an explicitly authored zero should lock an axis.
-    const offset = this._physX._pxBodyGetInertiaTensor(this._pxActor) >>> 2;
-    const heap = this._physX.HEAPF32;
-    for (let i = offset; i < offset + 3; i++) {
-      const moment = heap[i];
-      if (moment < 2 ** -126 || !Number.isFinite(moment)) {
-        this.setMassProperties(undefined, undefined, Vector3._one);
-        break;
-      }
+    const { x, y, z } = this.getInertiaTensor(PhysXDynamicActor._tempInertia);
+    if (Math.min(x, y, z) < PhysXDynamicActor._minNormalFloat32 || !Number.isFinite(Math.max(x, y, z))) {
+      this.setMassProperties(undefined, undefined, Vector3._one);
     }
   }
 

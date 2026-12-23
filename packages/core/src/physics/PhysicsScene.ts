@@ -218,7 +218,7 @@ export class PhysicsScene implements IShapeOwner {
   }
 
   set fixedTimeStep(value: number) {
-    if (value < PhysicsScene._minFixedTimeStep || !Number.isFinite(Math.fround(value))) {
+    if (value < PhysicsScene._minFixedTimeStep || !PhysicsUtils.isValidPositiveFloat32(value)) {
       throw new Error(
         `PhysicsScene fixedTimeStep must be a finite Float32 of at least ${PhysicsScene._minFixedTimeStep} seconds.`
       );

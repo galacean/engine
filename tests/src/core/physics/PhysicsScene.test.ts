@@ -92,6 +92,17 @@ function watchCollisionCallbacks(script: CollisionTestScript): void {
   vi.spyOn(script, "onTriggerExit");
 }
 
+function createOverlap(root: Entity, x = 0) {
+  const sensor = root.createChild("sensor");
+  sensor.transform.setPosition(x, 0, 0);
+  const trigger = sensor.addComponent(BoxCollider);
+  trigger.isTrigger = true;
+  const probe = root.createChild("probe");
+  probe.transform.setPosition(x, 0, 0);
+  probe.addComponent(Rigidbody).isKinematic = true;
+  return { sensor, trigger, probe, other: probe.addComponent(BoxCollider) };
+}
+
 function setColliderProps(entity: Entity, isDynamic: boolean, isTrigger: boolean, isKinematic: boolean): void {
   entity.getComponent(Collider)?.destroy();
   entity.getComponent(Rigidbody)?.destroy();
@@ -193,13 +204,7 @@ describe("Physics Test", () => {
       "delivers Stay on the next step after enabling a script in an existing overlap (edge listeners: %s)",
       (registerEdges) => {
         const root = enginePhysX.sceneManager.activeScene.createRootEntity();
-        const sensor = root.createChild("sensor");
-        const trigger = sensor.addComponent(BoxCollider);
-        trigger.isTrigger = true;
-        const probe = root.createChild("probe");
-        const body = probe.addComponent(Rigidbody);
-        body.isKinematic = true;
-        const collider = probe.addComponent(BoxCollider);
+        const { sensor, trigger, probe, other: collider } = createOverlap(root);
         const edges: string[] = [];
         let stays = 0;
         if (registerEdges) {
@@ -251,10 +256,7 @@ describe("Physics Test", () => {
 
     it("skips a removed script when an interrupted Enter leaves a hole before the next Stay", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity();
-      root.createChild().addComponent(BoxCollider).isTrigger = true;
-      const target = root.createChild();
-      target.addComponent(Rigidbody).isKinematic = true;
-      target.addComponent(BoxCollider);
+      const { probe: target } = createOverlap(root);
       target.addComponent(
         class extends Script {
           override onTriggerEnter(): void {
@@ -280,12 +282,7 @@ describe("Physics Test", () => {
     it.each(["scene", "entity", "collider"])("queries inside a trigger callback after disabling the %s", (mode) => {
       const scene = new Scene(enginePhysX);
       enginePhysX.sceneManager.addScene(scene);
-      const sensor = scene.createRootEntity();
-      const trigger = sensor.addComponent(BoxCollider);
-      trigger.isTrigger = true;
-      const probe = scene.createRootEntity();
-      probe.addComponent(Rigidbody).isKinematic = true;
-      probe.addComponent(BoxCollider);
+      const { sensor, trigger, probe } = createOverlap(scene.createRootEntity());
       const hits: HitResult[] = [];
       const later = vi.fn();
       sensor.addComponent(
@@ -446,22 +443,12 @@ describe("Physics Test", () => {
     it("keeps later trigger receivers when the first Stay handler changes their ownership", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity();
       const step = () => physicsScene._update(physicsScene.fixedTimeStep);
-      const createOverlap = (x: number) => {
-        const sensor = root.createChild();
-        sensor.transform.setPosition(x, 0, 0);
-        const trigger = sensor.addComponent(BoxCollider);
-        trigger.isTrigger = true;
-        const probe = root.createChild();
-        probe.transform.setPosition(x, 0, 0);
-        probe.addComponent(Rigidbody).isKinematic = true;
-        return { trigger, other: probe.addComponent(BoxCollider) };
-      };
 
-      createOverlap(0);
+      createOverlap(root);
       step();
-      const driver = createOverlap(10).trigger;
+      const driver = createOverlap(root, 10).trigger;
       step();
-      const later = createOverlap(20);
+      const later = createOverlap(root, 20);
       const newOwner = root.createChild();
       const body = newOwner.addComponent(Rigidbody);
       body.isKinematic = true;
