@@ -34,13 +34,15 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
 
   private async _restoreContent(): Promise<GLTFResource> {
     // Keep glTF buffer indices even when a meshopt fallback buffer was never requested
-    let buffers = await Promise.all(this.bufferRequests.map(({ url, config }) => request<ArrayBuffer>(url, config)));
+    let buffers = await AssetPromise.all(
+      this.bufferRequests.map(({ url, config }) => request<ArrayBuffer>(url, config))
+    );
     if (this.isGLB) {
       const glb = buffers[0];
       buffers = this.glbBufferSlices.map(({ x, y }) => glb.slice(x, x + y));
     }
 
-    await Promise.all(
+    await AssetPromise.all(
       this.bufferTextures.map(async ({ texture, bufferView, mimeType }) => {
         const data = new Uint8Array(buffers[bufferView.buffer], bufferView.byteOffset ?? 0, bufferView.byteLength);
         if (mimeType === "image/ktx2") {
@@ -58,7 +60,7 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
     );
 
     const decoded = new Map<IBufferView, Uint8Array>();
-    await Promise.all(
+    await AssetPromise.all(
       Array.from(this._getMeshoptViews(), async (source) => {
         decoded.set(source, await EXT_meshopt_compression.decodeBufferView(source, buffers[source.buffer]));
       })
