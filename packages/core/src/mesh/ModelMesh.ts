@@ -475,7 +475,7 @@ export class ModelMesh extends Mesh {
     bsManager._destroyGPUResources();
     bsManager._bufferBindingOffset = -1;
     bsManager._vertexElementOffset = applied.length;
-    bsManager._vertexElementsDirty = bsManager._blendShapeCount > 0;
+    bsManager._vertexElementsDirtyFlag.flag = bsManager._blendShapeCount > 0;
   }
 
   /**
@@ -792,7 +792,7 @@ export class ModelMesh extends Mesh {
         this._clearInternalVertexLayout();
       } else if (index === bsManager._bufferBindingOffset) {
         bsManager._bufferBindingOffset = -1;
-        if (!bsManager._vertexBuffers.length) bsManager._vertexElementsDirty = true;
+        if (!bsManager._vertexBuffers.length) bsManager._vertexElementsDirtyFlag.flag = true;
       }
     }
     if (this._getVertexElement(VertexAttribute.Position)?.bindingIndex === index) {
@@ -1021,8 +1021,8 @@ export class ModelMesh extends Mesh {
     }
 
     const bsManager = this._blendShapeManager;
-    if (bsManager._vertexElementsDirty) {
-      bsManager._vertexElementsDirty = false;
+    if (bsManager._vertexElementsDirtyFlag.flag) {
+      bsManager._updateVertexLayout();
       const elements = this._editVertexElements();
       elements.length = bsManager._vertexElementOffset;
       if (bsManager._blendShapeCount && !bsManager._useTextureMode()) {

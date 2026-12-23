@@ -47,7 +47,7 @@ export class BlendShapeManager {
   /** @internal */
   _vertexElementOffset: number = 0;
   /** @internal */
-  _vertexElementsDirty = false;
+  _vertexElementsDirtyFlag: BoolUpdateFlag = new BoolUpdateFlag();
 
   private _useBlendNormal: boolean = false;
   private _useBlendTangent: boolean = false;
@@ -62,7 +62,7 @@ export class BlendShapeManager {
   constructor(engine: Engine, modelMesh: ModelMesh) {
     this._engine = engine;
     this._modelMesh = modelMesh;
-    this._updateLayoutChange = this._updateLayoutChange.bind(this);
+    this._vertexElementsDirtyFlag.flag = false;
   }
 
   /**
@@ -71,10 +71,8 @@ export class BlendShapeManager {
   _addBlendShape(blendShape: BlendShape): void {
     this._blendShapes.push(blendShape);
     this._blendShapeCount++;
-
-    blendShape._layoutChangeManager.addListener(this._updateLayoutChange);
-    this._updateLayoutChange(0, blendShape);
-
+    blendShape._layoutChangeManager.addFlag(this._vertexElementsDirtyFlag);
+    this._vertexElementsDirtyFlag.flag = true;
     this._subDataDirtyFlags.push(blendShape._dataChangeManager.createFlag(BoolUpdateFlag));
   }
 
@@ -83,14 +81,9 @@ export class BlendShapeManager {
    */
   _clearBlendShapes(): void {
     if (!this._blendShapeCount) return;
-    this._vertexElementsDirty = true;
-    const blendShapes = this._blendShapes;
-    for (let i = 0, n = blendShapes.length; i < n; i++) {
-      blendShapes[i]._layoutChangeManager.removeListener(this._updateLayoutChange);
-    }
-    this._useBlendNormal = false;
-    this._useBlendTangent = false;
-    this._vertexElementCount = 0;
+    const vertexElementsDirtyFlag = this._vertexElementsDirtyFlag;
+    vertexElementsDirtyFlag.clearFromManagers();
+    vertexElementsDirtyFlag.flag = true;
     this._blendShapes.length = 0;
     this._blendShapeCount = 0;
 
@@ -191,18 +184,40 @@ export class BlendShapeManager {
   /**
    * @internal
    */
+  _updateVertexLayout(): void {
+    // glTF 2.0 §3.7.2.2 allows different attributes per morph target. A missing channel contributes zero.
+    const blendShapes = this._blendShapes;
+    let useNormal = false;
+    let useTangent = false;
+    for (let i = 0, n = blendShapes.length; i < n; i++) {
+      const shape = blendShapes[i];
+      useNormal ||= shape._useBlendShapeNormal;
+      useTangent ||= shape._useBlendShapeTangent;
+      if (useNormal && useTangent) break;
+    }
+
+    this._useBlendNormal = useNormal;
+    this._useBlendTangent = useTangent;
+    this._vertexElementCount = blendShapes.length ? 1 + Number(useNormal) + Number(useTangent) : 0;
+    this._vertexElementsDirtyFlag.flag = false;
+  }
+
+  /**
+   * @internal
+   */
   _addVertexElements(elements: VertexElement[]): void {
     const bindingOffset = this._bufferBindingOffset;
 
     let offset = 0;
+    const { _useBlendNormal: useBlendNormal, _useBlendTangent: useBlendTangent } = this;
     for (let i = 0, n = Math.min(this._blendShapeCount, this._getVertexBufferModeSupportCount()); i < n; i++) {
       elements.push(new VertexElement(`POSITION_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset));
       offset += 12;
-      if (this._useBlendNormal) {
+      if (useBlendNormal) {
         elements.push(new VertexElement(`NORMAL_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset));
         offset += 12;
       }
-      if (this._useBlendTangent) {
+      if (useBlendTangent) {
         elements.push(new VertexElement(`TANGENT_BS${i}`, offset, VertexElementFormat.Vector3, bindingOffset));
         offset += 12;
       }
@@ -284,10 +299,8 @@ export class BlendShapeManager {
     const vertexByteCount = vertexFloatCount * 4;
     const maxCountSingleBuffer = Math.floor(255 / vertexByteCount); // 255: Attribute MaxStride
     const bufferCount = Math.ceil(blendShapeCount / maxCountSingleBuffer);
-    const floatCount = vertexFloatCount * vertexCount * Math.min(maxCountSingleBuffer, blendShapeCount);
 
     vertexBuffers.length = bufferCount;
-    this._vertices = new Float32Array(floatCount);
     this._maxCountSingleVertexBuffer = maxCountSingleBuffer;
     this._storeInVertexBufferInfo.length = blendShapeCount;
 
@@ -327,7 +340,6 @@ export class BlendShapeManager {
     blendShapeDataTexture._associationSuperResource(this._modelMesh);
     blendShapeDataTexture.filterMode = TextureFilterMode.Point;
 
-    this._vertices = new Float32Array(blendShapeCount * textureWidth * textureHeight * 4);
     this._vertexTexture = blendShapeDataTexture;
     this._dataTextureInfo.set(vertexPixelStride, textureWidth, textureHeight);
   }
@@ -338,159 +350,87 @@ export class BlendShapeManager {
   _updateVertexBuffers(vertexCount: number, force: boolean): void {
     const { _blendShapes: blendShapes, _maxCountSingleVertexBuffer: maxCountSingleBuffer } = this;
     const { _vertexBuffers: vertexBuffers, _storeInVertexBufferInfo: storeInfos } = this;
-    const vertices = this._vertices!;
-
+    const vertices = (this._vertices ??= new Float32Array(vertexBuffers[0].byteLength / 4));
     const subDataDirtyFlags = this._subDataDirtyFlags;
     const blendShapeFloatStride = this._vertexElementCount * 3;
-    const blendShapeByteStride = blendShapeFloatStride * 4;
     const bufferOffset = this._bufferBindingOffset;
 
-    // @todo: should fix bug when dataChangedFlag is true
-    for (let i = 0, n = blendShapes.length; i < n; i++) {
-      const dataChangedFlag = subDataDirtyFlags[i];
-      if (force || dataChangedFlag.flag) {
-        const { frames } = blendShapes[i];
-        const frameCount = frames.length;
-        const endFrame = frames[frameCount - 1];
-        if (frameCount > 0 && endFrame.deltaPositions!.length !== vertexCount) {
-          throw "BlendShape frame deltaPositions length must same with mesh vertexCount.";
+    for (let bufferIndex = 0; bufferIndex < vertexBuffers.length; bufferIndex++) {
+      const buffer = vertexBuffers[bufferIndex];
+      const bindingIndex = bufferOffset + bufferIndex;
+      const first = bufferIndex * maxCountSingleBuffer;
+      const end = Math.min(first + maxCountSingleBuffer, blendShapes.length);
+      const stride = (end - first) * blendShapeFloatStride;
+      // Multiple buffers share one staging array, so each must be packed in full.
+      const repack = force || vertexBuffers.length > 1;
+      let dirty = false;
+      for (let i = first; i < end; i++) {
+        const flag = subDataDirtyFlags[i];
+        if (repack || flag.flag) {
+          const offset = (i - first) * blendShapeFloatStride;
+          const storeInfo = (storeInfos[i] ??= new Vector2());
+          storeInfo.set(bindingIndex, offset * 4);
+          this._writeBlendShapeData(blendShapes[i], vertices, vertexCount, offset, stride, 3);
+          flag.flag = false;
+          dirty = true;
         }
+      }
 
-        const bufferIndex = Math.floor(i / maxCountSingleBuffer);
-        const bindingIndex = bufferOffset + bufferIndex;
-        const indexInBuffer = i % maxCountSingleBuffer;
-        const buffer = vertexBuffers[bufferIndex];
-        const bufferFloatStride = buffer.byteLength / (vertexCount * 4);
-
-        let offset = indexInBuffer * blendShapeFloatStride;
-
-        let storeInfo = storeInfos[i];
-        storeInfo || (storeInfos[i] = storeInfo = new Vector2());
-        storeInfo.set(bindingIndex, indexInBuffer * blendShapeByteStride);
-
-        const deltaPositions = endFrame.deltaPositions!;
-        for (let j = 0; j < vertexCount; j++) {
-          const start = offset + bufferFloatStride * j;
-          const deltaPosition = deltaPositions[j];
-          if (deltaPosition) {
-            vertices[start] = deltaPosition.x;
-            vertices[start + 1] = deltaPosition.y;
-            vertices[start + 2] = deltaPosition.z;
-          }
+      if (dirty) {
+        // A reused buffer can move when a custom binding takes its previous slot.
+        if (bufferOffset !== -1 && this._modelMesh.vertexBufferBindings[bindingIndex]?.buffer !== buffer) {
+          this._modelMesh._setVertexBufferBinding(bindingIndex, new VertexBufferBinding(buffer, stride * 4));
         }
-        offset += 3;
-
-        if (this._useBlendNormal) {
-          const { deltaNormals } = endFrame;
-          if (deltaNormals) {
-            for (let j = 0; j < vertexCount; j++) {
-              const start = offset + bufferFloatStride * j;
-              const deltaNormal = deltaNormals[j];
-              if (deltaNormal) {
-                vertices[start] = deltaNormal.x;
-                vertices[start + 1] = deltaNormal.y;
-                vertices[start + 2] = deltaNormal.z;
-              }
-            }
-          }
-          offset += 3;
-        }
-
-        if (this._useBlendTangent) {
-          const { deltaTangents } = endFrame;
-          if (deltaTangents) {
-            for (let j = 0; j < vertexCount; j++) {
-              const start = offset + bufferFloatStride * j;
-              const deltaTangent = deltaTangents[j];
-              if (deltaTangent) {
-                vertices[start] = deltaTangent.x;
-                vertices[start + 1] = deltaTangent.y;
-                vertices[start + 2] = deltaTangent.z;
-              }
-            }
-          }
-          offset += 3;
-        }
-
-        if (indexInBuffer === maxCountSingleBuffer - 1 || i === n - 1) {
-          // A reused buffer can move when a custom binding takes its previous slot
-          if (bufferOffset !== -1 && this._modelMesh.vertexBufferBindings[bindingIndex]?.buffer !== buffer) {
-            const stride = (indexInBuffer + 1) * blendShapeByteStride;
-            this._modelMesh._setVertexBufferBinding(bindingIndex, new VertexBufferBinding(buffer, stride));
-          }
-          // @todo: can optimize in setData
-          buffer.setData(vertices, 0, 0, buffer.byteLength / 4);
-        }
-
-        dataChangedFlag.flag = false;
+        buffer.setData(vertices, 0, 0, buffer.byteLength / 4);
       }
     }
   }
 
   private _updateTextureArray(vertexCount: number, force: boolean): void {
     const { _blendShapes: blendShapes, _vertexTexture: vertexTexture, _subDataDirtyFlags: subDataDirtyFlags } = this;
-    const vertices = this._vertices!;
+    const layerStride = vertexTexture.width * vertexTexture.height * 4;
+    const vertexStride = this._vertexElementCount * 4;
+    const vertices = (this._vertices ??= new Float32Array(blendShapes.length * layerStride));
 
     for (let i = 0, n = blendShapes.length; i < n; i++) {
-      const subDirtyFlag = subDataDirtyFlags[i];
-      const subBlendShapeDataStride = vertexTexture.width * vertexTexture.height * 4;
-      if (force || subDirtyFlag.flag) {
-        const { frames } = blendShapes[i];
-        const frameCount = frames.length;
-        const endFrame = frames[frameCount - 1];
-        if (frameCount > 0 && endFrame.deltaPositions!.length !== vertexCount) {
-          throw "BlendShape frame deltaPositions length must same with mesh vertexCount.";
-        }
-
-        const { deltaNormals, deltaTangents } = endFrame;
-        const deltaPositions = endFrame.deltaPositions!;
-        let offset = i * subBlendShapeDataStride;
-        for (let j = 0; j < vertexCount; j++) {
-          const position = deltaPositions[j];
-          vertices[offset] = position.x;
-          vertices[offset + 1] = position.y;
-          vertices[offset + 2] = position.z;
-          offset += 4;
-
-          if (deltaNormals) {
-            const normal = deltaNormals[j];
-            vertices[offset] = normal.x;
-            vertices[offset + 1] = normal.y;
-            vertices[offset + 2] = normal.z;
-            offset += 4;
-          }
-
-          if (deltaTangents) {
-            const tangent = deltaTangents[j];
-            vertices[offset] = tangent.x;
-            vertices[offset + 1] = tangent.y;
-            vertices[offset + 2] = tangent.z;
-            offset += 4;
-          }
-        }
-        subDirtyFlag.flag = false;
+      const flag = subDataDirtyFlags[i];
+      if (force || flag.flag) {
+        this._writeBlendShapeData(blendShapes[i], vertices, vertexCount, i * layerStride, vertexStride, 4);
+        flag.flag = false;
       }
     }
     vertexTexture.setPixelBuffer(0, vertices);
   }
 
-  private _updateLayoutChange(type: number, blendShape: BlendShape): void {
-    this._vertexElementsDirty = true;
-    const notFirst = this._blendShapeCount > 1;
-    let vertexElementCount = 1;
-    let useBlendNormal = blendShape._useBlendShapeNormal;
-    let useBlendTangent = blendShape._useBlendShapeTangent;
-    if (notFirst) {
-      useBlendNormal &&= this._useBlendNormal;
-      useBlendTangent &&= this._useBlendTangent;
+  private _writeBlendShapeData(
+    blendShape: BlendShape,
+    vertices: Float32Array,
+    vertexCount: number,
+    offset: number,
+    vertexStride: number,
+    elementStride: number
+  ): void {
+    const frames = blendShape.frames;
+    const frame = frames[frames.length - 1];
+    const positions = frame?.deltaPositions;
+    if (frame && positions?.length !== vertexCount) {
+      throw "BlendShape frame deltaPositions length must same with mesh vertexCount.";
     }
 
-    useBlendNormal && vertexElementCount++;
-    useBlendTangent && vertexElementCount++;
-
-    this._useBlendNormal = useBlendNormal;
-    this._useBlendTangent = useBlendTangent;
-    this._vertexElementCount = vertexElementCount;
+    // All shapes share the same layout. Overwrite missing deltas even when reusing the staging array.
+    const normals = frame?.deltaNormals;
+    const tangents = frame?.deltaTangents;
+    const { _useBlendNormal: useNormal, _useBlendTangent: useTangent } = this;
+    const tangentOffset = useNormal ? elementStride * 2 : elementStride;
+    for (let i = 0; i < vertexCount; i++, offset += vertexStride) {
+      (positions?.[i] ?? Vector3._zero).copyToArray(vertices, offset);
+      if (useNormal) {
+        (normals?.[i] ?? Vector3._zero).copyToArray(vertices, offset + elementStride);
+      }
+      if (useTangent) {
+        (tangents?.[i] ?? Vector3._zero).copyToArray(vertices, offset + tangentOffset);
+      }
+    }
   }
 
   private _attributeModeUpdateVertexElement(

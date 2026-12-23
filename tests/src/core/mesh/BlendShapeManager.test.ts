@@ -2,6 +2,7 @@ import {
   Camera,
   Entity,
   BlendShape,
+  ModelMesh,
   SkinnedMeshRenderer,
   PrimitiveMesh,
   BlendShapeFrame,
@@ -9,7 +10,7 @@ import {
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { Vector3 } from "@galacean/engine-math";
-import { describe, beforeAll, expect, it } from "vitest";
+import { describe, beforeAll, expect, it, vi } from "vitest";
 
 describe("BlendShapeManager", () => {
   let engineWebGL2: WebGLEngine;
@@ -250,8 +251,10 @@ describe("BlendShapeManager", () => {
       new Vector3(0, 1, 0),
       new Vector3(0, 1, 1)
     ]);
+    modelMeshWebgl2.clearBlendShapes();
     modelMeshWebgl2.addBlendShape(blendShapeWithoutNormalAndTangent);
     modelMeshWebgl2.addBlendShape(new BlendShape("BlendShapeWithoutFrame"));
+    modelMeshWebgl2.uploadData(false);
     engineWebGL2.update();
 
     // Test that shaderData contains the correct macros if BlendShapeFrame doesn't have normal and tangent.
@@ -261,6 +264,114 @@ describe("BlendShapeManager", () => {
     expect(macros.find((macro) => macro.name === "RENDERER_BLENDSHAPE_USE_TEXTURE")).to.be.undefined;
     expect(macros.find((macro) => macro.name === "RENDERER_BLENDSHAPE_HAS_NORMAL")).to.be.undefined;
     expect(macros.find((macro) => macro.name === "RENDERER_BLENDSHAPE_HAS_TANGENT")).to.be.undefined;
+  });
+
+  it("resolves batched layout edits once on the next read or upload", () => {
+    const mesh = new ModelMesh(engineWebGL2);
+    const manager = mesh._blendShapeManager;
+    const updateLayout = vi.spyOn(manager, "_updateVertexLayout");
+    try {
+      const deltas = [new Vector3(1, 2, 3)];
+      mesh.setPositions(deltas);
+      mesh.uploadData(false);
+      for (let i = 0; i < 3; i++) {
+        const shape = new BlendShape(String(i));
+        shape.addFrame(1, deltas);
+        mesh.addBlendShape(shape);
+      }
+      expect(updateLayout).not.toHaveBeenCalled();
+      mesh.uploadData(false);
+      expect(updateLayout).toHaveBeenCalledTimes(1);
+      expect(mesh.vertexElements.map((element) => element.attribute)).toContain("POSITION_BS0");
+
+      mesh.blendShapes[0].frames[0].deltaNormals = deltas;
+      mesh.blendShapes[1].frames[0].deltaTangents = deltas;
+      expect(updateLayout).toHaveBeenCalledTimes(1);
+      expect(mesh.vertexElements.map((element) => element.attribute)).not.toContain("POSITION_BS0");
+      expect(updateLayout).toHaveBeenCalledTimes(2);
+      mesh.uploadData(false);
+      expect(updateLayout).toHaveBeenCalledTimes(2);
+
+      mesh.blendShapes[0].frames[0].deltaNormals = deltas;
+      mesh.uploadData(false);
+      expect(updateLayout).toHaveBeenCalledTimes(2);
+      mesh.clearBlendShapes();
+      mesh.uploadData(false);
+      expect(updateLayout).toHaveBeenCalledTimes(3);
+      expect(manager["_vertexElementCount"]).toBe(0);
+    } finally {
+      updateLayout.mockRestore();
+      mesh.destroy();
+    }
+  });
+
+  it.each(["buffer", "texture"])("zero-fills missing channels in the GPU %s on upload and reuse", (mode) => {
+    const mesh = new ModelMesh(engineWebGL2);
+    try {
+      const positions = [new Vector3(1, 2, 3), new Vector3(4, 5, 6)];
+      const normals = [new Vector3(7, 8, 9), new Vector3(10, 11, 12)];
+      const tangents = [new Vector3(13, 14, 15), new Vector3(16, 17, 18)];
+      mesh.setPositions(positions);
+      const a = new BlendShape("A");
+      const b = new BlendShape("B");
+      const frame = a.addFrame(1, positions, normals);
+      b.addFrame(1, positions, null, tangents);
+      mesh.addBlendShape(a);
+      mesh.addBlendShape(b);
+      if (mode === "texture") {
+        const c = new BlendShape("C");
+        c.addFrame(1, positions);
+        mesh.addBlendShape(c);
+      }
+      const manager = mesh._blendShapeManager;
+      mesh.uploadData(false);
+      expect(manager._useTextureMode()).toBe(mode === "texture");
+
+      const readSecondVertex = (index: number) => {
+        if (mode === "texture") {
+          // Each layer stores three RGBA texels per vertex.
+          const data = new Float32Array(12);
+          manager._vertexTexture.getPixelBuffer(index, 3, 0, 3, 1, data);
+          return Array.from(data).filter((_, i) => i % 4 !== 3);
+        }
+        const data = new Float32Array(9);
+        manager._vertexBuffers[0].getData(data, (mesh.blendShapeCount + index) * data.byteLength);
+        return Array.from(data);
+      };
+      expect(readSecondVertex(0)).toEqual([4, 5, 6, 10, 11, 12, 0, 0, 0]);
+      expect(readSecondVertex(1)).toEqual([4, 5, 6, 0, 0, 0, 16, 17, 18]);
+      if (mode === "texture") {
+        expect(readSecondVertex(2)).toEqual([4, 5, 6, 0, 0, 0, 0, 0, 0]);
+      }
+
+      frame.deltaTangents = tangents;
+      mesh.uploadData(false);
+      expect(readSecondVertex(0)).toEqual([4, 5, 6, 10, 11, 12, 16, 17, 18]);
+      a.clearFrames();
+      a.addFrame(1, positions, normals);
+      mesh.uploadData(true);
+      expect(readSecondVertex(0)).toEqual([4, 5, 6, 10, 11, 12, 0, 0, 0]);
+      expect(readSecondVertex(1)).toEqual([4, 5, 6, 0, 0, 0, 16, 17, 18]);
+
+      // Restore the original mixed layout one channel at a time after releasing CPU data.
+      for (const shape of mesh.blendShapes) {
+        shape.frames[0].deltaPositions = positions;
+      }
+      a.frames[0].deltaNormals = normals;
+      b.frames[0].deltaTangents = tangents;
+      mesh.uploadData(false);
+      expect(readSecondVertex(0)).toEqual([4, 5, 6, 10, 11, 12, 0, 0, 0]);
+      expect(readSecondVertex(1)).toEqual([4, 5, 6, 0, 0, 0, 16, 17, 18]);
+
+      b.clearFrames();
+      mesh.uploadData(false);
+      expect(manager._useTextureMode()).toBe(false);
+      const attributes = mesh.vertexElements.map((element) => element.attribute);
+      expect(attributes).toContain("NORMAL_BS0");
+      expect(attributes).not.toContain("TANGENT_BS0");
+    } finally {
+      mesh.destroy();
+    }
   });
 
   it("_addBlendShape and _clearBlendShapes", () => {
