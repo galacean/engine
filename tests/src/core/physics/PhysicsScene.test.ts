@@ -92,6 +92,17 @@ function watchCollisionCallbacks(script: CollisionTestScript): void {
   vi.spyOn(script, "onTriggerExit");
 }
 
+function createOverlap(root: Entity, x = 0) {
+  const sensor = root.createChild("sensor");
+  sensor.transform.setPosition(x, 0, 0);
+  const trigger = sensor.addComponent(BoxCollider);
+  trigger.isTrigger = true;
+  const probe = root.createChild("probe");
+  probe.transform.setPosition(x, 0, 0);
+  probe.addComponent(Rigidbody).isKinematic = true;
+  return { sensor, trigger, probe, other: probe.addComponent(BoxCollider) };
+}
+
 function setColliderProps(entity: Entity, isDynamic: boolean, isTrigger: boolean, isKinematic: boolean): void {
   entity.getComponent(Collider)?.destroy();
   entity.getComponent(Rigidbody)?.destroy();
@@ -172,6 +183,7 @@ describe("Physics Test", () => {
 
         expect(() => (physicsScene.gravity = new Vector3(0, 1e39, 0))).toThrow(/finite Float32/);
         expect(physicsScene.gravity.y).toBe(-10);
+        expect(() => (physicsScene.gravity.y = Infinity)).toThrow(/finite Float32/);
         const beforeOverflow = root.transform.position.y;
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(Number.isFinite(root.transform.position.y)).toBe(true);
@@ -192,13 +204,7 @@ describe("Physics Test", () => {
       "delivers Stay on the next step after enabling a script in an existing overlap (edge listeners: %s)",
       (registerEdges) => {
         const root = enginePhysX.sceneManager.activeScene.createRootEntity();
-        const sensor = root.createChild("sensor");
-        const trigger = sensor.addComponent(BoxCollider);
-        trigger.isTrigger = true;
-        const probe = root.createChild("probe");
-        const body = probe.addComponent(Rigidbody);
-        body.isKinematic = true;
-        const collider = probe.addComponent(BoxCollider);
+        const { sensor, trigger, probe, other: collider } = createOverlap(root);
         const edges: string[] = [];
         let stays = 0;
         if (registerEdges) {
@@ -247,6 +253,60 @@ describe("Physics Test", () => {
         }
       }
     );
+
+    it("skips a removed script when an interrupted Enter leaves a hole before the next Stay", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity();
+      const { probe: target } = createOverlap(root);
+      target.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            this.enabled = false;
+            throw new Error("interrupted enter");
+          }
+        }
+      );
+      const stay = vi.fn();
+      target.addComponent(
+        class extends Script {
+          override onTriggerStay = stay;
+        }
+      );
+
+      const step = () => physicsScene._update(physicsScene.fixedTimeStep);
+      expect(step).toThrow("interrupted enter");
+      step();
+      expect(stay).toHaveBeenCalledOnce();
+      root.destroy();
+    });
+
+    it.each(["scene", "entity", "collider"])("queries inside a trigger callback after disabling the %s", (mode) => {
+      const scene = new Scene(enginePhysX);
+      enginePhysX.sceneManager.addScene(scene);
+      const { sensor, trigger, probe } = createOverlap(scene.createRootEntity());
+      const hits: HitResult[] = [];
+      const later = vi.fn();
+      sensor.addComponent(
+        class extends Script {
+          override onTriggerEnter(): void {
+            if (mode === "scene") scene.isActive = false;
+            else if (mode === "entity") sensor.isActive = false;
+            else trigger.enabled = false;
+            scene.physics.raycastAll(new Ray(new Vector3(0, 0, 3), new Vector3(0, 0, -1)), hits);
+          }
+        }
+      );
+      sensor.addComponent(
+        class extends Script {
+          override onTriggerEnter = later;
+        }
+      );
+
+      scene.physics._update(scene.physics.fixedTimeStep);
+      expect(hits.some((hit) => hit.collider === trigger)).toBe(mode === "scene");
+      expect(hits.some((hit) => hit.entity === probe)).toBe(true);
+      expect(later).toHaveBeenCalledTimes(mode === "collider" ? 1 : 0);
+      scene.destroy();
+    });
 
     it("delivers Enter after a sibling moves the receiver to another scene during onDisable", () => {
       const start = performance.now();
@@ -383,22 +443,12 @@ describe("Physics Test", () => {
     it("keeps later trigger receivers when the first Stay handler changes their ownership", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity();
       const step = () => physicsScene._update(physicsScene.fixedTimeStep);
-      const createOverlap = (x: number) => {
-        const sensor = root.createChild();
-        sensor.transform.setPosition(x, 0, 0);
-        const trigger = sensor.addComponent(BoxCollider);
-        trigger.isTrigger = true;
-        const probe = root.createChild();
-        probe.transform.setPosition(x, 0, 0);
-        probe.addComponent(Rigidbody).isKinematic = true;
-        return { trigger, other: probe.addComponent(BoxCollider) };
-      };
 
-      createOverlap(0);
+      createOverlap(root);
       step();
-      const driver = createOverlap(10).trigger;
+      const driver = createOverlap(root, 10).trigger;
       step();
-      const later = createOverlap(20);
+      const later = createOverlap(root, 20);
       const newOwner = root.createChild();
       const body = newOwner.addComponent(Rigidbody);
       body.isKinematic = true;
@@ -426,13 +476,14 @@ describe("Physics Test", () => {
 
     it("fixedTimeStep", () => {
       const physics = enginePhysX.sceneManager.scenes[0].physics;
-      const fixedTimeStep = 1 / 50;
-      physics.fixedTimeStep = fixedTimeStep;
-      expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
+      physics.fixedTimeStep = 1 / 50;
+      expect(physics.fixedTimeStep).toBe(1 / 50);
+      physics.fixedTimeStep = 1e-4;
+      expect(physics.fixedTimeStep).toBe(1e-4);
 
-      for (const invalid of [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 1e39]) {
-        expect(() => (physics.fixedTimeStep = invalid)).toThrow(/positive, normal Float32/);
-        expect(physics.fixedTimeStep).to.eq(fixedTimeStep);
+      for (const invalid of [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 2 ** -126, 1e-30, 0.000099, 1e39]) {
+        expect(() => (physics.fixedTimeStep = invalid)).toThrow(/fixedTimeStep/);
+        expect(physics.fixedTimeStep).toBe(1e-4);
       }
     });
 

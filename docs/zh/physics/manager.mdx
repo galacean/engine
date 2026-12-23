@@ -9,7 +9,7 @@ label: Physics
 
 ## 物理更新
 
-[`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) 决定每次模拟推进的秒数，默认值为 `1 / 60`。每帧的时间会累加，每凑够一个步长就模拟一次，剩余时间留到下一帧。因此，一帧可能执行零次、一次或多次模拟。
+[`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) 决定每次模拟推进的秒数，默认值为 `1 / 60`。设置小于 `0.0001` 秒的步长会抛出异常，原步长保持不变。每帧的时间会累加，每凑够一个步长就模拟一次，剩余时间留到下一帧。因此，一帧可能执行零次、一次或多次模拟。
 
 ### 物理更新回调
 

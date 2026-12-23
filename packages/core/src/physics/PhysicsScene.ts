@@ -31,6 +31,7 @@ import { Rigidbody } from "./Rigidbody";
  * on a miss.
  */
 export class PhysicsScene implements IShapeOwner {
+  private static readonly _minFixedTimeStep = 1 / 10_000;
   private static readonly _identityQuaternion = new Quaternion(0, 0, 0, 1);
   private static readonly _defaultTriggerStay = Script.prototype.onTriggerStay;
   private static readonly _tempDirection = new Vector3();
@@ -85,7 +86,11 @@ export class PhysicsScene implements IShapeOwner {
     const count = scripts.length;
     const elements = scripts._elements;
     let first = 0;
-    while (first < count && elements[first].onTriggerStay === PhysicsScene._defaultTriggerStay) first++;
+    while (first < count) {
+      const script = elements[first];
+      if (script && script.onTriggerStay !== PhysicsScene._defaultTriggerStay) break;
+      first++;
+    }
     return first;
   }
 
@@ -205,16 +210,18 @@ export class PhysicsScene implements IShapeOwner {
   }
 
   /**
-   * The fixed time step in seconds at which physics are performed.
-   * @throws When the value does not round to a positive, normal Float32.
+   * The simulation step in seconds. Minimum 0.0001 seconds (10,000 Hz).
+   * @throws When the step is below the minimum or is not a finite Float32.
    */
   get fixedTimeStep(): number {
     return this._fixedTimeStep;
   }
 
   set fixedTimeStep(value: number) {
-    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
-      throw new Error("PhysicsScene fixedTimeStep must round to a positive, normal Float32.");
+    if (value < PhysicsScene._minFixedTimeStep || !PhysicsUtils.isValidPositiveFloat32(value)) {
+      throw new Error(
+        `PhysicsScene fixedTimeStep must be a finite Float32 of at least ${PhysicsScene._minFixedTimeStep} seconds.`
+      );
     }
     this._fixedTimeStep = value;
   }
@@ -484,7 +491,7 @@ export class PhysicsScene implements IShapeOwner {
     let hits: PhysicsQueryResult | undefined;
     if (
       distance > 0 &&
-      PhysicsUtils.isValidBoxExtents(halfExtents) &&
+      PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32) &&
       Vector3.normalize(direction, normalizedDirection)
     ) {
       this._syncBodiesAndColliders();
@@ -695,7 +702,7 @@ export class PhysicsScene implements IShapeOwner {
     colliders?: Collider[]
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
-    if (PhysicsUtils.isValidBoxExtents(halfExtents)) {
+    if (PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32)) {
       this._syncBodiesAndColliders();
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
     }

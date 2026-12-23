@@ -46,7 +46,7 @@ export class BoxCollider extends Collider {
       size.z * scale.z * 0.5
     );
     if (shape && !PhysicsUtils.differsF32(extents, this._nativeHalfExtents)) return shape;
-    if (!PhysicsUtils.isValidBoxExtents(extents)) return null;
+    if (!PhysicsUtils.isValidVec3(extents, PhysicsUtils.isValidPositiveFloat32)) return null;
     if (shape) shape.setHalfExtents(extents);
     else shape = this.engine._nativePhysics!.createBoxShape(this._id, extents, this._getNativeMaterial());
     this._nativeHalfExtents.copyFrom(extents);
