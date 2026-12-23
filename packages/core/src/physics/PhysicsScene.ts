@@ -31,6 +31,8 @@ import { Rigidbody } from "./Rigidbody";
  * on a miss.
  */
 export class PhysicsScene implements IShapeOwner {
+  // Cap the simulation frequency to keep tiny steps from stalling the update loop.
+  private static readonly _minFixedTimeStep = 1 / 10_000;
   private static readonly _identityQuaternion = new Quaternion(0, 0, 0, 1);
   private static readonly _defaultTriggerStay = Script.prototype.onTriggerStay;
   private static readonly _tempDirection = new Vector3();
@@ -210,15 +212,17 @@ export class PhysicsScene implements IShapeOwner {
 
   /**
    * The simulation step in seconds. Minimum 0.0001 seconds (10,000 Hz).
-   * @throws When the step is below 0.0001 seconds or is not a finite Float32.
+   * @throws When the step is below the minimum or is not a finite Float32.
    */
   get fixedTimeStep(): number {
     return this._fixedTimeStep;
   }
 
   set fixedTimeStep(value: number) {
-    if (value < 1e-4 || !Number.isFinite(Math.fround(value))) {
-      throw new Error("PhysicsScene fixedTimeStep must be a positive, normal Float32 of at least 0.0001 seconds.");
+    if (value < PhysicsScene._minFixedTimeStep || !Number.isFinite(Math.fround(value))) {
+      throw new Error(
+        `PhysicsScene fixedTimeStep must be a finite Float32 of at least ${PhysicsScene._minFixedTimeStep} seconds.`
+      );
     }
     this._fixedTimeStep = value;
   }
