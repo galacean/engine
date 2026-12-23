@@ -1,4 +1,4 @@
-import { Vector2, Vector3, Vector4 } from "@galacean/engine-math";
+import { Vector3, Vector4 } from "@galacean/engine-math";
 import { BoolUpdateFlag } from "../BoolUpdateFlag";
 import { Engine } from "../Engine";
 import { Buffer } from "../graphic/Buffer";
@@ -52,7 +52,6 @@ export class BlendShapeManager {
   private _useBlendNormal: boolean = false;
   private _useBlendTangent: boolean = false;
   private _vertexElementCount: number = 0;
-  private _storeInVertexBufferInfo: Vector2[] = [];
   private _maxCountSingleVertexBuffer: number = 0;
   private readonly _engine: Engine;
   private readonly _modelMesh: ModelMesh;
@@ -98,36 +97,25 @@ export class BlendShapeManager {
    * @internal
    */
   _updateShaderData(shaderData: ShaderData, skinnedMeshRenderer: SkinnedMeshRenderer): void {
-    let blendShapeCount = this._blendShapeCount;
+    const blendShapeCount = this._blendShapeCount;
+    const textureProperty = BlendShapeManager._blendShapeTextureProperty;
+    const texture = this._vertexTexture ?? null;
+    if ((shaderData.getTexture(textureProperty) ?? null) !== texture) {
+      shaderData.setTexture(textureProperty, texture);
+    }
     if (blendShapeCount > 0) {
       shaderData.enableMacro(BlendShapeManager._blendShapeMacro);
-      if (this._useTextureMode()) {
+      if (texture) {
         shaderData.enableMacro(BlendShapeManager._blendShapeTextureMacro);
-        shaderData.setTexture(BlendShapeManager._blendShapeTextureProperty, this._vertexTexture);
         shaderData.setVector3(BlendShapeManager._blendShapeTextureInfoProperty, this._dataTextureInfo);
-        shaderData.setFloatArray(BlendShapeManager._blendShapeWeightsProperty, skinnedMeshRenderer.blendShapeWeights);
         shaderData.enableMacro("RENDERER_BLENDSHAPE_COUNT", blendShapeCount.toString());
         this._uniformOccupiesCount = blendShapeCount + 1;
       } else {
-        const maxBlendCount = this._getVertexBufferModeSupportCount();
-        if (blendShapeCount > maxBlendCount) {
-          let condensedBlendShapeWeights = skinnedMeshRenderer._condensedBlendShapeWeights;
-          if (!condensedBlendShapeWeights) {
-            condensedBlendShapeWeights = new Float32Array(maxBlendCount);
-            skinnedMeshRenderer._condensedBlendShapeWeights = condensedBlendShapeWeights;
-          }
-          this._filterCondensedBlendShapeWeights(skinnedMeshRenderer.blendShapeWeights, condensedBlendShapeWeights);
-          shaderData.setFloatArray(BlendShapeManager._blendShapeWeightsProperty, condensedBlendShapeWeights);
-          this._modelMesh._primitive.enableVAO = false;
-          blendShapeCount = maxBlendCount;
-        } else {
-          shaderData.setFloatArray(BlendShapeManager._blendShapeWeightsProperty, skinnedMeshRenderer.blendShapeWeights);
-          this._modelMesh._primitive.enableVAO = true;
-        }
         shaderData.disableMacro(BlendShapeManager._blendShapeTextureMacro);
         shaderData.disableMacro("RENDERER_BLENDSHAPE_COUNT");
         this._uniformOccupiesCount = blendShapeCount;
       }
+      shaderData.setFloatArray(BlendShapeManager._blendShapeWeightsProperty, skinnedMeshRenderer.blendShapeWeights);
 
       if (this._useBlendNormal) {
         shaderData.enableMacro(BlendShapeManager._blendShapeNormalMacro);
@@ -142,6 +130,7 @@ export class BlendShapeManager {
     } else {
       shaderData.disableMacro(BlendShapeManager._blendShapeMacro);
       shaderData.disableMacro("RENDERER_BLENDSHAPE_COUNT");
+      this._uniformOccupiesCount = 0;
     }
   }
 
@@ -301,7 +290,6 @@ export class BlendShapeManager {
 
     vertexBuffers.length = bufferCount;
     this._maxCountSingleVertexBuffer = maxCountSingleBuffer;
-    this._storeInVertexBufferInfo.length = blendShapeCount;
 
     const usage = noLongerAccessible ? BufferUsage.Static : BufferUsage.Dynamic;
     for (let i = 0; i < bufferCount; i++) {
@@ -348,7 +336,7 @@ export class BlendShapeManager {
    */
   _updateVertexBuffers(vertexCount: number, force: boolean): void {
     const { _blendShapes: blendShapes, _maxCountSingleVertexBuffer: maxCountSingleBuffer } = this;
-    const { _vertexBuffers: vertexBuffers, _storeInVertexBufferInfo: storeInfos } = this;
+    const vertexBuffers = this._vertexBuffers;
     const vertices = (this._vertices ??= new Float32Array(vertexBuffers[0].byteLength / 4));
     const subDataDirtyFlags = this._subDataDirtyFlags;
     const blendShapeFloatStride = this._vertexElementCount * 3;
@@ -367,8 +355,6 @@ export class BlendShapeManager {
         const flag = subDataDirtyFlags[i];
         if (repack || flag.flag) {
           const offset = (i - first) * blendShapeFloatStride;
-          const storeInfo = (storeInfos[i] ??= new Vector2());
-          storeInfo.set(bindingIndex, offset * 4);
           this._writeBlendShapeData(blendShapes[i], vertices, vertexCount, offset, stride, 3);
           flag.flag = false;
           dirty = true;
@@ -391,14 +377,19 @@ export class BlendShapeManager {
     const vertexStride = this._vertexElementCount * 4;
     const vertices = (this._vertices ??= new Float32Array(blendShapes.length * layerStride));
 
+    let start = blendShapes.length;
+    let end = -1;
     for (let i = 0, n = blendShapes.length; i < n; i++) {
       const flag = subDataDirtyFlags[i];
       if (force || flag.flag) {
         this._writeBlendShapeData(blendShapes[i], vertices, vertexCount, i * layerStride, vertexStride, 4);
         flag.flag = false;
+        if (i < start) start = i;
+        end = i;
       }
     }
-    vertexTexture.setPixelBuffer(0, vertices);
+    const data = vertices.subarray(start * layerStride, (end + 1) * layerStride);
+    vertexTexture.setPixelBuffer(start, data, 0, 0, 0, vertexTexture.width, vertexTexture.height, end - start + 1);
   }
 
   private _writeBlendShapeData(
@@ -432,71 +423,11 @@ export class BlendShapeManager {
     }
   }
 
-  private _attributeModeUpdateVertexElement(
-    vertexElements: VertexElement[],
-    vertexBufferStoreInfo: Vector2[],
-    index: number,
-    condensedIndex: number
-  ): void {
-    let elementOffset = this._vertexElementOffset + this._vertexElementCount * condensedIndex;
-
-    let { x: bufferIndex, y: offset } = vertexBufferStoreInfo[index];
-    const vertexElement = vertexElements[elementOffset];
-    vertexElement.bindingIndex = bufferIndex;
-    vertexElement.offset = offset;
-    if (this._useBlendNormal) {
-      const vertexElement = vertexElements[++elementOffset];
-      offset += 12;
-      vertexElement.bindingIndex = bufferIndex;
-      vertexElement.offset = offset;
-    }
-    if (this._useBlendTangent) {
-      const vertexElement = vertexElements[++elementOffset];
-      offset += 12;
-      vertexElement.bindingIndex = bufferIndex;
-      vertexElement.offset = offset;
-    }
-  }
-
   private _getVertexBufferModeSupportCount(): number {
     if (this._useBlendNormal && this._useBlendTangent) {
       return 2;
     } else {
       return this._useBlendNormal || this._useBlendTangent ? 4 : 8;
-    }
-  }
-
-  private _filterCondensedBlendShapeWeights(
-    blendShapeWeights: Float32Array,
-    condensedBlendShapeWeights: Float32Array
-  ): void {
-    const condensedWeightsCount = condensedBlendShapeWeights.length;
-    const vertexElements = this._modelMesh._primitive.vertexElements;
-    const vertexBufferStoreInfo = this._storeInVertexBufferInfo;
-    let thresholdWeight = Number.POSITIVE_INFINITY;
-    let thresholdIndex!: number;
-    for (let i = 0, n = Math.min(blendShapeWeights.length, this._blendShapeCount); i < n; i++) {
-      const weight = blendShapeWeights[i];
-      if (i < condensedWeightsCount) {
-        this._attributeModeUpdateVertexElement(vertexElements, vertexBufferStoreInfo, i, i);
-        condensedBlendShapeWeights[i] = weight;
-        if (weight < thresholdWeight) {
-          thresholdWeight = weight;
-          thresholdIndex = i;
-        }
-      } else if (weight > thresholdWeight) {
-        this._attributeModeUpdateVertexElement(vertexElements, vertexBufferStoreInfo, i, thresholdIndex);
-        condensedBlendShapeWeights[thresholdIndex] = weight;
-
-        thresholdWeight = Number.POSITIVE_INFINITY;
-        for (let j = 0; j < condensedWeightsCount; j++) {
-          const condensedWeight = condensedBlendShapeWeights[j];
-          if (condensedWeight < thresholdWeight) {
-            thresholdWeight = condensedWeight;
-            thresholdIndex = j;
-          }
-        }
-      }
     }
   }
 }

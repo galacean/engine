@@ -251,11 +251,27 @@ describe("BlendShapeManager", () => {
       new Vector3(0, 1, 0),
       new Vector3(0, 1, 1)
     ]);
+    modelMeshWebgl2.addBlendShape(blendShapeWithoutNormalAndTangent);
+    modelMeshWebgl2.uploadData(false);
+    meshRendererWebgl2.blendShapeWeights[4] = 0.5;
+    engineWebGL2.update();
+
+    // Targets without normals or tangents must not disable channels used by other targets.
+    const shaderData = meshRendererWebgl2.shaderData;
+    const texture = shaderData.getTexture("renderer_BlendShapeTexture");
+    expect(texture.refCount).toBe(1);
+    expect(shaderData.getFloatArray("renderer_BlendShapeWeights")[4]).toBe(0.5);
+    shaderData.getMacros(macros);
+    expect(macros.find((macro) => macro.name === "RENDERER_BLENDSHAPE_HAS_NORMAL")).to.be.not.undefined;
+    expect(macros.find((macro) => macro.name === "RENDERER_BLENDSHAPE_HAS_TANGENT")).to.be.not.undefined;
+
     modelMeshWebgl2.clearBlendShapes();
     modelMeshWebgl2.addBlendShape(blendShapeWithoutNormalAndTangent);
     modelMeshWebgl2.addBlendShape(new BlendShape("BlendShapeWithoutFrame"));
     modelMeshWebgl2.uploadData(false);
     engineWebGL2.update();
+    expect(shaderData.getTexture("renderer_BlendShapeTexture")).toBeNull();
+    expect(texture.refCount).toBe(0);
 
     // Test that shaderData contains the correct macros if BlendShapeFrame doesn't have normal and tangent.
     meshRendererWebgl2.shaderData.getMacros(macros);
@@ -369,6 +385,43 @@ describe("BlendShapeManager", () => {
       const attributes = mesh.vertexElements.map((element) => element.attribute);
       expect(attributes).toContain("NORMAL_BS0");
       expect(attributes).not.toContain("TANGENT_BS0");
+    } finally {
+      mesh.destroy();
+    }
+  });
+
+  it("uploads the dirty texture layer range from the matching source offset", ({ onTestFinished }) => {
+    const mesh = new ModelMesh(engineWebGL2);
+    try {
+      mesh.setPositions([new Vector3()]);
+      for (let i = 0; i < 5; i++) {
+        const shape = new BlendShape(String(i));
+        shape.addFrame(1, [new Vector3(i, 0, 0)], [new Vector3()]);
+        mesh.addBlendShape(shape);
+      }
+      mesh.uploadData(false);
+
+      const texture = mesh._blendShapeManager._vertexTexture;
+      const upload = vi.spyOn(texture, "setPixelBuffer");
+      onTestFinished(() => upload.mockRestore());
+      const pixel = new Float32Array(4);
+      const readLayers = () =>
+        mesh.blendShapes.map((_, i) => {
+          texture.getPixelBuffer(i, 0, 0, 1, 1, pixel);
+          return pixel[0];
+        });
+
+      mesh.blendShapes[2].frames[0].deltaPositions = [new Vector3(22, 0, 0)];
+      mesh.uploadData(false);
+      expect(readLayers()).toEqual([0, 1, 22, 3, 4]);
+
+      mesh.blendShapes[1].frames[0].deltaPositions = [new Vector3(11, 0, 0)];
+      mesh.blendShapes[3].frames[0].deltaPositions = [new Vector3(33, 0, 0)];
+      mesh.uploadData(false);
+      expect(readLayers()).toEqual([0, 11, 22, 33, 4]);
+      expect(upload).toHaveBeenCalledTimes(2);
+      expect(upload).toHaveBeenNthCalledWith(1, 2, expect.any(Float32Array), 0, 0, 0, texture.width, texture.height, 1);
+      expect(upload).toHaveBeenNthCalledWith(2, 1, expect.any(Float32Array), 0, 0, 0, texture.width, texture.height, 3);
     } finally {
       mesh.destroy();
     }
