@@ -1031,6 +1031,7 @@ export class ModelMesh extends Mesh {
         }
         bsManager._addVertexElements(elements);
       }
+      bsManager._vertexElementsDirtyFlag.flag = false;
     }
   }
 

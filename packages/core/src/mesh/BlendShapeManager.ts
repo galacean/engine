@@ -199,7 +199,6 @@ export class BlendShapeManager {
     this._useBlendNormal = useNormal;
     this._useBlendTangent = useTangent;
     this._vertexElementCount = blendShapes.length ? 1 + Number(useNormal) + Number(useTangent) : 0;
-    this._vertexElementsDirtyFlag.flag = false;
   }
 
   /**
