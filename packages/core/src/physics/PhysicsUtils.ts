@@ -27,6 +27,14 @@ export class PhysicsUtils {
     item[key] = -1;
   }
 
+  static copySilent(target: Vector3 | undefined, source: Vector3): void {
+    if (!target) return;
+    const notify = target._onValueChanged;
+    target._onValueChanged = null;
+    target.copyFrom(source);
+    target._onValueChanged = notify;
+  }
+
   static hasNonZeroComponents(value?: Vector3): value is Vector3 {
     return !!value && (value.x !== 0 || value.y !== 0 || value.z !== 0);
   }

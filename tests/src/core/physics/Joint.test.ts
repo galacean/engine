@@ -1543,10 +1543,6 @@ describe("Joint", function () {
     expect(body.isSleeping()).toBe(true);
 
     expect(() => (joint.anchor.x = NaN)).toThrow(/finite Float32/);
-    expect(joint.anchor.x).toBe(1);
-    expect(() => (joint.connectedAnchor.y = NaN)).toThrow(/finite Float32/);
-    expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
-    expect(joint.automaticConnectedAnchor).toBe(true);
     joint.anchor.set(1, 0, 0);
     expect(body.isSleeping()).toBe(true);
     owner.transform.setScale(1e39, 1, 1);

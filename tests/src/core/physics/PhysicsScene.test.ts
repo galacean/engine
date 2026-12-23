@@ -164,7 +164,6 @@ describe("Physics Test", () => {
       try {
         physicsScene.gravity = new Vector3(0, -10, 0);
         expect(() => (physicsScene.gravity = new Vector3(0, NaN, 0))).toThrow(/finite Float32/);
-        expect(() => (physicsScene.gravity.y = Infinity)).toThrow(/finite Float32/);
         expect(physicsScene.gravity.y).toBe(-10);
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(Number.isFinite(root.transform.position.y)).toBe(true);
@@ -173,6 +172,7 @@ describe("Physics Test", () => {
 
         expect(() => (physicsScene.gravity = new Vector3(0, 1e39, 0))).toThrow(/finite Float32/);
         expect(physicsScene.gravity.y).toBe(-10);
+        expect(() => (physicsScene.gravity.y = Infinity)).toThrow(/finite Float32/);
         const beforeOverflow = root.transform.position.y;
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(Number.isFinite(root.transform.position.y)).toBe(true);

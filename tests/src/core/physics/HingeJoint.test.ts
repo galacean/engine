@@ -1002,7 +1002,6 @@ describe("HingeJoint", function () {
     expect(joint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
     expect(() => (axis.x = NaN)).toThrow(/finite/);
 
-    expect(axis.x).toBe(0);
     axis.set(0, 0, 0);
     physics._update(physics.fixedTimeStep);
     expect(Math.abs(body.angularVelocity.x)).toBeGreaterThan(1);

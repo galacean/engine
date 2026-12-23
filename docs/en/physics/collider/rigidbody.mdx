@@ -59,7 +59,7 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 
 Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or preserved diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
 
-Each `centerOfMass` component must fit in a finite Float32. Each `inertiaTensor` component must be zero (lock that axis) or a positive normal Float32. Invalid edits throw and preserve the previous vector. If an automatically computed moment falls outside the positive normal Float32 range, PhysX uses a unit tensor for that calculation and keeps automatic calculation enabled.
+Each `centerOfMass` component must fit in a finite Float32. Each `inertiaTensor` component must be zero (lock that axis) or a positive normal Float32. Invalid edits throw. A direct component edit writes to the vector before validation, so assign a valid value after catching the error. If an automatically computed moment falls outside the positive normal Float32 range, PhysX uses a unit tensor for that calculation and keeps automatic calculation enabled.
 
 ### Performance
 

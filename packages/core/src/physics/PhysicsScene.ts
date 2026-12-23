@@ -19,7 +19,6 @@ import { HitResult } from "./HitResult";
 import type { IShapeOwner } from "./interface/IShapeOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
-import { PhysicsVector3 } from "./PhysicsVector3";
 import { Rigidbody } from "./Rigidbody";
 
 /**
@@ -193,7 +192,7 @@ export class PhysicsScene implements IShapeOwner {
   private _collision: Collision;
   private _dispatchReceivers: (Rigidbody | Collider)[] = [];
 
-  private _gravity = new PhysicsVector3(0, -9.81, 0);
+  private _gravity: Vector3 = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
 
   /**
@@ -205,6 +204,7 @@ export class PhysicsScene implements IShapeOwner {
   }
 
   set gravity(value: Vector3) {
+    PhysicsUtils.validateFiniteVectorF32(value, "PhysicsScene gravity");
     if (this._gravity !== value) this._gravity.copyFrom(value);
   }
 
@@ -228,7 +228,10 @@ export class PhysicsScene implements IShapeOwner {
    */
   constructor(scene: Scene) {
     this._scene = scene;
-    this._gravity.watch("PhysicsScene gravity", () => this._nativePhysicsScene?.setGravity(this._gravity));
+    this._gravity._onValueChanged = () => {
+      PhysicsUtils.validateFiniteVectorF32(this._gravity, "PhysicsScene gravity");
+      this._nativePhysicsScene?.setGravity(this._gravity);
+    };
 
     const nativePhysics = scene.engine._nativePhysics;
     if (nativePhysics) {
