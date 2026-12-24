@@ -2,7 +2,6 @@ import { Color, MathUtil, Vector2, Vector3, Vector4 } from "@galacean/engine-mat
 import { Engine } from "../Engine";
 import { Logger } from "../base";
 import { ShaderMacro, ShaderProperty } from "../shader";
-import { RenderQueueType } from "../shader/enums/RenderQueueType";
 import { Texture2D } from "../texture/Texture2D";
 import { BaseMaterial } from "./BaseMaterial";
 import { RefractionMode } from "./enums/Refraction";
@@ -560,36 +559,6 @@ export class PBRMaterial extends BaseMaterial {
   }
 
   /**
-   * @inheritdoc
-   */
-  override get isTransparent(): boolean {
-    return this._isTransparent;
-  }
-
-  override set isTransparent(value: boolean) {
-    this._seIsTransparent(value);
-    if (this.transmission > 0) {
-      // If transmission enabled, always use transparent queue to ensure get correct opaque texture
-      this.shaderData.setInt("renderQueueType", RenderQueueType.Transparent);
-    }
-  }
-
-  /**
-   * @inheritdoc
-   */
-  override get alphaCutoff(): number {
-    return this.shaderData.getFloat(BaseMaterial._alphaCutoffProp);
-  }
-
-  override set alphaCutoff(value: number) {
-    this._setAlphaCutoff(value);
-    if (this.transmission > 0) {
-      // If transmission enabled, always use transparent queue to ensure get correct opaque texture
-      this.shaderData.setInt("renderQueueType", RenderQueueType.Transparent);
-    }
-  }
-
-  /**
    * Transmission factor.
    * @defaultValue `0.0`
    */
@@ -599,25 +568,18 @@ export class PBRMaterial extends BaseMaterial {
 
   set transmission(value: number) {
     value = MathUtil.clamp(value, 0, 1);
-    if (!!this.shaderData.getFloat(PBRMaterial._transmissionProp) !== !!value) {
+    const { shaderData } = this;
+    const previous = shaderData.getFloat(PBRMaterial._transmissionProp);
+    if (previous === value) return;
+    shaderData.setFloat(PBRMaterial._transmissionProp, value);
+    if (!!previous !== !!value) {
       if (value > 0) {
-        this.shaderData.enableMacro(PBRMaterial._transmissionMacro);
-        this.shaderData.setInt("renderQueueType", RenderQueueType.Transparent);
+        shaderData.enableMacro(PBRMaterial._transmissionMacro);
       } else {
-        this.shaderData.disableMacro(PBRMaterial._transmissionMacro);
-        // Restore renderQueueType based on isTransparent / alphaCutoff state
-        let queue: RenderQueueType;
-        if (this._isTransparent) {
-          queue = RenderQueueType.Transparent;
-        } else if (this.shaderData.getFloat(BaseMaterial._alphaCutoffProp)) {
-          queue = RenderQueueType.AlphaTest;
-        } else {
-          queue = RenderQueueType.Opaque;
-        }
-        this.shaderData.setInt("renderQueueType", queue);
+        shaderData.disableMacro(PBRMaterial._transmissionMacro);
       }
+      this._updateRenderQueues();
     }
-    this.shaderData.setFloat(PBRMaterial._transmissionProp, value);
   }
 
   /**
@@ -811,6 +773,14 @@ export class PBRMaterial extends BaseMaterial {
     const dest = new PBRMaterial(this._engine);
     this._cloneToAndModifyName(dest);
     return dest;
+  }
+
+  /**
+   * @internal
+   */
+  protected override _shouldUseTransparentQueue(): boolean {
+    // Transmission samples the opaque texture even when alpha blending is disabled.
+    return super._shouldUseTransparentQueue() || this.transmission > 0;
   }
 
   private _onIridescenceRangeChanged(): void {
