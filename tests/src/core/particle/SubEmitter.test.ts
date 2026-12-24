@@ -1477,9 +1477,8 @@ describe("SubEmitter", () => {
     sourceData.set([1, 2, 3, 4, 5, 6], 6);
     sourceBinding.buffer.setData(sourceData);
 
-    // Mirrors the shader-program invalidation performed during device restore.
+    // Mirror shader program invalidation on device loss
     (Shader as any)._clear(engine);
-    (engine as any)._shaderProgramMaps.length = 0;
     Shader.find("Effect/ParticleFeedback").compileVariant(engine, []);
 
     const gl = (engine as any)._hardwareRenderer._gl as WebGL2RenderingContext;

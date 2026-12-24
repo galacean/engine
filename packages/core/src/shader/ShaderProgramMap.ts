@@ -51,13 +51,14 @@ export class ShaderProgramMap {
   }
 
   cache(value: ShaderProgram): void {
+    // A program created during context loss cannot be reused after restoration
+    if (this.engine._isDeviceLost) return;
     this._lastQueryMap[this._lastQueryKey] = value;
   }
 
   destroy(): void {
+    if (this.engine._isDeviceLost) return;
     this._recursiveForEach(0, this._cacheMap);
-    this._cacheMap = Object.create(null);
-    this._cacheHierarchyDepth = 1;
   }
 
   private _recursiveForEach(hierarchy: number, cacheMap: Tree): void {
