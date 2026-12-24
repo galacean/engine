@@ -1,5 +1,6 @@
 import { Camera } from "../Camera";
 import { Downsampling } from "../enums/Downsampling";
+import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Texture2D, TextureFilterMode } from "../texture";
 import { RenderTarget } from "../texture/RenderTarget";
 import { TextureWrapMode } from "../texture/enums/TextureWrapMode";
@@ -38,7 +39,17 @@ export class OpaqueTexturePass extends PipelinePass<Texture2D> {
     );
 
     this._renderTarget = opaqueRenderTarget;
-    Blitter.blitTexture(this.engine, cameraColorTexture, opaqueRenderTarget);
+    Blitter._blitTexture(
+      this.engine,
+      cameraColorTexture,
+      opaqueRenderTarget,
+      0,
+      PipelineUtils.defaultViewport,
+      null,
+      0,
+      undefined,
+      RenderBufferLoadAction.DontCare
+    );
     camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, opaqueRenderTarget.getColorTexture(0));
   }
 

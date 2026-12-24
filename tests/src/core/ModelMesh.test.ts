@@ -463,6 +463,31 @@ describe("ModelMesh Test", async function () {
     }
   });
 
+  it("does not move a superseded position write when reusing a vertex element in another slot", () => {
+    const mesh = new ModelMesh(engine);
+    const createBuffer = (x: number) =>
+      new Buffer(engine, BufferBindFlag.VertexBuffer, new Float32Array([x, 0, 0]), BufferUsage.Static, true);
+    const first = createBuffer(1);
+    const second = createBuffer(2);
+    try {
+      const position = new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0);
+      mesh.setVertexBufferBinding(first, 12, 0);
+      mesh.setVertexBufferBinding(second, 12, 1);
+      mesh.setVertexElements([position]);
+      mesh.setPositions([new Vector3(3, 0, 0)]);
+      first.setData(new Float32Array([4, 0, 0]));
+      position.bindingIndex = 1;
+      mesh.setVertexElements([position]);
+      mesh.uploadData(false);
+      expect(mesh.getPositions()![0].x).toBe(2);
+      expect(new Float32Array(second.data!.buffer)[0]).toBe(2);
+    } finally {
+      mesh.destroy();
+      first.destroy();
+      second.destroy();
+    }
+  });
+
   it("Test non-contiguous custom vertex buffer", () => {
     const vertexCount = 4;
     const halfWidth = 0.5;

@@ -17,7 +17,8 @@ import {
 import { BufferDataRestoreInfo, GLTFContentRestorer } from "../../GLTFContentRestorer";
 import { GLTFParams } from "../../GLTFLoader";
 import { GLTFResource } from "../GLTFResource";
-import type { IGLTF } from "../GLTFSchema";
+import type { IBufferView, IGLTF } from "../GLTFSchema";
+import type { IEXTMeshoptCompressionSchema } from "../extensions/GLTFExtensionSchema";
 import { GLTFParser } from "./GLTFParser";
 
 /**
@@ -32,6 +33,7 @@ export class GLTFParserContext {
 
   glTF: IGLTF;
   accessorBufferCache: Record<string, BufferInfo> = {};
+  meshoptSources?: Map<IBufferView, IEXTMeshoptCompressionSchema>;
   contentRestorer: GLTFContentRestorer;
   buffers?: ArrayBuffer[];
   needAnimatorController = false;
@@ -60,6 +62,14 @@ export class GLTFParserContext {
   ) {
     this._remoteAssetBaseURL = resourceManager._getRemoteUrl(glTFResource.url);
     this.contentRestorer = new GLTFContentRestorer(glTFResource);
+  }
+
+  getBufferViewSource(view: IBufferView, data: Uint8Array): IBufferView | IEXTMeshoptCompressionSchema {
+    const meshopt = this.meshoptSources?.get(view);
+    if (meshopt) return meshopt;
+    // A custom parser may select a different range of the original buffer
+    if ((view.byteOffset ?? 0) === data.byteOffset) return view;
+    return { buffer: view.buffer, byteOffset: data.byteOffset, byteLength: data.byteLength };
   }
 
   get<T>(type: GLTFParserType.Entity, index: number): Entity;

@@ -78,6 +78,10 @@ export class NullGraphicDevice implements IHardwareRenderer {
     throw new Error("Transform feedback requires a graphics device.");
   }
   activeRenderTarget(): void {}
+  /**
+   * @internal
+   */
+  finishRenderTarget(): void {}
   clearRenderTarget(): void {}
   drawPrimitive(): void {}
   blitInternalRTByBlitFrameBuffer(): void {}
