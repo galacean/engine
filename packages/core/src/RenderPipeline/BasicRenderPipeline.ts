@@ -2,6 +2,7 @@ import { Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { Logger } from "../base/Logger";
 import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
@@ -49,6 +50,7 @@ export class BasicRenderPipeline {
   private _lastCanvasSize = new Vector2();
 
   private _internalColorTarget: RenderTarget | null = null;
+  private _copyDepthTarget: RenderTarget | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
   private _saoPass: ScalableAmbientObscurancePass;
@@ -57,6 +59,8 @@ export class BasicRenderPipeline {
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
   private _shouldCopyBackgroundColor = false;
+  private _effectiveDepthMode = DepthTextureMode.None;
+  private _hasWarnedCopyDepth = false;
 
   /**
    * Create a basic render pipeline.
@@ -84,6 +88,8 @@ export class BasicRenderPipeline {
     shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     this._depthOnlyPass.release();
+    this._camera.engine._renderTargetPool.freeRenderTarget(this._copyDepthTarget);
+    this._copyDepthTarget = null;
     this._saoPass.destroy(this._camera);
     this._fogVolumetricPass?.destroy(this._camera);
     this._fogVolumetricPass = null;
@@ -114,8 +120,10 @@ export class BasicRenderPipeline {
     const depthOnlyPass = this._depthOnlyPass;
     const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
 
-    // Ambient occlusion enable will force enable depth prepass
-    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
+    // Pre-pass modes (including SAO's pre-opaque depth requirement) take precedence over CopyAfterOpaque
+    const effectiveDepthMode = ambientOcclusionEnabled ? DepthTextureMode.PrePass : camera.depthTextureMode;
+    this._effectiveDepthMode = effectiveDepthMode;
+    const depthPassEnabled = effectiveDepthMode === DepthTextureMode.PrePass;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -330,8 +338,9 @@ export class BasicRenderPipeline {
       this._fogVolumetricPass?.release(camera);
     }
 
+    const opaqueTextureEnabled = camera.opaqueTextureEnabled;
     // Copy opaque texture
-    if (camera.opaqueTextureEnabled) {
+    if (opaqueTextureEnabled) {
       // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
       rhi.finishRenderTarget(
         colorTarget,
@@ -340,13 +349,65 @@ export class BasicRenderPipeline {
       );
 
       this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
-
-      // Should revert to original render target
-      context.flipProjection = needFlipProjection;
-      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
       this._opaqueTexturePass.release();
+    }
+
+    // Copy opaque depth
+    const copyDepthEnabled = this._effectiveDepthMode === DepthTextureMode.CopyAfterOpaque;
+    let didCopyDepth = false;
+    if (copyDepthEnabled) {
+      const depthFormat = colorTarget?._depthFormat;
+      if (colorTarget && depthFormat != null && depthFormat !== TextureFormat.Stencil) {
+        const srcMip = internalColorTarget ? 0 : (mipLevel ?? 0);
+        const copyWidth = Math.trunc(colorViewport.z * Math.max(1, colorTarget.width >> srcMip));
+        const copyHeight = Math.trunc(colorViewport.w * Math.max(1, colorTarget.height >> srcMip));
+        if (copyWidth > 0 && copyHeight > 0) {
+          this._hasWarnedCopyDepth = false;
+          const copyDepthTarget = PipelineUtils.recreateRenderTargetIfNeeded(
+            engine,
+            this._copyDepthTarget,
+            copyWidth,
+            copyHeight,
+            null,
+            depthFormat,
+            true,
+            false,
+            false,
+            1,
+            TextureWrapMode.Clamp,
+            TextureFilterMode.Point
+          );
+          this._copyDepthTarget = copyDepthTarget;
+          rhi.blitInternalRTByBlitFrameBuffer(
+            colorTarget,
+            copyDepthTarget,
+            CameraClearFlags.ColorStencil,
+            colorViewport
+          );
+          camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, copyDepthTarget.depthTexture);
+          // Invalidate per-program uniform upload cache so transparent draws reusing an opaque program bind the copied depth
+          engine._renderCount++;
+          didCopyDepth = true;
+        }
+      } else if (!this._hasWarnedCopyDepth) {
+        Logger.warn("DepthTextureMode.CopyAfterOpaque skipped: active render target has no depth buffer.");
+        this._hasWarnedCopyDepth = true;
+      }
+    } else {
+      this._hasWarnedCopyDepth = false;
+    }
+
+    if (!didCopyDepth) {
+      engine._renderTargetPool.freeRenderTarget(this._copyDepthTarget);
+      this._copyDepthTarget = null;
+    }
+
+    if (opaqueTextureEnabled || didCopyDepth) {
+      // Should revert to original render target
+      context.flipProjection = needFlipProjection;
+      context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     }
 
     transparentQueue.render(context, PipelineStage.Forward);

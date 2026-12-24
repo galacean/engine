@@ -22,17 +22,21 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   /** @internal */
   _hasIntegerColorAttachment: boolean = false;
   /** @internal */
+  _frameBuffer: WebGLFramebuffer | null;
+  /** @internal */
   _MSAAFrameBuffer: WebGLFramebuffer | null;
+  /** @internal */
+  _curMipLevel: number = 0;
+  /** @internal */
+  _isDepthResolved: boolean = false;
 
   private _rhi: WebGLGraphicDevice;
   private _gl: WebGL2RenderingContext;
   private _target: RenderTarget;
-  private _frameBuffer: WebGLFramebuffer | null;
   private _depthRenderBuffer: WebGLRenderbuffer | null;
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] = [];
   private _MSAADepthRenderBuffer: WebGLRenderbuffer | null;
   private _blitDrawBuffers: GLenum[] | null;
-  private _curMipLevel: number = 0;
   private _curFaceIndex: TextureCubeFace | undefined = undefined;
   private _antiAliasing: number;
 
@@ -109,6 +113,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   activeRenderTarget(mipLevel: number, faceIndex?: TextureCubeFace): void {
     // @todo: support MRT
     const { _gl: gl, _target: target } = this;
+    this._isDepthResolved = false;
 
     const mipChanged = mipLevel !== this._curMipLevel;
     const faceChanged = faceIndex !== this._curFaceIndex;
@@ -195,6 +200,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     this._MSAAFrameBuffer = null;
     this._MSAAColorRenderBuffers.length = 0;
     this._MSAADepthRenderBuffer = null;
+    this._isDepthResolved = false;
   }
 
   /**
@@ -222,6 +228,10 @@ export class GLRenderTarget implements IPlatformRenderTarget {
       }
     } else {
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    }
+
+    if (resolveDepth) {
+      this._isDepthResolved = true;
     }
   }
 
