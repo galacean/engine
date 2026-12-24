@@ -46,7 +46,7 @@ class Lift extends Script {
 
 ## 设置场景重力
 
-物理场景允许自定义重力方向和大小。重力会影响场景中所有启用重力的[刚体](/docs/physics/collider/rigidbody)。
+改变场景重力的方向或大小会立即唤醒所有启用重力的动态[刚体](/docs/physics/collider/rigidbody)，包括通过 `sleep()` 主动休眠的刚体。新旧重力在 Float32 精度下相同时，休眠状态保持不变。
 
 ```typescript
 // 获取物理场景的重力值

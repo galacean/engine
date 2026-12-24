@@ -146,6 +146,60 @@ describe("Physics Test", () => {
       expect(enginePhysX.sceneManager.scenes[0].physics.gravity).to.be.deep.include({ x: -10, y: 100, z: 0 });
     });
 
+    it("lifts a box that fell asleep on the floor when gravity reverses", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity("reverse-gravity");
+      try {
+        const floor = root.createChild("floor");
+        floor.transform.setPosition(0, -0.5, 0);
+        floor.addComponent(BoxCollider).size.set(5, 1, 5);
+        const box = root.createChild("box");
+        box.transform.setPosition(0, 1.5, 0);
+        box.addComponent(BoxCollider);
+        const body = box.addComponent(Rigidbody);
+
+        updatePhysics(physicsScene);
+        const restingHeight = box.transform.position.y;
+        expect(restingHeight).toBeCloseTo(0.5, 2);
+        expect(body.isSleeping()).toBe(true);
+
+        physicsScene.gravity.y = 9.81;
+        expect(body.isSleeping()).toBe(false);
+        physicsScene._update(physicsScene.fixedTimeStep * 30);
+        expect(box.transform.position.y).toBeGreaterThan(restingHeight);
+      } finally {
+        root.destroy();
+      }
+    });
+
+    it("wakes only dynamic bodies using gravity when the Float32 gravity changes", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity("gravity");
+      try {
+        const body = root.createChild().addComponent(Rigidbody);
+        const weightless = root.createChild().addComponent(Rigidbody);
+        weightless.useGravity = false;
+        const kinematic = root.createChild().addComponent(Rigidbody);
+        kinematic.isKinematic = true;
+        body.sleep();
+        weightless.sleep();
+
+        physicsScene.gravity.set(0, Math.fround(-9.81), 0);
+        expect(body.isSleeping()).toBe(true);
+
+        physicsScene.gravity.y = 9.81;
+        expect(body.isSleeping()).toBe(false);
+        expect(weightless.isSleeping()).toBe(true);
+        expect(kinematic.isSleeping()).toBe(true);
+
+        body.sleep();
+        physicsScene.gravity = new Vector3(0, 9.81, 0);
+        expect(body.isSleeping()).toBe(true);
+        physicsScene.gravity = new Vector3(1, 9.81, 0);
+        expect(body.isSleeping()).toBe(false);
+      } finally {
+        root.destroy();
+      }
+    });
+
     it("ignores native gravity updates when physics is uninitialized or destroyed", async () => {
       const noPhysicsEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
       const noPhysics = noPhysicsEngine.sceneManager.activeScene.physics;

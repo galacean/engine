@@ -196,7 +196,7 @@ export class PhysicsScene implements IShapeOwner {
   private _contactEventConsumerCount = 0;
 
   /**
-   * The gravity of physics scene.
+   * Scene gravity. Changes at Float32 precision immediately wake dynamic bodies that use gravity.
    * @throws When any component is not a finite Float32.
    */
   get gravity(): Vector3 {
@@ -228,16 +228,23 @@ export class PhysicsScene implements IShapeOwner {
    */
   constructor(scene: Scene) {
     this._scene = scene;
-    this._gravity._onValueChanged = () => {
-      PhysicsUtils.validateFiniteVectorF32(this._gravity, "PhysicsScene gravity");
-      this._nativePhysicsScene?.setGravity(this._gravity);
-    };
-
     const nativePhysics = scene.engine._nativePhysics;
     if (nativePhysics) {
       this._nativePhysicsScene = nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
+
+    // Vector3 notifies after the edit, so keep the last gravity applied to the scene.
+    const gravity = this._gravity;
+    const appliedGravity = nativePhysics ? gravity.clone() : null;
+    gravity._onValueChanged = () => {
+      PhysicsUtils.validateFiniteVectorF32(gravity, "PhysicsScene gravity");
+      if (!appliedGravity || !PhysicsUtils.differsF32(gravity, appliedGravity)) return;
+
+      this._nativePhysicsScene.setGravity(gravity);
+      appliedGravity.copyFrom(gravity);
+      this._wakeBodiesUsingGravity();
+    };
   }
 
   /**
@@ -995,6 +1002,14 @@ export class PhysicsScene implements IShapeOwner {
     }
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
+  }
+
+  private _wakeBodiesUsingGravity(): void {
+    const bodies = this._bodies;
+    for (let i = 0, n = bodies.length; i < n; i++) {
+      const body = bodies[i];
+      if (body.useGravity && !body.isKinematic) body.wakeUp();
+    }
   }
 
   private _writeBackPoses(): void {

@@ -62,7 +62,7 @@ export class PhysicsUtils {
     return PhysicsUtils.isFiniteVectorF32(position) && length > 1e-6 && Number.isFinite(length);
   }
 
-  // Compare positions submitted directly as native Float32 vectors.
+  // Compare vectors at the precision used by the physics backend.
   static differsF32(a: Vector3, b: Vector3): boolean {
     return (
       PhysicsUtils._componentDiffersF32(a.x, b.x) ||

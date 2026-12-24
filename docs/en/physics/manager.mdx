@@ -47,7 +47,7 @@ The execution order when the PhysicsScene is updated:
 
 ## Setting Scene Gravity
 
-The PhysicsScene allows customization of gravity direction and magnitude. Gravity affects all [Rigidbodies](/en/docs/physics/collider/rigidbody) with gravity enabled in the scene.
+Changing the direction or strength of scene gravity immediately wakes all dynamic [Rigidbodies](/en/docs/physics/collider/rigidbody) that use gravity, including those put to sleep with `sleep()`. If the old and new values are equal at Float32 precision, sleeping bodies stay asleep.
 
 ```typescript
 // Get the gravity value of the PhysicsScene
