@@ -735,18 +735,16 @@ export class ModelMesh extends Mesh {
     elementIndex: VertexElementIndex,
     onVertexParse: (dataReader: TypedArray, offset: number) => T
   ): T[] | null {
-    const element = this._getVertexElement(vertexAttribute);
+    let element = this._getVertexElement(vertexAttribute);
     if (!element) return vertices;
 
     const versions = this._advancedVertexDataVersions;
     const bufferDataVersion = this._vertexBufferInfos[element.bindingIndex]?.dataVersion ?? -1;
     if ((versions[elementIndex] ?? -1) >= bufferDataVersion) return vertices;
-    // Newly added internal elements have no data in the uploaded buffer yet
-    if (
-      element.bindingIndex === this._internalVertexBufferIndex &&
-      element !== this._primitive._vertexElementMap[vertexAttribute]
-    ) {
-      return vertices;
+    // The internal buffer still uses the last uploaded layout until it is repacked.
+    if (element.bindingIndex === this._internalVertexBufferIndex) {
+      element = this._primitive._vertexElementMap[vertexAttribute];
+      if (!element) return vertices;
     }
 
     const data = this._readVertexData(element, onVertexParse);

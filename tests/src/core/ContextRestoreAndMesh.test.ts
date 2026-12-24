@@ -449,6 +449,29 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     }
   });
 
+  it("keeps the latest buffer write when normals are removed and re-added before upload", async () => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const mesh = new ModelMesh(engine);
+    try {
+      mesh.setPositions([new Vector3(1, 2, 3)]);
+      mesh.setNormals([new Vector3(0, 0, 1)]);
+      mesh.uploadData(false);
+
+      mesh.setNormals(null);
+      expect(mesh.vertexElements.map((element) => element.attribute)).toEqual([VertexAttribute.Position]);
+      mesh.setNormals([new Vector3(0, 1, 0)]);
+      const latest = new Float32Array([4, 5, 6, 1, 0, 0]);
+      mesh.vertexBufferBindings[0]!.buffer.setData(latest);
+      mesh.uploadData(false);
+
+      const data = new Float32Array(latest.length);
+      mesh.vertexBufferBindings[0]!.buffer.getData(data);
+      expect(data).toEqual(latest);
+    } finally {
+      mesh.destroy();
+    }
+  });
+
   it.each([false, true])("uses the last position write when removing normals (buffer last: %s)", async (bufferLast) => {
     engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
     const mesh = new ModelMesh(engine);
