@@ -286,7 +286,15 @@ export class Fog {
     const depthReady = allowVolumetric && this._hasDepthTextureForVolumetric(camera);
 
     const global3DActive = allowVolumetric && this._is3DVolumetricGlobalActive(camera, depthReady);
-    const fogModeValue = global3DActive ? 2 : globalEnabled ? 1 : 0;
+    const local3DActive =
+      allowVolumetric &&
+      depthReady &&
+      fogFlag &&
+      camera.engine._hardwareRenderer.supportsRenderTargetColorFormat(TextureFormat.R16G16B16A16_SFloat) &&
+      this._scene.environment._hasVisibleLocalFogVolumes(camera);
+    const volumetric3DActive = global3DActive || local3DActive;
+
+    const fogModeValue = volumetric3DActive ? 2 : globalEnabled ? 1 : 0;
     const isSkyColor = globalEnabled && this._colorMode === FogColorMode.Sky;
     const targetState = fogModeValue === 0 ? 0 : fogModeValue * 2 + (isSkyColor ? 1 : 0);
     const cameraShaderData = camera.shaderData;
@@ -334,14 +342,20 @@ export class Fog {
 
     const shaderParams = (this._shaderParams ??= new Vector4());
     const shaderColor = (this._shaderColor ??= new Vector4());
-    shaderParams.set(this._density, this._baseHeight, this._heightFalloff, this._startDistance);
-    shaderColor.set(this._color.r, this._color.g, this._color.b, this._maxOpacity);
+    if (globalEnabled) {
+      shaderParams.set(this._density, this._baseHeight, this._heightFalloff, this._startDistance);
+      shaderColor.set(this._color.r, this._color.g, this._color.b, this._maxOpacity);
+    } else {
+      // Standalone LocalFogVolume mode with global FogMode.None: zero global density
+      shaderParams.set(0, 0, 0, 0);
+      shaderColor.set(0, 0, 0, 0);
+    }
     cameraShaderData.setVector4(Fog._fogParamsProperty, shaderParams);
     cameraShaderData.setVector4(Fog._fogColorProperty, shaderColor);
 
     if (fogModeValue === 2) {
       const volParams = (this._volumetricParams ??= new Vector4());
-      const effectiveVolMaxDist = Math.min(this._volumetricMaxDistance, camera.farClipPlane);
+      const effectiveVolMaxDist = global3DActive ? Math.min(this._volumetricMaxDistance, camera.farClipPlane) : 0;
       volParams.set(effectiveVolMaxDist, camera.nearClipPlane, camera.farClipPlane, 1);
       cameraShaderData.setVector4(Camera._cameraVolumetricParamsProperty, volParams);
     }
