@@ -33,35 +33,9 @@ export class Component extends EngineObject {
   }
 
   set enabled(value: boolean) {
-    if (value !== this._enabled) {
-      this._enabled = value;
-      if (this._entity._isActiveInScene) {
-        if (value) {
-          if (!this._phasedActiveInScene) {
-            this._phasedActiveInScene = true;
-            this._onEnableInScene();
-          }
-        } else {
-          if (this._phasedActiveInScene) {
-            this._phasedActiveInScene = false;
-            this._onDisableInScene();
-          }
-        }
-      }
-      if (this._entity.isActiveInHierarchy) {
-        if (value) {
-          if (!this._phasedActive) {
-            this._phasedActive = true;
-            this._onEnable();
-          }
-        } else {
-          if (this._phasedActive) {
-            this._phasedActive = false;
-            this._onDisable();
-          }
-        }
-      }
-    }
+    if (this.destroyed || value === this._enabled) return;
+    this._enabled = value;
+    this._setActive(value, ActiveChangeFlag.All);
   }
 
   /**
@@ -111,44 +85,30 @@ export class Component extends EngineObject {
   /**
    * @internal
    */
-  _setActive(value: boolean, activeChangeFlag: ActiveChangeFlag): void {
+  _setActive(requested: boolean, activeChangeFlag: ActiveChangeFlag): void {
     const entity = this._entity;
 
-    // Process active in scene, precautions are the same as below
+    // A previous callback may have invalidated this request or already applied it.
     if (activeChangeFlag & ActiveChangeFlag.Scene) {
-      if (value) {
-        if (!this._phasedActiveInScene && entity._isActiveInScene && this._enabled) {
-          this._phasedActiveInScene = true;
-          this._onEnableInScene();
-        }
-      } else {
-        if (this._phasedActiveInScene && !(entity._isActiveInScene && this._enabled)) {
-          this._phasedActiveInScene = false;
-          this._onDisableInScene();
-        }
+      const active = !this.destroyed && this._enabled && entity._isActiveInScene;
+      if (active === requested && active !== this._phasedActiveInScene) {
+        this._phasedActiveInScene = active;
+        if (active) this._onEnableInScene();
+        else this._onDisableInScene();
       }
     }
 
-    // Process active in hierarchy
     if (activeChangeFlag & ActiveChangeFlag.Hierarchy) {
-      if (value) {
-        // Awake condition is un awake && current entity is active in hierarchy
-        if (!this._awoken && entity._isActiveInHierarchy) {
-          this._awoken = true;
-          this._onAwake();
-        }
-        // Developer maybe do `isActive = false` in `onAwake` method
-        // Enable condition is phased active state is false && current component is active in hierarchy
-        if (!this._phasedActive && entity._isActiveInHierarchy && this._enabled) {
-          this._phasedActive = true;
-          this._onEnable();
-        }
-      } else {
-        // Disable condition is phased active state is true && current component is inActive in hierarchy
-        if (this._phasedActive && !(entity._isActiveInHierarchy && this._enabled)) {
-          this._phasedActive = false;
-          this._onDisable();
-        }
+      if (requested && !this._awoken && entity._isActiveInHierarchy && !this.destroyed) {
+        this._awoken = true;
+        this._onAwake();
+      }
+      // onAwake may disable or destroy the component.
+      const active = !this.destroyed && this._enabled && entity._isActiveInHierarchy;
+      if (active === requested && active !== this._phasedActive) {
+        this._phasedActive = active;
+        if (active) this._onEnable();
+        else this._onDisable();
       }
     }
   }
@@ -176,12 +136,8 @@ export class Component extends EngineObject {
    */
   protected override _onDestroy(): void {
     super._onDestroy();
-    const entity = this._entity;
-    entity._removeComponent(this);
-    if (this._enabled) {
-      entity._isActiveInScene && this._onDisableInScene();
-      entity._isActiveInHierarchy && this._onDisable();
-    }
+    this._entity._removeComponent(this);
+    this._setActive(false, ActiveChangeFlag.All);
   }
 }
 
