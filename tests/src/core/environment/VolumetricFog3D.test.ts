@@ -1140,4 +1140,53 @@ describe("Global 3D Volumetric Fog", () => {
       camera.msaaSamples = MSAASamples.None;
     }
   });
+
+  it("preserves exact sky fog when camera.farClipPlane is smaller than fog.volumetricMaxDistance", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    wallEntity.isActive = false;
+    scene.background.mode = BackgroundMode.SolidColor;
+    scene.background.solidColor.set(0, 0, 0, 1);
+
+    fog.colorMode = FogColorMode.Constant;
+    fog.color.set(1, 1, 1, 1);
+    fog.density = 0.05;
+    fog.baseHeight = 0;
+    fog.heightFalloff = 0.2;
+    fog.maxOpacity = 1;
+    fog.volumetricMaxDistance = 80;
+    fog.volumetricQuality = FogVolumetricQuality.Medium;
+    fog.scatteringIntensity = 0;
+
+    // Tilt camera slightly upward so analytic sky optical depth is finite and sensitive to [farClipPlane, volumetricMaxDistance]
+    camera.entity.transform.setRotation(15, 0, 0);
+
+    try {
+      for (const { farClip, startDist } of [
+        { farClip: 20, startDist: 0 },
+        { farClip: 15, startDist: 25 }
+      ]) {
+        camera.farClipPlane = farClip;
+        fog.startDistance = startDist;
+
+        // Ground-truth analytic A1 sky fog
+        fog.mode = FogMode.Height;
+        camera.depthTextureMode = DepthTextureMode.None;
+        const refSky = readRegionMean(64, 64, 2);
+        expect(refSky[0]).toBeGreaterThan(0.15);
+
+        for (const depthMode of [DepthTextureMode.PrePass, DepthTextureMode.CopyAfterOpaque]) {
+          fog.mode = FogMode.Volumetric;
+          camera.depthTextureMode = depthMode;
+          const volSky = readRegionMean(64, 64, 2);
+          expect(Math.abs(volSky[0] - refSky[0])).toBeLessThan(0.03);
+        }
+      }
+    } finally {
+      wallEntity.isActive = true;
+      camera.entity.transform.setRotation(0, 0, 0);
+      camera.farClipPlane = 200;
+    }
+  });
 });

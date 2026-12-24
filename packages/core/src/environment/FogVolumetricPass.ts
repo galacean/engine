@@ -416,10 +416,11 @@ export class FogVolumetricPass {
     this._syncMacro(FogVolumetricPass._directLightMacro, useDirect, "_appliedDirectLight");
     this._syncMacro(FogVolumetricPass._localLightsMacro, hasLocalLights, "_appliedLocalLights");
 
+    const effectiveMaxDist = Math.min(fog.volumetricMaxDistance, camera.farClipPlane);
     shaderData.setMatrix(FogVolumetricPass._invViewProjMatProp, this._invViewProjMat);
     shaderData.setVector4(
       FogVolumetricPass._volumetricParamsProp,
-      this._volumetricParams.set(fog.volumetricMaxDistance, fog.scatteringAnisotropy, fog.scatteringIntensity, 0)
+      this._volumetricParams.set(effectiveMaxDist, fog.scatteringAnisotropy, fog.scatteringIntensity, 0)
     );
 
     if (useDirect && sunlight) {
@@ -550,7 +551,7 @@ export class FogVolumetricPass {
     camShaderData.setVector4(
       Camera._cameraVolumetricParamsProperty,
       this._cameraVolParams.set(
-        fog.volumetricMaxDistance,
+        effectiveMaxDist,
         camera.nearClipPlane,
         camera.farClipPlane,
         flipProjection ? 1 : -1

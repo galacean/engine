@@ -341,7 +341,8 @@ export class Fog {
 
     if (fogModeValue === 2) {
       const volParams = (this._volumetricParams ??= new Vector4());
-      volParams.set(this._volumetricMaxDistance, camera.nearClipPlane, camera.farClipPlane, 1);
+      const effectiveVolMaxDist = Math.min(this._volumetricMaxDistance, camera.farClipPlane);
+      volParams.set(effectiveVolMaxDist, camera.nearClipPlane, camera.farClipPlane, 1);
       cameraShaderData.setVector4(Camera._cameraVolumetricParamsProperty, volParams);
     }
   }
