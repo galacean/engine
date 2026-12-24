@@ -9,7 +9,9 @@ import {
   AnimationRectCurve,
   AnimationRefCurve,
   AnimationStringCurve,
+  AnimationVector2Curve,
   AnimationVector3Curve,
+  AnimationVector4Curve,
   Animator,
   AnimatorConditionMode,
   AnimatorController,
@@ -22,6 +24,7 @@ import {
   DirectLight,
   Entity,
   Keyframe,
+  MeshRenderer,
   Script,
   StateMachineScript,
   Transform,
@@ -29,7 +32,7 @@ import {
 } from "@galacean/engine-core";
 import "@galacean/engine-loader";
 import type { GLTFResource } from "@galacean/engine-loader";
-import { Color, Quaternion, Rect, Vector3 } from "@galacean/engine-math";
+import { Color, Quaternion, Rect, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { glbResource } from "./model/fox";
@@ -2256,6 +2259,242 @@ describe("Animator test", function () {
     expect(wrappedRoot.transform.position.x).to.eq(0);
     expect(hips.transform.position.x).to.eq(1);
     expect(spine.transform.position.y).to.eq(1);
+  });
+
+  describe("separate read/write paths and default revert", () => {
+    it("submits through separate write paths by reusing a single private output slot", () => {
+      const entity = engine.sceneManager.activeScene.createRootEntity();
+      const clip = new AnimationClip("direction");
+      try {
+        const data = entity.addComponent(MeshRenderer).shaderData;
+        const initial = new Vector3(1, 0, 0);
+        data.setVector3("u_direction", initial);
+        const curve = new AnimationVector3Curve();
+        curve.addKey({ time: 0, value: new Vector3(0, 1, 0) });
+        curve.addKey({ time: 1, value: new Vector3(0, 0, 1) });
+        clip.addCurveBinding(
+          "",
+          MeshRenderer,
+          "shaderData.setVector3('u_direction', $value)",
+          "shaderData.getVector3('u_direction')",
+          curve
+        );
+
+        clip.sampleAnimation(entity, 0);
+        const first = data.getVector3("u_direction");
+        expect(initial).toMatchObject({ x: 1, y: 0, z: 0 });
+        expect(first).not.toBe(initial);
+        expect(first).toMatchObject({ x: 0, y: 1, z: 0 });
+
+        clip.sampleAnimation(entity, 1);
+        const second = data.getVector3("u_direction");
+        expect(initial).toMatchObject({ x: 1, y: 0, z: 0 });
+        expect(second).toBe(first);
+        expect(second).toMatchObject({ x: 0, y: 0, z: 1 });
+      } finally {
+        entity.destroy();
+        clip.destroy();
+      }
+    });
+
+    it("supports weighted additive blending, arrays, and default revert with separate copy-returning getters", () => {
+      class SeparatePathScript extends Script {
+        readonly dir = new Vector3(0, 0, 1);
+        weights = [1, 2];
+        lastDirArg: Vector3 | null = null;
+        lastWeightsArg: number[] | null = null;
+        getDirection(): Vector3 {
+          return this.dir.clone();
+        }
+        setDirection(value: Vector3): void {
+          this.lastDirArg = value;
+          this.dir.copyFrom(value);
+        }
+        getWeights(): number[] {
+          return this.weights.slice();
+        }
+        setWeights(value: number[]): void {
+          this.lastWeightsArg = value;
+          this.weights = value.slice();
+        }
+      }
+
+      const entity = engine.sceneManager.activeScene.createRootEntity();
+      const clip = new AnimationClip("dir-array-delta");
+      try {
+        const script = entity.addComponent(SeparatePathScript);
+        const player = entity.addComponent(Animator);
+        const controller = new AnimatorController(engine);
+        const baseLayer = new AnimatorControllerLayer("base");
+        const additiveLayer = new AnimatorControllerLayer("additive");
+        additiveLayer.blendingMode = AnimatorLayerBlendingMode.Additive;
+        additiveLayer.weight = 0.5;
+        controller.addLayer(baseLayer);
+        controller.addLayer(additiveLayer);
+
+        const dirCurve = new AnimationVector3Curve();
+        dirCurve.addKey({ time: 0, value: new Vector3(0, 0, 0) });
+        dirCurve.addKey({ time: 1, value: new Vector3(2, 0, 0) });
+        clip.addCurveBinding("", SeparatePathScript, "setDirection($value)", "getDirection()", dirCurve);
+
+        const weightsCurve = new AnimationArrayCurve();
+        weightsCurve.addKey({ time: 0, value: [0, 0] });
+        weightsCurve.addKey({ time: 1, value: [4, 6] });
+        clip.addCurveBinding("", SeparatePathScript, "setWeights($value)", "getWeights()", weightsCurve);
+
+        const state = additiveLayer.stateMachine.addState("delta");
+        state.clip = clip;
+        state.wrapMode = WrapMode.Once;
+        player.animatorController = controller;
+        player.play("delta", 1);
+        engine.update();
+
+        let reusedDirArg: Vector3 | null = null;
+        let reusedWeightsArg: number[] | null = null;
+        for (let frame = 0; frame < 3; frame++) {
+          updateAnimator(player, 1);
+          expect(script.dir).toMatchObject({ x: 1, y: 0, z: 1 });
+          expect(script.weights).toEqual([3, 5]);
+          if (frame === 0) {
+            reusedDirArg = script.lastDirArg;
+            reusedWeightsArg = script.lastWeightsArg;
+            expect(reusedDirArg).not.toBeNull();
+            expect(reusedWeightsArg).not.toBeNull();
+          } else {
+            expect(script.lastDirArg).toBe(reusedDirArg);
+            expect(script.lastWeightsArg).toBe(reusedWeightsArg);
+          }
+          // Mutate the retained args to verify owner.defaultValue was not leaked via revertDefaultValue().
+          script.lastDirArg!.set(99, 99, 99);
+          script.lastWeightsArg![0] = 99;
+        }
+
+        // Revert standalone on weight = 0 must still pass the private output slot rather than defaultValue.
+        additiveLayer.weight = 0;
+        updateAnimator(player, 1);
+        expect(script.dir).toMatchObject({ x: 0, y: 0, z: 1 });
+        expect(script.weights).toEqual([1, 2]);
+        expect(script.lastDirArg).toBe(reusedDirArg);
+        expect(script.lastWeightsArg).toBe(reusedWeightsArg);
+      } finally {
+        entity.destroy();
+        clip.destroy();
+      }
+    });
+
+    it("applies discrete Rect separate write paths only above half weight", () => {
+      class SeparateRectScript extends Script {
+        readonly rect = new Rect(0, 0, 1, 1);
+        setCalls = 0;
+        lastArg: Rect | null = null;
+        getRect(): Rect {
+          return this.rect.clone();
+        }
+        setRect(value: Rect): void {
+          this.setCalls++;
+          this.lastArg = value;
+          this.rect.copyFrom(value);
+        }
+      }
+
+      const entity = engine.sceneManager.activeScene.createRootEntity();
+      const clip = new AnimationClip("rect-clip");
+      try {
+        const script = entity.addComponent(SeparateRectScript);
+        const player = entity.addComponent(Animator);
+        const controller = new AnimatorController(engine);
+        const base = new AnimatorControllerLayer("base");
+        const overlay = new AnimatorControllerLayer("overlay");
+        overlay.weight = 0.25;
+        controller.addLayer(base);
+        controller.addLayer(overlay);
+
+        const curve = new AnimationRectCurve();
+        curve.addKey({ time: 0, value: new Rect(2, 3, 4, 5) });
+        clip.addCurveBinding("", SeparateRectScript, "setRect($value)", "getRect()", curve);
+
+        overlay.stateMachine.addState("show").clip = clip;
+        player.animatorController = controller;
+        player.play("show", 1);
+
+        updateAnimator(player, 0.5);
+        expect(script.setCalls).toBe(0);
+        expect(script.rect).toMatchObject({ x: 0, y: 0, width: 1, height: 1 });
+
+        overlay.weight = 0.75;
+        updateAnimator(player, 0.5);
+        expect(script.setCalls).toBe(1);
+        expect(script.rect).toMatchObject({ x: 2, y: 3, width: 4, height: 5 });
+        const firstArg = script.lastArg;
+
+        updateAnimator(player, 0.5);
+        expect(script.setCalls).toBe(2);
+        expect(script.lastArg).toBe(firstArg);
+      } finally {
+        entity.destroy();
+        clip.destroy();
+      }
+    });
+
+    it("preserves same-path Script target references during default revert on weighted additive layers", () => {
+      class VectorAndColorScript extends Script {
+        readonly v2 = new Vector2(0, 1);
+        readonly v4 = new Vector4(0, 0, 0, 1);
+        readonly color = new Color(0, 0, 0, 1);
+      }
+
+      const entity = engine.sceneManager.activeScene.createRootEntity();
+      const clip = new AnimationClip("v2-v4-color");
+      try {
+        const script = entity.addComponent(VectorAndColorScript);
+        const initialV2 = script.v2;
+        const initialV4 = script.v4;
+        const initialColor = script.color;
+        const player = entity.addComponent(Animator);
+        const controller = new AnimatorController(engine);
+        const baseLayer = new AnimatorControllerLayer("base");
+        const additiveLayer = new AnimatorControllerLayer("additive");
+        additiveLayer.blendingMode = AnimatorLayerBlendingMode.Additive;
+        additiveLayer.weight = 0.5;
+        controller.addLayer(baseLayer);
+        controller.addLayer(additiveLayer);
+
+        const v2Curve = new AnimationVector2Curve();
+        v2Curve.addKey({ time: 0, value: new Vector2(0, 0) });
+        v2Curve.addKey({ time: 1, value: new Vector2(2, 4) });
+        clip.addCurveBinding("", VectorAndColorScript, "v2", v2Curve);
+
+        const v4Curve = new AnimationVector4Curve();
+        v4Curve.addKey({ time: 0, value: new Vector4(0, 0, 0, 0) });
+        v4Curve.addKey({ time: 1, value: new Vector4(2, 4, 6, 8) });
+        clip.addCurveBinding("", VectorAndColorScript, "v4", v4Curve);
+
+        const colorCurve = new AnimationColorCurve();
+        colorCurve.addKey({ time: 0, value: new Color(0, 0, 0, 0) });
+        colorCurve.addKey({ time: 1, value: new Color(2, 4, 6, 8) });
+        clip.addCurveBinding("", VectorAndColorScript, "color", colorCurve);
+
+        const state = additiveLayer.stateMachine.addState("play");
+        state.clip = clip;
+        state.wrapMode = WrapMode.Once;
+        player.animatorController = controller;
+        player.play("play", 1);
+        engine.update();
+
+        for (let frame = 0; frame < 3; frame++) {
+          updateAnimator(player, 1);
+          expect(script.v2).toBe(initialV2);
+          expect(script.v4).toBe(initialV4);
+          expect(script.color).toBe(initialColor);
+          expect(script.v2).toMatchObject({ x: 1, y: 3 });
+          expect(script.v4).toMatchObject({ x: 1, y: 2, z: 3, w: 5 });
+          expect(script.color).toMatchObject({ r: 1, g: 2, b: 3, a: 5 });
+        }
+      } finally {
+        entity.destroy();
+        clip.destroy();
+      }
+    });
   });
 
   it("sampleAnimation samples clip curves without firing AnimationEvents", () => {

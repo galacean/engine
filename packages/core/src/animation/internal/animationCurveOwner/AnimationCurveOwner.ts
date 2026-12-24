@@ -39,11 +39,16 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   fixedPoseValue: V;
   baseEvaluateData: IEvaluateData<V> = { curKeyframeIndex: 0, value: null! };
   crossEvaluateData: IEvaluateData<V> = { curKeyframeIndex: 0, value: null! };
-  referenceTargetValue: V;
   cureType: IAnimationCurveCalculator<V>;
   updateMark: number = 0;
 
   private _assembler: IAnimationCurveOwnerAssembler<V>;
+  private _writableTarget?: V;
+  private _outputValue?: V;
+
+  get referenceTargetValue(): V {
+    return this._writableTarget ?? this._assembler.getTargetValue();
+  }
 
   constructor(
     target: Entity,
@@ -63,8 +68,9 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     this._assembler = <IAnimationCurveOwnerAssembler<V>>new assemblerType();
     this._assembler.initialize(this);
 
-    if (cureType._isCopyMode) {
-      this.referenceTargetValue = this._assembler.getTargetValue();
+    // With separate read and write paths, a mutable read result may not be the write target.
+    if (cureType._isCopyMode && (!getProperty || getProperty === property)) {
+      this._writableTarget = this._assembler.getTargetValue();
     }
   }
 
@@ -112,6 +118,16 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
   }
 
   revertDefaultValue(): void {
+    const cureType = this.cureType;
+    if (cureType._isCopyMode) {
+      const reference = this._writableTarget;
+      if (reference) {
+        cureType._setValue(this.defaultValue, reference);
+      } else {
+        this._assembler.setTargetValue(cureType._setValue(this.defaultValue, this._getOutputValue()));
+      }
+      return;
+    }
     this._assembler.setTargetValue(this.defaultValue);
   }
 
@@ -144,34 +160,56 @@ export class AnimationCurveOwner<V extends KeyframeValueType> {
     if (weight === 0) return;
 
     const cureType = this.cureType;
-
+    const discreteWrite = !cureType._supportInterpolationMode;
     const directWrite = !additive && weight === 1.0;
-    if (directWrite || !cureType._supportInterpolationMode) {
-      if (directWrite || weight > 0.5) {
-        if (cureType._isCopyMode) {
-          cureType._setValue(value, this.referenceTargetValue);
-        } else {
-          this._assembler.setTargetValue(value);
+    if (discreteWrite && !directWrite && weight <= 0.5) return;
+
+    const assembler = this._assembler;
+    if (cureType._isCopyMode) {
+      const copyOverwrite = directWrite || discreteWrite;
+      let target = this._writableTarget;
+      const writeThrough = !target;
+      if (!target) {
+        target = this._getOutputValue();
+        if (!copyOverwrite) {
+          const current = assembler.getTargetValue();
+          if (current !== target) cureType._setValue(current, target);
         }
+      }
+
+      if (copyOverwrite) {
+        cureType._setValue(value, target);
+      } else if (additive) {
+        cureType._additiveValue!(value, weight, target);
+      } else {
+        cureType._lerpValue!(target, value, weight, target);
+      }
+
+      if (writeThrough) {
+        assembler.setTargetValue(target);
       }
       return;
     }
 
-    if (cureType._isCopyMode) {
-      const targetValue = this.referenceTargetValue;
-      if (additive) {
-        cureType._additiveValue!(value, weight, targetValue);
-      } else {
-        cureType._lerpValue!(targetValue, value, weight, targetValue);
-      }
-    } else {
-      const assembler = this._assembler;
-      const originValue = assembler.getTargetValue();
-      const result = additive
-        ? cureType._additiveValue!(value, weight, originValue)
-        : cureType._lerpValue!(originValue, value, weight);
-      assembler.setTargetValue(result);
+    if (directWrite || discreteWrite) {
+      assembler.setTargetValue(value);
+      return;
     }
+
+    const originValue = assembler.getTargetValue();
+    const result = additive
+      ? cureType._additiveValue!(value, weight, originValue)
+      : cureType._lerpValue!(originValue, value, weight);
+    assembler.setTargetValue(result);
+  }
+
+  private _getOutputValue(): V {
+    let output = this._outputValue;
+    if (!output) {
+      const sample = this.defaultValue as { clone(): KeyframeValueType } | { slice(): KeyframeValueType };
+      output = this._outputValue = ("clone" in sample ? sample.clone() : sample.slice()) as V;
+    }
+    return output;
   }
 
   private _evaluateDiscreteValue(curve: AnimationCurve<V> | null | undefined, time: number): V {
