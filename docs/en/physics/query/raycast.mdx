@@ -39,7 +39,7 @@ if (scene.physics.raycast(ray, 20, hit)) {
 For ordinary clicks, attach a script with `onPointerClick` to the collider entity. See [touch callbacks](/en/docs/input/pointer/#touch-callbacks). To control the distance or detect a press on empty space, attach the following script to a camera. [`screenPointToRay`](/apis/core/#Camera-screenPointToRay) converts canvas coordinates into a ray.
 
 ```typescript
-import { Camera, HitResult, PointerButton, PointerPhase, Ray, Script } from "@galacean/engine";
+import { Camera, HitResult, PointerButton, Ray, Script } from "@galacean/engine";
 
 class Picker extends Script {
   private ray = new Ray();
@@ -50,12 +50,13 @@ class Picker extends Script {
     const camera = this.entity.getComponent(Camera);
     if (!camera || !this.scene) return;
 
-    for (const pointer of input.pointers) {
-      if (pointer.phase !== PointerPhase.Down || pointer.button !== PointerButton.Primary) continue;
-      camera.screenPointToRay(pointer.position, this.ray);
-      const found = this.scene.physics.raycast(this.ray, 50, camera.cullingMask, this.hit);
-      console.log(found ? this.hit.entity : null);
-    }
+    // Single-pointer example using frame-level press state (handles same-frame down/move/up).
+    // For multi-pointer clicks on colliders, use onPointerDown on the collider entity.
+    const pointer = input.pointers[0];
+    if (!pointer || !input.isPointerDown(PointerButton.Primary)) return;
+    camera.screenPointToRay(pointer.position, this.ray);
+    const found = this.scene.physics.raycast(this.ray, 50, camera.cullingMask, this.hit);
+    console.log(found ? this.hit.entity : null);
   }
 }
 ```
@@ -85,32 +86,29 @@ function hasLineOfSight(scene: Scene, from: Vector3, to: Vector3): boolean {
 
 ## All hits and result reuse
 
-Use [`raycastAll`](/apis/core/#PhysicsScene-raycastAll) to collect every hit in unspecified order. It returns whether anything was hit and sets the output array length to the hit count.
+[`raycastAll`](/apis/core/#PhysicsScene-raycastAll) returns an array of all hits in unspecified order. A miss returns an empty array.
 
 ```typescript
-import { HitResult, Layer } from "@galacean/engine";
-
-// Reuse scene and ray from the first example.
-const hits: HitResult[] = [];
-scene.physics.raycastAll(ray, 100, Layer.Everything, hits);
-
-// Copy values that must survive the next query. hits.slice() still shares the result objects.
-const saved = hits.map((hit) => ({
-  entity: hit.entity,
-  collider: hit.collider,
-  distance: hit.distance,
-  point: hit.point.clone(),
-  normal: hit.normal.clone()
-}));
-
-// No need to clear hits first; the query reuses its objects and adjusts its length.
-scene.physics.raycastAll(ray, 5, Layer.Everything, hits);
+const hits = scene.physics.raycastAll(ray);
+for (let i = 0, n = hits.length; i < n; i++) {
+  console.log(hits[i].entity, hits[i].distance);
+}
 ```
 
-Usage rules:
+**Migrating from the boolean return value?** Replace `if (physics.raycastAll(ray, hits))` with a check for `hits.length > 0` after the query. Even an empty array is truthy. If you only need a hit test, use `physics.raycast(ray)`.
 
-- **Do not clear the reused array beforehand**: calling `hits.length = 0` or `splice` before a query discards existing objects and can increase allocations; pass `hits` as-is so the query reuses entries and resizes it.
-- **Copy values you need to keep**: the next query using the same array overwrites its entries (queries using different output arrays do not affect each other). Surplus entries are cleared and recycled, so drop references to removed items and keep each `HitResult` in at most one slot.
-- **Hit-test only and misses**: omit the output array to test only whether anything was hit; a miss empties the output array.
+For per-frame queries, create an array outside the loop and pass it to `raycastAll`. The query returns that same array, reuses existing objects and adjusts its length to the hit count. Leave the array intact between queries.
+
+```typescript
+import { HitResult } from "@galacean/engine";
+
+const results: HitResult[] = [];
+
+// Each frame, find all hits within 5 world units.
+scene.physics.raycastAll(ray, 5, results);
+```
+
+- **Start with a separate empty array for each set of results.** Do not use `results.slice()` to create another output array or `fill(new HitResult())` to populate one. Both share hit objects across entries.
+- **Copy any values you want to keep before reusing the array**, for example with `results[0]?.point.clone()`. The query overwrites existing entries and recycles surplus objects, including any you supplied.
 
 For an object with volume, use [shape casting](/en/docs/physics/query/sweep) to check its path or [overlap detection](/en/docs/physics/query/overlap) to test its current location.

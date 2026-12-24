@@ -14,6 +14,20 @@ describe("UITransform", async () => {
   const canvasEntity = root.createChild("canvas");
   canvasEntity.addComponent(UICanvas);
 
+  it("exposes the aligned world position during a world position write", () => {
+    const parent = canvasEntity.createChild();
+    const child = parent.createChild();
+    const transform = child.transform as UITransform;
+    transform.horizontalAlignment = HorizontalAlignmentMode.Right;
+    const x = transform.worldPosition.x;
+    const seen: number[] = [];
+    child._updateFlagManager.addListener(() => seen.push(transform.worldPosition.x));
+    transform.worldPosition.x = x + 100;
+    expect(seen.length).toBeGreaterThan(0);
+    for (const value of seen) expect(value).toBeCloseTo(x);
+    parent.destroy();
+  });
+
   it("size & pivot get/set and dispatch", () => {
     // Use an isolated parent to avoid affecting other cases
     const dispatchEntity = root.createChild("parent-for-dispatch");

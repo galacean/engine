@@ -4,7 +4,7 @@ import { IPhysicsShape } from "./IPhysicsShape";
 /**
  * Interface of a physics box shape.
  */
-export interface IBoxShape extends IPhysicsShape {
+export interface IBoxPhysicsShape extends IPhysicsShape {
   /**
    * Set the half extents of the box with entity scale applied.
    */

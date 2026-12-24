@@ -5,7 +5,7 @@ import { IPhysicsShape } from "./IPhysicsShape";
 /**
  * Interface of a physics mesh shape.
  */
-export interface IMeshShape extends IPhysicsShape {
+export interface IMeshPhysicsShape extends IPhysicsShape {
   /**
    * Replace the referenced cooked mesh and apply scale without changing the geometry type.
    * @param mesh - Cooked physics mesh with the same convex/triangle kind as this shape

@@ -101,7 +101,7 @@ export class PhysXCharacterController implements ICharacterController {
       this._physX._pxControllerMove(this._pxController, disp.x, disp.y, disp.z, minDist, elapsedTime) >>> 3;
     const heap: Float64Array = this._physX.HEAPF64;
     const flags = heap[offset];
-    outPosition.set(heap[offset + 1], heap[offset + 2], heap[offset + 3]);
+    outPosition.copyFromArray(heap, offset + 1);
     return flags;
   }
 

@@ -48,6 +48,14 @@ All joint types share the following common characteristics:
 4. **Physics Calculation Intervention**:
    - `connectedMassScale` and `massScale`: Used to adjust both mass and rotational inertia of the connected and own Rigidbodies during the joint solve. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
 
+## When changes take effect
+
+You can read new motor, limit, spring, mass scale, and break threshold values immediately. The next physics step uses the last value assigned to each setting. For example, setting the motor target velocity to 1, 2, then 3 before a step makes the solver use 3.
+
+Changing an active constraint wakes the affected dynamic bodies immediately. If you then call `sleep()`, applying those settings will not wake them again.
+
+`Joint.breakForce`, `Joint.breakTorque`, `SpringJoint.maxDistance`, and `JointMotor.forceLimit` accept any nonnegative number, including `Infinity`. If the value exceeds the Float32 maximum, the property retains the original value and PhysX uses the Float32 maximum. Assigning a negative number or `NaN` throws.
+
 ## Script Usage
 
 ### Creating Joints
@@ -79,7 +87,9 @@ joint.automaticConnectedAnchor = false;
 joint.connectedAnchor.set(0, 0, 0);
 ```
 
-Assigning or mutating `connectedAnchor` disables `automaticConnectedAnchor`. While the joint is active, setting `automaticConnectedAnchor` to `true` recalculates the connected anchor from the current transforms; disabling it preserves the current value.
+With `automaticConnectedAnchor` enabled, editing `anchor` recalculates the connected anchor from the current poses if the scaled anchor offset changes. Set `automaticConnectedAnchor` to `true` again to recalculate even when the offset stays the same. If the joint is inactive, the engine waits until the connection is established to calculate it.
+
+Editing `connectedAnchor` disables automatic calculation. Setting `automaticConnectedAnchor` to `false` preserves the current connected anchor.
 
 Joint anchors use the signed components of each body's `Transform.lossyWorldScale`. In a sheared hierarchy, the joint anchor can differ from the corresponding point on the rendered mesh. During automatic capture, if any scale axis on the connected body is zero (so local offset conversion is undefined), the anchor falls back to the connected body's local origin; an already-captured local anchor continues to scale with the entity.
 

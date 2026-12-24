@@ -1,13 +1,13 @@
 import type { PhysXApi, PxShapeHandle } from "../PhysXApi";
 import { Quaternion, Vector3 } from "@galacean/engine";
-import { IBoxShape, ICapsuleShape, ISphereShape } from "@galacean/engine-design";
+import { IBoxPhysicsShape, ICapsulePhysicsShape, ISpherePhysicsShape } from "@galacean/engine-design";
 
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 
 /**
  * Native PhysX shape wrapper.
  */
-export class PhysXShape implements IBoxShape, ISphereShape, ICapsuleShape {
+export class PhysXShape implements IBoxPhysicsShape, ISpherePhysicsShape, ICapsulePhysicsShape {
   /** @internal */
   readonly _pxShape: PxShapeHandle;
   /** @internal */
@@ -62,7 +62,7 @@ export class PhysXShape implements IBoxShape, ISphereShape, ICapsuleShape {
       out?.copyFrom(point);
       return 0;
     }
-    out?.set(heap[offset], heap[offset + 1], heap[offset + 2]);
+    out?.copyFromArray(heap, offset);
     return Math.sqrt(squaredDistance);
   }
 

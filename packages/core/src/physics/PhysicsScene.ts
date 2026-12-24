@@ -2,19 +2,21 @@ import {
   IDynamicActor,
   IPhysicsEvents,
   IPhysicsScene,
+  IPhysicsShape,
   ITriggerEvent,
   PhysicsEventState,
   PhysicsQueryResult
 } from "@galacean/engine-design";
-import { Ray, Vector3, Quaternion } from "@galacean/engine-math";
-import { Engine } from "../Engine";
+import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
 import type { DisorderedArray } from "../utils/DisorderedArray";
-import { Collider } from "./collider/Collider";
+import type { Collider } from "./collider/Collider";
 import { Collision } from "./Collision";
 import { HitResult } from "./HitResult";
+import type { IShapeOwner } from "./interface/IShapeOwner";
+import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
 import { Rigidbody } from "./Rigidbody";
 
@@ -27,11 +29,10 @@ import { Rigidbody } from "./Rigidbody";
  * An invalid direction or a non-positive distance is a miss. Single-hit casts clear a supplied {@link HitResult}
  * on a miss.
  */
-export class PhysicsScene {
+export class PhysicsScene implements IShapeOwner {
   private static readonly _identityQuaternion = new Quaternion(0, 0, 0, 1);
   private static readonly _defaultTriggerStay = Script.prototype.onTriggerStay;
   private static readonly _tempDirection = new Vector3();
-  private static readonly _raycastHitPool: HitResult[] = [];
   private static readonly _tempPosition = new Vector3();
   private static readonly _tempRotation = new Quaternion();
   private static _castDistance = Number.MAX_VALUE;
@@ -39,84 +40,28 @@ export class PhysicsScene {
   private static readonly _scriptIndexSetter = (element: Script, index: number) => {
     element._entityScriptsIndex = index;
   };
+
   /**
    * @internal
    */
-  static _clearPools(): void {
-    PhysicsScene._raycastHitPool.length = 0;
-  }
-  private static _snapshotReceivers(
-    events: readonly ITriggerEvent[],
-    first: number,
-    count: number,
-    out: (Rigidbody | Collider)[],
-    offset: number
-  ): void {
-    const objects = Engine._physicalObjectsMap;
-    for (let i = first; i < count; i++, offset += 4) {
-      const event = events[i];
-      const collider0 = objects[event.shape0Id];
-      const collider1 = objects[event.shape1Id];
-      out[offset] = collider0;
-      out[offset + 1] = collider0._attachedBody ?? collider0;
-      out[offset + 2] = collider1;
-      out[offset + 3] = collider1._attachedBody ?? collider1;
-    }
+  static _releaseStaticActor(collider: Collider): void {
+    // The collider may already have left its scene.
+    const actor = collider._staticActor;
+    if (!actor) return;
+    actor.destroy();
+    collider._staticActor = undefined;
   }
 
-  private static _firstTriggerStayScript(scripts: DisorderedArray<Script>): number {
+  private static _findFirstTriggerStayScriptIndex(scripts: DisorderedArray<Script>): number {
     const count = scripts.length;
     const elements = scripts._elements;
     let first = 0;
-    while (first < count && elements[first].onTriggerStay === PhysicsScene._defaultTriggerStay) first++;
+    while (first < count) {
+      const script = elements[first];
+      if (script && script.onTriggerStay !== PhysicsScene._defaultTriggerStay) break;
+      first++;
+    }
     return first;
-  }
-
-  private static _skipSilentTriggerStays(events: readonly ITriggerEvent[]): number {
-    const objects = Engine._physicalObjectsMap;
-    for (let i = 0, count = events.length; i < count; i++) {
-      const event = events[i];
-      if (event.state !== PhysicsEventState.Stay) return i;
-      const collider0 = objects[event.shape0Id];
-      const collider1 = objects[event.shape1Id];
-      const scripts0 = (collider0._attachedBody ?? collider0).entity._scripts;
-      const scripts1 = (collider1._attachedBody ?? collider1).entity._scripts;
-      if (
-        PhysicsScene._firstTriggerStayScript(scripts0) !== scripts0.length ||
-        PhysicsScene._firstTriggerStayScript(scripts1) !== scripts1.length
-      ) {
-        return i;
-      }
-    }
-    return events.length;
-  }
-
-  private static _removeIndexed<K extends string>(list: Record<K, number>[], item: Record<K, number>, key: K): void {
-    const index = item[key];
-    if (index !== -1) {
-      const last = list.pop()!;
-      if (last !== item) {
-        list[index] = last;
-        last[key] = index;
-      }
-      item[key] = -1;
-    }
-  }
-
-  private static _collectColliders(
-    ids: PhysicsQueryResult<ArrayLike<number>> | undefined,
-    out?: Collider[]
-  ): Collider[] {
-    const result = out ?? [];
-    if (ids) {
-      const { values, offset, length } = ids;
-      const objects = Engine._physicalObjectsMap;
-      for (let i = 0; i < length; i++) result[i] = objects[values[offset + i]];
-      result.length = length;
-    } else {
-      result.length = 0;
-    }
-    return result;
   }
 
   private static _parseCastArgs<T extends HitResult | HitResult[]>(
@@ -124,6 +69,7 @@ export class PhysicsScene {
     layerMaskOrResult?: Layer | T,
     outResult?: T
   ): T | undefined {
+    // Keep the parsed arguments in static fields so each cast avoids a temporary object.
     if (typeof layerMaskOrResult !== "number") {
       outResult ??= layerMaskOrResult;
       layerMaskOrResult = Layer.Everything;
@@ -135,23 +81,6 @@ export class PhysicsScene {
     PhysicsScene._castDistance = distanceOrResult;
     PhysicsScene._castLayerMask = layerMaskOrResult;
     return outResult;
-  }
-
-  private static _writeHitResult(hits: Readonly<Float64Array>, offset: number, outHitResult: HitResult): void {
-    const collider = Engine._physicalObjectsMap[hits[offset]];
-    outHitResult.entity = collider.entity;
-    outHitResult.collider = collider;
-    outHitResult.distance = hits[offset + 1];
-    outHitResult.point.set(hits[offset + 2], hits[offset + 3], hits[offset + 4]);
-    outHitResult.normal.set(hits[offset + 5], hits[offset + 6], hits[offset + 7]);
-  }
-
-  private static _finishCast(hits: PhysicsQueryResult | undefined, outHitResult?: HitResult): boolean {
-    if (outHitResult) {
-      if (hits) PhysicsScene._writeHitResult(hits.values, hits.offset, outHitResult);
-      else PhysicsScene._clearHitResult(outHitResult);
-    }
-    return !!hits;
   }
 
   private static _clearHitResult(hitResult: HitResult): void {
@@ -171,10 +100,12 @@ export class PhysicsScene {
   private _restTime: number = 0;
   private _fixedTimeStep: number = 1 / 60;
 
+  private readonly _staticColliders: Collider[] = [];
   private _bodies: Rigidbody[] = [];
   private _bodyOrderDirty = false;
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
+  private _dirtyJoints: Joint[] = [];
   private _pendingMassUpdates: Rigidbody[] = [];
   private _collision: Collision;
   private _dispatchReceivers: (Rigidbody | Collider)[] = [];
@@ -183,7 +114,7 @@ export class PhysicsScene {
   private _contactEventConsumerCount = 0;
 
   /**
-   * The gravity of physics scene.
+   * Scene gravity. Changes at Float32 precision immediately wake dynamic bodies that use gravity.
    * @throws When any component is not a finite Float32.
    */
   get gravity(): Vector3 {
@@ -196,7 +127,7 @@ export class PhysicsScene {
   }
 
   /**
-   * The fixed time step in seconds at which physics are performed.
+   * The simulation step in seconds. Defaults to 1 / 60.
    * @throws When the value does not round to a positive, normal Float32.
    */
   get fixedTimeStep(): number {
@@ -210,18 +141,28 @@ export class PhysicsScene {
     this._fixedTimeStep = value;
   }
 
+  /**
+   * @internal
+   */
   constructor(scene: Scene) {
     this._scene = scene;
-    this._gravity._onValueChanged = () => {
-      PhysicsUtils.validateFiniteVectorF32(this._gravity, "PhysicsScene gravity");
-      this._nativePhysicsScene?.setGravity(this._gravity);
-    };
-
     const nativePhysics = scene.engine._nativePhysics;
     if (nativePhysics) {
       this._nativePhysicsScene = nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
+
+    // Vector3 notifies after the edit, so keep the last gravity applied to the scene.
+    const gravity = this._gravity;
+    const appliedGravity = nativePhysics ? gravity.clone() : null;
+    gravity._onValueChanged = () => {
+      PhysicsUtils.validateFiniteVectorF32(gravity, "PhysicsScene gravity");
+      if (!appliedGravity || !PhysicsUtils.differsF32(gravity, appliedGravity)) return;
+
+      this._nativePhysicsScene.setGravity(gravity);
+      appliedGravity.copyFrom(gravity);
+      this._wakeBodiesUsingGravity();
+    };
   }
 
   /**
@@ -290,74 +231,87 @@ export class PhysicsScene {
     const normalizedDirection = PhysicsScene._tempDirection;
     let hits: PhysicsQueryResult | undefined;
     if (distance > 0 && Vector3.normalize(ray.direction, normalizedDirection)) {
-      this._syncColliders();
+      this._syncBodiesAndColliders();
       hits = this._nativePhysicsScene.raycast(ray.origin, normalizedDirection, distance, layerMask);
     }
-    return PhysicsScene._finishCast(hits, hitResult);
+    return this._finishCast(hits, hitResult);
   }
 
   /**
-   * Writes ray hits in unspecified order and returns whether any hit was found.
-   * @param outHitResults - Reusable array with a distinct object per filled slot. Discard references to recycled entries.
+   * Returns all ray hits in the supplied array, in unspecified order.
+   * @param ray - World-space ray.
+   * @param outHitResults - Reusable output array. Start with an empty array.
+   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
+   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
    */
-  raycastAll(ray: Ray, outHitResults: HitResult[]): boolean;
+  raycastAll(ray: Ray, outHitResults: HitResult[]): HitResult[];
 
   /**
-   * Writes ray hits in unspecified order and returns whether any hit was found.
+   * Returns all ray hits within the given distance in the supplied array, in unspecified order.
+   * @param ray - World-space ray.
    * @param distance - Maximum distance in world units.
-   * @param outHitResults - Reusable array with a distinct object per filled slot. Discard references to recycled entries.
+   * @param outHitResults - Reusable output array. Start with an empty array.
+   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
+   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
    */
-  raycastAll(ray: Ray, distance: number, outHitResults: HitResult[]): boolean;
+  raycastAll(ray: Ray, distance: number, outHitResults: HitResult[]): HitResult[];
 
   /**
-   * Tests a world-space ray and optionally writes all hits in unspecified order.
+   * Finds all positive-distance hits along a world-space ray in unspecified order.
    * @param ray - World-space ray. The direction is normalized internally.
    * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
    * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
-   * @param outHitResults - Reusable output array, resized to the hit count. Omit to test for a hit only.
-   * @returns Whether any hit was found.
-   * @remarks Reuse the array as-is. This call overwrites existing entries and may recycle entries it trims,
-   * including caller-supplied objects. Copy hit values to retain them and discard references to recycled entries.
-   * Each result object must occupy only one slot in one output array.
-   * Only positive-distance hits are reported. Invalid directions and non-positive distances empty the output.
+   * @param outHitResults - Reusable output array. Start with an empty array or omit to allocate a new one.
+   * @returns The supplied or newly allocated array, empty on a miss, invalid direction or non-positive distance.
+   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
+   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
+   * Use {@link raycast} to test for a hit only.
    */
-  raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: HitResult[]): boolean;
+  raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: HitResult[]): HitResult[];
 
   raycastAll(
     ray: Ray,
     distanceOrResults?: number | HitResult[],
     layerMaskOrResults?: Layer | HitResult[],
     outResults?: HitResult[]
-  ): boolean {
-    const outHitResults = PhysicsScene._parseCastArgs(distanceOrResults, layerMaskOrResults, outResults);
+  ): HitResult[] {
+    const results = PhysicsScene._parseCastArgs(distanceOrResults, layerMaskOrResults, outResults) ?? [];
     const distance = PhysicsScene._castDistance;
     const layerMask = PhysicsScene._castLayerMask;
-    if (!outHitResults) return this.raycast(ray, distance, layerMask);
 
-    const pool = PhysicsScene._raycastHitPool;
-    let hitCount = 0;
     const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
     if (distance > 0 && Vector3.normalize(ray.direction, normalizedDirection)) {
-      this._syncColliders();
-      const hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
-      if (hits) {
-        const { values, offset, length } = hits;
-        hitCount = length / 8;
-        for (let i = 0, src = offset; i < hitCount; i++, src += 8) {
-          const hit = (outHitResults[i] ||= pool.pop() ?? new HitResult());
-          PhysicsScene._writeHitResult(values, src, hit);
+      this._syncBodiesAndColliders();
+      hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
+    }
+
+    const pool = this._scene.engine._raycastHitPool;
+    let hitCount = 0;
+    if (hits) {
+      const { values, offset, length } = hits;
+      hitCount = length / 8;
+      for (let i = 0, src = offset; i < hitCount; i++, src += 8) {
+        let hit = results[i];
+        if (!hit) {
+          hit = pool.pop() ?? new HitResult();
+          results[i] = hit;
+        }
+        this._writeHitResult(values, src, hit);
+      }
+    }
+
+    if (hitCount < results.length) {
+      for (let i = hitCount, n = results.length; i < n; i++) {
+        const hit = results[i];
+        if (hit) {
+          PhysicsScene._clearHitResult(hit);
+          pool.push(hit);
         }
       }
+      results.length = hitCount;
     }
-    for (let i = hitCount, n = outHitResults.length; i < n; i++) {
-      const hitResult = outHitResults[i];
-      if (hitResult) {
-        PhysicsScene._clearHitResult(hitResult);
-        pool.push(hitResult);
-      }
-    }
-    outHitResults.length = hitCount;
-    return hitCount > 0;
+    return results;
   }
 
   /**
@@ -472,13 +426,13 @@ export class PhysicsScene {
     let hits: PhysicsQueryResult | undefined;
     if (
       distance > 0 &&
-      PhysicsUtils.isValidBoxExtents(halfExtents) &&
+      PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32) &&
       Vector3.normalize(direction, normalizedDirection)
     ) {
-      this._syncColliders();
+      this._syncBodiesAndColliders();
       hits = this._nativePhysicsScene.boxCast(center, orientation, halfExtents, normalizedDirection, distance, mask);
     }
-    return PhysicsScene._finishCast(hits, hitResult);
+    return this._finishCast(hits, hitResult);
   }
 
   /**
@@ -531,10 +485,10 @@ export class PhysicsScene {
       PhysicsUtils.isValidPositiveFloat32(radius) &&
       Vector3.normalize(direction, normalizedDirection)
     ) {
-      this._syncColliders();
+      this._syncBodiesAndColliders();
       hits = this._nativePhysicsScene.sphereCast(center, radius, normalizedDirection, distance, layerMask);
     }
-    return PhysicsScene._finishCast(hits, hitResult);
+    return this._finishCast(hits, hitResult);
   }
 
   /**
@@ -656,14 +610,14 @@ export class PhysicsScene {
     const normalizedDirection = PhysicsScene._tempDirection;
     let hits: PhysicsQueryResult | undefined;
     if (distance > 0 && halfHeight >= 0 && Vector3.normalize(direction, normalizedDirection)) {
-      this._syncColliders();
+      this._syncBodiesAndColliders();
       const nativeScene = this._nativePhysicsScene;
       hits =
         halfHeight > 0
           ? nativeScene.capsuleCast(center, radius, halfHeight, orientation, normalizedDirection, distance, mask)
           : nativeScene.sphereCast(center, radius, normalizedDirection, distance, mask);
     }
-    return PhysicsScene._finishCast(hits, hitResult);
+    return this._finishCast(hits, hitResult);
   }
 
   /**
@@ -683,11 +637,11 @@ export class PhysicsScene {
     colliders?: Collider[]
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
-    if (PhysicsUtils.isValidBoxExtents(halfExtents)) {
-      this._syncColliders();
+    if (PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32)) {
+      this._syncBodiesAndColliders();
       ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
     }
-    return PhysicsScene._collectColliders(ids, colliders);
+    return this._collectColliders(ids, colliders);
   }
 
   /**
@@ -706,10 +660,10 @@ export class PhysicsScene {
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsUtils.isValidPositiveFloat32(radius)) {
-      this._syncColliders();
+      this._syncBodiesAndColliders();
       ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
     }
-    return PhysicsScene._collectColliders(ids, colliders);
+    return this._collectColliders(ids, colliders);
   }
 
   /**
@@ -733,14 +687,14 @@ export class PhysicsScene {
     const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (halfHeight >= 0) {
-      this._syncColliders();
+      this._syncBodiesAndColliders();
       const nativeScene = this._nativePhysicsScene;
       ids =
         halfHeight > 0
           ? nativeScene.overlapCapsuleAll(center, radius, halfHeight, orientation, layerMask)
           : nativeScene.overlapSphereAll(center, radius, layerMask);
     }
-    return PhysicsScene._collectColliders(ids, colliders);
+    return this._collectColliders(ids, colliders);
   }
 
   /**
@@ -757,15 +711,22 @@ export class PhysicsScene {
     const componentsManager = scene._componentsManager;
     const nativePhysicsScene = this._nativePhysicsScene;
     const pendingMassUpdates = this._pendingMassUpdates;
+    const dirtyJoints = this._dirtyJoints;
     for (let i = 0; i < step; i++) {
       if (!scene.isActive) return;
       componentsManager.callScriptOnPhysicsUpdate();
       if (!scene.isActive) return;
-      this._syncColliders();
+      this._syncBodiesAndColliders();
       while (pendingMassUpdates.length) {
         const body = pendingMassUpdates.pop()!;
         body._massUpdateIndex = -1;
         body._syncMass();
+      }
+      // Only the solver consumes joint parameters. Scene queries need poses and shapes only.
+      while (dirtyJoints.length) {
+        const joint = dirtyJoints.pop()!;
+        joint._dirtyIndex = -1;
+        joint._syncDirtyParameters();
       }
       const events = nativePhysicsScene.update(fixedTimeStep);
       this._writeBackPoses();
@@ -776,8 +737,8 @@ export class PhysicsScene {
   /**
    * @internal
    */
-  _syncColliders(): void {
-    // Apply Rigidbody poses first, then Collider ownership and relative poses.
+  _syncBodiesAndColliders(): void {
+    // Apply Rigidbody poses first, then collider geometry and relative poses.
     const dirtyBodies = this._dirtyBodies;
     while (dirtyBodies.length) {
       const body = dirtyBodies.pop()!;
@@ -795,9 +756,60 @@ export class PhysicsScene {
   /**
    * @internal
    */
-  _removeCollider(collider: Collider): void {
-    PhysicsScene._removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
-    collider._detach();
+  _syncStaticActorPose(collider: Collider): boolean {
+    const transform = collider.entity.transform;
+    const position = transform.worldPosition;
+    const rotation = transform.worldRotationQuaternion;
+    if (!PhysicsUtils.isValidPose(position, rotation)) return false;
+
+    const nativePosition = (collider._nativeWorldPosition ||= new Vector3());
+    const nativeRotation = (collider._nativeWorldRotation ||= new Quaternion());
+    if (!PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) return true;
+
+    nativePosition.copyFrom(position);
+    nativeRotation.copyFrom(rotation);
+    // A cached actor also needs edits made while the collider was disabled.
+    collider._staticActor?.setWorldTransform(position, rotation);
+    return true;
+  }
+
+  /**
+   * @internal
+   */
+  _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
+    if (previous) return collider._staticActor!.replaceShape(previous, shape);
+
+    let actor = collider._staticActor;
+    if (!actor) {
+      // The first attachment always syncs the static pose before creating the actor.
+      actor = this._scene.engine._nativePhysics!.createStaticActor(
+        collider._nativeWorldPosition!,
+        collider._nativeWorldRotation!
+      );
+      collider._staticActor = actor;
+    }
+    actor.addShape(shape);
+    this._nativePhysicsScene.addActor(actor);
+    collider._ownerIndex = this._staticColliders.push(collider) - 1;
+    collider._owner = this;
+  }
+
+  /**
+   * @internal
+   */
+  _removeShape(collider: Collider, shape: IPhysicsShape): void {
+    const actor = collider._staticActor!;
+    actor.removeShape(shape);
+    this._nativePhysicsScene.removeActor(actor);
+    PhysicsUtils.removeIndexed(this._staticColliders, collider, "_ownerIndex");
+    collider._owner = null;
+  }
+
+  /**
+   * @internal
+   */
+  _removeDirtyCollider(collider: Collider): void {
+    PhysicsUtils.removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
   }
 
   /**
@@ -821,8 +833,8 @@ export class PhysicsScene {
    * @internal
    */
   _removeRigidbody(body: Rigidbody): void {
-    PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
-    PhysicsScene._removeIndexed(this._pendingMassUpdates, body, "_massUpdateIndex");
+    PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    PhysicsUtils.removeIndexed(this._pendingMassUpdates, body, "_massUpdateIndex");
     const bodies = this._bodies;
     const last = bodies.pop()!;
     if (last !== body) {
@@ -831,7 +843,7 @@ export class PhysicsScene {
     }
     this._nativePhysicsScene.setBodyPoseSlot(bodies.length, null);
     body._bodyIndex = -1;
-    this._nativePhysicsScene.removeActor(body._getNativeActor());
+    this._nativePhysicsScene.removeActor(body._getOrCreateNativeActor());
   }
 
   /**
@@ -845,7 +857,7 @@ export class PhysicsScene {
    * @internal
    */
   _syncBodyPose(body: Rigidbody): void {
-    PhysicsScene._removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
     body._syncPose();
   }
 
@@ -865,6 +877,20 @@ export class PhysicsScene {
       }
       parent = parent.parent;
     }
+  }
+
+  /**
+   * @internal
+   */
+  _markJointDirty(joint: Joint): void {
+    if (joint._dirtyIndex === -1) joint._dirtyIndex = this._dirtyJoints.push(joint) - 1;
+  }
+
+  /**
+   * @internal
+   */
+  _removeDirtyJoint(joint: Joint): void {
+    PhysicsUtils.removeIndexed(this._dirtyJoints, joint, "_dirtyIndex");
   }
 
   /**
@@ -898,16 +924,62 @@ export class PhysicsScene {
   _destroy(): void {
     this._dispatchReceivers.length = 0;
     this._gravity._onValueChanged = null;
+    // A lifecycle callback can leave a shape registered after its entity has gone.
+    const colliders = this._staticColliders;
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      const collider = colliders[i];
+      collider._removeShape();
+      PhysicsScene._releaseStaticActor(collider);
+    }
     this._nativePhysicsScene?.destroy();
     this._nativePhysicsScene = null!;
   }
 
+  private _writeHitResult(hits: Readonly<Float64Array>, offset: number, outHitResult: HitResult): void {
+    const collider = this._scene.engine._collidersById[hits[offset]];
+    outHitResult.entity = collider.entity;
+    outHitResult.collider = collider;
+    outHitResult.distance = hits[offset + 1];
+    outHitResult.point.copyFromArray(hits, offset + 2);
+    outHitResult.normal.copyFromArray(hits, offset + 5);
+  }
+
+  private _finishCast(hits: PhysicsQueryResult | undefined, outHitResult?: HitResult): boolean {
+    if (outHitResult) {
+      if (hits) this._writeHitResult(hits.values, hits.offset, outHitResult);
+      else PhysicsScene._clearHitResult(outHitResult);
+    }
+    return !!hits;
+  }
+
+  private _collectColliders(ids: PhysicsQueryResult<ArrayLike<number>> | undefined, out?: Collider[]): Collider[] {
+    const result = out ?? [];
+    if (ids) {
+      const { values, offset, length } = ids;
+      const colliders = this._scene.engine._collidersById;
+      for (let i = 0; i < length; i++) result[i] = colliders[values[offset + i]];
+      result.length = length;
+    } else {
+      result.length = 0;
+    }
+    return result;
+  }
+
+  private _wakeBodiesUsingGravity(): void {
+    const bodies = this._bodies;
+    for (let i = 0, n = bodies.length; i < n; i++) {
+      const body = bodies[i];
+      if (body.useGravity && !body.isKinematic) body.wakeUp();
+    }
+  }
+
   private _writeBackPoses(): void {
-    this._bodyOrderDirty && this._sortBodies();
+    if (this._bodyOrderDirty) this._sortBodies();
     const bodies = this._bodies;
     const count = bodies.length;
     let first = 0;
-    while (first < count && bodies[first].isKinematic && bodies[first]._canSkipWriteBack) first++;
+    // Only settled kinematic bodies can skip the native read. A sleeping body may wake during this step.
+    while (first < count && bodies[first].isKinematic && bodies[first]._hasSettledPose) first++;
     if (first === count) return;
 
     const position = PhysicsScene._tempPosition;
@@ -917,7 +989,7 @@ export class PhysicsScene {
       const body = bodies[i];
       const bodyOffset = offset + i * 8;
       const sleeping = values[bodyOffset + 7] !== 0;
-      if (body._canSkipWriteBack && (sleeping || body.isKinematic)) continue;
+      if (body._hasSettledPose && (sleeping || body.isKinematic)) continue;
       position.copyFromArray(values, bodyOffset);
       rotation.copyFromArray(values, bodyOffset + 3);
       this._writingBackBody = body;
@@ -926,7 +998,7 @@ export class PhysicsScene {
     }
   }
 
-  private _setBodySlot(index: number, body: Rigidbody, actor = body._getNativeActor()): void {
+  private _setBodySlot(index: number, body: Rigidbody, actor = body._getOrCreateNativeActor()): void {
     this._bodies[index] = body;
     body._bodyIndex = index;
     this._nativePhysicsScene.setBodyPoseSlot(index, actor);
@@ -957,27 +1029,67 @@ export class PhysicsScene {
   private _dispatchEvents(events: IPhysicsEvents): void {
     const { contactEvents, contactEventCount, triggerEvents } = events;
     const triggerCount = triggerEvents.length;
-    const firstTrigger = PhysicsScene._skipSilentTriggerStays(triggerEvents);
-    if (firstTrigger === triggerCount && !contactEventCount) return;
+    const firstTriggerIndex = this._findFirstDispatchableTriggerIndex(triggerEvents);
+    if (firstTriggerIndex === triggerCount && !contactEventCount) return;
 
     // A callback can change the owner of a collider in a later event of this step.
     const receivers = this._dispatchReceivers;
-    PhysicsScene._snapshotReceivers(triggerEvents, firstTrigger, triggerCount, receivers, 0);
-    PhysicsScene._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, (triggerCount - firstTrigger) * 4);
+    const contactOffset = this._snapshotReceivers(triggerEvents, firstTriggerIndex, triggerCount, receivers, 0);
+    this._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, contactOffset);
 
-    let offset = 0;
-    for (let i = firstTrigger; i < triggerCount; i++, offset += 4) {
+    for (let i = firstTriggerIndex, offset = 0; i < triggerCount; i++, offset += 4) {
       this._dispatchPair(triggerEvents[i].state, receivers, offset);
     }
     if (contactEventCount > 0) {
       const collision = (this._collision ||= new Collision());
-      for (let i = 0; i < contactEventCount; i++, offset += 4) {
+      for (let i = 0, offset = contactOffset; i < contactEventCount; i++, offset += 4) {
         const event = contactEvents[i];
         collision._nativeCollision = event;
         this._dispatchPair(event.state, receivers, offset, collision);
       }
       collision._nativeCollision = collision.collider = collision.selfCollider = null!;
     }
+  }
+
+  // Only skip the leading silent stays. Earlier callbacks may add listeners for later events.
+  private _findFirstDispatchableTriggerIndex(events: readonly ITriggerEvent[]): number {
+    const colliders = this._scene.engine._collidersById;
+    for (let i = 0, count = events.length; i < count; i++) {
+      const event = events[i];
+      if (event.state !== PhysicsEventState.Stay) return i;
+      const collider0 = colliders[event.shape0Id];
+      const collider1 = colliders[event.shape1Id];
+      const scripts0 = (collider0._attachedRigidbody ?? collider0).entity._scripts;
+      const scripts1 = (collider1._attachedRigidbody ?? collider1).entity._scripts;
+      if (
+        PhysicsScene._findFirstTriggerStayScriptIndex(scripts0) !== scripts0.length ||
+        PhysicsScene._findFirstTriggerStayScriptIndex(scripts1) !== scripts1.length
+      ) {
+        return i;
+      }
+    }
+    return events.length;
+  }
+
+  private _snapshotReceivers(
+    events: readonly ITriggerEvent[],
+    first: number,
+    endExclusive: number,
+    out: (Rigidbody | Collider)[],
+    offset: number
+  ): number {
+    // Each event occupies four slots: [collider0, receiver0, collider1, receiver1].
+    const colliders = this._scene.engine._collidersById;
+    for (let i = first; i < endExclusive; i++, offset += 4) {
+      const event = events[i];
+      const collider0 = colliders[event.shape0Id];
+      const collider1 = colliders[event.shape1Id];
+      out[offset] = collider0;
+      out[offset + 1] = collider0._attachedRigidbody ?? collider0;
+      out[offset + 2] = collider1;
+      out[offset + 3] = collider1._attachedRigidbody ?? collider1;
+    }
+    return offset;
   }
 
   private _dispatchPair(
@@ -1006,7 +1118,8 @@ export class PhysicsScene {
     const scripts = entity._scripts;
     const count = scripts.length;
     const elements = scripts._elements;
-    const first = !collision && state === PhysicsEventState.Stay ? PhysicsScene._firstTriggerStayScript(scripts) : 0;
+    const first =
+      !collision && state === PhysicsEventState.Stay ? PhysicsScene._findFirstTriggerStayScriptIndex(scripts) : 0;
     if (first === count) return;
     scripts._startLoop();
     // A previous callback can deactivate this scene or move the receiver to another scene.

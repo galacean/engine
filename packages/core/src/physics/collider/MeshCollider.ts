@@ -1,8 +1,11 @@
-import { IMeshShape, IPhysics, IPhysicsMesh, IPhysicsShape, MeshColliderCookingFlag } from "@galacean/engine-design";
+import { IMeshPhysicsShape, IPhysics, IPhysicsMesh, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { ModelMesh } from "../../mesh/ModelMesh";
-import { Collider, ColliderDirtyFlags } from "./Collider";
+import { ColliderDirtyFlags } from "../enums/ColliderDirtyFlags";
+import { ShapeModifyFlags } from "../interface/IShapeOwner";
+import { PhysicsUtils } from "../PhysicsUtils";
+import { Collider } from "./Collider";
 
 /**
  * A collider based on a triangle mesh or a convex hull.
@@ -35,7 +38,11 @@ export class MeshCollider extends Collider {
   private _cookingFlags = MeshColliderCookingFlag.Cleaning | MeshColliderCookingFlag.VertexWelding;
 
   @ignoreClone
+  private readonly _nativeScale = new Vector3();
+  @ignoreClone
   private _nativeConvex = false;
+  @ignoreClone
+  private _cookDirty = false;
   @ignoreClone
   private _cookFailed = false;
   @ignoreClone
@@ -59,13 +66,15 @@ export class MeshCollider extends Collider {
 
   set mesh(value: ModelMesh | null) {
     if (value?.destroyed) throw new Error("The mesh has been destroyed.");
+    const attachmentChanged = !this._convex && (this._mesh === null) !== (value === null);
     if (this._mesh === value) {
       if (!value || this._syncedRevision === value._getGeometryVersion(!this._convex)) return;
     } else {
       this._setMesh(value);
     }
-    if (!this._registeredScene) this._destroyNative();
-    this._markMeshDirty();
+    // A rejected collider can stay detached without another geometry sync.
+    if (!this._owner) this._destroyNative();
+    this._markMeshDirty(attachmentChanged);
   }
 
   /**
@@ -79,7 +88,7 @@ export class MeshCollider extends Collider {
   set convex(value: boolean) {
     if (this._convex === value) return;
     this._convex = value;
-    this._markMeshDirty();
+    this._markMeshDirty(!!this._mesh);
   }
 
   /**
@@ -120,33 +129,36 @@ export class MeshCollider extends Collider {
   /**
    * @internal
    */
-  override _nativeSupportsDynamicBody(): boolean {
-    return this._nativeConvex;
+  override _nativeShapeSupportsDynamicBody(): boolean {
+    return this._nativeShape ? this._nativeConvex : this._supportsDynamicBody();
   }
 
   /**
    * @internal
    */
-  override _detach(): void {
-    super._detach();
-    if (!this._mesh || this._geometryDirty) this._destroyNative();
+  override _removeShape(): void {
+    super._removeShape();
+    if (!this._mesh || this._cookDirty) this._destroyNative();
   }
 
-  protected override _supportsDynamicBody(): boolean {
+  /**
+   * @internal
+   */
+  override _supportsDynamicBody(): boolean {
     return this._convex || !this._mesh;
   }
 
   protected override _setIsTrigger(value: boolean): void {
     if (this._isTrigger !== value) {
       this._isTrigger = value;
-      const convexShape = this._nativeConvex ? this._native : null;
+      const convexShape = this._nativeConvex ? this._nativeShape : null;
       convexShape?.setIsTrigger(value);
-      if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Full);
-      this._attachedBody?._markMassDirty();
+      if (!convexShape || !this._convex) this._markDirty(ColliderDirtyFlags.Geometry);
+      this._owner?._onShapeChanged?.(this, ShapeModifyFlags.IsTrigger);
     }
   }
 
-  protected override _syncNativeShape(scale: Vector3): IPhysicsShape | null {
+  protected override _syncGeometry(previous: IMeshPhysicsShape | null, scale: Vector3): IMeshPhysicsShape | null {
     if (!this._mesh) return null;
     if (!this._convex && this._isTrigger) {
       if (!this._triggerRejected) {
@@ -156,14 +168,12 @@ export class MeshCollider extends Collider {
       return null;
     }
     this._triggerRejected = false;
-    return super._syncNativeShape(scale);
-  }
-
-  protected override _syncGeometry(previous: IMeshShape | null, scale: Vector3): IMeshShape | null {
     if (!MeshCollider._isValidScale(scale) || this._cookFailed) return null;
-    if (previous && !this._geometryDirty) {
+    if (previous && !this._cookDirty) {
+      if (!PhysicsUtils.differsF32(scale, this._nativeScale)) return previous;
       previous.setScale(scale);
-      return previous;
+      this._nativeScale.copyFrom(scale);
+      return this._commitGeometry(previous);
     }
     const updated = this._cook(previous, this._mesh!, scale);
     if (!updated) {
@@ -171,7 +181,9 @@ export class MeshCollider extends Collider {
       return null;
     }
     this._nativeConvex = this._convex;
-    return updated;
+    this._cookDirty = false;
+    this._nativeScale.copyFrom(scale);
+    return this._commitGeometry(updated);
   }
 
   protected override _destroyNative(): void {
@@ -184,14 +196,20 @@ export class MeshCollider extends Collider {
     this._setMesh(null);
   }
 
-  private _markMeshDirty(): void {
+  private _markMeshDirty(attachmentChanged = false): void {
+    this._cookDirty = true;
     this._cookFailed = false;
     this._triggerRejected = false;
-    this._setGeometryDirty();
+    this._markDirty(ColliderDirtyFlags.Geometry | (attachmentChanged ? ColliderDirtyFlags.Attachment : 0));
   }
 
-  private _cook(shape: IMeshShape | null, mesh: ModelMesh, scale: Vector3): IMeshShape | null {
-    if (mesh.destroyed) throw new Error("The mesh has been destroyed.");
+  private _cook(shape: IMeshPhysicsShape | null, mesh: ModelMesh, scale: Vector3): IMeshPhysicsShape | null {
+    if (mesh.destroyed) {
+      console.error(
+        `MeshCollider on "${this.entity.name}": the mesh was destroyed. Excluding the collider from simulation and queries.`
+      );
+      return null;
+    }
     const convex = this._convex;
     const reusableShape = shape && this._nativeConvex === convex ? shape : null;
     const nativeMaterial = reusableShape ? null : this._getNativeMaterial();
@@ -234,16 +252,12 @@ export class MeshCollider extends Collider {
       return null;
     }
     const positions = mesh._readPhysicsPositions();
-    if (positions === undefined) {
-      console.error("MeshCollider: vertex buffer is not readable.");
-      return null;
-    }
     if (positions === false) {
       console.error("MeshCollider: vertex positions must be finite in Float32.");
       return null;
     }
     if (!positions) {
-      console.warn("MeshCollider: mesh has no position data.");
+      console.warn("MeshCollider: mesh has no readable position data.");
       return null;
     }
     const indices = convex ? null : mesh.getIndices();

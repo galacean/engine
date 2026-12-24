@@ -1,6 +1,7 @@
 import { DataObject } from "../../base/DataObject";
 import { UpdateFlagManager } from "../../UpdateFlagManager";
 import { PhysicsUtils } from "../PhysicsUtils";
+import { JointDirtyFlags } from "./JointDirtyFlags";
 
 /**
  * The JointMotor is used to motorize a joint.
@@ -27,7 +28,7 @@ export class JointMotor extends DataObject {
     if (Number.isNaN(value)) throw new Error("JointMotor targetVelocity must not be NaN.");
     if (this._targetVelocity !== value) {
       this._targetVelocity = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointDirtyFlags.TargetVelocity);
     }
   }
 
@@ -39,10 +40,10 @@ export class JointMotor extends DataObject {
   }
 
   set forceLimit(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "JointMotor forceLimit", true);
+    PhysicsUtils.validateNonNegative(value, "JointMotor forceLimit");
     if (this._forceLimit !== value) {
       this._forceLimit = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointDirtyFlags.ForceLimit);
     }
   }
 
@@ -61,7 +62,7 @@ export class JointMotor extends DataObject {
     }
     if (this._gearRatio !== value) {
       this._gearRatio = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointDirtyFlags.GearRatio);
     }
   }
 
@@ -75,7 +76,7 @@ export class JointMotor extends DataObject {
   set freeSpin(value: boolean) {
     if (this._freeSpin !== value) {
       this._freeSpin = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointDirtyFlags.FreeSpin);
     }
   }
 }

@@ -44,15 +44,15 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   /**
-   * The coefficient of dynamic friction.
-   * @throws When assigned a negative or non-finite Float32 value.
+   * The coefficient of dynamic friction. Negative values are clamped to zero.
+   * @throws When the value does not fit in a finite Float32.
    */
   get dynamicFriction(): number {
     return this._dynamicFriction;
   }
 
   set dynamicFriction(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "PhysicsMaterial dynamicFriction");
+    value = PhysicsUtils.clampNonNegativeFloat32(value, "PhysicsMaterial dynamicFriction");
     if (this._dynamicFriction !== value) {
       this._dynamicFriction = value;
       this._nativeMaterial.setDynamicFriction(value);
@@ -60,15 +60,15 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   /**
-   * The coefficient of static friction.
-   * @throws When assigned a negative or non-finite Float32 value.
+   * The coefficient of static friction. Negative values are clamped to zero.
+   * @throws When the value does not fit in a finite Float32.
    */
   get staticFriction(): number {
     return this._staticFriction;
   }
 
   set staticFriction(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "PhysicsMaterial staticFriction");
+    value = PhysicsUtils.clampNonNegativeFloat32(value, "PhysicsMaterial staticFriction");
     if (this._staticFriction !== value) {
       this._staticFriction = value;
       this._nativeMaterial.setStaticFriction(value);

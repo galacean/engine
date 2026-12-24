@@ -235,15 +235,8 @@ export class Transform extends Component implements ICloneHook<Transform> {
       if (parent) {
         // Clear ancestor WorldScale dirty flags on both paths.
         const parentLossyWorldScale = parent.lossyWorldScale;
-        const scale = this._scale;
-        if (
-          parent._getWorldUniformScaling() ||
-          (this._isLocalRotationIdentity() &&
-            Math.abs(scale.x) >= MathUtil.zeroTolerance &&
-            Math.abs(scale.y) >= MathUtil.zeroTolerance &&
-            Math.abs(scale.z) >= MathUtil.zeroTolerance)
-        ) {
-          Vector3.multiply(parentLossyWorldScale, scale, this._lossyWorldScale);
+        if (parent._getWorldUniformScaling()) {
+          Vector3.multiply(parentLossyWorldScale, this._scale, this._lossyWorldScale);
         } else {
           const scaleMat = this._getScaleMatrix();
           const e = scaleMat.elements;
@@ -279,6 +272,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
     value.decompose(position, rotationQuaternion, scale);
     this._onLocalMatrixChanging();
+    this._entity._localMatrixUpdateFlagManager?.dispatch();
     this._setDirtyFlagTrue(TransformModifyFlags.LocalEuler);
     this._setDirtyFlagFalse(TransformModifyFlags.LocalQuat);
 
@@ -665,6 +659,12 @@ export class Transform extends Component implements ICloneHook<Transform> {
     this._dirtyFlag &= ~type;
   }
 
+  protected _localAssociatedChange(): void {
+    if (this._isContainDirtyFlag(TransformModifyFlags.LocalMatrix)) return;
+    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
+    this._entity._localMatrixUpdateFlagManager?.dispatch();
+  }
+
   protected _worldAssociatedChange(type: number): void {
     const dispatchFlags = type & ~this._dirtyFlag;
     this._dirtyFlag |= type;
@@ -693,7 +693,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   protected _onPositionChanged(): void {
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
+    this._localAssociatedChange();
     this._updateWorldPositionFlag();
   }
 
@@ -816,15 +816,6 @@ export class Transform extends Component implements ICloneHook<Transform> {
     }
   }
 
-  private _isLocalRotationIdentity(): boolean {
-    if (this._isContainDirtyFlag(TransformModifyFlags.LocalQuat)) {
-      const rotation = this._rotation;
-      return rotation.x === 0 && rotation.y === 0 && rotation.z === 0;
-    }
-    const q = this._rotationQuaternion;
-    return q.x === 0 && q.y === 0 && q.z === 0 && (q.w === 1 || q.w === -1);
-  }
-
   private _getScaleMatrix(): Matrix3x3 {
     const invRotation = Transform._tempQuat0;
     const invRotationMat = Transform._tempMat30;
@@ -864,8 +855,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   private _onRotationChanged(): void {
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix | TransformModifyFlags.LocalQuat);
+    this._setDirtyFlagTrue(TransformModifyFlags.LocalQuat);
     this._setDirtyFlagFalse(TransformModifyFlags.LocalEuler);
+    this._localAssociatedChange();
     this._updateWorldRotationFlag();
   }
 
@@ -883,8 +875,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   private _onRotationQuaternionChanged(): void {
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix | TransformModifyFlags.LocalEuler);
+    this._setDirtyFlagTrue(TransformModifyFlags.LocalEuler);
     this._setDirtyFlagFalse(TransformModifyFlags.LocalQuat);
+    this._localAssociatedChange();
     this._updateWorldRotationFlag();
   }
 
@@ -905,7 +898,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
   @ignoreClone
   private _onScaleChanged(): void {
     const { x, y, z } = this._scale;
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
+    this._localAssociatedChange();
     const localUniformScaling = x == y && y == z;
     if (this._localUniformScaling !== localUniformScaling) {
       this._localUniformScaling = localUniformScaling;

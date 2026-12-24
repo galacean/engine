@@ -3,7 +3,7 @@ import { IPhysicsShape } from "./IPhysicsShape";
 /**
  * Interface of a physics sphere shape.
  */
-export interface ISphereShape extends IPhysicsShape {
+export interface ISpherePhysicsShape extends IPhysicsShape {
   /**
    * Set the radius of the sphere with entity scale applied.
    */

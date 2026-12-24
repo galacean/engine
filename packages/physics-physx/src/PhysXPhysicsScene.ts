@@ -473,9 +473,9 @@ class ContactEvent implements IContactEvent {
   getContact(index: number, out: IContactPoint): void {
     const data: Float32Array = this._physX.HEAPF32;
     const offset = this._floatOffset + index * 10;
-    out.position.set(data[offset], data[offset + 1], data[offset + 2]);
-    out.normal.set(data[offset + 3], data[offset + 4], data[offset + 5]);
-    out.impulse.set(data[offset + 6], data[offset + 7], data[offset + 8]);
+    out.position.copyFromArray(data, offset);
+    out.normal.copyFromArray(data, offset + 3);
+    out.impulse.copyFromArray(data, offset + 6);
     out.separation = data[offset + 9];
   }
 }

@@ -244,6 +244,7 @@ describe("PhysicsMaterial", () => {
     "loads a shared material and resets to the default without allocating (nested: %s)",
     async (nested) => {
       const collider = rootEntity.createChild().addComponent(BoxCollider);
+      sync();
       const material = new PhysicsMaterial(engine);
       const context = new ParserContext(engine, ParserType.Scene, engine.sceneManager.activeScene);
       const parser = new ReflectionParser(context, [{ url: "physics-material" }]);
@@ -773,7 +774,7 @@ describe("PhysicsMaterial", () => {
       expect(() => (material.dynamicFriction = invalid)).toThrow();
       expect(() => (material.staticFriction = invalid)).toThrow();
     }
-    for (const invalid of [-1, -2, -1e38, 1e39, -1e39]) {
+    for (const invalid of [1e39, -1e39]) {
       expect(() => (material.dynamicFriction = invalid)).toThrow();
       expect(() => (material.staticFriction = invalid)).toThrow();
     }
@@ -781,6 +782,13 @@ describe("PhysicsMaterial", () => {
     expect(material.bounciness).toBe(0.5);
     expect(material.dynamicFriction).toBe(2.5);
     expect(material.staticFriction).toBe(3.5);
+
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    material.dynamicFriction = -1;
+    material.staticFriction = -1e-7;
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(material.dynamicFriction).toBe(0);
+    expect(material.staticFriction).toBe(0);
 
     material.bounciness = -0.25;
     expect(material.bounciness).toBe(0);

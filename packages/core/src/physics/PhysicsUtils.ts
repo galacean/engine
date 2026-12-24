@@ -15,6 +15,18 @@ export class PhysicsUtils {
     return nativePhysics;
   }
 
+  static removeIndexed<K extends string>(list: Record<K, number>[], item: Record<K, number>, key: K): void {
+    const index = item[key];
+    if (index === -1) return;
+
+    const last = list.pop()!;
+    if (last !== item) {
+      list[index] = last;
+      last[key] = index;
+    }
+    item[key] = -1;
+  }
+
   static copySilent(target: Vector3 | undefined, source: Vector3): void {
     if (!target) return;
     const notify = target._onValueChanged;
@@ -23,8 +35,12 @@ export class PhysicsUtils {
     target._onValueChanged = notify;
   }
 
-  static hasNonZeroComponents(value: Vector3): boolean {
-    return value.x !== 0 || value.y !== 0 || value.z !== 0;
+  static hasNonZeroComponents(value?: Vector3): value is Vector3 {
+    return !!value && (value.x !== 0 || value.y !== 0 || value.z !== 0);
+  }
+
+  static isFiniteFloat32(value: number): boolean {
+    return Number.isFinite(Math.fround(value));
   }
 
   static isFiniteVectorF32(value: Vector3): boolean {
@@ -46,13 +62,18 @@ export class PhysicsUtils {
     return PhysicsUtils.isFiniteVectorF32(position) && length > 1e-6 && Number.isFinite(length);
   }
 
-  // Compare positions submitted directly as native Float32 vectors.
+  // Compare vectors at the precision used by the physics backend.
   static differsF32(a: Vector3, b: Vector3): boolean {
     return (
       PhysicsUtils._componentDiffersF32(a.x, b.x) ||
       PhysicsUtils._componentDiffersF32(a.y, b.y) ||
       PhysicsUtils._componentDiffersF32(a.z, b.z)
     );
+  }
+
+  // Compare positions at the native Float64 precision.
+  static differsF64(a: Vector3, b: Vector3): boolean {
+    return a.x !== b.x || a.y !== b.y || a.z !== b.z;
   }
 
   // Compare orientations after the same normalization and Float32 conversion as the native pose.
@@ -72,18 +93,17 @@ export class PhysicsUtils {
     return PhysicsUtils.differsF32(pos, prevPos) || PhysicsUtils.rotationDiffersF32(rot, prevRot);
   }
 
-  // Whether the value is a positive, normal, finite Float32 extent safe for native physics geometry.
   static isValidPositiveFloat32(value: number): boolean {
     const f = Math.fround(value);
     return f >= PhysicsUtils._minNormalFloat32 && Number.isFinite(f);
   }
 
-  static isValidBoxExtents(halfExtents: Vector3): boolean {
-    return (
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.x) &&
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.y) &&
-      PhysicsUtils.isValidPositiveFloat32(halfExtents.z)
-    );
+  static isZeroOrPositiveFloat32(value: number): boolean {
+    return value === 0 || PhysicsUtils.isValidPositiveFloat32(value);
+  }
+
+  static isValidVec3(value: Vector3, validator: (component: number) => boolean): boolean {
+    return validator(value.x) && validator(value.y) && validator(value.z);
   }
 
   // Returns the cylindrical half-height, zero for a sphere, or NaN for invalid dimensions.
@@ -101,10 +121,20 @@ export class PhysicsUtils {
     return Math.max(0, value);
   }
 
-  // Validate nonnegative values that cross the physics Float32 boundary.
-  static validateNonNegativeFloat32(value: number, property: string, allowInfinity = false): void {
-    if (!(value >= 0 && (Number.isFinite(Math.fround(value)) || (allowInfinity && value === Infinity)))) {
-      throw new Error(`${property} must be nonnegative and fit in Float32${allowInfinity ? " or be Infinity" : ""}.`);
+  static clampNonNegativeFloat32(value: number, property: string): number {
+    if (!PhysicsUtils.isFiniteFloat32(value)) throw new Error(`${property} must fit in a finite Float32.`);
+    if (value >= 0) return value;
+    console.error(`${property} cannot be negative. Clamped ${value} to 0.`);
+    return 0;
+  }
+
+  static validateNonNegative(value: number, property: string): void {
+    if (!(value >= 0)) throw new Error(`${property} must be nonnegative.`);
+  }
+
+  static validateNonNegativeFloat32(value: number, property: string): void {
+    if (value < 0 || !PhysicsUtils.isFiniteFloat32(value)) {
+      throw new Error(`${property} must be nonnegative and fit in Float32.`);
     }
   }
 

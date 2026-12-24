@@ -1,6 +1,6 @@
 import type { PhysXApi, PxConvexMeshHandle, PxShapeHandle, PxTriangleMeshHandle } from "../PhysXApi";
 import { Vector3 } from "@galacean/engine";
-import { IMeshShape, IPhysicsMesh, MeshColliderCookingFlag } from "@galacean/engine-design";
+import { IMeshPhysicsShape, IPhysicsMesh, MeshColliderCookingFlag } from "@galacean/engine-design";
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 import { PhysXShape } from "./PhysXShape";
 
@@ -102,7 +102,7 @@ export class PhysXMesh implements IPhysicsMesh {
 /**
  * Mesh shape in PhysX.
  */
-export class PhysXMeshShape extends PhysXShape implements IMeshShape {
+export class PhysXMeshShape extends PhysXShape implements IMeshPhysicsShape {
   /**
    * @internal
    */

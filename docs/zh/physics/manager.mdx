@@ -9,7 +9,9 @@ label: Physics
 
 ## 物理更新
 
-[`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) 决定每次模拟推进的秒数，默认值为 `1 / 60`。每帧的时间会累加，每凑够一个步长就模拟一次，剩余时间留到下一帧。因此，一帧可能执行零次、一次或多次模拟。
+[`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) 决定每次模拟推进的秒数，默认值为 `1 / 60`。每帧的时间会累加，每凑够一个步长就模拟一次，剩余时间留到下一帧。
+
+步长转换为 Float32 后必须是正的正规数，否则赋值会抛出异常。步长越小，每帧需要执行的模拟次数越多。极小的步长可能让页面失去响应，甚至使模拟循环无法结束。
 
 ### 物理更新回调
 
@@ -44,7 +46,7 @@ class Lift extends Script {
 
 ## 设置场景重力
 
-物理场景允许自定义重力方向和大小。重力会影响场景中所有启用重力的[刚体](/docs/physics/collider/rigidbody)。
+改变场景重力的方向或大小会立即唤醒所有启用重力的动态[刚体](/docs/physics/collider/rigidbody)，包括通过 `sleep()` 主动休眠的刚体。新旧重力在 Float32 精度下相同时，休眠状态保持不变。
 
 ```typescript
 // 获取物理场景的重力值

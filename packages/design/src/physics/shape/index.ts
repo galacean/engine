@@ -1,5 +1,5 @@
-export type { IBoxShape } from "./IBoxShape";
-export type { ICapsuleShape } from "./ICapsuleShape";
-export type { IMeshShape } from "./IMeshShape";
+export type { IBoxPhysicsShape } from "./IBoxPhysicsShape";
+export type { ICapsulePhysicsShape } from "./ICapsulePhysicsShape";
+export type { IMeshPhysicsShape } from "./IMeshPhysicsShape";
 export type { IPhysicsShape } from "./IPhysicsShape";
-export type { ISphereShape } from "./ISphereShape";
+export type { ISpherePhysicsShape } from "./ISpherePhysicsShape";

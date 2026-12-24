@@ -43,6 +43,8 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 
 ### Damping
 
+Damping values must fit in a finite Float32 or the assignment throws. Negative values in that range are clamped to zero and log an error.
+
 | Property | Description | Default |
 | --- | --- | --- |
 | [**linearDamping**](/apis/core/#Rigidbody-linearDamping) | Linear damping coefficient | 0 |
@@ -59,7 +61,9 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 
 Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or preserved diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
 
-Manual components must be finite numbers within Float32 range. Inertia must be nonnegative, and zero locks the corresponding axis. Invalid edits throw immediately.
+For manual `inertiaTensor` values, zero locks rotation around the corresponding axis. Each nonzero component must round to a positive normal Float32. If an automatically computed moment falls outside that range, PhysX uses a unit tensor for that calculation and keeps automatic calculation enabled.
+
+Velocity and center of mass components must fit in a finite Float32. Invalid velocity, center of mass or inertia values throw an error. Assigning an invalid vector leaves the previous value unchanged. Invalid component edits and `set()` calls restore the vector from the physics engine. Before the native body exists, only invalid components reset to their defaults (0 for velocity and center of mass, 1 for inertia).
 
 ### Performance
 

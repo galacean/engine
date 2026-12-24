@@ -21,6 +21,7 @@ import {
   RenderTarget,
   Rigidbody,
   Scene,
+  LensFlareEffect,
   Script,
   SphereCollider,
   Texture2D,
@@ -324,6 +325,17 @@ describe("PostProcess", () => {
     }
   });
 
+  it.each([
+    { from: 1, to: Number.POSITIVE_INFINITY, factor: 0, expected: 1 },
+    { from: Number.POSITIVE_INFINITY, to: 1, factor: 0.5, expected: 1 },
+    { from: Number.POSITIVE_INFINITY, to: 1, factor: 1, expected: 1 },
+    { from: Number.NaN, to: 1, factor: 1.5, expected: 1 }
+  ])("uses the float blend endpoint at factor $factor", ({ from, to, factor, expected }) => {
+    const parameter = new PostProcessEffectFloatParameter(from);
+    parameter._lerp(to, factor);
+    expect(parameter.value).toBe(expected);
+  });
+
   it("Global mode", () => {
     const ppManager = scene.postProcessManager;
     const pp1 = postEntity.addComponent(PostProcess);
@@ -385,6 +397,8 @@ describe("PostProcess", () => {
       const pp2 = postEntity.addComponent(PostProcess);
       const bloom1 = pp1.addEffect(BloomEffect);
       const bloom2 = pp2.addEffect(BloomEffect);
+      const flare = pp2.addEffect(LensFlareEffect);
+      flare.intensity.value = 1;
       const intensity2 = 10;
 
       pp2.priority = 10;
@@ -392,6 +406,7 @@ describe("PostProcess", () => {
 
       engine.update();
       const bloomBlend = ppManager.getBlendEffect(BloomEffect);
+      const flareBlend = ppManager.getBlendEffect(LensFlareEffect);
 
       expect(bloomBlend.intensity.value).to.equal(10);
 
@@ -406,6 +421,7 @@ describe("PostProcess", () => {
       cameraEntity.transform.position.set(radius / 2, 0, 0);
       engine.update();
       expect(bloomBlend.intensity.value).to.equal(intensity2);
+      expect(flareBlend.intensity.value).to.equal(flare.intensity.value);
 
       // Edge
       cameraEntity.transform.position.set(radius, 0, 0);
@@ -416,11 +432,13 @@ describe("PostProcess", () => {
       cameraEntity.transform.position.set(radius + pp2.blendDistance / 2, 0, 0);
       engine.update();
       expect(bloomBlend.intensity.value).to.equal(intensity2 / 2);
+      expect(flareBlend.intensity.value).to.equal(flare.intensity.value / 2);
 
       // Outside over blend distance
       cameraEntity.transform.position.set(radius + pp2.blendDistance, 0, 0);
       engine.update();
       expect(bloomBlend.intensity.value).to.equal(0);
+      expect(flareBlend.intensity.value).to.equal(0);
 
       // Blend with local and global
       const intensity1 = 1;
@@ -489,8 +507,9 @@ describe("PostProcess", () => {
       engine.update();
       expect(bloomBlend.intensity.value).to.equal(intensity1);
 
-      // Disabled Rigidbodies and active unsupported colliders must not produce warnings on each update.
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      // Disabling a Rigidbody or using an unsupported active Collider must not warn on every update.
+      Logger.enable();
+      const warnSpy = vi.spyOn(Logger, "warn").mockImplementation(() => {});
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
         const body = postEntity.addComponent(Rigidbody);
@@ -520,6 +539,7 @@ describe("PostProcess", () => {
       } finally {
         warnSpy.mockRestore();
         errorSpy.mockRestore();
+        Logger.disable();
       }
 
       engine.destroy();
