@@ -656,7 +656,7 @@ export class Camera extends Component {
     }
 
     this._updateShaderData();
-    scene.environment._updateCameraShaderData(this);
+    scene.environment._updateCameraShaderData(this, cubeFace === undefined);
 
     // union scene and camera macro.
     ShaderMacroCollection.unionCollection(

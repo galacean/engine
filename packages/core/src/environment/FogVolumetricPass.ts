@@ -62,6 +62,7 @@ export class FogVolumetricPass {
   private _sunScreenPos = new Vector4();
   private _radialParams = new Vector4();
   private _blurOffset = new Vector4();
+  private _sourceScaleOffset = new Vector4();
   private _lightCounts = new Vector4();
   private _cameraScreenParams = new Vector4();
   private _cameraVolParams = new Vector4();
@@ -104,7 +105,8 @@ export class FogVolumetricPass {
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
     depthReady: boolean,
-    flipProjection: boolean
+    flipProjection: boolean,
+    targetMipLevel: number = 0
   ): boolean {
     const camera = context.camera;
     const scene = camera.scene!;
@@ -121,14 +123,15 @@ export class FogVolumetricPass {
 
     if (fog.volumetricQuality === FogVolumetricQuality.Low) {
       const drew =
-        fog.scatteringIntensity > 0 && this._renderLow(context, colorTarget, colorViewport, depthReady, sunlight);
+        fog.scatteringIntensity > 0 &&
+        this._renderLow(context, colorTarget, colorViewport, depthReady, sunlight, targetMipLevel);
       if (!drew) {
         this.release(camera);
       }
       return drew;
     }
 
-    return this._render3D(context, colorTarget, colorViewport, depthReady, flipProjection, sunlight);
+    return this._render3D(context, colorTarget, colorViewport, depthReady, flipProjection, sunlight, targetMipLevel);
   }
 
   release(camera?: Camera): void {
@@ -158,7 +161,8 @@ export class FogVolumetricPass {
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
     depthReady: boolean,
-    sunlight: DirectLight | null
+    sunlight: DirectLight | null,
+    targetMipLevel: number
   ): boolean {
     if (!sunlight || sunlight.volumetricScatteringIntensity <= 0) {
       return false;
@@ -198,7 +202,10 @@ export class FogVolumetricPass {
 
     const engine = this._engine;
     const rhi = engine._hardwareRenderer;
-    const { width: vpW, height: vpH } = camera.pixelViewport;
+    const targetW = colorTarget ? Math.max(1, colorTarget.width >> targetMipLevel) : engine.canvas.width;
+    const targetH = colorTarget ? Math.max(1, colorTarget.height >> targetMipLevel) : engine.canvas.height;
+    const vpW = Math.max(colorViewport.z * targetW, 1);
+    const vpH = Math.max(colorViewport.w * targetH, 1);
     let lowW = Math.max(16, Math.round(vpW * 0.25));
     let lowH = Math.max(16, Math.round(vpH * 0.25));
     if (lowH > LOW_MAX_HEIGHT) {
@@ -211,11 +218,8 @@ export class FogVolumetricPass {
       : TextureFormat.R8G8B8A8_UNorm;
     this._ensurePingPongTargets(lowW, lowH, format, TextureFilterMode.Bilinear);
 
-    rhi.finishRenderTarget(
-      colorTarget,
-      RenderBufferStoreAction.StoreAndResolve,
-      RenderBufferStoreAction.StoreAndResolve
-    );
+    // Resolve color only (within the active viewport rect) so Low god-rays neither duplicate depth resolve nor overwrite outside-viewport depth
+    rhi.finishRenderTarget(colorTarget, RenderBufferStoreAction.StoreAndResolve, RenderBufferStoreAction.Store);
 
     const { shaderData } = this._material;
     this._syncMacro(FogVolumetricPass._useDepthMacro, depthReady, "_appliedUseDepth");
@@ -252,11 +256,11 @@ export class FogVolumetricPass {
       engine,
       colorTexture,
       rtA,
-      0,
+      targetMipLevel,
       PipelineUtils.defaultViewport,
       material,
       0,
-      undefined,
+      this._sourceScaleOffset.set(colorViewport.z, colorViewport.w, colorViewport.x, colorViewport.y),
       RenderBufferLoadAction.DontCare
     );
 
@@ -301,7 +305,8 @@ export class FogVolumetricPass {
       material,
       2,
       undefined,
-      RenderBufferLoadAction.Load
+      RenderBufferLoadAction.Load,
+      targetMipLevel
     );
 
     return true;
@@ -313,7 +318,8 @@ export class FogVolumetricPass {
     colorViewport: Vector4,
     depthReady: boolean,
     flipProjection: boolean,
-    sunlight: DirectLight | null
+    sunlight: DirectLight | null,
+    targetMipLevel: number
   ): boolean {
     const camera = context.camera;
     const scene = camera.scene!;
@@ -392,9 +398,12 @@ export class FogVolumetricPass {
 
     const isHigh = fog.volumetricQuality === FogVolumetricQuality.High;
     const scaleFactor = isHigh ? 0.5 : 0.25;
-    const { width: vpW, height: vpH } = camera.pixelViewport;
-    const lowW = Math.max(16, Math.round(vpW * scaleFactor));
-    const lowH = Math.max(16, Math.round(vpH * scaleFactor));
+    const targetW = colorTarget ? Math.max(1, colorTarget.width >> targetMipLevel) : engine.canvas.width;
+    const targetH = colorTarget ? Math.max(1, colorTarget.height >> targetMipLevel) : engine.canvas.height;
+    const rectW = Math.max(colorViewport.z * targetW, 1);
+    const rectH = Math.max(colorViewport.w * targetH, 1);
+    const lowW = Math.max(16, Math.round(rectW * scaleFactor));
+    const lowH = Math.max(16, Math.round(rectH * scaleFactor));
     this._ensurePingPongTargets(lowW, lowH, format, TextureFilterMode.Point);
 
     Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, this._viewProjMat);
@@ -519,17 +528,14 @@ export class FogVolumetricPass {
       material,
       5,
       undefined,
-      RenderBufferLoadAction.Load
+      RenderBufferLoadAction.Load,
+      targetMipLevel
     );
 
     // Switch published volumetric texture to Bilinear for smooth transparent pass sampling
     filteredTex.filterMode = TextureFilterMode.Bilinear;
 
     // Publish volumetric buffer on camera.shaderData for the transparent pass
-    const targetW = colorTarget ? colorTarget.width : engine.canvas.width;
-    const targetH = colorTarget ? colorTarget.height : engine.canvas.height;
-    const rectW = Math.max(colorViewport.z * targetW, 1);
-    const rectH = Math.max(colorViewport.w * targetH, 1);
     const rectX = colorViewport.x * targetW;
     const rectY = colorViewport.y * targetH;
 

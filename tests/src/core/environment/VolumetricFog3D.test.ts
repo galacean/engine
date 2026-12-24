@@ -2,6 +2,7 @@ import {
   BackgroundMode,
   BlendMode,
   Camera,
+  CameraClearFlags,
   CameraEnvironmentFlags,
   DepthTextureMode,
   DiffuseMode,
@@ -13,8 +14,10 @@ import {
   Logger,
   Material,
   MeshRenderer,
+  MSAASamples,
   PointLight,
   PrimitiveMesh,
+  RenderBufferStoreAction,
   RenderFace,
   RenderTarget,
   Shader,
@@ -22,9 +25,13 @@ import {
   ShadowResolution,
   ShadowType,
   Texture2D,
+  TextureCube,
+  TextureCubeFace,
+  TextureFilterMode,
   TextureFormat,
   UnlitMaterial,
   Vector3,
+  Vector4,
   WebGLEngine
 } from "@galacean/engine";
 import { SphericalHarmonics3 } from "@galacean/engine-math";
@@ -106,6 +113,9 @@ describe("Global 3D Volumetric Fog", () => {
     camera.depthTextureMode = DepthTextureMode.PrePass;
     camera.opaqueTextureEnabled = false;
     camera.renderTarget = renderTarget;
+    camera.viewport.set(0, 0, 1, 1);
+    camera.clearFlags = CameraClearFlags.All;
+    camera.msaaSamples = MSAASamples.None;
     camera.environmentFlags = CameraEnvironmentFlags.All;
     camera.cullingMask = Layer.Everything;
     camera.enablePostProcess = false;
@@ -527,6 +537,325 @@ describe("Global 3D Volumetric Fog", () => {
     } finally {
       readerEntity.destroy();
       stdTransEntity.destroy();
+    }
+  });
+
+  it("preserves outside-viewport MSAA color and depth on CopyAfterOpaque for opaqueTextureEnabled and Low volumetric shafts", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    const gl = (engine._hardwareRenderer as any).gl as WebGL2RenderingContext;
+
+    const blueFill = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      blueFill[i * 4] = 0;
+      blueFill[i * 4 + 1] = 0;
+      blueFill[i * 4 + 2] = 255;
+      blueFill[i * 4 + 3] = 255;
+    }
+
+    // Helper: create a 4x MSAA external RGBA8 RT with either Depth24 Texture or Depth24 RBO
+    const runSubViewportCase = (useDepthTexture: boolean, mode: "opaqueOnly" | "lowVolumetric") => {
+      const extColor = new Texture2D(engine, width, height, TextureFormat.R8G8B8A8_UNorm, false, false);
+      extColor.setPixelBuffer(blueFill);
+      const extDepth = useDepthTexture
+        ? new Texture2D(engine, width, height, TextureFormat.Depth24, false, false)
+        : null;
+      if (extDepth) {
+        extDepth.filterMode = TextureFilterMode.Point;
+      }
+      const extRT = new RenderTarget(
+        engine,
+        width,
+        height,
+        extColor,
+        extDepth ?? TextureFormat.Depth24,
+        MSAASamples.FourX
+      );
+      extRT.autoGenerateMipmaps = false;
+
+      // Also build a depth reader RT to verify left-half depth in extDepth was NOT overwritten
+      const depthProbeShader = Shader.create(`Shader "Test/ExternalDepthProbe_${useDepthTexture}_${mode}" {
+        SubShader "Default" {
+          Pass "Forward" {
+            Tags { pipelineStage = "Forward" }
+            DepthState = { Enabled = false; WriteEnabled = false; }
+            VertexShader = vert;
+            FragmentShader = frag;
+            highp sampler2D material_DepthTex;
+            struct Attributes { vec3 POSITION; };
+            struct Varyings { vec2 uv; };
+            Varyings vert(Attributes attr) {
+              Varyings v;
+              gl_Position = vec4(attr.POSITION.x * 2.0, attr.POSITION.z * 2.0, 0.0, 1.0);
+              v.uv = vec2(attr.POSITION.x + 0.5, attr.POSITION.z + 0.5);
+              return v;
+            }
+            void frag(Varyings v) {
+              float d = texture2D(material_DepthTex, v.uv).r;
+              gl_FragColor = vec4(d, d, d, 1.0);
+            }
+          }
+        }
+      }`);
+
+      try {
+        camera.renderTarget = extRT;
+        camera.enableHDR = false;
+        camera.enablePostProcess = false;
+        camera.msaaSamples = MSAASamples.FourX;
+
+        // Pre-populate left half depth with a near wall (z = -5) when extDepth texture is attached
+        if (extDepth) {
+          fog.mode = FogMode.None;
+          camera.depthTextureMode = DepthTextureMode.None;
+          camera.opaqueTextureEnabled = false;
+          camera.viewport.set(0, 0, 0.5, 1);
+          wallMat.baseColor.set(0, 0, 1, 1);
+          wallEntity.transform.setPosition(0, 0, -5);
+          camera.render();
+          // Re-fill color blue so left half is clean [0, 0, 255, 255] while left half depth stays near (~0.98)
+          extColor.setPixelBuffer(blueFill);
+        }
+
+        // Now render ONLY right half with CopyAfterOpaque
+        camera.viewport.set(0.5, 0, 0.5, 1);
+        camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+        wallEntity.transform.setPosition(0, 0, -25);
+
+        if (mode === "opaqueOnly") {
+          fog.mode = FogMode.None;
+          camera.opaqueTextureEnabled = true;
+          wallMat.baseColor.set(1, 0, 0, 1);
+        } else {
+          fog.mode = FogMode.Volumetric;
+          fog.volumetricQuality = FogVolumetricQuality.Low;
+          fog.density = 0.04;
+          fog.maxOpacity = 0;
+          fog.scatteringIntensity = 1.5;
+          fog.scatteringAnisotropy = 0.6;
+          sunEntity.transform.lookAt(new Vector3(0, 0, 1));
+          sunLight.volumetricScatteringIntensity = 2.0;
+          scene.background.solidColor.set(1, 0.5, 0, 1);
+          wallMat.baseColor.set(1, 0, 0, 1);
+          camera.opaqueTextureEnabled = false;
+        }
+
+        const blitSpy = vi.spyOn(gl, "blitFramebuffer");
+        camera.render();
+
+        // Low volumetric path must NOT perform duplicate MSAA depth resolve of extDepth
+        if (mode === "lowVolumetric" && extDepth) {
+          const rhi = engine._hardwareRenderer as any;
+          const finishSpy = vi.spyOn(rhi, "finishRenderTarget");
+          camera.render();
+          const lowDepthResolves = finishSpy.mock.calls.filter(
+            (call) => call[0] === extRT && call[2] === RenderBufferStoreAction.StoreAndResolve
+          );
+          // Only frame-end finishRenderTarget should resolve depth on extRT (not Low pass!)
+          expect(lowDepthResolves.length).toBe(1);
+          finishSpy.mockRestore();
+        }
+        blitSpy.mockRestore();
+
+        // Verify left half (outside viewport) stayed pure blue [0, 0, 255, 255]
+        const leftPx = new Uint8Array(4);
+        const rightPx = new Uint8Array(4);
+        extColor.getPixelBuffer(32, 64, 1, 1, 0, leftPx);
+        extColor.getPixelBuffer(96, 64, 1, 1, 0, rightPx);
+        expect(leftPx[0]).toBe(0);
+        expect(leftPx[1]).toBe(0);
+        expect(leftPx[2]).toBe(255);
+        expect(leftPx[3]).toBe(255);
+        expect(rightPx[0]).toBeGreaterThan(240);
+        expect(rightPx[2]).toBeLessThan(15);
+
+        // Verify outside-viewport left-half depth in extDepth remained intact (< right half depth)
+        if (extDepth) {
+          const probeTex = new Texture2D(engine, width, height, TextureFormat.R32G32B32A32_SFloat, false, false);
+          const probeRT = new RenderTarget(engine, width, height, probeTex, null, 1);
+          const probeMat = new Material(engine, depthProbeShader);
+          probeMat.shaderData.setTexture("material_DepthTex", extDepth);
+          const probeEnt = scene.createRootEntity("DepthProbeQuad");
+          probeEnt.transform.setPosition(0, 0, -2);
+          probeEnt.transform.setRotation(90, 0, 0);
+          const probeRen = probeEnt.addComponent(MeshRenderer);
+          probeRen.mesh = PrimitiveMesh.createPlane(engine, 1, 1);
+          probeRen.setMaterial(probeMat);
+          wallEntity.isActive = false;
+          fog.mode = FogMode.None;
+          camera.depthTextureMode = DepthTextureMode.None;
+          camera.opaqueTextureEnabled = false;
+          camera.viewport.set(0, 0, 1, 1);
+          camera.renderTarget = probeRT;
+          camera.render();
+
+          const dLeft = new Float32Array(4);
+          const dRight = new Float32Array(4);
+          probeTex.getPixelBuffer(32, 64, 1, 1, 0, dLeft);
+          probeTex.getPixelBuffer(96, 64, 1, 1, 0, dRight);
+          // Left half (wall at z=-5) must stay strictly closer than right half (wall at z=-25)
+          expect(dLeft[0]).toBeGreaterThan(0.5);
+          expect(dLeft[0]).toBeLessThan(dRight[0] - 0.005);
+
+          wallEntity.isActive = true;
+          probeEnt.destroy();
+          probeRT.destroy(true);
+        }
+      } finally {
+        camera.renderTarget = renderTarget;
+        camera.viewport.set(0, 0, 1, 1);
+        camera.opaqueTextureEnabled = false;
+        camera.enableHDR = true;
+        camera.msaaSamples = MSAASamples.None;
+        extRT.destroy(true);
+      }
+    };
+
+    runSubViewportCase(false, "opaqueOnly");
+    runSubViewportCase(true, "opaqueOnly");
+    runSubViewportCase(false, "lowVolumetric");
+    runSubViewportCase(true, "lowVolumetric");
+  });
+
+  it("composites volumetric fog into the target mip level without polluting mip 0 for both PrePass and CopyAfterOpaque", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    fog.mode = FogMode.Volumetric;
+    fog.volumetricQuality = FogVolumetricQuality.Medium;
+    fog.density = 0.09;
+    fog.heightFalloff = 0;
+    fog.maxOpacity = 1;
+    fog.color.set(1, 1, 1, 1);
+    fog.volumetricMaxDistance = 24;
+    sunLight.volumetricScatteringIntensity = 0;
+    wallMat.baseColor.set(1, 0, 0, 1);
+    wallEntity.transform.setPosition(0, 0, -16);
+
+    const mipColor = new Texture2D(engine, width, height, TextureFormat.R8G8B8A8_UNorm, true, false);
+    const mipRT = new RenderTarget(engine, width, height, mipColor, TextureFormat.Depth24, 1);
+    mipRT.autoGenerateMipmaps = false;
+
+    const blueMip0 = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+      blueMip0[i * 4] = 0;
+      blueMip0[i * 4 + 1] = 0;
+      blueMip0[i * 4 + 2] = 255;
+      blueMip0[i * 4 + 3] = 255;
+    }
+
+    // Transparent quad placed at z = -8 inside the fogged mip 1 target to verify screenParams use mip 1 dims (64x64)
+    const transEnt = scene.createRootEntity("Mip1TransQuad");
+    transEnt.transform.setRotation(90, 0, 0);
+    transEnt.transform.setPosition(0, 0, -8);
+    transEnt.transform.setScale(20, 1, 20);
+    const transRen = transEnt.addComponent(MeshRenderer);
+    transRen.mesh = PrimitiveMesh.createPlane(engine, 1, 1);
+    const transMat = new UnlitMaterial(engine);
+    transMat.isTransparent = true;
+    transMat.renderFace = RenderFace.Double;
+    transMat.baseColor.set(0, 0, 0, 1);
+    transRen.setMaterial(transMat);
+    transRen.castShadows = false;
+
+    try {
+      camera.renderTarget = mipRT;
+      camera.enableHDR = false;
+      camera.enablePostProcess = false;
+
+      for (const depthMode of [DepthTextureMode.PrePass, DepthTextureMode.CopyAfterOpaque]) {
+        mipColor.setPixelBuffer(blueMip0, 0);
+        camera.depthTextureMode = depthMode;
+
+        // 1. Opaque red wall rendered to mip 1: mip 0 must stay exact blue, mip 1 must be fogged (not pure red)
+        transEnt.isActive = false;
+        camera.render(undefined, 1);
+
+        const mip0Px = new Uint8Array(4);
+        const mip1Px = new Uint8Array(4);
+        mipColor.getPixelBuffer(64, 64, 1, 1, 0, mip0Px);
+        mipColor.getPixelBuffer(32, 32, 1, 1, 1, mip1Px);
+
+        expect(mip0Px[0]).toBe(0);
+        expect(mip0Px[1]).toBe(0);
+        expect(mip0Px[2]).toBe(255);
+        expect(mip0Px[3]).toBe(255);
+
+        // Red wall at 16m with density 0.09 (T ≈ 0.237, white fog ≈ 0.763 -> ~195/255 in linear or ~226 sRGB)
+        expect(mip1Px[0]).toBeGreaterThan(240);
+        expect(mip1Px[1]).toBeGreaterThan(150);
+        expect(mip1Px[2]).toBeGreaterThan(150);
+
+        // 2. Transparent mesh at mip 1: verify camera_VolumetricScreenParams matches 64x64 mip 1 size
+        transEnt.isActive = true;
+        camera.render(undefined, 1);
+        const screenParams = camera.shaderData.getVector4(Camera._cameraVolumetricScreenParamsProperty);
+        expect(screenParams).not.toBeNull();
+        expect(screenParams!.x).toBeCloseTo(1 / 64, 5);
+        expect(screenParams!.y).toBeCloseTo(1 / 64, 5);
+        // mip 0 still untouched blue
+        mipColor.getPixelBuffer(64, 64, 1, 1, 0, mip0Px);
+        expect(mip0Px[0]).toBe(0);
+        expect(mip0Px[1]).toBe(0);
+        expect(mip0Px[2]).toBe(255);
+      }
+    } finally {
+      transEnt.destroy();
+      camera.renderTarget = renderTarget;
+      camera.enableHDR = true;
+      mipRT.destroy(true);
+    }
+  });
+
+  it("falls back to full A1 analytic height fog on TextureCube faces across None, PrePass, and CopyAfterOpaque", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    fog.mode = FogMode.Volumetric;
+    fog.volumetricQuality = FogVolumetricQuality.Medium;
+    fog.density = 0.09;
+    fog.heightFalloff = 0;
+    fog.maxOpacity = 1;
+    fog.color.set(1, 1, 1, 1);
+    fog.volumetricMaxDistance = 24;
+    sunLight.volumetricScatteringIntensity = 0;
+
+    // Red wall at 16m in front of camera (inside volumetricMaxDistance = 24m)
+    wallMat.baseColor.set(1, 0, 0, 1);
+    wallEntity.transform.setPosition(0, 0, -16);
+
+    const cubeSize = 64;
+    const cubeColor = new TextureCube(engine, cubeSize, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const cubeRT = new RenderTarget(engine, cubeSize, cubeSize, cubeColor, TextureFormat.Depth24, 1);
+
+    try {
+      camera.renderTarget = cubeRT;
+      camera.enableHDR = false;
+      camera.enablePostProcess = false;
+
+      const results: number[] = [];
+      for (const depthMode of [DepthTextureMode.None, DepthTextureMode.PrePass, DepthTextureMode.CopyAfterOpaque]) {
+        camera.depthTextureMode = depthMode;
+        camera.render(TextureCubeFace.PositiveX);
+
+        const px = new Uint8Array(4);
+        cubeColor.getPixelBuffer(TextureCubeFace.PositiveX, 32, 32, 1, 1, 0, px);
+        // Full A1 height fog at 16m: 1 - exp(-0.09 * 16) ≈ 0.763 -> ~195 in linear UNorm8 (NOT pure red [255, 0, 0]!)
+        expect(px[0]).toBeGreaterThan(240);
+        expect(px[1]).toBeGreaterThan(175);
+        expect(px[1]).toBeLessThan(215);
+        expect(px[2]).toBeGreaterThan(175);
+        expect(px[2]).toBeLessThan(215);
+        results.push(px[1]);
+      }
+      // PrePass and CopyAfterOpaque cube faces must match None identically
+      expect(Math.abs(results[1] - results[0])).toBeLessThanOrEqual(2);
+      expect(Math.abs(results[2] - results[0])).toBeLessThanOrEqual(2);
+    } finally {
+      camera.renderTarget = renderTarget;
+      camera.enableHDR = true;
+      cubeRT.destroy(true);
     }
   });
 });

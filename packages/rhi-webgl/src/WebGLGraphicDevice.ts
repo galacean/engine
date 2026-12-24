@@ -430,8 +430,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       const platformRenderTarget = renderTarget._platformRenderTarget as GLRenderTarget;
       platformRenderTarget.activeRenderTarget(mipLevel, faceIndex);
 
-      bufferWidth = renderTarget.width >> mipLevel;
-      bufferHeight = renderTarget.height >> mipLevel;
+      bufferWidth = Math.max(1, renderTarget.width >> mipLevel);
+      bufferHeight = Math.max(1, renderTarget.height >> mipLevel);
     } else {
       const gl = this._gl;
       this._bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);
@@ -449,6 +449,13 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const y = this._getViewportY(viewport, bufferHeight, isFlipProjection);
     const isFullViewport = x === 0 && y === 0 && width === bufferWidth && height === bufferHeight;
     this._activeIsFullViewport = isFullViewport;
+    if (renderTarget) {
+      const rx0 = Math.max(0, Math.min(bufferWidth, Math.trunc(x)));
+      const ry0 = Math.max(0, Math.min(bufferHeight, Math.trunc(y)));
+      const rx1 = Math.max(rx0, Math.min(bufferWidth, Math.trunc(x + width)));
+      const ry1 = Math.max(ry0, Math.min(bufferHeight, Math.trunc(y + height)));
+      (renderTarget._platformRenderTarget as GLRenderTarget)._setResolveRect(rx0, ry0, rx1, ry1);
+    }
     this.viewport(x, y, width, height);
     this.scissor(x, y, width, height);
 
@@ -735,10 +742,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       !!target.depthTexture && (depthStoreAction === Resolve || depthStoreAction === StoreAndResolve);
     if (!resolveColor && !resolveDepth) return;
 
-    if (isActiveFullViewport) {
-      // A full-viewport pass can leave a temporary scissor enabled
-      this._disableScissorTest();
-    }
+    // _resolveMSAA blits the target's explicit viewport rect directly, so disable any ambient scissor first
+    this._disableScissorTest();
     glRT._resolveMSAA(resolveColor, resolveDepth);
 
     if (isActiveFullViewport) {

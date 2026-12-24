@@ -280,12 +280,12 @@ export class Fog {
   /**
    * @internal
    */
-  _updateCameraShaderData(camera: Camera): void {
+  _updateCameraShaderData(camera: Camera, allowVolumetric: boolean = true): void {
     const fogFlag = (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0;
     const globalEnabled = this._mode !== FogMode.None && fogFlag;
-    const depthReady = this._hasDepthTextureForVolumetric(camera);
+    const depthReady = allowVolumetric && this._hasDepthTextureForVolumetric(camera);
 
-    const global3DActive = this._is3DVolumetricGlobalActive(camera, depthReady);
+    const global3DActive = allowVolumetric && this._is3DVolumetricGlobalActive(camera, depthReady);
     const fogModeValue = global3DActive ? 2 : globalEnabled ? 1 : 0;
     const isSkyColor = globalEnabled && this._colorMode === FogColorMode.Sky;
     const targetState = fogModeValue === 0 ? 0 : fogModeValue * 2 + (isSkyColor ? 1 : 0);

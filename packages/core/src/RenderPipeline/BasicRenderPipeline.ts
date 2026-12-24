@@ -310,6 +310,7 @@ export class BasicRenderPipeline {
     }
 
     const opaqueTextureEnabled = camera.opaqueTextureEnabled;
+    const targetMipLevel = internalColorTarget ? 0 : (mipLevel ?? 0);
 
     // Copy opaque depth before volumetric fog so FogVolumetricPass can consume CopyAfterOpaque depth
     const copyDepthEnabled = this._effectiveDepthMode === DepthTextureMode.CopyAfterOpaque;
@@ -317,9 +318,8 @@ export class BasicRenderPipeline {
     if (copyDepthEnabled) {
       const depthFormat = colorTarget?._depthFormat;
       if (colorTarget && depthFormat != null && depthFormat !== TextureFormat.Stencil) {
-        const srcMip = internalColorTarget ? 0 : (mipLevel ?? 0);
-        const copyWidth = Math.trunc(colorViewport.z * Math.max(1, colorTarget.width >> srcMip));
-        const copyHeight = Math.trunc(colorViewport.w * Math.max(1, colorTarget.height >> srcMip));
+        const copyWidth = Math.trunc(colorViewport.z * Math.max(1, colorTarget.width >> targetMipLevel));
+        const copyHeight = Math.trunc(colorViewport.w * Math.max(1, colorTarget.height >> targetMipLevel));
         if (copyWidth > 0 && copyHeight > 0) {
           this._hasWarnedCopyDepth = false;
           if (opaqueTextureEnabled && colorTarget.depthTexture) {
@@ -377,7 +377,14 @@ export class BasicRenderPipeline {
         engine,
         Engine._builtinShaders.fogVolumetric
       ));
-      volumetricDrew = volumetricPass.onRender(context, colorTarget, colorViewport, depthReady, !!needFlipProjection);
+      volumetricDrew = volumetricPass.onRender(
+        context,
+        colorTarget,
+        colorViewport,
+        depthReady,
+        !!needFlipProjection,
+        targetMipLevel
+      );
     } else {
       this._fogVolumetricPass?.release(camera);
     }
