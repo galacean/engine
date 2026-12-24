@@ -1,5 +1,7 @@
+import { Vector4 } from "@galacean/engine-math";
 import { ShaderData, ShaderProperty } from "../shader";
 import { ShadowType } from "../shadow";
+import { Engine } from "../Engine";
 import { DisorderedArray } from "../utils/DisorderedArray";
 import { DirectLight, IDirectLightShaderData } from "./DirectLight";
 import { IPointLightShaderData, PointLight } from "./PointLight";
@@ -13,10 +15,18 @@ export class LightManager {
   static _sunlightColorProperty = ShaderProperty.getByName("scene_SunlightColor");
   /** @internal */
   static _sunlightDirectionProperty = ShaderProperty.getByName("scene_SunlightDirection");
+  /** @internal */
+  static _lightCountsProperty = ShaderProperty.getByName("scene_LightCounts");
   /**
-   * Each type of light source is at most 10, beyond which it will not take effect.
-   * */
-  private static _maxLight: number = 10;
+   * 每类灯在 shader 里的固定容量。
+   * @remarks
+   * 这个值不再随场景灯数变化：`SCENE_POINT_LIGHT_COUNT` / `SCENE_SPOT_LIGHT_COUNT`
+   * 始终按容量开宏，真实灯数由 `scene_LightCounts` 在运行时提供，shader 循环读到计数就 break。
+   * 这样增删灯只改 uniform，不会触发材质重编译。
+   */
+  private static _maxLight: number = 32;
+  /** 平行光容量，太阳光固定占用 0 号位。 */
+  private static _maxDirectLight: number = 10;
 
   /** @internal */
   _spotLights: DisorderedArray<SpotLight> = new DisorderedArray();
@@ -101,16 +111,18 @@ export class LightManager {
     light._lightIndex = -1;
   }
 
+  private _lightCounts: Vector4 = new Vector4();
+
   /**
    * @internal
    */
-  _updateShaderData(shaderData: ShaderData): void {
+  _updateShaderData(shaderData: ShaderData, engine: Engine): void {
     const { _spotLights: spotLight, _pointLights: pointLight, _directLights: directLight } = this;
     const { _spotData: spotData, _pointData: pointData, _directData: directData } = this;
     const maxLight = LightManager._maxLight;
     const spotLightCount = Math.min(spotLight.length, maxLight);
     const pointLightCount = Math.min(pointLight.length, maxLight);
-    const directLightCount = Math.min(directLight.length, maxLight);
+    const directLightCount = Math.min(directLight.length, LightManager._maxDirectLight);
 
     for (let i = 0; i < spotLightCount; i++) {
       spotLight.get(i)._appendData(i, spotData);
@@ -131,19 +143,17 @@ export class LightManager {
       shaderData.disableMacro("SCENE_DIRECT_LIGHT_COUNT");
     }
 
+    // 点光与聚光的宏按固定容量开启，真实灯数写进 scene_LightCounts，
+    // shader 循环读到计数就 break，增删灯不再触发材质重编译。
     if (pointLightCount) {
       PointLight._updateShaderData(shaderData, pointData);
-      shaderData.enableMacro("SCENE_POINT_LIGHT_COUNT", pointLightCount.toString());
-    } else {
-      shaderData.disableMacro("SCENE_POINT_LIGHT_COUNT");
     }
-
     if (spotLightCount) {
       SpotLight._updateShaderData(shaderData, spotData);
-      shaderData.enableMacro("SCENE_SPOT_LIGHT_COUNT", spotLightCount.toString());
-    } else {
-      shaderData.disableMacro("SCENE_SPOT_LIGHT_COUNT");
     }
+    shaderData.enableMacro("SCENE_POINT_LIGHT_COUNT", maxLight.toString());
+    shaderData.enableMacro("SCENE_SPOT_LIGHT_COUNT", maxLight.toString());
+    shaderData.setVector4(LightManager._lightCountsProperty, this._lightCounts.set(pointLightCount, spotLightCount, 0, 0));
   }
 
   /**

@@ -32,8 +32,18 @@ export class PrimitiveChunk {
   updateVertexStart = Number.MAX_SAFE_INTEGER;
   updateVertexEnd = Number.MIN_SAFE_INTEGER;
   updateIndexLength = 0;
+  /**
+   * 连续多少帧完全空闲（没有任何 subChunk 存活）。
+   * @remarks
+   * 只用于 chunk 回收判定：场景缩容、切图、UI 重建后可能出现整段空 chunk，
+   * 而 chunk 只增不减，空闲 chunk 会长期占着顶点/索引缓冲（16384 顶点约 576KB + 128KB）。
+   */
+  idleFrameCount = 0;
 
   vertexFreeAreas: Array<VertexArea>;
+
+  /** 顶点缓冲的总 float 数量（3+2+4 共 9 个 float / 顶点） */
+  readonly vertexFloatCount: number;
 
   constructor(engine: Engine, maxVertexCount: number) {
     const primitive = new Primitive(engine);
@@ -62,7 +72,18 @@ export class PrimitiveChunk {
     this.primitive = primitive;
     this.vertices = new Float32Array(vertexBuffer.data!.buffer);
     this.indices = new Uint16Array(indexBuffer.data!.buffer);
-    this.vertexFreeAreas = [new VertexArea(0, maxVertexCount * 9)];
+    this.vertexFloatCount = maxVertexCount * 9;
+    this.vertexFreeAreas = [new VertexArea(0, this.vertexFloatCount)];
+  }
+
+  /**
+   * 该 chunk 是否完全空闲（一整段空闲区正好覆盖全部顶点空间）。
+   * @remarks
+   * 空闲区在释放 subChunk 时会被合并，因此「只有一个空闲区且覆盖全段」等价于「没有任何存活 subChunk」。
+   */
+  get isFullyFree(): boolean {
+    const areas = this.vertexFreeAreas;
+    return areas.length === 1 && areas[0].start === 0 && areas[0].size === this.vertexFloatCount;
   }
 
   allocateSubChunk(vertexCount: number): SubPrimitiveChunk | null {
@@ -88,9 +109,16 @@ export class PrimitiveChunk {
   }
 
   uploadBuffer(): void {
+    // 这一帧没有任何元素落在这个 chunk（场景缩容、UI 重建后），跳过两次 GL 上传，
+    // 避免对空区间依然发起 setData 调用。
+    const { primitive, updateIndexLength } = this;
+    if (updateIndexLength === 0) {
+      return;
+    }
+
     // Set data option use Discard, or will resulted in performance slowdown when open antialias and cross-rendering of 3D and 2D elements.
     // Device: iphone X(16.7.2)、iphone 15 pro max(17.1.1)、iphone XR(17.1.2) etc.
-    const { primitive, updateVertexStart, updateVertexEnd } = this;
+    const { updateVertexStart, updateVertexEnd } = this;
     if (updateVertexStart !== Number.MAX_SAFE_INTEGER && updateVertexEnd !== Number.MIN_SAFE_INTEGER) {
       primitive.vertexBufferBindings[0]!.buffer.setData(
         this.vertices,

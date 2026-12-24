@@ -608,6 +608,9 @@ export class TrailRenderer extends Renderer {
     renderElement.set(this, material, this._primitive, subPrimitive);
     renderElement.priority = priority;
     renderElement.distanceForSort = distanceForSort;
+    renderElement.sortLayer = this.sortLayer;
+    renderElement.orderInLayer = this.orderInLayer;
+    renderElement.sortY = this.entity.transform.worldPosition.y;
     context.camera._renderPipeline.pushRenderElement(context, renderElement);
   }
 

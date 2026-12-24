@@ -91,9 +91,18 @@ export class TextUtils {
     return str;
   }
 
-  static measureChar(char: string, fontString: string): CharInfo {
-    return <CharInfo>TextUtils._measureFontOrChar(fontString, char, true);
+  static measureChar(char: string, fontString: string, sdf: boolean = false): CharInfo {
+    return <CharInfo>TextUtils._measureFontOrChar(fontString, char, true, sdf);
   }
+
+  /**
+   * Radius, in pixels, of the distance gradient generated around a glyph edge.
+   * @remarks
+   * A 4 px gradient is enough for mip-less scaling up to roughly 4x: the shader rebuilds the
+   * coverage ramp from the distance value, so the edge stays smooth instead of turning into
+   * interpolated atlas texels.
+   */
+  static _sdfSpread: number = 6;
 
   static measureTextWithWrap(
     renderer: ITextRenderer,
@@ -358,7 +367,12 @@ export class TextUtils {
   /**
    * @internal
    */
-  static _measureFontOrChar(fontString: string, measureString: string, isChar: boolean): FontSizeInfo | CharInfo {
+  static _measureFontOrChar(
+    fontString: string,
+    measureString: string,
+    isChar: boolean,
+    sdf: boolean = false
+  ): FontSizeInfo | CharInfo {
     const { canvas, context } = TextUtils.textContext();
     context.font = fontString;
     // Safari gets data confusion through getImageData when the canvas width is not an integer.
@@ -380,21 +394,23 @@ export class TextUtils {
     height += _extendHeight;
     baseline += _extendHeight * 0.5;
 
-    canvas.width = width;
-    canvas.height = height;
+    // SDF glyphs get `spread` transparent pixels on every side: the distance transform needs room
+    // to grow beyond the ink, and the extra ring is where an outline is drawn. Non-SDF glyphs keep
+    // the original tight box, so their atlas layout and metrics are byte-for-byte unchanged.
+    const spread = TextUtils._sdfSpread;
+    const pad = sdf && isChar ? spread : 0;
+
+    canvas.width = width + pad * 2;
+    canvas.height = height + pad * 2;
 
     context.font = fontString;
     context.fillStyle = "#000";
-    context.clearRect(0, 0, width, height);
+    context.clearRect(0, 0, canvas.width, canvas.height);
     context.textBaseline = "middle";
     context.fillStyle = "#fff";
-    if (actualBoundingBoxLeft > 0) {
-      context.fillText(measureString, actualBoundingBoxLeft, baseline);
-    } else {
-      context.fillText(measureString, 0, baseline);
-    }
+    context.fillText(measureString, (actualBoundingBoxLeft > 0 ? actualBoundingBoxLeft : 0) + pad, baseline + pad);
 
-    const colorData = context.getImageData(0, 0, width, height).data;
+    const colorData = context.getImageData(0, 0, canvas.width, canvas.height).data;
     const len = colorData.length;
 
     let top = -1;
@@ -422,10 +438,17 @@ export class TextUtils {
     }
 
     if (top !== -1 && bottom !== -1) {
-      ascent = baseline - top;
+      // Crop one `pad` ring around the ink so the bitmap carries the whole distance gradient.
+      // `ascent`/`descent` are measured against the crop edges, which keeps the quad covering the
+      // padded bitmap exactly and leaves the glyph drawn at the same world position as before.
+      const cropTop = Math.max(0, top - pad);
+      const cropBottom = Math.min(canvas.height - 1, bottom + pad);
+      const baselineInCanvas = baseline + pad;
+      ascent = baselineInCanvas - cropTop;
       // Baseline belong to descent
-      descent = bottom - baseline + 1;
+      descent = cropBottom - baselineInCanvas + 1;
       size = ascent + descent;
+      top = cropTop;
     }
 
     if (isChar) {
@@ -438,12 +461,13 @@ export class TextUtils {
         for (let i = 0; i < alphaPixelCount; i++, offset += 4) {
           data[i] = colorData[offset];
         }
+        sdf && (data = TextUtils._convertToSDF(data, integerW, size, spread));
       }
       return {
         char: measureString,
         x: 0,
         y: 0,
-        w: width,
+        w: integerW,
         h: size,
         offsetX: actualBoundingBoxLeft > 0 ? actualBoundingBoxLeft : 0,
         offsetY: (ascent - descent) * 0.5,
@@ -465,12 +489,112 @@ export class TextUtils {
   static _getCharInfo(char: string, fontString: string, font: SubFont): CharInfo {
     let charInfo = font._getCharInfo(char);
     if (!charInfo) {
-      charInfo = TextUtils.measureChar(char, fontString);
+      charInfo = TextUtils.measureChar(char, fontString, font.isSDF);
       font._uploadCharTexture(charInfo);
       font._addCharInfo(char, charInfo);
     }
 
     return charInfo;
+  }
+
+  /**
+   * Turn a glyph alpha bitmap into an encoded signed distance field.
+   * @remarks
+   * 128 is the glyph edge, higher is inside, lower is outside, and `spread` maps to 0/255.
+   * The transform is the exact squared Euclidean one (Felzenszwalb), not a chamfer approximation,
+   * so round letterforms keep a circular gradient instead of turning octagonal when scaled up.
+   */
+  private static _convertToSDF(alpha: Uint8Array, width: number, height: number, spread: number): Uint8Array {
+    const count = width * height;
+    const inside = new Uint8Array(count);
+    for (let i = 0; i < count; i++) {
+      inside[i] = alpha[i] >= 128 ? 1 : 0;
+    }
+
+    // Distance to the nearest pixel of the opposite class, both computed exactly:
+    // seeds are the pixels we measure *towards*, so outside seeds give the inside distance.
+    const distToOutside = TextUtils._edt(inside, width, height, 0);
+    const distToInside = TextUtils._edt(inside, width, height, 1);
+
+    const data = new Uint8Array(count);
+    const scale = 127 / spread;
+    for (let i = 0; i < count; i++) {
+      const signed = inside[i] ? distToOutside[i] : -distToInside[i];
+      const value = 128 + signed * scale;
+      data[i] = value < 0 ? 0 : value > 255 ? 255 : (value + 0.5) | 0;
+    }
+    return data;
+  }
+
+  /**
+   * Squared Euclidean distance transform over a binary mask.
+   * @param seedValue - 1 measures the distance to the nearest zero pixel, 0 to the nearest one.
+   */
+  private static _edt(mask: Uint8Array, width: number, height: number, seedValue: number): Float32Array {
+    const INF = 1e20;
+    const grid = new Float32Array(width * height);
+    for (let i = 0; i < grid.length; i++) {
+      grid[i] = mask[i] === seedValue ? 0 : INF;
+    }
+
+    const maxSize = width > height ? width : height;
+    const f = new Float64Array(maxSize);
+    const d = new Float64Array(maxSize);
+    const v = new Int32Array(maxSize);
+    const z = new Float64Array(maxSize + 1);
+
+    const transform = (n: number): void => {
+      let k = 0;
+      v[0] = 0;
+      z[0] = -INF;
+      z[1] = INF;
+      for (let q = 1; q < n; q++) {
+        let s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+        while (s <= z[k]) {
+          k--;
+          s = (f[q] + q * q - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+        }
+        k++;
+        v[k] = q;
+        z[k] = s;
+        z[k + 1] = INF;
+      }
+      k = 0;
+      for (let q = 0; q < n; q++) {
+        while (z[k + 1] < q) {
+          k++;
+        }
+        const delta = q - v[k];
+        d[q] = delta * delta + f[v[k]];
+      }
+    };
+
+    // Columns first, then rows: the 1D transform is separable, the order only affects cache use.
+    for (let x = 0; x < width; x++) {
+      for (let y = 0; y < height; y++) {
+        f[y] = grid[y * width + x];
+      }
+      transform(height);
+      for (let y = 0; y < height; y++) {
+        grid[y * width + x] = d[y];
+      }
+    }
+    for (let y = 0; y < height; y++) {
+      const rowStart = y * width;
+      for (let x = 0; x < width; x++) {
+        f[x] = grid[rowStart + x];
+      }
+      transform(width);
+      for (let x = 0; x < width; x++) {
+        grid[rowStart + x] = d[x];
+      }
+    }
+
+    const result = new Float32Array(width * height);
+    for (let i = 0; i < result.length; i++) {
+      result[i] = Math.sqrt(grid[i]);
+    }
+    return result;
   }
 
   private static _pushLine(

@@ -2111,13 +2111,13 @@ export class PrimitiveMesh {
 
   private static _copy(value: unknown): unknown {
     if (value instanceof Vector2 || value instanceof Vector3) {
-      return value.clone();
+      return (value as Vector2 | Vector3).clone();
     }
     if (Array.isArray(value)) {
-      return value.map(PrimitiveMesh._copy);
+      return (value as unknown[]).map(PrimitiveMesh._copy);
     }
     if (value && typeof value === "object") {
-      const result = {};
+      const result: Record<string, unknown> = {};
       for (const key of Object.keys(value)) {
         result[key] = PrimitiveMesh._copy(value[key]);
       }

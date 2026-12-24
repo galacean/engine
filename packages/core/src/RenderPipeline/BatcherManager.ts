@@ -24,7 +24,10 @@ export class BatcherManager {
   }
 
   get primitiveChunkManagerMask(): PrimitiveChunkManager {
-    return (this._primitiveChunkManagerMask ||= new PrimitiveChunkManager(this.engine, 128));
+    // 遮罩使用独立的 chunk，避免它的合并区间与 2D/UI 的 chunk 混在一起。
+    // 1024 顶点 = 每个 draw call 256 个遮罩四边形；原来的 128 顶点会把遮罩较多的场景
+    // 拆成每 32 个四边形就一个 draw call。
+    return (this._primitiveChunkManagerMask ||= new PrimitiveChunkManager(this.engine, 1024));
   }
 
   get primitiveChunkManagerUI(): PrimitiveChunkManager {

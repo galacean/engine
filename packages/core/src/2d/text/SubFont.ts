@@ -11,6 +11,8 @@ import { TextUtils } from "./TextUtils";
  */
 export class SubFont {
   nativeFontString: string;
+  /** Generate distance-field glyphs instead of plain coverage bitmaps. */
+  isSDF: boolean = false;
 
   private _engine: Engine;
   private _fontAtlases: FontAtlas[] = [];
@@ -96,6 +98,7 @@ export class SubFont {
     this._fontAtlases.push(fontAtlas);
 
     const nativeFontString = this.nativeFontString;
+    const isSDF = this.isSDF;
 
     engine.resourceManager.addContentRestorer(
       new (class extends ContentRestorer<FontAtlas> {
@@ -108,7 +111,7 @@ export class SubFont {
           const texture = resource.texture;
           for (const k in charInfoMap) {
             const charInfo = charInfoMap[k];
-            const data = TextUtils.measureChar(charInfo.char, nativeFontString).data;
+            const data = TextUtils.measureChar(charInfo.char, nativeFontString, isSDF).data;
 
             if (charInfo.w > 0 && charInfo.h > 0 && data) {
               const bufferOffset = charInfo.bufferOffset!;

@@ -96,8 +96,10 @@ struct Attributes {
     vec4 getParticleSimulationUV(Attributes attr) {
         vec2 tiling = attr.a_UVTilingFrameRandom.xy;
         float frame = attr.a_UVTilingFrameRandom.z;
-        float row = floor(frame / tiling.x);
-        vec2 tile = vec2(frame - row * tiling.x, row);
+        // 同上：先取整数列数再拆行，避免 1/cols 的浮点误差把行号算小一格
+        float columns = floor(1.0 / tiling.x + 0.5);
+        float row = floor(frame / columns);
+        vec2 tile = vec2(frame - row * columns, row);
         return vec4(1.0 / tiling, tile / tiling);
     }
 #endif

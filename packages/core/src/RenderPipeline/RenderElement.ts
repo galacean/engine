@@ -17,6 +17,19 @@ export class RenderElement implements IPoolElement {
   shaderData?: ShaderData;
   instancedRenderers: Renderer[] = [];
   subDistancePriority: number = 0;
+
+  /**
+   * 2D 排序键：图层号，先于 `priority` 比较。
+   * @remarks
+   * 2D 内容（Sprite / 文本 / Spine / 2D 粒子）由渲染器每帧写入 `sortLayer`、`orderInLayer`
+   * 和 `sortY`，3D 内容保持 0，因此半透明队列的新排序键
+   * `(sortLayer, orderInLayer, sortY, priority, 距离)` 对 3D 完全退化为原行为。
+   */
+  sortLayer: number = 0;
+  /** 2D 排序键：图层内序号，数值大的后画。 */
+  orderInLayer: number = 0;
+  /** 2D 排序键：世界坐标 Y，仅在管线开启 `sort2DByY`（2.5D 模式）时参与比较。 */
+  sortY: number = 0;
   /** @internal Marks a batch leader — a self-contained draw range that must not be merged again downstream */
   _isBatched: boolean = false;
 
@@ -42,6 +55,9 @@ export class RenderElement implements IPoolElement {
     this.subChunk = subChunk;
     this.instancedRenderers.length = 0;
     this.subDistancePriority = 0;
+    this.sortLayer = 0;
+    this.orderInLayer = 0;
+    this.sortY = 0;
     this._isBatched = false;
   }
 
@@ -65,6 +81,9 @@ export class RenderElement implements IPoolElement {
     this.distanceForSort = source.distanceForSort;
     this.subShader = source.subShader;
     this.subDistancePriority = source.subDistancePriority;
+    this.sortLayer = source.sortLayer;
+    this.orderInLayer = source.orderInLayer;
+    this.sortY = source.sortY;
   }
 
   dispose(): void {

@@ -1,7 +1,8 @@
 import { Camera } from "../Camera";
+import { Engine } from "../Engine";
 import { Downsampling } from "../enums/Downsampling";
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
-import { Texture2D, TextureFilterMode } from "../texture";
+import { Texture, Texture2D, TextureFilterMode } from "../texture";
 import { RenderTarget } from "../texture/RenderTarget";
 import { TextureWrapMode } from "../texture/enums/TextureWrapMode";
 import { Blitter } from "./Blitter";
@@ -14,10 +15,16 @@ import { RenderContext } from "./RenderContext";
  * Opaque texture pass.
  */
 export class OpaqueTexturePass extends PipelinePass<Texture2D> {
+  private _cameraColorTexture: Texture | null = null;
   private _renderTarget: RenderTarget | null = null;
 
-  override onRender(context: RenderContext, cameraColorTexture: Texture2D): void {
-    const camera = context.camera;
+  constructor(engine: Engine) {
+    super(engine);
+  }
+
+  override onConfig(camera: Camera, cameraColorTexture: Texture): void {
+    this._cameraColorTexture = cameraColorTexture;
+
     const downsampling = camera.opaqueTextureDownsampling;
     const isNoDownsampling = downsampling === Downsampling.None;
 
@@ -39,9 +46,15 @@ export class OpaqueTexturePass extends PipelinePass<Texture2D> {
     );
 
     this._renderTarget = opaqueRenderTarget;
+  }
+
+  override onRender(context: RenderContext, cameraColorTexture?: Texture2D): void {
+    const colorTexture = cameraColorTexture ?? <Texture2D>this._cameraColorTexture;
+    const opaqueRenderTarget = this._renderTarget!;
+
     Blitter._blitTexture(
       this.engine,
-      cameraColorTexture,
+      colorTexture,
       opaqueRenderTarget,
       0,
       PipelineUtils.defaultViewport,
@@ -50,11 +63,17 @@ export class OpaqueTexturePass extends PipelinePass<Texture2D> {
       undefined,
       RenderBufferLoadAction.DontCare
     );
-    camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, opaqueRenderTarget.getColorTexture(0));
+    context.camera.shaderData.setTexture(
+      Camera._cameraOpaqueTextureProperty,
+      opaqueRenderTarget.getColorTexture(0)
+    );
   }
 
-  release(): void {
-    this.engine._renderTargetPool.freeRenderTarget(this._renderTarget);
-    this._renderTarget = null;
+  override release(): void {
+    const renderTarget = this._renderTarget;
+    if (renderTarget) {
+      this.engine._renderTargetPool.freeRenderTarget(renderTarget);
+      this._renderTarget = null;
+    }
   }
 }

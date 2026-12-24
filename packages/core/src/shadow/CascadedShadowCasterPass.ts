@@ -4,7 +4,7 @@ import { PipelinePass } from "../RenderPipeline/PipelinePass";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "../RenderPipeline/RenderContext";
 import { RenderQueue } from "../RenderPipeline/RenderQueue";
-import { PipelineStage } from "../RenderPipeline/index";
+import { PipelineStage } from "../RenderPipeline/enums/PipelineStage";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DirectLight } from "../lighting";
 import { ShaderProperty, type ShaderData } from "../shader";
@@ -79,7 +79,7 @@ export class CascadedShadowCasterPass extends PipelinePass {
     this._updateReceiversShaderData(light);
   }
 
-  release(): void {
+  override release(): void {
     const target = this._renderTarget;
     if (target) {
       const shaderData = this._receiverShaderData;
@@ -372,3 +372,4 @@ export class CascadedShadowCasterPass extends PipelinePass {
     context.applyVirtualCamera(virtualCamera, true);
   }
 }
+

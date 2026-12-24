@@ -3,6 +3,12 @@ Shader "Pipeline/DepthOnly" {
     Pass "DepthOnly" {
       Tags { pipelineStage = "DepthOnly" }
 
+      // 纯深度 pass：这条 pass 可以画进带颜色附件的目标（延迟管线用它补齐颜色目标深度），
+      // 所以显式关闭颜色写入；原本画进纯深度目标时也无副作用。
+      BlendState = {
+        ColorWriteMask = ColorWriteMask.None;
+      }
+
       RenderQueueType material_DepthOnlyRenderQueue;
 
       RenderQueueType = material_DepthOnlyRenderQueue;

@@ -293,6 +293,9 @@ export class SpriteMask extends Renderer implements ISpriteRenderer {
     renderElement.set(this, material, subChunk.chunk.primitive, subChunk.subMesh, this.sprite!.texture!, subChunk);
     renderElement.priority = this.priority;
     renderElement.distanceForSort = this._distanceForSort;
+    renderElement.sortLayer = this.sortLayer;
+    renderElement.orderInLayer = this.orderInLayer;
+    renderElement.sortY = this.entity.transform.worldPosition.y;
     renderElement.subShader = material.shader.subShaders[0];
   }
 

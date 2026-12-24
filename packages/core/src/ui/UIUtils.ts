@@ -2,7 +2,7 @@ import { Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { Layer } from "../Layer";
-import { RenderQueue } from "../RenderPipeline";
+import { RenderQueue } from "../RenderPipeline/RenderQueue";
 import { ContextRendererUpdateFlag } from "../RenderPipeline/RenderContext";
 import { Scene } from "../Scene";
 import { VirtualCamera } from "../VirtualCamera";
