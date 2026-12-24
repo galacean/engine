@@ -21,6 +21,8 @@ label: Script
 >
 > **当且仅当实体挂载了相机组件** 也就是添加了相机组件时，他们才会被调用。
 
+当一棵子树入场并激活时，引擎会先将本批次所有已启用的组件注册到场景，再调用脚本的 `onAwake` 和 `onEnable`。当子树离场并失活时，引擎会先将本批次的组件从场景中注销，再调用 `onDisable`。例如，在 `onDisable` 中发射射线，不会再命中同批离场的碰撞器。
+
 ### onAwake
 
 如果脚本添加到的实体的 [isActiveInHierarchy](/apis/core/#Entity-isactiveinhierarchy) 为 `true`，则在脚本初始化时回调函数将被调用，如果[isActiveInHierarchy](/apis/core/#Entity-isActiveInHierarchy) 为 `false`，则在实体被激活，即 [isActive](/apis/core/#Entity-isActive)  被设为 `true`  时被调用。 `onAwake`  只会被调用一次，并且在所有生命周期的最前面，通常我们会在 `onAwake`  中做一些初始化相关的操作：

@@ -21,6 +21,8 @@ Additionally, it provides a rich set of lifecycle callback functions. As long as
 >
 > **They are called only when the entity has a camera component mounted**, meaning they are called when a camera component is added.
 
+When a subtree enters a scene and becomes active, the engine registers all enabled components in that batch before calling any script's `onAwake` or `onEnable`. When the subtree leaves the scene and becomes inactive, the engine unregisters those components before calling `onDisable`. For example, a raycast in `onDisable` no longer hits a collider leaving the scene in the same batch.
+
 ### onAwake
 
 If the [isActiveInHierarchy](/apis/core/#Entity-isactiveinhierarchy) of the entity to which the script is added is `true`, the callback function will be called when the script is initialized. If [isActiveInHierarchy](/apis/core/#Entity-isActiveInHierarchy) is `false`, it will be called when the entity is activated, i.e., when [isActive](/apis/core/#Entity-isActive) is set to `true`. `onAwake` will only be called once and is at the very beginning of all lifecycles. Typically, we perform some initialization-related operations in `onAwake`:
