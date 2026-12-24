@@ -13,7 +13,8 @@ Ambient Occlusion (AO) is a rendering technique that enhances scene realism by s
 
 | Parameter              | Description |
 |------------------------|-------------|
-| [Enable](/apis/core/#AmbientOcclusion-enabled)  | Toggle to enable or disable Ambient Occlusion |
+| [Camera depth texture mode](/apis/core/#Camera-depthTextureMode) | Set to `DepthTextureMode.PrePass` to provide the depth texture for AO |
+| [Enable ambient occlusion](/apis/core/#Camera-enableAmbientOcclusion) | Enables AO for this camera. Off by default |
 | [Quality](/apis/core/#AmbientOcclusion-quality) | Controls the quality of AO. Lower quality improves performance, higher quality gives finer detail but costs more performance |
 | [Intensity](/apis/core/#AmbientOcclusion-intensity) | Controls the overall strength of AO; higher values make AO more pronounced |
 | [Power](/apis/core/#AmbientOcclusion-power) | Adjusts the contrast of AO shadows; higher values make dark areas darker |
@@ -75,10 +76,19 @@ Demonstration from `0° – 45°`:
 
 ## Using Ambient Occlusion
 
-1. In the **Scene** settings, locate **Ambient Occlusion**.  
-2. Click **Enable**.  
+Enable both the depth prepass and AO on each camera that needs the effect. Cameras in the same scene share quality, radius, intensity, and other AO settings. UI cameras can keep their defaults.
 
-<Image src="https://mdn.alipayobjects.com/huamei_9ahbho/afts/img/A*FOuFQ4lKRLEAAAAAgEAAAAgAegDwAQ/original" />
+```ts
+import { DepthTextureMode } from "@galacean/engine";
+
+camera.depthTextureMode = DepthTextureMode.PrePass;
+camera.enableAmbientOcclusion = true;
+scene.ambientOcclusion.intensity = 1;
+```
+
+Without a depth prepass, the camera skips AO and logs a warning once. Setting intensity to `0` skips the AO and blur draws while preserving the depth prepass and the current shader variant. Rendering a cubemap face or a nonzero mip level also skips AO.
+
+When upgrading older scenes, move the scene-level AO switch to the cameras that need the effect and enable their depth prepass.
 
 - **Effect Comparison**
 

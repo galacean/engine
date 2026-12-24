@@ -2,10 +2,10 @@ import { Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { Logger } from "../base";
 import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
-import { DepthTextureMode } from "../enums/DepthTextureMode";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
@@ -44,7 +44,8 @@ export class BasicRenderPipeline {
   private _internalColorTarget: RenderTarget | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
-  private _saoPass: ScalableAmbientObscurancePass;
+  private _saoPass: ScalableAmbientObscurancePass | null = null;
+  private _warnedMissingAODepth = false;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
@@ -61,7 +62,6 @@ export class BasicRenderPipeline {
     this._cullingResults = new CullingResults();
     this._cascadedShadowCasterPass = new CascadedShadowCasterPass(camera);
     this._depthOnlyPass = new DepthOnlyPass(engine);
-    this._saoPass = new ScalableAmbientObscurancePass(engine, shaders.scalableAmbientOcclusion);
     this._opaqueTexturePass = new OpaqueTexturePass(engine);
     this._finalPass = new FinalPass(engine, shaders.finalSRGB, shaders.finalAntiAliasing);
   }
@@ -76,7 +76,7 @@ export class BasicRenderPipeline {
     shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     this._depthOnlyPass.release();
-    this._saoPass.destroy(this._camera);
+    if (this._camera.enableAmbientOcclusion) this._releaseAmbientOcclusion();
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
 
@@ -102,11 +102,7 @@ export class BasicRenderPipeline {
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
-    const ambientOcclusionEnabled = camera.enableAmbientOcclusion;
-    const renderAmbientOcclusion = ambientOcclusionEnabled && scene.ambientOcclusion.intensity > 0;
-
-    // SAO needs depth before the forward pass.
-    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || renderAmbientOcclusion;
+    const depthPassEnabled = camera._isDepthPrePassEnabled();
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -188,20 +184,48 @@ export class BasicRenderPipeline {
       }
     }
 
-    // Scalable ambient obscurance pass
-    // Before opaque pass so materials can sample ambient occlusion in BRDF
-    const saoPass = this._saoPass;
-    if (renderAmbientOcclusion) {
-      saoPass.onRender(context, depthOnlyPass.renderTarget!);
-    } else {
-      // A neutral texture keeps the enabled camera's shader variant stable at zero intensity.
-      saoPass.release(camera, ambientOcclusionEnabled ? engine._basicResources.whiteTexture2D : null);
+    if (camera.enableAmbientOcclusion) {
+      this._renderAmbientOcclusion(context, cubeFace, mipLevel);
     }
 
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
+  }
+
+  /** @internal */
+  _releaseAmbientOcclusion(): void {
+    this._camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
+    this._saoPass?.destroy();
+    this._saoPass = null;
+  }
+
+  private _renderAmbientOcclusion(context: RenderContext, cubeFace?: TextureCubeFace, mipLevel = 0): void {
+    const depth = this._depthOnlyPass.renderTarget;
+    if (!depth) {
+      if (!this._warnedMissingAODepth) {
+        this._warnedMissingAODepth = true;
+        Logger.warn("Camera.enableAmbientOcclusion requires DepthTextureMode.PrePass. Skipping ambient occlusion.");
+      }
+      return;
+    }
+
+    const { engine, shaderData, scene } = this._camera;
+    const intensity = scene!.ambientOcclusion.intensity;
+    const hasIntensity = Number.isFinite(intensity) && intensity > 0;
+    if (!hasIntensity || cubeFace !== undefined || mipLevel > 0) {
+      // Keep the Forward variant stable and retain the main view's AO targets across captures.
+      const white = engine._basicResources.whiteTexture2D;
+      if (shaderData.getTexture(Camera._cameraAOTextureProperty) !== white) {
+        shaderData.setTexture(Camera._cameraAOTextureProperty, white);
+      }
+      if (!hasIntensity) this._saoPass?.release();
+      return;
+    }
+
+    this._saoPass ??= new ScalableAmbientObscurancePass(engine, Engine._builtinShaders.scalableAmbientOcclusion);
+    this._saoPass.onRender(context, depth);
   }
 
   private _releaseFrameTargets(): void {

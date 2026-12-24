@@ -1,11 +1,11 @@
 import "@galacean/engine-loader";
 import {
   AssetPromise,
-  AssetType,
   BackgroundTextureFillMode,
   BackgroundMode,
   Camera,
   BloomEffect,
+  DepthTextureMode,
   DiffuseMode,
   Entity,
   FogMode,
@@ -550,30 +550,6 @@ describe("SceneParser v2 entity tree", () => {
     expect(scene.rootEntities[0].children[0].name).to.equal("Child");
   });
 
-  it("migrates legacy scene AO to loaded cameras without an explicit setting", async () => {
-    const data = createSceneData(
-      [
-        { name: "Root", components: [0], children: [1] },
-        { name: "UI", components: [1] }
-      ],
-      [{ type: "Camera" }, { type: "Camera", props: { enableAmbientOcclusion: false } }],
-      [0]
-    );
-    data.scene.ambientOcclusion = { enabledAmbientOcclusion: true };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
-
-    try {
-      const scene = await engine.resourceManager.load<Scene>({ url, type: AssetType.Scene });
-      const root = scene.rootEntities[0];
-      expect(root.getComponent(Camera)!.enableAmbientOcclusion).toBe(true);
-      expect(root.children[0].getComponent(Camera)!.enableAmbientOcclusion).toBe(false);
-      expect(root.createChild("New camera").addComponent(Camera).enableAmbientOcclusion).toBe(false);
-      scene.destroy();
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  });
-
   it("notifies the parser when a nested prefab entity is created", async () => {
     const data = createSceneData(
       [{ name: "Root" }, { instance: { asset: 0 } }],
@@ -693,7 +669,17 @@ describe("SceneParser v2 entity tree", () => {
   it("should add components and apply props (Stage 3-4)", async () => {
     const data = createSceneData(
       [{ name: "CamEntity", components: [0] }],
-      [{ type: "Camera", props: { nearClipPlane: 0.5, farClipPlane: 500 } }],
+      [
+        {
+          type: "Camera",
+          props: {
+            nearClipPlane: 0.5,
+            farClipPlane: 500,
+            enableAmbientOcclusion: true,
+            depthTextureMode: DepthTextureMode.PrePass
+          }
+        }
+      ],
       [0]
     );
 
@@ -708,6 +694,8 @@ describe("SceneParser v2 entity tree", () => {
     expect(camera).to.not.be.null;
     expect(camera.nearClipPlane).to.equal(0.5);
     expect(camera.farClipPlane).to.equal(500);
+    expect(camera.enableAmbientOcclusion).to.equal(true);
+    expect(camera.depthTextureMode).to.equal(DepthTextureMode.PrePass);
   });
 
   it("should apply component props and calls from the same schema", async () => {

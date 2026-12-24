@@ -58,7 +58,7 @@ export class Scene extends EngineObject {
    * @remarks
    * Darkens areas where objects are close together to simulate natural light blocking,
    * such as corners, crevices, and contact points between surfaces. Enable it on the camera
-   * with {@link Camera.enableAmbientOcclusion}.
+   * with {@link Camera.enableAmbientOcclusion} and set {@link Camera.depthTextureMode} to `DepthTextureMode.PrePass`.
    */
   readonly ambientOcclusion = new AmbientOcclusion();
 

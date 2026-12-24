@@ -4,6 +4,7 @@ import {
   AudioSource,
   BloomEffect,
   Camera,
+  DepthTextureMode,
   DirectLight,
   Engine,
   Entity,
@@ -715,6 +716,7 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
 
     light.shadowType = ShadowType.Hard;
     scene.shadowResolution = ShadowResolution.Low;
+    camera.depthTextureMode = DepthTextureMode.PrePass;
     camera.enableAmbientOcclusion = true;
     camera.opaqueTextureEnabled = true;
     camera.antiAliasing = AntiAliasing.FXAA;
@@ -804,6 +806,10 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const pipeline = (camera as any)._renderPipeline;
     const finalSRGBMat = pipeline._finalPass._sRGBmaterial;
     const finalAAMat = pipeline._finalPass._antiAliasingMaterial;
+    expect(shaders.scalableAmbientOcclusion._getReferCount()).toBe(baseSAORef);
+    camera.depthTextureMode = DepthTextureMode.PrePass;
+    camera.enableAmbientOcclusion = true;
+    camera.render();
     const saoMat = pipeline._saoPass._material;
 
     expect(shaders.finalSRGB._getReferCount()).toBe(baseFinalSRGBRef + 1);

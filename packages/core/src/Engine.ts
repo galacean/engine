@@ -574,15 +574,7 @@ export class Engine extends EventDispatcher {
         cameras.forEach(
           (camera: Camera) => {
             componentsManager.callCameraOnBeginRender(camera);
-
-            const { pixelViewport } = camera;
-            // `pixelViewport` width or height is `0` will cause internal render target create error and return can save performance
-            if (pixelViewport.width !== 0 && pixelViewport.height !== 0) {
-              camera.render();
-            } else {
-              Logger.warn("Camera pixelViewport width or height is 0.");
-            }
-
+            camera.render();
             componentsManager.callCameraOnEndRender(camera);
 
             // Temp solution for webgl implement bug

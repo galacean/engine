@@ -8,7 +8,9 @@ import { BasicRenderPipeline } from "./RenderPipeline/BasicRenderPipeline";
 import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { VirtualCamera } from "./VirtualCamera";
+import { Logger } from "./base";
 import { ignoreClone } from "./clone/CloneDecorators";
+import type { ICloneHook } from "./clone/ICloneHook";
 import { AntiAliasing } from "./enums/AntiAliasing";
 import { CameraClearFlags } from "./enums/CameraClearFlags";
 import { CameraModifyFlags } from "./enums/CameraModifyFlags";
@@ -39,7 +41,7 @@ class MathTemp {
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
-export class Camera extends Component {
+export class Camera extends Component implements ICloneHook<Camera> {
   /** @internal */
   static _cameraDepthTextureProperty = ShaderProperty.getByName("camera_DepthTexture");
   /** @internal */
@@ -74,14 +76,6 @@ export class Camera extends Component {
    * Determines which PostProcess to use.
    */
   postProcessMask: Layer = Layer.Everything;
-
-  /**
-   * Depth texture mode.
-   * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
-   *
-   * @defaultValue `DepthTextureMode.None`
-   */
-  depthTextureMode: DepthTextureMode = DepthTextureMode.None;
 
   /**
    * Opacity texture down sampling.
@@ -132,8 +126,6 @@ export class Camera extends Component {
   /** @internal */
   @ignoreClone
   _cameraIndex: number = -1;
-  /** @internal Undefined allows the scene loader to migrate legacy ambient occlusion settings. */
-  _enableAmbientOcclusion: boolean | undefined = undefined;
 
   private _priority: number = 0;
   private _isCustomViewMatrix = false;
@@ -146,6 +138,8 @@ export class Camera extends Component {
   private _opaqueTextureEnabled: boolean = false;
   private _enableHDR = false;
   private _enablePostProcess = false;
+  private _depthTextureMode = DepthTextureMode.None;
+  private _enableAmbientOcclusion = false;
   private _msaaSamples = MSAASamples.FourX;
 
   private _renderTarget: RenderTarget | null = null;
@@ -399,22 +393,34 @@ export class Camera extends Component {
   }
 
   /**
-   * Whether to enable screen-space ambient occlusion for this camera, using the scene's ambient occlusion settings.
+   * Depth texture mode. Use `DepthTextureMode.PrePass` to provide `camera_DepthTexture` before forward rendering.
+   * @defaultValue `DepthTextureMode.None`
+   */
+  get depthTextureMode(): DepthTextureMode {
+    return this._depthTextureMode;
+  }
+
+  set depthTextureMode(value: DepthTextureMode) {
+    if (this._depthTextureMode !== value) {
+      this._depthTextureMode = value;
+      if (this._enableAmbientOcclusion) this._setAmbientOcclusionActive(this._isDepthPrePassEnabled());
+    }
+  }
+
+  /**
+   * Whether to use the scene's screen-space ambient occlusion settings on this camera.
+   * @remarks Requires {@link depthTextureMode} to be `DepthTextureMode.PrePass`.
+   * Cube faces and nonzero mip levels skip ambient occlusion.
    * @defaultValue `false`
    */
   get enableAmbientOcclusion(): boolean {
-    return this._enableAmbientOcclusion ?? false;
+    return this._enableAmbientOcclusion;
   }
 
   set enableAmbientOcclusion(value: boolean) {
     if (this._enableAmbientOcclusion !== value) {
       this._enableAmbientOcclusion = value;
-      const macro = Camera._enableAmbientOcclusionMacro;
-      if (value) {
-        this.shaderData.enableMacro(macro);
-      } else {
-        this.shaderData.disableMacro(macro);
-      }
+      if (this._isDepthPrePassEnabled()) this._setAmbientOcclusionActive(value);
     }
   }
 
@@ -636,6 +642,11 @@ export class Camera extends Component {
   render(cubeFace?: TextureCubeFace, mipLevel: number = 0): void {
     const engine = this._engine;
     if (!engine._hardwareRenderer.supportsRendering) return;
+    const { width, height } = this._pixelViewport;
+    if (width < 1 || height < 1) {
+      Logger.warn("Camera pixelViewport must be at least one pixel wide and high.");
+      return;
+    }
     const scene = this.scene!;
     scene.postProcessManager._update(this);
 
@@ -858,6 +869,27 @@ export class Camera extends Component {
     this._viewport = null!;
     this._inverseProjectionMatrix = null!;
     this._invViewProjMat = null!;
+  }
+
+  /** @internal */
+  _onClone(target: Camera): void {
+    // The clone owns a new pipeline and must not keep the source camera's pooled texture alive.
+    if (this._enableAmbientOcclusion) target.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
+  }
+
+  /** @internal */
+  _isDepthPrePassEnabled(): boolean {
+    return this._depthTextureMode === DepthTextureMode.PrePass;
+  }
+
+  private _setAmbientOcclusionActive(active: boolean): void {
+    const macro = Camera._enableAmbientOcclusionMacro;
+    if (active) {
+      this._shaderData.enableMacro(macro);
+    } else {
+      this._shaderData.disableMacro(macro);
+      this._renderPipeline._releaseAmbientOcclusion();
+    }
   }
 
   private _updatePixelViewport(): void {

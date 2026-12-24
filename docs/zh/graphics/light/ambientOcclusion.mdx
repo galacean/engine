@@ -14,7 +14,8 @@ order: 7
 
 | 参数                  | 说明 |
 |-----------------------|------|
-| [启用](/apis/core/#AmbientOcclusion-enabled)  | 是否启用环境光遮蔽效果 |
+| [相机深度纹理模式](/apis/core/#Camera-depthTextureMode) | 设置为 `DepthTextureMode.PrePass`，为 AO 提供深度纹理 |
+| [启用环境光遮蔽](/apis/core/#Camera-enableAmbientOcclusion) | 控制当前相机是否使用 AO，默认关闭 |
 | [质量](/apis/core/#AmbientOcclusion-quality)  | 控制 AO 的质量，低质量能获得更好的性能，高质量更细腻但更耗性能 |
 | [强度](/apis/core/#AmbientOcclusion-intensity) | 控制 AO 的整体强弱，数值越大，AO 越明显 |
 | [对比度](/apis/core/#AmbientOcclusion-power)  | 调整 AO 暗部的对比度，较高的值会让暗部更黑 |
@@ -60,10 +61,19 @@ order: 7
 
 ## 使用环境光遮蔽
 
-1. 在 **场景** 中找到 **环境光遮蔽 (Ambient Occlusion)**。 
-2. 点击 **启用（Enable）**。 
+在需要 AO 的相机上同时开启深度预通道和环境光遮蔽。场景中的相机共享质量、半径和强度等参数。UI 相机可以保留默认设置。
 
-<Image src="https://mdn.alipayobjects.com/huamei_9ahbho/afts/img/A*FOuFQ4lKRLEAAAAAgEAAAAgAegDwAQ/original" />
+```ts
+import { DepthTextureMode } from "@galacean/engine";
+
+camera.depthTextureMode = DepthTextureMode.PrePass;
+camera.enableAmbientOcclusion = true;
+scene.ambientOcclusion.intensity = 1;
+```
+
+如果未开启深度预通道，相机会跳过 AO 并提示一次。将强度设为 `0` 会跳过 AO 和模糊绘制，保留已开启的深度预通道和当前着色器变体。渲染立方体贴图的各个面或非零 mip 层级时也会跳过 AO。
+
+升级旧场景时，请将场景级 AO 开关迁移到需要该效果的相机上，并为这些相机设置深度预通道。
 
 
 - **效果对比**
