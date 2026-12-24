@@ -10,11 +10,14 @@ import {
   FogMode,
   FogVolumetricQuality,
   Layer,
+  Logger,
+  Material,
   MeshRenderer,
   PointLight,
   PrimitiveMesh,
   RenderFace,
   RenderTarget,
+  Shader,
   ShadowCascadesMode,
   ShadowResolution,
   ShadowType,
@@ -25,7 +28,8 @@ import {
   WebGLEngine
 } from "@galacean/engine";
 import { SphericalHarmonics3 } from "@galacean/engine-math";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ShaderCompiler } from "@galacean/engine-shader-compiler";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 describe("Global 3D Volumetric Fog", () => {
   const width = 128;
@@ -98,7 +102,10 @@ describe("Global 3D Volumetric Fog", () => {
     camera.farClipPlane = 200;
     camera.fieldOfView = 60;
     camera.isOrthographic = false;
+    scene.ambientOcclusion.enabled = false;
     camera.depthTextureMode = DepthTextureMode.PrePass;
+    camera.opaqueTextureEnabled = false;
+    camera.renderTarget = renderTarget;
     camera.environmentFlags = CameraEnvironmentFlags.All;
     camera.cullingMask = Layer.Everything;
     camera.enablePostProcess = false;
@@ -123,7 +130,7 @@ describe("Global 3D Volumetric Fog", () => {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    engine = await WebGLEngine.create({ canvas });
+    engine = await WebGLEngine.create({ canvas, shaderCompiler: new ShaderCompiler() });
 
     const scene = engine.sceneManager.activeScene!;
     const camEntity = scene.createRootEntity("Camera");
@@ -291,6 +298,235 @@ describe("Global 3D Volumetric Fog", () => {
       expect(Math.abs(addedG)).toBeLessThan(0.02);
     } finally {
       quadEntity.destroy();
+    }
+  });
+
+  it("supports DepthTextureMode.CopyAfterOpaque, PrePass, None, and SAO precedence for Medium/High/Low volumetric fog", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    const pipeline = camera._renderPipeline as any;
+    const warnSpy = vi.spyOn(Logger, "warn").mockImplementation(() => {});
+
+    fog.mode = FogMode.Volumetric;
+    fog.density = 0.04;
+    fog.maxOpacity = 0;
+    fog.volumetricMaxDistance = 40;
+    fog.scatteringIntensity = 1.0;
+    fog.scatteringAnisotropy = 0.5;
+    sunLight.volumetricScatteringIntensity = 1.5;
+    wallMat.baseColor.set(0, 0, 0, 1);
+    wallEntity.transform.setPosition(0, 0, -25);
+
+    try {
+      for (const quality of [FogVolumetricQuality.Medium, FogVolumetricQuality.High]) {
+        fog.volumetricQuality = quality;
+        scene.ambientOcclusion.enabled = false;
+
+        // 1. PrePass baseline (SAO off)
+        camera.depthTextureMode = DepthTextureMode.PrePass;
+        const prePassMean = readRegionMean(64, 64, 2);
+        expect(prePassMean[0]).toBeGreaterThan(0.25);
+        expect(pipeline._depthOnlyPass.renderTarget).not.toBeNull();
+        expect(pipeline._copyDepthTarget).toBeNull();
+
+        // 2. CopyAfterOpaque (SAO off): matches PrePass without running DepthOnlyPass
+        camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+        const copyMean = readRegionMean(64, 64, 2);
+        expect(copyMean[0]).toBeGreaterThan(0.25);
+        expect(Math.abs(copyMean[0] - prePassMean[0]) / prePassMean[0]).toBeLessThan(0.03);
+        expect(pipeline._depthOnlyPass.renderTarget).toBeNull();
+        expect(pipeline._copyDepthTarget).not.toBeNull();
+
+        // 3. CopyAfterOpaque + SAO on: SAO forces PrePass precedence and frees copyDepthTarget
+        scene.ambientOcclusion.enabled = true;
+        const copyWithSaoMean = readRegionMean(64, 64, 2);
+        expect(copyWithSaoMean[0]).toBeGreaterThan(0.25);
+        expect(Math.abs(copyWithSaoMean[0] - prePassMean[0]) / prePassMean[0]).toBeLessThan(0.03);
+        expect(pipeline._depthOnlyPass.renderTarget).not.toBeNull();
+        expect(pipeline._copyDepthTarget).toBeNull();
+
+        // 4. Turn SAO back off while keeping CopyAfterOpaque: cleanly resumes CopyAfterOpaque
+        scene.ambientOcclusion.enabled = false;
+        const copyResumedMean = readRegionMean(64, 64, 2);
+        expect(Math.abs(copyResumedMean[0] - prePassMean[0]) / prePassMean[0]).toBeLessThan(0.03);
+        expect(pipeline._depthOnlyPass.renderTarget).toBeNull();
+        expect(pipeline._copyDepthTarget).not.toBeNull();
+
+        // 5. None + SAO off: skips volumetric pass cleanly (must NOT sample stale prior frame depth)
+        camera.depthTextureMode = DepthTextureMode.None;
+        const noneMean = readRegionMean(64, 64, 2);
+        expect(noneMean[0]).toBeCloseTo(0, 4);
+        expect(pipeline._depthOnlyPass.renderTarget).toBeNull();
+        expect(pipeline._copyDepthTarget).toBeNull();
+        expect(pipeline._fogVolumetricPass._rtA).toBeNull();
+
+        // 6. None + SAO on: SAO forces PrePass so volumetric renders
+        scene.ambientOcclusion.enabled = true;
+        const noneWithSaoMean = readRegionMean(64, 64, 2);
+        expect(Math.abs(noneWithSaoMean[0] - prePassMean[0]) / prePassMean[0]).toBeLessThan(0.03);
+        expect(pipeline._depthOnlyPass.renderTarget).not.toBeNull();
+      }
+
+      // 7. CopyAfterOpaque on a render target without a depth buffer: degrades to A1 analytic fog without missing near fog
+      scene.ambientOcclusion.enabled = false;
+      scene.background.solidColor.set(0, 0, 0, 0);
+      fog.volumetricQuality = FogVolumetricQuality.Medium;
+      fog.maxOpacity = 1;
+      fog.color.set(0.2, 0.5, 0.8, 1);
+      sunLight.volumetricScatteringIntensity = 0;
+      const noDepthTex = new Texture2D(engine, width, height, TextureFormat.R32G32B32A32_SFloat, false, false);
+      const noDepthRT = new RenderTarget(engine, width, height, noDepthTex, null, 1);
+      try {
+        camera.renderTarget = noDepthRT;
+        camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+        const fallbackMean = readRegionMean(64, 64, 2, noDepthTex);
+        const expectedA1Factor = 1 - Math.exp(-0.04 * 25);
+        expect(Math.abs(fallbackMean[2] - expectedA1Factor * 0.8)).toBeLessThan(0.05);
+        expect(pipeline._copyDepthTarget).toBeNull();
+        expect(pipeline._fogVolumetricPass._rtA).toBeNull();
+      } finally {
+        scene.background.solidColor.set(0, 0, 0, 1);
+        camera.renderTarget = renderTarget;
+        noDepthRT.destroy(true);
+      }
+
+      // 8. Low quality retains zero-depth path on None and consumes depth on CopyAfterOpaque
+      fog.volumetricQuality = FogVolumetricQuality.Low;
+      fog.maxOpacity = 0;
+      fog.scatteringAnisotropy = 0.6;
+      sunEntity.transform.lookAt(new Vector3(0, 0, 1));
+      sunLight.volumetricScatteringIntensity = 1.5;
+      scene.background.solidColor.set(2.0, 1.5, 1.0, 1);
+      wallEntity.isActive = false;
+
+      warnSpy.mockClear();
+      camera.depthTextureMode = DepthTextureMode.None;
+      const lowNone = readRegionMean(64, 64, 2);
+      expect(lowNone[0]).toBeGreaterThan(2.05);
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+      const lowCopy = readRegionMean(64, 64, 2);
+      expect(lowCopy[0]).toBeGreaterThan(2.05);
+      expect(pipeline._copyDepthTarget).not.toBeNull();
+    } finally {
+      scene.ambientOcclusion.enabled = false;
+      camera.renderTarget = renderTarget;
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("renders CopyAfterOpaque -> VolumetricFog -> OpaqueTexture -> Transparent in order without extra RT switches when fog is off", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    fog.mode = FogMode.Volumetric;
+    fog.volumetricQuality = FogVolumetricQuality.Medium;
+    fog.density = 0.05;
+    fog.maxOpacity = 1;
+    fog.color.set(0.15, 0.25, 0.45, 1);
+    fog.volumetricMaxDistance = 40;
+    sunLight.volumetricScatteringIntensity = 2.0;
+
+    wallMat.baseColor.set(0, 0, 0, 1);
+    wallEntity.transform.setPosition(0, 0, -25);
+
+    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+    camera.opaqueTextureEnabled = true;
+
+    // Transparent shader sampling both camera_OpaqueTexture (r) and camera_DepthTexture (g)
+    const opaqueAndDepthShader = Shader.create(`Shader "Test/VolumetricOpaqueAndDepth" {
+      SubShader "Default" {
+        Pass "Forward" {
+          Tags { pipelineStage = "Forward" }
+          RenderQueueType = Transparent;
+          DepthState = { Enabled = false; WriteEnabled = false; }
+          VertexShader = vert;
+          FragmentShader = frag;
+          mat4 camera_VPMat;
+          mat4 renderer_ModelMat;
+          sampler2D camera_OpaqueTexture;
+          highp sampler2D camera_DepthTexture;
+          struct Attributes { vec3 POSITION; };
+          struct Varyings { vec4 clipPos; };
+          Varyings vert(Attributes attr) {
+            Varyings v;
+            v.clipPos = camera_VPMat * renderer_ModelMat * vec4(attr.POSITION, 1.0);
+            gl_Position = v.clipPos;
+            return v;
+          }
+          void frag(Varyings v) {
+            vec2 uv = (v.clipPos.xy / v.clipPos.w) * 0.5 + 0.5;
+            vec3 op = texture2D(camera_OpaqueTexture, uv).rgb;
+            float d = texture2D(camera_DepthTexture, uv).r;
+            gl_FragColor = vec4(op.r, d, op.b, 1.0);
+          }
+        }
+      }
+    }`);
+
+    const readerEntity = scene.createRootEntity("OpaqueDepthReader");
+    readerEntity.transform.setRotation(90, 0, 0);
+    readerEntity.transform.setPosition(0, 0, -5);
+    readerEntity.transform.setScale(20, 1, 20);
+    const readerRenderer = readerEntity.addComponent(MeshRenderer);
+    readerRenderer.mesh = PrimitiveMesh.createPlane(engine, 1, 1);
+    readerRenderer.setMaterial(new Material(engine, opaqueAndDepthShader));
+    readerRenderer.castShadows = false;
+
+    const stdTransEntity = scene.createRootEntity("StandardTransparent");
+    stdTransEntity.transform.setRotation(90, 0, 0);
+    stdTransEntity.transform.setPosition(0, 0, -10);
+    stdTransEntity.transform.setScale(20, 1, 20);
+    const stdTransRenderer = stdTransEntity.addComponent(MeshRenderer);
+    stdTransRenderer.mesh = PrimitiveMesh.createPlane(engine, 1, 1);
+    const stdTransMat = new UnlitMaterial(engine);
+    stdTransMat.isTransparent = true;
+    stdTransMat.renderFace = RenderFace.Double;
+    stdTransMat.baseColor.set(0, 0, 0, 1);
+    stdTransRenderer.setMaterial(stdTransMat);
+    stdTransRenderer.castShadows = false;
+
+    try {
+      // 1. Reader verifies camera_OpaqueTexture already includes volumetric fog & scatter (op.r > 0.3) and depth is valid (< 1)
+      stdTransEntity.isActive = false;
+      const withVol = readRegionMean(64, 64, 2);
+      expect(withVol[0]).toBeGreaterThan(0.3);
+      expect(withVol[1]).toBeGreaterThan(0.9);
+      expect(withVol[1]).toBeLessThan(0.999);
+
+      // Compare against FogMode.None: opaque wall is pure black (0) without volumetric fog
+      fog.mode = FogMode.None;
+      const withoutVol = readRegionMean(64, 64, 2);
+      expect(withoutVol[0]).toBeCloseTo(0, 4);
+      expect(withoutVol[1]).toBeCloseTo(withVol[1], 3);
+
+      // Verify zero extra RT switches when volumetric fog is disabled (internalColorTarget activated exactly twice: draw + single restore)
+      const rhi = engine._hardwareRenderer as any;
+      const activateSpy = vi.spyOn(rhi, "activeRenderTarget");
+      engine.update();
+      const internalTarget = activateSpy.mock.calls.find(
+        (call) => call[0] && call[0] !== renderTarget && call[0].colorTextureCount > 0 && call[0]._depthFormat != null
+      )?.[0];
+      expect(internalTarget).toBeDefined();
+      const targetActivations = activateSpy.mock.calls.filter((call) => call[0] === internalTarget).length;
+      expect(targetActivations).toBe(2);
+      activateSpy.mockRestore();
+
+      // 2. Standard transparent mesh with CopyAfterOpaque + opaqueTextureEnabled receives depth-proportional volumetric fog
+      fog.mode = FogMode.Volumetric;
+      readerEntity.isActive = false;
+      stdTransEntity.isActive = true;
+      stdTransEntity.transform.setPosition(0, 0, -6);
+      const nearPx = readRegionMean(64, 64, 2);
+      stdTransEntity.transform.setPosition(0, 0, -18);
+      const farPx = readRegionMean(64, 64, 2);
+      expect(nearPx[0]).toBeGreaterThan(0.08);
+      expect(farPx[0]).toBeGreaterThan(nearPx[0] * 1.5);
+    } finally {
+      readerEntity.destroy();
+      stdTransEntity.destroy();
     }
   });
 });

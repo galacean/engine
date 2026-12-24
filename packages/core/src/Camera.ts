@@ -770,6 +770,26 @@ export class Camera extends Component {
   /**
    * @internal
    */
+  _getActiveDepthFormat(): TextureFormat | null {
+    if (this._renderTarget) {
+      return this._renderTarget._depthFormat;
+    }
+    const rhi = this._engine._hardwareRenderer;
+    if (rhi._options.depth && rhi._options.stencil) {
+      return TextureFormat.Depth24Stencil8;
+    }
+    if (rhi._options.depth) {
+      return TextureFormat.Depth24;
+    }
+    if (rhi._options.stencil) {
+      return TextureFormat.Stencil;
+    }
+    return null;
+  }
+
+  /**
+   * @internal
+   */
   _getInternalColorTextureFormat(): TextureFormat {
     if (this._enableHDR) {
       const rhi = this._engine._hardwareRenderer;

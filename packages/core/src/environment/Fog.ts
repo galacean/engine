@@ -256,11 +256,11 @@ export class Fog {
   /**
    * @internal
    */
-  _is3DVolumetricGlobalActive(camera: Camera, depthPassEnabled: boolean): boolean {
+  _is3DVolumetricGlobalActive(camera: Camera, depthReady: boolean): boolean {
     if (
       this._mode !== FogMode.Volumetric ||
       this._volumetricQuality === FogVolumetricQuality.Low ||
-      !depthPassEnabled ||
+      !depthReady ||
       (camera.environmentFlags & CameraEnvironmentFlags.Fog) === 0 ||
       this._density <= 0 ||
       this._volumetricMaxDistance <= 0
@@ -283,10 +283,9 @@ export class Fog {
   _updateCameraShaderData(camera: Camera): void {
     const fogFlag = (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0;
     const globalEnabled = this._mode !== FogMode.None && fogFlag;
-    const depthPassEnabled =
-      camera.depthTextureMode === DepthTextureMode.PrePass || this._scene.ambientOcclusion._isValid();
+    const depthReady = this._hasDepthTextureForVolumetric(camera);
 
-    const global3DActive = this._is3DVolumetricGlobalActive(camera, depthPassEnabled);
+    const global3DActive = this._is3DVolumetricGlobalActive(camera, depthReady);
     const fogModeValue = global3DActive ? 2 : globalEnabled ? 1 : 0;
     const isSkyColor = globalEnabled && this._colorMode === FogColorMode.Sky;
     const targetState = fogModeValue === 0 ? 0 : fogModeValue * 2 + (isSkyColor ? 1 : 0);
@@ -345,6 +344,29 @@ export class Fog {
       volParams.set(this._volumetricMaxDistance, camera.nearClipPlane, camera.farClipPlane, 1);
       cameraShaderData.setVector4(Camera._cameraVolumetricParamsProperty, volParams);
     }
+  }
+
+  /**
+   * @internal
+   */
+  _hasDepthTextureForVolumetric(camera: Camera): boolean {
+    const effectiveDepthMode = this._scene.ambientOcclusion._isValid()
+      ? DepthTextureMode.PrePass
+      : camera.depthTextureMode;
+    if (effectiveDepthMode === DepthTextureMode.PrePass) {
+      return true;
+    }
+    if (effectiveDepthMode === DepthTextureMode.CopyAfterOpaque) {
+      const depthFormat = camera._getActiveDepthFormat();
+      const viewport = camera.pixelViewport;
+      return (
+        depthFormat != null &&
+        depthFormat !== TextureFormat.Stencil &&
+        Math.trunc(viewport.width) > 0 &&
+        Math.trunc(viewport.height) > 0
+      );
+    }
+    return false;
   }
 
   /**

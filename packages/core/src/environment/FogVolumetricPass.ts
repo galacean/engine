@@ -25,7 +25,7 @@ const RADIAL_COARSE_DECAY = Math.pow(RADIAL_FINE_DECAY, 8);
 /**
  * @internal
  * Physical 3D volumetric fog & light scattering render pass
- * (runs after Opaque/Sky, before OpaqueTexture, Transparent, and PostProcess).
+ * (runs after CopyAfterOpaque, before OpaqueTexture, Transparent, and PostProcess).
  */
 export class FogVolumetricPass {
   private static _qualityHighMacro = ShaderMacro.getByName("FOG_VL_QUALITY_HIGH");
@@ -103,7 +103,7 @@ export class FogVolumetricPass {
     context: RenderContext,
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
-    depthPassEnabled: boolean,
+    depthReady: boolean,
     flipProjection: boolean
   ): boolean {
     const camera = context.camera;
@@ -121,14 +121,14 @@ export class FogVolumetricPass {
 
     if (fog.volumetricQuality === FogVolumetricQuality.Low) {
       const drew =
-        fog.scatteringIntensity > 0 && this._renderLow(context, colorTarget, colorViewport, depthPassEnabled, sunlight);
+        fog.scatteringIntensity > 0 && this._renderLow(context, colorTarget, colorViewport, depthReady, sunlight);
       if (!drew) {
         this.release(camera);
       }
       return drew;
     }
 
-    return this._render3D(context, colorTarget, colorViewport, depthPassEnabled, flipProjection, sunlight);
+    return this._render3D(context, colorTarget, colorViewport, depthReady, flipProjection, sunlight);
   }
 
   release(camera?: Camera): void {
@@ -157,7 +157,7 @@ export class FogVolumetricPass {
     context: RenderContext,
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
-    depthPassEnabled: boolean,
+    depthReady: boolean,
     sunlight: DirectLight | null
   ): boolean {
     if (!sunlight || sunlight.volumetricScatteringIntensity <= 0) {
@@ -218,7 +218,7 @@ export class FogVolumetricPass {
     );
 
     const { shaderData } = this._material;
-    this._syncMacro(FogVolumetricPass._useDepthMacro, depthPassEnabled, "_appliedUseDepth");
+    this._syncMacro(FogVolumetricPass._useDepthMacro, depthReady, "_appliedUseDepth");
 
     const densityScale = 1 - Math.exp(-fog.density * fog.volumetricMaxDistance);
     const scale = fog.scatteringIntensity * sunlight.volumetricScatteringIntensity * densityScale * forwardFade;
@@ -311,7 +311,7 @@ export class FogVolumetricPass {
     context: RenderContext,
     colorTarget: RenderTarget | null,
     colorViewport: Vector4,
-    depthPassEnabled: boolean,
+    depthReady: boolean,
     flipProjection: boolean,
     sunlight: DirectLight | null
   ): boolean {
@@ -334,11 +334,11 @@ export class FogVolumetricPass {
       return false;
     }
 
-    if (!depthPassEnabled) {
+    if (!depthReady) {
       if (!this._depthWarned) {
         this._depthWarned = true;
         Logger.warn(
-          "FogMode.Volumetric (Medium/High) requires camera.depthTextureMode = DepthTextureMode.PrePass; skipping volumetric fog pass."
+          "FogMode.Volumetric (Medium/High) requires an available depth texture (DepthTextureMode.PrePass or DepthTextureMode.CopyAfterOpaque); skipping volumetric fog pass."
         );
       }
       this.release(camera);

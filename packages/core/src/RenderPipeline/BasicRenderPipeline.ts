@@ -165,18 +165,7 @@ export class BasicRenderPipeline {
 
     // Check if need to create internal color texture or grab texture
     if (independentCanvasEnabled) {
-      let depthFormat: TextureFormat | null;
-      if (camera.renderTarget) {
-        depthFormat = camera.renderTarget._depthFormat;
-      } else if (rhi._options.depth && rhi._options.stencil) {
-        depthFormat = TextureFormat.Depth24Stencil8;
-      } else if (rhi._options.depth) {
-        depthFormat = TextureFormat.Depth24;
-      } else if (rhi._options.stencil) {
-        depthFormat = TextureFormat.Stencil;
-      } else {
-        depthFormat = null;
-      }
+      const depthFormat = camera._getActiveDepthFormat();
       const viewport = camera.pixelViewport;
       this._internalColorTarget = pool.allocateRenderTarget(
         viewport.width,
@@ -320,41 +309,9 @@ export class BasicRenderPipeline {
       }
     }
 
-    // Volumetric fog & light scattering (after Opaque/Sky, before OpaqueTexture & Transparent)
-    const volumetricActive =
-      scene.environment.fog.mode === FogMode.Volumetric &&
-      (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0 &&
-      cubeFace === undefined;
-    if (volumetricActive) {
-      const volumetricPass = (this._fogVolumetricPass ??= new FogVolumetricPass(
-        engine,
-        Engine._builtinShaders.fogVolumetric
-      ));
-      if (volumetricPass.onRender(context, colorTarget, colorViewport, depthPassEnabled, !!needFlipProjection)) {
-        context.flipProjection = needFlipProjection;
-        context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
-      }
-    } else {
-      this._fogVolumetricPass?.release(camera);
-    }
-
     const opaqueTextureEnabled = camera.opaqueTextureEnabled;
-    // Copy opaque texture
-    if (opaqueTextureEnabled) {
-      // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
-      rhi.finishRenderTarget(
-        colorTarget,
-        RenderBufferStoreAction.StoreAndResolve,
-        RenderBufferStoreAction.StoreAndResolve
-      );
 
-      this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
-    } else {
-      camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
-      this._opaqueTexturePass.release();
-    }
-
-    // Copy opaque depth
+    // Copy opaque depth before volumetric fog so FogVolumetricPass can consume CopyAfterOpaque depth
     const copyDepthEnabled = this._effectiveDepthMode === DepthTextureMode.CopyAfterOpaque;
     let didCopyDepth = false;
     if (copyDepthEnabled) {
@@ -365,6 +322,9 @@ export class BasicRenderPipeline {
         const copyHeight = Math.trunc(colorViewport.w * Math.max(1, colorTarget.height >> srcMip));
         if (copyWidth > 0 && copyHeight > 0) {
           this._hasWarnedCopyDepth = false;
+          if (opaqueTextureEnabled && colorTarget.depthTexture) {
+            rhi.finishRenderTarget(colorTarget, RenderBufferStoreAction.Store, RenderBufferStoreAction.StoreAndResolve);
+          }
           const copyDepthTarget = PipelineUtils.recreateRenderTargetIfNeeded(
             engine,
             this._copyDepthTarget,
@@ -387,7 +347,7 @@ export class BasicRenderPipeline {
             colorViewport
           );
           camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, copyDepthTarget.depthTexture);
-          // Invalidate per-program uniform upload cache so transparent draws reusing an opaque program bind the copied depth
+          // Invalidate per-program uniform upload cache so post-opaque draws reusing an opaque program bind the copied depth
           engine._renderCount++;
           didCopyDepth = true;
         }
@@ -404,7 +364,40 @@ export class BasicRenderPipeline {
       this._copyDepthTarget = null;
     }
 
-    if (opaqueTextureEnabled || didCopyDepth) {
+    const depthReady = depthPassEnabled || didCopyDepth;
+
+    // Volumetric fog & light scattering (after CopyAfterOpaque, before OpaqueTexture & Transparent)
+    const volumetricActive =
+      scene.environment.fog.mode === FogMode.Volumetric &&
+      (camera.environmentFlags & CameraEnvironmentFlags.Fog) !== 0 &&
+      cubeFace === undefined;
+    let volumetricDrew = false;
+    if (volumetricActive) {
+      const volumetricPass = (this._fogVolumetricPass ??= new FogVolumetricPass(
+        engine,
+        Engine._builtinShaders.fogVolumetric
+      ));
+      volumetricDrew = volumetricPass.onRender(context, colorTarget, colorViewport, depthReady, !!needFlipProjection);
+    } else {
+      this._fogVolumetricPass?.release(camera);
+    }
+
+    // Copy opaque texture
+    if (opaqueTextureEnabled) {
+      // Resolve MSAA color (and depthTexture if not already resolved above) while keeping MSAA buffers intact for transparent pass
+      rhi.finishRenderTarget(
+        colorTarget,
+        RenderBufferStoreAction.StoreAndResolve,
+        didCopyDepth ? RenderBufferStoreAction.Store : RenderBufferStoreAction.StoreAndResolve
+      );
+
+      this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
+    } else {
+      camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+      this._opaqueTexturePass.release();
+    }
+
+    if (didCopyDepth || volumetricDrew || opaqueTextureEnabled) {
       // Should revert to original render target
       context.flipProjection = needFlipProjection;
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
