@@ -60,6 +60,8 @@ label: Physics
 - [**damping**](/apis/core/#SpringJoint-damping)  
   阻尼系数，默认 0.2。用于抑制弹簧振动，较高的值会使运动更快停止。
 
+`minDistance`、`tolerance`、`stiffness` 和 `damping` 必须是非负数，且能表示为有限的 Float32。无效赋值会在控制台报错并保留原值。
+
 ### 断裂阈值
 - [**breakForce**](/apis/core/#SpringJoint-breakForce)  
   关节能承受的最大力，超过此值时关节会断裂。设置为 Infinity 表示关节永远不会因受力而断裂。该属性可用于模拟物体间的可破坏连接。

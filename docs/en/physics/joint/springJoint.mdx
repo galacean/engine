@@ -60,6 +60,8 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 - [**damping**](/apis/core/#SpringJoint-damping)  
   The damping coefficient, defaulting to 0.2. Used to suppress spring oscillations, a higher value makes the motion stop faster.
 
+`minDistance`, `tolerance`, `stiffness` and `damping` must be nonnegative and fit in a finite Float32. Invalid assignments log an error and leave the property unchanged.
+
 ### Break Thresholds
 - [**breakForce**](/apis/core/#SpringJoint-breakForce)  
   The maximum force the joint can withstand before breaking. Setting it to Infinity means the joint will never break due to force. This property can be used to simulate destructible connections between objects.

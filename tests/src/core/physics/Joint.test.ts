@@ -1,4 +1,4 @@
-import { createPhysics } from "../../utils/physics";
+import { createPhysics, expectRejectedValues } from "../../utils/physics";
 import {
   AnimationBoolCurve,
   AnimationClip,
@@ -85,25 +85,31 @@ describe("Joint", function () {
       expect(spring.maxDistance).toBe(value);
       expect(motor.forceLimit).toBe(value);
     }
-    for (const invalid of [-1, NaN]) {
-      expect(() => (spring.breakForce = invalid)).toThrow();
-      expect(() => (spring.breakTorque = invalid)).toThrow();
-      expect(() => (spring.maxDistance = invalid)).toThrow();
-      expect(() => (motor.forceLimit = invalid)).toThrow();
+    for (const key of ["breakForce", "breakTorque", "maxDistance"] as const) {
+      spring[key] = 10;
+      expectRejectedValues(spring, key, [-1, -Infinity, NaN]);
     }
-    expect(() => (spring.minDistance = Number.MAX_VALUE)).toThrow();
+    motor.forceLimit = 10;
+    expectRejectedValues(motor, "forceLimit", [-1, -Infinity, NaN]);
   });
 
-  it("clamps negative damping on springs and hinge limits", () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("preserves joint settings and automatic contact distance on invalid edits", () => {
     const spring = rootEntity.createChild().addComponent(SpringJoint);
     const limits = new JointLimits();
-    limits.damping = 1;
-    spring.damping = -1;
-    limits.damping = -1e-7;
-    expect(spring.damping).toBe(0);
-    expect(limits.damping).toBe(0);
-    expect(error).toHaveBeenCalledTimes(2);
+    for (const key of ["minDistance", "tolerance", "stiffness", "damping"] as const) {
+      spring[key] = 1;
+      expectRejectedValues(spring, key, [-1, NaN, Infinity, Number.MAX_VALUE]);
+    }
+    limits.stiffness = limits.damping = 1;
+    limits.max = 30;
+    for (const key of ["stiffness", "damping", "contactDistance"] as const) {
+      expectRejectedValues(limits, key, [-1, NaN, Infinity, Number.MAX_VALUE]);
+    }
+    expect(limits.automaticContactDistance).toBe(true);
+    limits.max = 4;
+    expect(limits.contactDistance).toBeCloseTo(4 * 0.49);
+    expectRejectedValues(limits, "min", [NaN, -Infinity]);
+    expectRejectedValues(limits, "max", [NaN, Infinity]);
   });
 
   it("automatically adds a Rigidbody and can reconnect from a body to world space", () => {
@@ -767,10 +773,8 @@ describe("Joint", function () {
     const joint = box.addComponent(FixedJoint);
     joint.connectedBody = connectedBody;
 
-    for (const invalid of [0, -1, NaN, -Infinity, 1e-40]) {
-      expect(() => (joint.massScale = invalid)).toThrow();
-      expect(() => (joint.connectedMassScale = invalid)).toThrow();
-    }
+    expectRejectedValues(joint, "massScale", [0, -1, NaN, -Infinity, 1e-40]);
+    expectRejectedValues(joint, "connectedMassScale", [0, -1, NaN, -Infinity, 1e-40]);
 
     joint.massScale = 1e40;
     expect(joint.massScale).toBe(1e40);
@@ -1572,18 +1576,20 @@ describe("Joint", function () {
     expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
 
     body.sleep();
-    expect(() => (joint.anchor = new Vector3(NaN, 0, 0))).toThrow(/finite Float32/);
-    expect(joint.anchor.x).toBe(1);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    joint.anchor = new Vector3(NaN, 0, 0);
+    expect(joint.anchor.x).toBeNaN();
     expect(joint.automaticConnectedAnchor).toBe(true);
     expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
     expect(body.isSleeping()).toBe(true);
 
-    expect(() => (joint.anchor = new Vector3(1e39, 0, 0))).toThrow(/finite Float32/);
-    expect(joint.anchor.x).toBe(1);
+    joint.anchor = new Vector3(1e39, 0, 0);
+    expect(joint.anchor.x).toBe(1e39);
     expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
     expect(body.isSleeping()).toBe(true);
 
-    expect(() => (joint.anchor.x = NaN)).toThrow(/finite Float32/);
+    joint.anchor.x = NaN;
+    expect(error).toHaveBeenCalledTimes(3);
     joint.anchor.set(1, 0, 0);
     expect(body.isSleeping()).toBe(true);
     owner.transform.setScale(1e39, 1, 1);
@@ -1602,6 +1608,22 @@ describe("Joint", function () {
     expect(joint.connectedAnchor.x).toBeCloseTo(owner.transform.worldPosition.x + 1, 3);
   });
 
+  it("keeps a rejected anchor out of the simulation even when scaling makes it fit Float32", () => {
+    const owner = rootEntity.createChild();
+    const joint = owner.addComponent(FixedJoint);
+    joint.anchor.x = 1;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    joint.anchor.x = 1e39;
+    expect(error).toHaveBeenCalledOnce();
+    owner.transform.setScale(0.001, 1, 1);
+    joint.automaticConnectedAnchor = true;
+    expect(joint.connectedAnchor.x).toBeCloseTo(1);
+
+    joint.enabled = false;
+    joint.enabled = true;
+    expect(joint.connectedAnchor.x).toBe(0);
+  });
+
   it.each([NaN, 1e39])(
     "rejects non-finite connectedAnchor (%s) without leaving automatic mode or corrupting activation",
     (invalidX) => {
@@ -1617,8 +1639,11 @@ describe("Joint", function () {
       owner.addComponent(Rigidbody);
       const joint = owner.addComponent(FixedJoint);
       joint.connectedBody = targetBody;
-      expect(() => (joint.connectedAnchor = new Vector3(invalidX, 0, 0))).toThrow(/finite Float32/);
-      expect(() => joint.connectedAnchor.set(invalidX, 0, 0)).toThrow(/finite Float32/);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      joint.connectedAnchor = new Vector3(invalidX, 0, 0);
+      joint.connectedAnchor.set(invalidX, 0, 0);
+      expect(error).toHaveBeenCalledTimes(2);
+      expect(joint.automaticConnectedAnchor).toBe(true);
       joint.connectedAnchor.set(2, 0, 0);
       owner.isActive = true;
 

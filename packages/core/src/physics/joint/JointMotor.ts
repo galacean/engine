@@ -18,14 +18,17 @@ export class JointMotor extends DataObject {
   /**
    * The target angular velocity in radians per second that the motor tries to achieve.
    * @remarks Supports `Infinity` and `-Infinity` to drive continuously up to {@link forceLimit}.
-   * @throws When the value is NaN.
+   * Assigning NaN logs an error and leaves the target velocity unchanged.
    */
   get targetVelocity(): number {
     return this._targetVelocity;
   }
 
   set targetVelocity(value: number) {
-    if (Number.isNaN(value)) throw new Error("JointMotor targetVelocity must not be NaN.");
+    if (Number.isNaN(value)) {
+      console.error("JointMotor targetVelocity must not be NaN.");
+      return;
+    }
     if (this._targetVelocity !== value) {
       this._targetVelocity = value;
       this._updateFlagManager.dispatch(JointDirtyFlags.TargetVelocity);
@@ -40,7 +43,7 @@ export class JointMotor extends DataObject {
   }
 
   set forceLimit(value: number) {
-    PhysicsUtils.validateNonNegative(value, "JointMotor forceLimit");
+    if (!PhysicsUtils.validateLimit(value, "JointMotor forceLimit")) return;
     if (this._forceLimit !== value) {
       this._forceLimit = value;
       this._updateFlagManager.dispatch(JointDirtyFlags.ForceLimit);
@@ -49,6 +52,7 @@ export class JointMotor extends DataObject {
 
   /**
    * The motor's gear ratio.
+   * Values that do not round to a positive normal Float32 log an error and are ignored.
    * @remarks Backends without a gear constraint may approximate this by scaling the motor target velocity.
    */
   get gearRatio(): number {
@@ -56,10 +60,7 @@ export class JointMotor extends DataObject {
   }
 
   set gearRatio(value: number) {
-    const ratio = Math.fround(value);
-    if (!(ratio > 0 && Number.isFinite(ratio))) {
-      throw new Error("JointMotor gearRatio must be a finite positive Float32.");
-    }
+    if (!PhysicsUtils.validatePositiveFloat32(value, "JointMotor gearRatio")) return;
     if (this._gearRatio !== value) {
       this._gearRatio = value;
       this._updateFlagManager.dispatch(JointDirtyFlags.GearRatio);

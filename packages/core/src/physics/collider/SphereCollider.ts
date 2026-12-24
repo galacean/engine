@@ -14,17 +14,17 @@ export class SphereCollider extends Collider {
   private _radius = 0.5;
 
   /**
-   * The radius in local units. Finite negative values are clamped to 0.
+   * The radius in local units.
    * @defaultValue 0.5
    * @remarks The largest absolute world scale component determines the world radius. A zero world radius disables the shape.
-   * @throws When the value is not finite.
+   * Negative or non-finite values log an error and leave the property unchanged.
    */
   get radius(): number {
     return this._radius;
   }
 
   set radius(value: number) {
-    value = PhysicsUtils.clampNonNegative(value, "SphereCollider radius");
+    if (!PhysicsUtils.validateDimension(value, "SphereCollider radius")) return;
     if (this._radius !== value) {
       this._radius = value;
       this._markDirty(ColliderDirtyFlags.Geometry);

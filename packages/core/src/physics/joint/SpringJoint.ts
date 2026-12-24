@@ -16,14 +16,14 @@ export class SpringJoint extends Joint {
   private _damping: number = 0.2;
 
   /**
-   * The minimum distance.
+   * The minimum distance. Must be a nonnegative, finite Float32.
    */
   get minDistance(): number {
     return this._minDistance;
   }
 
   set minDistance(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint minDistance");
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint minDistance")) return;
     if (this._minDistance !== value) {
       this._minDistance = value;
       this._markDirty(JointDirtyFlags.MinDistance);
@@ -38,7 +38,7 @@ export class SpringJoint extends Joint {
   }
 
   set maxDistance(value: number) {
-    PhysicsUtils.validateNonNegative(value, "SpringJoint maxDistance");
+    if (!PhysicsUtils.validateLimit(value, "SpringJoint maxDistance")) return;
     if (this._maxDistance !== value) {
       this._maxDistance = value;
       this._markDirty(JointDirtyFlags.MaxDistance);
@@ -46,7 +46,7 @@ export class SpringJoint extends Joint {
   }
 
   /**
-   * The distance beyond the allowed range at which the joint becomes active.
+   * The distance beyond the allowed range at which the joint becomes active. Must be a nonnegative, finite Float32.
    * @remarks Backends without a tolerance parameter may approximate it by expanding the distance limits.
    */
   get tolerance(): number {
@@ -54,7 +54,7 @@ export class SpringJoint extends Joint {
   }
 
   set tolerance(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint tolerance");
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint tolerance")) return;
     if (this._tolerance !== value) {
       this._tolerance = value;
       this._markDirty(JointDirtyFlags.Tolerance);
@@ -62,7 +62,7 @@ export class SpringJoint extends Joint {
   }
 
   /**
-   * The spring strength of the joint.
+   * The spring strength of the joint. Must be a nonnegative, finite Float32.
    * @defaultValue 10
    */
   get stiffness(): number {
@@ -70,7 +70,7 @@ export class SpringJoint extends Joint {
   }
 
   set stiffness(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint stiffness");
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint stiffness")) return;
     if (this._stiffness !== value) {
       this._stiffness = value;
       this._markDirty(JointDirtyFlags.Stiffness);
@@ -78,7 +78,7 @@ export class SpringJoint extends Joint {
   }
 
   /**
-   * The damping applied by the spring. Negative values are clamped to zero.
+   * The damping applied by the spring. Must be a nonnegative, finite Float32.
    * @defaultValue 0.2
    */
   get damping(): number {
@@ -86,7 +86,7 @@ export class SpringJoint extends Joint {
   }
 
   set damping(value: number) {
-    value = PhysicsUtils.clampNonNegativeFloat32(value, "SpringJoint damping");
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint damping")) return;
     if (this._damping !== value) {
       this._damping = value;
       this._markDirty(JointDirtyFlags.Damping);

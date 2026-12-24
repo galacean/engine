@@ -1,4 +1,4 @@
-import { createPhysics } from "../../utils/physics";
+import { createPhysics, expectRejectedValues } from "../../utils/physics";
 import {
   AnimationClip,
   AnimationVector3Curve,
@@ -387,6 +387,16 @@ describe("HingeJoint", function () {
     expect(formatValue(joint.velocity)).eq(30);
   });
 
+  it("preserves the smallest normal gear ratio and an unlimited reverse drive after invalid edits", () => {
+    const motor = new JointMotor();
+    motor.gearRatio = 2 ** -126;
+    expect(motor.gearRatio).toBe(2 ** -126);
+    expectRejectedValues(motor, "gearRatio", [2 ** -149, 0, -1, NaN, Infinity, 1e39]);
+    motor.targetVelocity = -Infinity;
+    expect(motor.targetVelocity).toBe(-Infinity);
+    expectRejectedValues(motor, "targetVelocity", [NaN]);
+  });
+
   it("gearRatio", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0.5, 5, 0));
@@ -603,6 +613,21 @@ describe("HingeJoint", function () {
     const { x, y } = body.angularVelocity;
     expect(Math.abs(x)).toBeCloseTo(4, 3);
     expect(y / x).toBeCloseTo(axisX * 0.001, 4);
+  });
+
+  it("freezes the computed contact distance until automatic calculation resumes", () => {
+    const limits = new JointLimits();
+    limits.min = -4;
+    limits.max = 4;
+    expect(limits.automaticContactDistance).toBe(true);
+    limits.automaticContactDistance = false;
+    limits.max = 90;
+    expect(limits.contactDistance).toBeCloseTo(0.49 * 8);
+    limits.automaticContactDistance = true;
+    expect(limits.contactDistance).toBeCloseTo(MathUtil.radianToDegree(0.1));
+    limits.contactDistance = 2;
+    expect(limits.automaticContactDistance).toBe(false);
+    expect(limits.contactDistance).toBe(2);
   });
 
   it("computes default JointLimits contactDistance in degrees for narrow degree ranges", function () {
@@ -848,6 +873,28 @@ describe("HingeJoint", function () {
     expect(body.isSleeping()).toBe(true);
   });
 
+  it("keeps a hinge asleep when only the contact distance mode changes", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const joint = rootEntity.createChild().addComponent(HingeJoint);
+    const body = joint.entity.getComponent(Rigidbody)!;
+    const limits = new JointLimits();
+    limits.max = 30;
+    joint.limits = limits;
+    joint.useLimits = true;
+    physics._update(physics.fixedTimeStep);
+    body.sleep();
+
+    const distance = limits.contactDistance;
+    limits.automaticContactDistance = false;
+    limits.automaticContactDistance = true;
+    limits.contactDistance = distance;
+    expect(limits.automaticContactDistance).toBe(false);
+    expect(body.isSleeping()).toBe(true);
+
+    limits.contactDistance = 1;
+    expect(body.isSleeping()).toBe(false);
+  });
+
   it("wakes only hinges using the edited limits and applies stored values on a mode switch", () => {
     const physics = engine.sceneManager.activeScene.physics;
     const limits = new JointLimits();
@@ -892,6 +939,11 @@ describe("HingeJoint", function () {
     expect(setHard).toHaveBeenCalledTimes(2);
     expect(setSoft).toHaveBeenLastCalledWith(-30, 30, 3, 1);
     expect(setHard).toHaveBeenLastCalledWith(-30, 30, 2);
+
+    limits.automaticContactDistance = true;
+    physics._update(physics.fixedTimeStep);
+    expect(setHard).toHaveBeenLastCalledWith(-30, 30, MathUtil.radianToDegree(0.1));
+    expect(setSoft).toHaveBeenCalledTimes(2);
   });
 
   it("wakes sleeping bodies when active HingeJoint constraint parameters change", function () {
@@ -997,10 +1049,15 @@ describe("HingeJoint", function () {
     joint.useMotor = true;
 
     const axis = joint.axis.set(0, 2, 0);
-    expect(() => (joint.axis = new Vector3(NaN, 2, 0))).toThrow(/finite/);
-    expect(() => (joint.axis = new Vector3(Infinity, 2, 0))).toThrow(/finite/);
-    expect(joint.axis).toMatchObject({ x: 0, y: 2, z: 0 });
-    expect(() => (axis.x = NaN)).toThrow(/finite/);
+    const setAxis = vi.spyOn(joint["_nativeJoint"]!, "setAxis");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    joint.axis = new Vector3(NaN, 2, 0);
+    joint.axis = new Vector3(Infinity, 2, 0);
+    axis.x = NaN;
+    expect(error).toHaveBeenCalledTimes(3);
+    error.mockRestore();
+    expect(setAxis).not.toHaveBeenCalled();
+    setAxis.mockRestore();
 
     axis.set(0, 0, 0);
     physics._update(physics.fixedTimeStep);
@@ -1041,8 +1098,8 @@ describe("HingeJoint", function () {
     joint.anchor.set(1, 0, 0);
     expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });
 
-    expect(() => (joint.anchor = new Vector3(NaN, 0, 0))).toThrow(/finite Float32/);
-    expect(joint.anchor).toMatchObject({ x: 1, y: 0, z: 0 });
+    joint.anchor = new Vector3(NaN, 0, 0);
+    expect(joint.anchor.x).toBeNaN();
     expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });
 
     joint.axis = new Vector3(0, 1, 0);

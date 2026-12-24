@@ -1,4 +1,4 @@
-import { createPhysics } from "../../utils/physics";
+import { createPhysics, expectRejectedValues } from "../../utils/physics";
 import {
   BoxCollider,
   CapsuleCollider,
@@ -203,12 +203,19 @@ describe("Physics Test", () => {
     it("ignores native gravity updates when physics is uninitialized or destroyed", async () => {
       const noPhysicsEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
       const noPhysics = noPhysicsEngine.sceneManager.activeScene.physics;
-      expect(() => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
         noPhysics.gravity = new Vector3(1, -2, 3);
         noPhysics.gravity.set(4, -5, 6);
-      }).not.toThrow();
-      expect(noPhysics.gravity).to.be.deep.include({ x: 4, y: -5, z: 6 });
-      noPhysicsEngine.destroy();
+        expect(noPhysics.gravity).to.be.deep.include({ x: 4, y: -5, z: 6 });
+        expect(error).not.toHaveBeenCalled();
+        noPhysics.gravity.y = NaN;
+        expect(error).toHaveBeenCalledOnce();
+        expect(noPhysics.gravity.y).toBeNaN();
+      } finally {
+        error.mockRestore();
+        noPhysicsEngine.destroy();
+      }
 
       const destroyedScene = new Scene(enginePhysX, "destroyed-gravity");
       enginePhysX.sceneManager.addScene(destroyedScene);
@@ -220,35 +227,41 @@ describe("Physics Test", () => {
       }).not.toThrow();
     });
 
-    it("rejects non-finite or Float32-overflowing gravity without corrupting active bodies and applies subsequent valid edits", () => {
+    it("keeps invalid edits in the gravity vector without applying them to bodies", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const root = scene.createRootEntity("invalid-gravity");
       root.transform.setPosition(0, 10, 0);
       root.addComponent(BoxCollider);
       const body = root.addComponent(Rigidbody);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
         physicsScene.gravity = new Vector3(0, -10, 0);
-        expect(() => (physicsScene.gravity = new Vector3(0, NaN, 0))).toThrow(/finite Float32/);
-        expect(physicsScene.gravity.y).toBe(-10);
+        const gravity = physicsScene.gravity;
+        physicsScene.gravity = new Vector3(0, NaN, 0);
+        expect(physicsScene.gravity).toBe(gravity);
+        expect(gravity.y).toBeNaN();
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(Number.isFinite(root.transform.position.y)).toBe(true);
         expect(root.transform.position.y).toBeLessThan(10);
         expect(body.linearVelocity.y).toBeLessThan(0);
 
-        expect(() => (physicsScene.gravity = new Vector3(0, 1e39, 0))).toThrow(/finite Float32/);
-        expect(physicsScene.gravity.y).toBe(-10);
-        expect(() => (physicsScene.gravity.y = Infinity)).toThrow(/finite Float32/);
+        physicsScene.gravity = new Vector3(0, 1e39, 0);
+        expect(gravity.y).toBe(1e39);
+        gravity.y = Infinity;
+        expect(error).toHaveBeenCalledTimes(3);
+        expect(physicsScene.gravity.y).toBe(Infinity);
         const beforeOverflow = root.transform.position.y;
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(Number.isFinite(root.transform.position.y)).toBe(true);
         expect(root.transform.position.y).toBeLessThan(beforeOverflow);
         expect(Number.isFinite(body.linearVelocity.y)).toBe(true);
 
-        physicsScene.gravity.y = 200;
+        gravity.y = 200;
         const beforeRecovery = body.linearVelocity.y;
         physicsScene._update(physicsScene.fixedTimeStep);
         expect(body.linearVelocity.y).toBeGreaterThan(beforeRecovery);
       } finally {
+        error.mockRestore();
         physicsScene.gravity = new Vector3(0, -9.81, 0);
         root.destroy();
       }
@@ -520,10 +533,8 @@ describe("Physics Test", () => {
 
     it("accepts positive normal Float32 steps and preserves the last valid value on error", () => {
       physicsScene.fixedTimeStep = 2 ** -126;
-      for (const invalid of [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 1e39]) {
-        expect(() => (physicsScene.fixedTimeStep = invalid)).toThrow(/fixedTimeStep/);
-        expect(physicsScene.fixedTimeStep).toBe(2 ** -126);
-      }
+      expect(physicsScene.fixedTimeStep).toBe(2 ** -126);
+      expectRejectedValues(physicsScene, "fixedTimeStep", [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 1e39]);
     });
 
     it("keeps nested rigidbody poses independent after reparenting, disabling a body, and changing scenes", () => {
@@ -3215,7 +3226,7 @@ describe("Physics Test", () => {
       const controller = controllerEntity.addComponent(CharacterController);
 
       physicsScene._update(physicsScene.fixedTimeStep);
-      const actor = (body as any)._nativeActor;
+      const actor = body._nativeActor!;
       const updateMass = vi.spyOn(actor, "updateMassAndInertia");
       const setMassProps = vi.spyOn(actor, "setMassProperties");
 

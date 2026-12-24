@@ -51,7 +51,7 @@ All Collider components share these properties:
 | [**isTrigger**](/apis/core/#Collider-isTrigger) | Whether the Collider is a trigger, which reports overlaps without a collision response. See [Collision Events](/en/docs/physics/collider/event) | false |
 | [**material**](/apis/core/#Collider-material) | The assigned [physics material](#physics-material), or `null` to use the shared default material | null |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | The collision layer of this Collider, a single layer only. See [Collision Layer](/en/docs/physics/collider/collisionLayer) | Layer.Layer0 |
-| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Must be a finite positive number (`0` is invalid; tiny values that underflow Float32 or overflow throw on assignment) | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Values that do not round to a positive normal Float32 log an error and leave the offset unchanged. | 0.02 |
 | [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | Read-only. The Rigidbody attached to this active Collider, or `null` when disabled, inactive, or static | - |
 
 Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Center offsets use the signed scale of the owning Rigidbody's Entity (or the Collider's own Entity when static). Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
@@ -61,6 +61,8 @@ Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Cen
 | [**getClosestPoint**](/apis/core/#Collider-getClosestPoint) | Returns the distance from a world-space point to the Collider and writes the closest point. Returns -1 when the Collider is not in simulation. Not supported by PlaneCollider, CharacterController, and non-convex MeshCollider |
 
 ## Shape Properties
+
+Sphere and capsule radii and capsule height must be finite and nonnegative. Invalid assignments log an error and leave the dimensions unchanged. Setting the radius to `0` explicitly excludes the collider from simulation and queries.
 
 ### BoxCollider
 
@@ -80,7 +82,7 @@ Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Cen
 | :-- | :-- | :-- |
 | [**radius**](/apis/core/#CapsuleCollider-radius) | Radius of the capsule in the Entity's local space | 0.5 |
 | [**height**](/apis/core/#CapsuleCollider-height) | Total height including both caps | 2 |
-| [**direction**](/apis/core/#CapsuleCollider-direction) | The local axis the capsule is aligned with | CapsuleColliderDirection.Y |
+| [**direction**](/apis/core/#CapsuleCollider-direction) | The local axis the capsule is aligned with. An invalid direction logs an error and keeps the previous axis. | CapsuleColliderDirection.Y |
 
 The absolute world scale along `direction` scales the total height, while the larger absolute scale across the other two axes scales the radius. If the scaled height is at or below `2 * radius`, the capsule degenerates to a sphere of the scaled radius.
 
@@ -92,7 +94,7 @@ PlaneCollider has no shape properties. It is an infinite plane facing the Entity
 
 | Property | Description | Default |
 | :-- | :-- | :-- |
-| [**mesh**](/apis/core/#MeshCollider-mesh) | The [ModelMesh](/apis/core/#ModelMesh) used for collision. Cooking requires readable positions and, for triangle meshes, indices. After editing mesh data, set this property to `null` and reassign the mesh to refresh the collider. Invalid meshes are excluded from simulation and queries until corrected. | null |
+| [**mesh**](/apis/core/#MeshCollider-mesh) | The [ModelMesh](/apis/core/#ModelMesh) used for collision. Cooking requires readable positions and, for triangle meshes, indices. After editing mesh data, set this property to `null` and reassign the mesh to refresh the collider. Missing or unreadable data logs an error during synchronization and excludes the collider from simulation and queries until corrected. | null |
 | [**convex**](/apis/core/#MeshCollider-convex) | Whether to use a convex hull generated from the mesh vertices. A non-convex mesh cannot be a trigger or belong to a non-kinematic Rigidbody; invalid combinations are excluded until resolved | false |
 | [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | Triangle mesh preprocessing options (`MeshColliderCookingFlag`). `VertexWelding` takes effect when `Cleaning` is enabled. | Cleaning \| VertexWelding |
 
@@ -132,7 +134,7 @@ A `.physMat` file is a JSON object loaded via `engine.resourceManager.load<Physi
 | [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | How the bounciness of two objects is combined: Average, Minimum, Multiply or Maximum | Average |
 | [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | How the friction of two objects is combined: Average, Minimum, Multiply or Maximum | Average |
 
-Static and dynamic friction coefficients must fit in a finite Float32 or the assignment throws. Negative values in that range are clamped to zero and log an error.
+Static and dynamic friction must be nonnegative and fit in a finite Float32. Invalid assignments log an error and leave the coefficient unchanged.
 
 ## Script Usage
 
@@ -232,7 +234,7 @@ Earlier versions attached shape objects to a `StaticCollider` or `DynamicCollide
 | `collider.shapes` | Use `entity.getComponents(Collider, [])` for this entity. Use `getComponentsIncludeChildren` to include descendants |
 | `shape.position` | `collider.center` |
 | `shape.collider` / `shape.id` | The collider is now the component. Use `collider.entity` for its entity, `collider.attachedRigidbody` for its body and `collider.instanceId` for component identity |
-| `shape.contactOffset` | `collider.contactOffset` must be a finite positive number (> 0 within Float32 range); zero is no longer valid |
+| `shape.contactOffset` | `collider.contactOffset` must round to a positive normal Float32. The old value `0` is no longer valid. |
 | `shape.rotation` | Use the Entity's or a child Entity's `Transform.rotation` |
 | `meshShape.isConvex` | `meshCollider.convex` |
 | `capsuleShape.upAxis` | `capsuleCollider.direction` |

@@ -11,7 +11,7 @@ import type { Rigidbody } from "./Rigidbody";
  * A capsule that moves and slides along obstacles through {@link move}.
  * @remarks The Entity's world scale sizes the shape, {@link center} transforms with the Entity's world rotation and
  * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
- * ownership and Entity rotation. Setting {@link isTrigger} to true throws.
+ * ownership and Entity rotation. Setting {@link isTrigger} to true logs an error and has no effect.
  */
 export class CharacterController extends Collider {
   private static readonly _tempWorldPosition = new Vector3();
@@ -45,16 +45,16 @@ export class CharacterController extends Collider {
   }
 
   /**
-   * The capsule radius in the Entity's local space. Finite negative values are clamped to 0.
+   * The capsule radius in the Entity's local space.
    * @defaultValue 0.5
-   * @throws When the value is not finite.
+   * @remarks Negative or non-finite values log an error and leave the property unchanged.
    */
   get radius(): number {
     return this._radius;
   }
 
   set radius(value: number) {
-    value = PhysicsUtils.clampNonNegative(value, "CharacterController radius");
+    if (!PhysicsUtils.validateDimension(value, "CharacterController radius")) return;
     if (this._radius !== value) {
       this._radius = value;
       this._markDirty(ColliderDirtyFlags.Geometry);
@@ -62,18 +62,18 @@ export class CharacterController extends Collider {
   }
 
   /**
-   * The total capsule height in local units, including both caps. Finite negative values are clamped to 0.
+   * The total capsule height in local units, including both caps.
    * @defaultValue 2
    * @remarks The absolute world Y scale scales the total height, and the larger X/Z scale scales the radius. If the
    * scaled total height is at or below twice the scaled radius, the controller degenerates to a sphere of the scaled radius.
-   * @throws When the value is not finite.
+   * Negative or non-finite values log an error and leave the property unchanged.
    */
   get height(): number {
     return this._height;
   }
 
   set height(value: number) {
-    value = PhysicsUtils.clampNonNegative(value, "CharacterController height");
+    if (!PhysicsUtils.validateDimension(value, "CharacterController height")) return;
     if (this._height !== value) {
       this._height = value;
       this._markDirty(ColliderDirtyFlags.Geometry);
@@ -81,18 +81,18 @@ export class CharacterController extends Collider {
   }
 
   /**
-   * The step height used when climbing obstacles, in world units. Finite negative values are clamped to 0.
+   * The step height used when climbing obstacles, in world units.
    * @defaultValue 0.5
    * @remarks At synchronization time, the effective step height is clamped to the scaled capsule's total height while
    * preserving the assigned value.
-   * @throws When the value is not finite.
+   * Negative or non-finite values log an error and leave the property unchanged.
    */
   get stepOffset(): number {
     return this._stepOffset;
   }
 
   set stepOffset(value: number) {
-    value = PhysicsUtils.clampNonNegative(value, "CharacterController stepOffset");
+    if (!PhysicsUtils.validateDimension(value, "CharacterController stepOffset")) return;
     if (this._stepOffset !== value) {
       this._stepOffset = value;
       this._markDirty(ColliderDirtyFlags.Geometry);
@@ -107,6 +107,7 @@ export class CharacterController extends Collider {
   }
 
   set nonWalkableMode(value: ControllerNonWalkableMode) {
+    if (!PhysicsUtils.validateEnum(value, ControllerNonWalkableMode, "CharacterController nonWalkableMode")) return;
     if (this._nonWalkableMode !== value) {
       this._nonWalkableMode = value;
       this._controller?.setNonWalkableMode(value);
@@ -130,14 +131,14 @@ export class CharacterController extends Collider {
   /**
    * The slope limit in degrees, clamped to the range 0 to 90.
    * @defaultValue 45
-   * @throws When the value is non-finite.
+   * @remarks Non-finite values log an error and leave the property unchanged.
    */
   get slopeLimit(): number {
     return this._slopeLimit;
   }
 
   set slopeLimit(value: number) {
-    if (!Number.isFinite(value)) throw new Error("CharacterController slopeLimit must be finite.");
+    if (!PhysicsUtils.validateFinite(value, "CharacterController slopeLimit")) return;
     value = MathUtil.clamp(value, 0, 90);
     if (this._slopeLimit !== value) {
       this._slopeLimit = value;
@@ -226,7 +227,7 @@ export class CharacterController extends Collider {
   }
 
   protected override _setIsTrigger(value: boolean): void {
-    if (value) throw new Error("CharacterController cannot be a trigger.");
+    if (value) console.error("CharacterController cannot be a trigger.");
   }
 
   protected override _getNative(): ICharacterController | null {

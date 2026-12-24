@@ -29,16 +29,16 @@ export class CapsuleCollider extends Collider {
   private _nativeHalfHeight = 0;
 
   /**
-   * The radius of the capsule in the Entity's local space. Finite negative values are clamped to 0.
+   * The radius of the capsule in the Entity's local space.
    * @defaultValue 0.5
-   * @throws When the value is not finite.
+   * @remarks Negative or non-finite values log an error and leave the property unchanged.
    */
   get radius(): number {
     return this._radius;
   }
 
   set radius(value: number) {
-    value = PhysicsUtils.clampNonNegative(value, "CapsuleCollider radius");
+    if (!PhysicsUtils.validateDimension(value, "CapsuleCollider radius")) return;
     if (this._radius !== value) {
       this._radius = value;
       this._markDirty(ColliderDirtyFlags.Geometry);
@@ -46,17 +46,17 @@ export class CapsuleCollider extends Collider {
   }
 
   /**
-   * The total height in local units, including both caps. Finite negative values are clamped to 0.
+   * The total height in local units, including both caps.
    * @defaultValue 2
    * @remarks If the scaled total height is at or below twice the scaled radius, the collider degenerates to a sphere of the scaled radius.
-   * @throws When the value is not finite.
+   * Negative or non-finite values log an error and leave the property unchanged.
    */
   get height(): number {
     return this._height;
   }
 
   set height(value: number) {
-    value = PhysicsUtils.clampNonNegative(value, "CapsuleCollider height");
+    if (!PhysicsUtils.validateDimension(value, "CapsuleCollider height")) return;
     if (this._height !== value) {
       this._height = value;
       this._markDirty(ColliderDirtyFlags.Geometry);
@@ -66,20 +66,14 @@ export class CapsuleCollider extends Collider {
   /**
    * The local axis the capsule is aligned with.
    * @defaultValue `CapsuleColliderDirection.Y`
-   * @throws When the value is not a valid {@link CapsuleColliderDirection}.
+   * @remarks Invalid values log an error and leave the direction unchanged.
    */
   get direction(): CapsuleColliderDirection {
     return this._direction;
   }
 
   set direction(value: CapsuleColliderDirection) {
-    if (
-      value !== CapsuleColliderDirection.X &&
-      value !== CapsuleColliderDirection.Y &&
-      value !== CapsuleColliderDirection.Z
-    ) {
-      throw new Error(`Unsupported CapsuleCollider direction: ${value}`);
-    }
+    if (!PhysicsUtils.validateEnum(value, CapsuleColliderDirection, "CapsuleCollider direction")) return;
     if (this._direction !== value) {
       this._direction = value;
       this._markDirty(ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose);

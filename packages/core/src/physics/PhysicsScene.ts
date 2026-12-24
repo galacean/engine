@@ -1,5 +1,4 @@
 import {
-  IDynamicActor,
   IPhysicsEvents,
   IPhysicsScene,
   IPhysicsShape,
@@ -110,34 +109,32 @@ export class PhysicsScene implements IShapeOwner {
   private _collision: Collision;
   private _dispatchReceivers: (Rigidbody | Collider)[] = [];
 
-  private _gravity: Vector3 = new Vector3(0, -9.81, 0);
+  private readonly _gravity = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
 
   /**
    * Scene gravity. Changes at Float32 precision immediately wake dynamic bodies that use gravity.
-   * @throws When any component is not a finite Float32.
+   * Components must fit in a finite Float32. Invalid edits log an error and remain in the vector
+   * without changing the gravity used by the physics simulation.
    */
   get gravity(): Vector3 {
     return this._gravity;
   }
 
   set gravity(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "PhysicsScene gravity");
     if (this._gravity !== value) this._gravity.copyFrom(value);
   }
 
   /**
    * The simulation step in seconds. Defaults to 1 / 60.
-   * @throws When the value does not round to a positive, normal Float32.
+   * Values that do not round to a positive normal Float32 log an error and are ignored.
    */
   get fixedTimeStep(): number {
     return this._fixedTimeStep;
   }
 
   set fixedTimeStep(value: number) {
-    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
-      throw new Error("PhysicsScene fixedTimeStep must round to a positive, normal Float32.");
-    }
+    if (!PhysicsUtils.validatePositiveFloat32(value, "PhysicsScene fixedTimeStep")) return;
     this._fixedTimeStep = value;
   }
 
@@ -152,11 +149,10 @@ export class PhysicsScene implements IShapeOwner {
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
 
-    // Vector3 notifies after the edit, so keep the last gravity applied to the scene.
     const gravity = this._gravity;
     const appliedGravity = nativePhysics ? gravity.clone() : null;
     gravity._onValueChanged = () => {
-      PhysicsUtils.validateFiniteVectorF32(gravity, "PhysicsScene gravity");
+      if (!PhysicsUtils.validateFiniteVectorF32(gravity, "PhysicsScene gravity")) return;
       if (!appliedGravity || !PhysicsUtils.differsF32(gravity, appliedGravity)) return;
 
       this._nativePhysicsScene.setGravity(gravity);
@@ -822,9 +818,9 @@ export class PhysicsScene implements IShapeOwner {
   /**
    * @internal
    */
-  _addRigidbody(body: Rigidbody, actor: IDynamicActor): void {
-    this._nativePhysicsScene.addActor(actor);
-    this._setBodySlot(this._bodies.length, body, actor);
+  _addRigidbody(body: Rigidbody): void {
+    this._nativePhysicsScene.addActor(body._nativeActor!);
+    this._setBodySlot(this._bodies.length, body);
     if (body.entity._children.length > 0) this._bodyOrderDirty = true;
     this._markBodyDirty(body);
   }
@@ -843,7 +839,7 @@ export class PhysicsScene implements IShapeOwner {
     }
     this._nativePhysicsScene.setBodyPoseSlot(bodies.length, null);
     body._bodyIndex = -1;
-    this._nativePhysicsScene.removeActor(body._getOrCreateNativeActor());
+    this._nativePhysicsScene.removeActor(body._nativeActor!);
   }
 
   /**
@@ -998,10 +994,10 @@ export class PhysicsScene implements IShapeOwner {
     }
   }
 
-  private _setBodySlot(index: number, body: Rigidbody, actor = body._getOrCreateNativeActor()): void {
+  private _setBodySlot(index: number, body: Rigidbody): void {
     this._bodies[index] = body;
     body._bodyIndex = index;
-    this._nativePhysicsScene.setBodyPoseSlot(index, actor);
+    this._nativePhysicsScene.setBodyPoseSlot(index, body._nativeActor!);
   }
 
   private _sortBodies(): void {

@@ -45,7 +45,7 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Rotation Settings
 - [**axis**](/apis/core/#HingeJoint-axis)  
-  The hinge's rotation axis in local space. Components can be edited individually (non-finite components throw immediately); valid values are retained and used as a unit direction, falling back to local +X when near zero.
+  The hinge's local rotation axis retains the components you enter. Physics uses the normalized direction, or local +X for a zero or near-zero vector. If a component is `NaN` or infinite, the engine logs an error and skips the update.
 
 ### Motion Limits
 - [**useLimits**](/apis/core/#HingeJoint-useLimits)  
@@ -58,9 +58,14 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 | --------------- | -------------------------------------------------------------------- |
 | **min**         | Minimum angle limit (degrees)                                                  |
 | **max**         | Maximum angle limit (degrees)                                                  |
-| **contactDistance** | Distance in degrees inside the hard limit where it becomes active. `-1` uses the smaller of about 5.73° and 49% of the angle range. |
+| **automaticContactDistance** | Defaults to `true` and recalculates the distance when the angular range changes. Set it to `false` to keep the current distance. |
+| **contactDistance** | How many degrees before the boundary the hard limit takes effect. Defaults to 49% of the angular range, capped at about 5.73°. Assigning a value turns off automatic calculation. |
 | **stiffness**   | Spring stiffness (only effective when useSpring is true)                           |
 | **damping**     | Damping coefficient (only effective when useSpring is true)                           |
+
+To restore automatic calculation, set `limits.automaticContactDistance = true`. Remove `contactDistance: -1` from existing data.
+
+`contactDistance`, `stiffness` and `damping` must be nonnegative and fit in a finite Float32. Invalid assignments log an error and leave the value and automatic mode unchanged.
 
 PhysX applies each angular limit within its open range of −360° to 360°. The properties retain the values you set. If `max` is below `min`, the solver uses `min` for both ends.
 
@@ -76,7 +81,7 @@ PhysX applies each angular limit within its open range of −360° to 360°. The
 | **targetVelocity** | Target angular velocity (radians/second). Use `Infinity` or `-Infinity` for continuous drive in the chosen direction, subject to the force limit. |
 | **forceLimit**  | Maximum torque (default `Infinity`)                                                        |
 | **freeSpin**    | When `true`, the motor only accelerates toward `targetVelocity` and never brakes to slow down |
-| **gearRatio**   | Gear ratio (finite positive number, default `1`); effective drive speed is `targetVelocity / gearRatio` |
+| **gearRatio**   | Gear ratio, default `1`. It must round to a positive normal Float32. The effective drive speed is `targetVelocity / gearRatio`. |
 
 ### Spring Settings
 - [**useSpring**](/apis/core/#HingeJoint-useSpring)  

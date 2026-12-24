@@ -1,4 +1,4 @@
-import { createPhysics } from "../../utils/physics";
+import { createPhysics, expectRejectedValues } from "../../utils/physics";
 import {
   BoxCollider,
   CapsuleCollider,
@@ -982,7 +982,7 @@ describe("Collider", () => {
     const b = root.createChild().addComponent(BoxCollider);
     update();
     const writes = vi.spyOn(a["_nativeShape"]["_physX"], "_pxShapeSetBox");
-    const mass = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+    const mass = vi.spyOn(body._nativeActor!, "updateMassAndInertia");
 
     a.size.x = 2;
     a.entity.transform.scale.x = 0.5;
@@ -1020,7 +1020,7 @@ describe("Collider", () => {
     box.center.x = 2;
     update();
     expect(body.centerOfMass.x).toBeCloseTo(1);
-    const mass = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+    const mass = vi.spyOn(body._nativeActor!, "updateMassAndInertia");
 
     box.isTrigger = true;
     update();
@@ -1240,7 +1240,7 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(true);
     const body = ancestor.addComponent(Rigidbody);
     const attachNative = vi.spyOn(body, "_addShape");
-    const removeShape = vi.spyOn(body._getOrCreateNativeActor(), "removeShape");
+    const removeShape = vi.spyOn(body._nativeActor!, "removeShape");
     expect(physics.raycast(ray)).toBe(false);
     expect(plane.attachedRigidbody).toBe(body);
     expect(plane._owner).toBeNull();
@@ -1429,7 +1429,7 @@ describe("Collider", () => {
     const inertia = body.inertiaTensor.x;
     const shape = box["_nativeShape"]!;
     const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
-    const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+    const massRebuilds = vi.spyOn(body._nativeActor!, "updateMassAndInertia");
 
     for (let degrees = 1; degrees <= 20; degrees++) {
       transform.setRotation(0, 0, degrees);
@@ -1456,7 +1456,7 @@ describe("Collider", () => {
       const center = new Vector3(1, 2, -1);
       collider.center = center;
       collider.contactOffset = 0.3;
-      expect(() => (collider.contactOffset = 0)).toThrow();
+      expectRejectedValues(collider, "contactOffset", [0]);
       const material = new PhysicsMaterial(engine);
       collider.material = material;
       physics.overlapSphereAll(new Vector3(0, 10, 0), 0.1);
@@ -1468,10 +1468,7 @@ describe("Collider", () => {
 
       collider.contactOffset = 2.7;
       expect(collider.contactOffset).toBe(2.7);
-      for (const value of [0, -2, 2 ** -127, 1e39, NaN, Infinity, -Infinity]) {
-        expect(() => (collider.contactOffset = value)).toThrow();
-        expect(collider.contactOffset).toBe(2.7);
-      }
+      expectRejectedValues(collider, "contactOffset", [0, -2, 2 ** -127, 1e39, NaN, Infinity, -Infinity]);
       collider.material = null;
       expect(collider.material).toBeNull();
     });
@@ -1501,8 +1498,7 @@ describe("Collider", () => {
     update();
     expect(recorder.onCollisionEnter).toHaveBeenCalledTimes(1);
 
-    expect(() => (box.contactOffset = 0)).toThrow();
-    expect(box.contactOffset).toBe(0.3);
+    expectRejectedValues(box, "contactOffset", [0]);
     update();
     expect(recorder.onCollisionExit).not.toHaveBeenCalled();
 
@@ -1611,11 +1607,11 @@ describe("Collider", () => {
     box.entity.transform.setPosition(10, 0, 0);
     capsule.direction = CapsuleColliderDirection.Z;
 
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     for (const invalid of ["Y", 99, NaN]) {
-      expect(() => {
-        (capsule as any).direction = invalid;
-      }).toThrow();
+      (capsule as any).direction = invalid;
     }
+    expect(error).toHaveBeenCalledTimes(3);
 
     expect(capsule.direction).toBe(CapsuleColliderDirection.Z);
     const closest = new Vector3();
@@ -2464,7 +2460,7 @@ describe("Collider", () => {
       expect(hit.normal.x).toBeCloseTo(-1, 4);
     });
 
-    it("clamps negative sphere radius, rejects non-finite values, and handles zero radius/scale without NaN", () => {
+    it("keeps a sphere queryable after invalid edits and excludes it at zero radius or scale", () => {
       const entity = root.createChild("degenerate-sphere");
       entity.transform.setPosition(0, 5, 0);
       const sphere = entity.addComponent(SphereCollider);
@@ -2472,12 +2468,15 @@ describe("Collider", () => {
       const ray = new Ray(new Vector3(-5, 5, 0), new Vector3(1, 0, 0));
       const hit = new HitResult();
 
-      for (const invalid of [NaN, Infinity, -Infinity]) {
-        expect(() => (sphere.radius = invalid)).toThrow();
-      }
-      sphere.radius = -1;
-      expect(sphere.radius).toBe(0);
+      sphere.radius = 1;
+      expect(physics.raycast(ray, hit)).toBe(true);
+      expectRejectedValues(sphere, "radius", [-1, NaN, Infinity, -Infinity]);
+      expect(physics.raycast(ray, hit)).toBe(true);
+      expect(hit.collider).toBe(sphere);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      sphere.radius = 0;
       expect(physics.raycast(ray, hit)).toBe(false);
+      expect(errors).not.toHaveBeenCalled();
       physics.gravity.set(0, -9.81, 0);
       update(5);
       expect(Number.isFinite(entity.transform.worldPosition.y)).toBe(true);
@@ -2500,7 +2499,7 @@ describe("Collider", () => {
       expect(hit.distance).toBeCloseTo(3, 4);
     });
 
-    it("clamps capsule dimensions and degenerates to a sphere when height is at or below twice the radius", () => {
+    it("rejects invalid capsule dimensions and degenerates to a sphere when height is at or below twice the radius", () => {
       const entity = root.createChild("degenerate-capsule");
       entity.transform.setPosition(0, 5, 0);
       const capsule = entity.addComponent(CapsuleCollider);
@@ -2509,14 +2508,10 @@ describe("Collider", () => {
       const verticalRay = new Ray(new Vector3(0, 10, 0), new Vector3(0, -1, 0));
       const hit = new HitResult();
 
-      for (const invalid of [NaN, Infinity, -Infinity]) {
-        expect(() => (capsule.radius = invalid)).toThrow();
-        expect(() => (capsule.height = invalid)).toThrow();
-      }
-      capsule.radius = -2;
-      capsule.height = -3;
-      expect(capsule.radius).toBe(0);
-      expect(capsule.height).toBe(0);
+      expectRejectedValues(capsule, "radius", [-2, NaN, Infinity, -Infinity]);
+      expectRejectedValues(capsule, "height", [-3, NaN, Infinity, -Infinity]);
+      expect(physics.raycast(horizontalRay, hit)).toBe(true);
+      capsule.radius = 0;
       expect(physics.raycast(horizontalRay, hit)).toBe(false);
 
       // height === 2 * radius degenerates to a sphere of radius 1
@@ -2848,7 +2843,7 @@ describe("Collider", () => {
       const inertia = body.inertiaTensor.x;
       const shape = box["_nativeShape"]!;
       const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
-      const massSpy = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+      const massSpy = vi.spyOn(body._nativeActor!, "updateMassAndInertia");
       for (let i = 1; i <= 90; i++) {
         bodyEntity.transform.setRotation(0, i * 3.7, 0);
         expect(physics.raycast(downwardRay(0), hit) && hit.collider === box).toBe(true);
@@ -3090,7 +3085,7 @@ describe("Collider", () => {
         setup === "child-mesh" ? "_pxShapeSetConvexMesh" : "_pxShapeSetBox"
       );
       const poseWrites = vi.spyOn(shape, "setLocalPose");
-      const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+      const massRebuilds = vi.spyOn(body._nativeActor!, "updateMassAndInertia");
       for (let step = 1; step <= 90; step++) {
         bodyEntity.transform.setRotation(0, step * 3.7, 0);
         expectHit();
@@ -3136,7 +3131,7 @@ describe("Collider", () => {
         const shape = box["_nativeShape"]!;
         const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetBox");
         const poseWrites = vi.spyOn(shape, "setLocalPose");
-        const massRebuilds = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+        const massRebuilds = vi.spyOn(body._nativeActor!, "updateMassAndInertia");
         for (let step = 1; step <= 90; step++) {
           bodyEntity.transform.setPosition(step % 2 === 0 ? 0 : 128, 0, 0);
           expectHit();
@@ -3418,22 +3413,21 @@ describe("Collider", () => {
     expect(capsule.height).toBe(2);
   });
 
-  it("warns and returns -1 for non-finite getClosestPoint inputs without claiming simulation absence", () => {
+  it("logs an error and returns -1 without changing the output for invalid getClosestPoint inputs", () => {
     const box = root.addComponent(BoxCollider);
-    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const closest = new Vector3(7, 8, 9);
 
-    for (const bad of [NaN, Infinity, -Infinity]) {
+    for (const bad of [NaN, Infinity, -Infinity, 1e39]) {
       expect(box.getClosestPoint(new Vector3(bad, 0, 0), closest)).toBe(-1);
       expectPoint(closest, 7, 8, 9);
+      expect(errors).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("finite Float32"));
+      expect(errors.mock.calls[0][0]).not.toContain("not in simulation");
+      errors.mockClear();
     }
 
-    expect(warnings).toHaveBeenCalledTimes(3);
-    for (const [message] of warnings.mock.calls) {
-      expect(message).toContain("finite");
-      expect(message).not.toContain("not in simulation");
-    }
     expect(box.getClosestPoint(new Vector3(2, 0, 0), closest)).toBeCloseTo(1.5, 4);
+    expect(errors).not.toHaveBeenCalled();
   });
 
   it("detaches non-finite collider centers and world poses cleanly and recovers without leaking shapes", () => {

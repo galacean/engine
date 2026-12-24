@@ -1,4 +1,4 @@
-import { createPhysics } from "../../utils/physics";
+import { createPhysics, expectRejectedValues } from "../../utils/physics";
 import {
   AnimationClip,
   AnimationVector3Curve,
@@ -264,10 +264,7 @@ describe("CharacterController", () => {
   it.each([false, true])("rejects invalid contactOffset without changing its value (live=%s)", (live) => {
     controller.contactOffset = 0.3;
     if (live) move(new Vector3(0, 0, 0.1));
-    for (const value of [-1, 0, 1e-40, 1e39, NaN, Infinity, -Infinity]) {
-      expect(() => (controller.contactOffset = value)).toThrow();
-      expect(controller.contactOffset).toBe(0.3);
-    }
+    expectRejectedValues(controller, "contactOffset", [-1, 0, 1e-40, 1e39, NaN, Infinity, -Infinity]);
     move(new Vector3(0, 0, 0.1));
     move(new Vector3(0, 0, 0.1));
     expect(role.transform.position.y).toBeCloseTo(1.3, 5);
@@ -275,17 +272,16 @@ describe("CharacterController", () => {
 
   it.each([false, true])("rejects trigger mode before and after synchronization (live=%s)", (live) => {
     if (live) move(new Vector3(0, 0, 1));
-    expect(() => (controller.isTrigger = true)).toThrow();
-    controller.isTrigger = false;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    controller.isTrigger = true;
     expect(controller.isTrigger).toBe(false);
+    controller.isTrigger = false;
+    expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("cannot be a trigger"));
   });
 
   it("validates finite stepOffset and clamps effective step height to scaled capsule total height", () => {
+    expectRejectedValues(controller, "stepOffset", [NaN, Infinity, -Infinity, -1]);
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const invalid of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-      expect(() => (controller.stepOffset = invalid)).toThrow();
-      expect(controller.stepOffset).toBe(0.5);
-    }
 
     role.transform.setPosition(0, 2, 0);
     controller.radius = 0.25;
@@ -317,6 +313,10 @@ describe("CharacterController", () => {
     role.transform.setPosition(0, 1.02, 0);
     walkTo(new Vector3(0, 1.02, 3), 2);
     expect(role.transform.position.z).toBeCloseTo(3, 4);
+
+    controller.stepOffset = 0;
+    expect(controller.stepOffset).toBe(0);
+    expect(error).not.toHaveBeenCalled();
   });
 
   it("reports unsupported getClosestPoint without changing its output", () => {
@@ -411,8 +411,6 @@ describe("CharacterController", () => {
       expect(role.transform.position.z).toBeLessThan(2);
       expect(role.transform.position.y).toBeLessThan(1.5);
     }
-    controller.stepOffset = -1;
-    expect(controller.stepOffset).toBe(0);
   });
 
   it.each([ControllerNonWalkableMode.PreventClimbing, ControllerNonWalkableMode.PreventClimbingAndForceSliding])(
@@ -611,12 +609,10 @@ describe("CharacterController", () => {
     const flags = move(new Vector3(0, -4, 0));
     expect(Boolean(flags & ControllerCollisionFlag.Down)).toBe(true);
 
-    expect(() => {
-      controller.slopeLimit = NaN;
-    }).toThrow();
-    expect(() => {
-      controller.slopeLimit = Infinity;
-    }).toThrow();
+    controller.slopeLimit = NaN;
+    controller.slopeLimit = Infinity;
+    expect(controller.slopeLimit).toBe(90);
+    expect(errors).toHaveBeenCalledTimes(2);
   });
 
   it("ignores move calls after destroy while the entity stays active", () => {
@@ -684,18 +680,11 @@ describe("CharacterController", () => {
     expect(physics.overlapSphereAll(new Vector3(12, 2, 0), 0.1)).not.toContain(controller);
   });
 
-  it("clamps negative dimensions, rejects non-finite scalars, and detaches cleanly on zero dimensions or scale", () => {
-    for (const invalid of [NaN, Infinity, -Infinity]) {
-      expect(() => (controller.radius = invalid)).toThrow();
-      expect(() => (controller.height = invalid)).toThrow();
-    }
-    controller.radius = -1;
-    controller.height = -2;
-    expect(controller.radius).toBe(0);
-    expect(controller.height).toBe(0);
-
-    controller.radius = 0.5;
-    controller.height = 2;
+  it("keeps the controller active on invalid edits and detaches it on zero radial scale", () => {
+    expectRejectedValues(controller, "radius", [-1, NaN, Infinity, -Infinity]);
+    expectRejectedValues(controller, "height", [-2, NaN, Infinity, -Infinity]);
+    expectRejectedValues(controller, "nonWalkableMode", [-1, 2]);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     role.transform.setPosition(0, 2, 0);
     expect(physics.overlapSphereAll(new Vector3(0, 2, 0), 0.1).includes(controller)).toBe(true);
 
@@ -727,13 +716,12 @@ describe("CharacterController", () => {
     expect(physics.raycast(new Ray(new Vector3(2, 1.2, 5), new Vector3(0, 0, -1)), 10)).toBe(false);
 
     // stepOffset above sphere total height is clamped silently on sync instead of ejecting the controller.
-    const stepErrors = vi.spyOn(console, "error").mockImplementation(() => {});
+    errors.mockClear();
     controller.stepOffset = 1.01;
     expect(physics.overlapSphereAll(new Vector3(2, 0.52, 0), 0.1).includes(controller)).toBe(true);
     expect(controller.stepOffset).toBe(1.01);
-    expect(stepErrors).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
     controller.stepOffset = 0.5;
-    stepErrors.mockRestore();
 
     controller.height = 0.2;
     role.transform.setPosition(2, 5, 0);

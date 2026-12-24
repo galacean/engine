@@ -12,7 +12,7 @@ export class JointLimits extends DataObject {
 
   private _max = 0;
   private _min = 0;
-  private _contactDistance = -1;
+  private _contactDistance?: number;
   private _stiffness = 0;
   private _damping = 0;
 
@@ -24,7 +24,7 @@ export class JointLimits extends DataObject {
   }
 
   set max(value: number) {
-    if (!Number.isFinite(value)) throw new Error("JointLimits max must be finite.");
+    if (!PhysicsUtils.validateFinite(value, "JointLimits max")) return;
     if (this._max !== value) {
       this._max = value;
       this._updateFlagManager.dispatch(JointLimitMode.Both);
@@ -39,7 +39,7 @@ export class JointLimits extends DataObject {
   }
 
   set min(value: number) {
-    if (!Number.isFinite(value)) throw new Error("JointLimits min must be finite.");
+    if (!PhysicsUtils.validateFinite(value, "JointLimits min")) return;
     if (this._min !== value) {
       this._min = value;
       this._updateFlagManager.dispatch(JointLimitMode.Both);
@@ -47,33 +47,42 @@ export class JointLimits extends DataObject {
   }
 
   /**
-   * How far inside a hard limit the solver starts enforcing it, in degrees.
-   * @remarks Assign -1 to use 49% of the angular range, capped at about 5.73 degrees.
+   * Whether to calculate the hard limit's contact distance from the angular range.
+   * @defaultValue true
+   * @remarks Disabling automatic calculation keeps the current distance.
    */
-  get contactDistance(): number {
-    if (this._contactDistance === -1) {
-      return Math.min(MathUtil.radianToDegree(0.1), 0.49 * Math.max(0, this._max - this._min));
-    }
-    return this._contactDistance;
+  get automaticContactDistance(): boolean {
+    return this._contactDistance === undefined;
   }
 
-  set contactDistance(value: number) {
-    if (value !== -1) PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits contactDistance");
-    if (this._contactDistance !== value) {
-      this._contactDistance = value;
-      this._updateFlagManager.dispatch(JointLimitMode.Hard);
-    }
+  set automaticContactDistance(value: boolean) {
+    this._setContactDistance(value ? undefined : this.contactDistance);
   }
 
   /**
-   * The spring forces used to reach the target position.
+   * How far inside a hard limit the solver starts enforcing it, in degrees.
+   * @remarks Defaults to 49% of the angular range, capped at about 5.73 degrees.
+   * Assigning a nonnegative, finite Float32 disables {@link automaticContactDistance}.
+   * Invalid values log an error and leave both the distance and the mode unchanged.
+   */
+  get contactDistance(): number {
+    return this._contactDistance ?? Math.min(MathUtil.radianToDegree(0.1), 0.49 * Math.max(0, this._max - this._min));
+  }
+
+  set contactDistance(value: number) {
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits contactDistance")) return;
+    this._setContactDistance(value);
+  }
+
+  /**
+   * Spring stiffness for soft limits. Must be a nonnegative, finite Float32.
    */
   get stiffness(): number {
     return this._stiffness;
   }
 
   set stiffness(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits stiffness");
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits stiffness")) return;
     if (this._stiffness !== value) {
       this._stiffness = value;
       this._updateFlagManager.dispatch(JointLimitMode.Soft);
@@ -81,17 +90,25 @@ export class JointLimits extends DataObject {
   }
 
   /**
-   * The damping applied by the spring. Negative values are clamped to zero.
+   * The damping applied by the spring. Must be a nonnegative, finite Float32.
    */
   get damping(): number {
     return this._damping;
   }
 
   set damping(value: number) {
-    value = PhysicsUtils.clampNonNegativeFloat32(value, "JointLimits damping");
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits damping")) return;
     if (this._damping !== value) {
       this._damping = value;
       this._updateFlagManager.dispatch(JointLimitMode.Soft);
+    }
+  }
+
+  private _setContactDistance(value: number | undefined): void {
+    const previous = this.contactDistance;
+    this._contactDistance = value;
+    if (this.contactDistance !== previous) {
+      this._updateFlagManager.dispatch(JointLimitMode.Hard);
     }
   }
 }

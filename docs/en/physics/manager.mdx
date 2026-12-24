@@ -11,7 +11,7 @@ Each [Scene](/apis/core/#Scene) has its own [PhysicsScene](/apis/core/#PhysicsSc
 
 [`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) controls how many seconds each simulation step advances. It defaults to `1 / 60`. The engine accumulates elapsed time, runs one step for each full interval and carries the remainder to the next frame.
 
-Assigning a step that does not round to a positive, normal Float32 throws an error. Smaller steps increase the number of simulations per frame. Extremely small steps can freeze the page or prevent the simulation loop from terminating.
+If the step does not round to a positive normal Float32, the engine logs an error and keeps the previous step. Smaller steps increase the number of simulations per frame. Extremely small steps can freeze the page or prevent the simulation loop from terminating.
 
 ### Physics Update Callback
 
@@ -48,6 +48,8 @@ The execution order when the PhysicsScene is updated:
 ## Setting Scene Gravity
 
 Changing the direction or strength of scene gravity immediately wakes all dynamic [Rigidbodies](/en/docs/physics/collider/rigidbody) that use gravity, including those put to sleep with `sleep()`. If the old and new values are equal at Float32 precision, sleeping bodies stay asleep.
+
+Every gravity component must fit in a finite Float32. Invalid edits log an error and remain in `scene.physics.gravity` without changing the gravity used by the physics simulation. Particles read this vector directly, so invalid values can affect rendering and bounds. Check the components before assigning them.
 
 ```typescript
 // Get the gravity value of the PhysicsScene
