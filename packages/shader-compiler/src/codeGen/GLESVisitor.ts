@@ -35,8 +35,8 @@ import { ShaderInstructionEncoder } from "../ShaderInstructionEncoder";
  * @internal
  */
 export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBackend, IPoolElement {
-  /** Names of pass-scope declarations, which stage-interface globals must not redeclare. */
-  private readonly _globalNames = new Set<string>();
+  /** Varying member names colliding with pass-scope declarations, function locals, or parameters. */
+  private readonly _varyingConflicts = new Set<string>();
   /** Interface type and variable tokens whose source names GLSL ES rejects. */
   private readonly _escapedDeclarations = new Map<BaseToken, string>();
   private _vertexOutputNames?: Record<string, string>;
@@ -82,7 +82,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
   dispose(): void {
     this.context.reset();
     this.context.names.reset();
-    this._globalNames.clear();
+    this._varyingConflicts.clear();
     this._escapedDeclarations.clear();
     this._vertexOutputNames = undefined;
     this.reset();
@@ -153,7 +153,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
   generate(ir: ShaderClueIR, coreInfo: ShaderCoreInfo): IShaderInfo {
     this.context.reset();
     this.context.names.reset();
-    this._globalNames.clear();
+    this._varyingConflicts.clear();
     this._escapedDeclarations.clear();
     this._vertexOutputNames = undefined;
     this.reset();
@@ -167,10 +167,10 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
       context.names.reserve(name);
       hasUnsafeIdentifier ||= isUnsafeGLSLIdentifier(name);
     }
-    shaderData.symbolTable.forEach((symbol) => this._globalNames.add(symbol.ident));
 
     const outerGlobalMacroDeclarations = coreInfo.outerGlobalMacroDeclarations;
     const { io } = coreInfo;
+    this._collectVaryingConflicts(shaderData.symbolTable, io.varyingList);
     context.attributeStructs.push(...io.attributeStructs);
     context.attributeList.push(...io.attributeList);
     context.varyingStructs.push(...io.varyingStructs);
@@ -272,7 +272,7 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
       context.onReferenceGlobal = undefined;
       context.onReferenceStructProps = undefined;
       this._fragmentVaryingProps.clear();
-      this._globalNames.clear();
+      this._varyingConflicts.clear();
       this._escapedDeclarations.clear();
       this._vertexOutputNames = undefined;
       context.reset();
@@ -385,9 +385,11 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
     const isOutput = role === ShaderStructRole.Mrt;
     const sameName = (item: StructProp) => item.ident.lexeme === name;
     const conflicts =
-      this._globalNames.has(name) ||
-      // Vertex attributes and fragment outputs share a stage scope with varyings.
-      (!isOutput && (context.attributeList.some(sameName) || context.mrtList.some(sameName)));
+      // Pass-scope symbols, vertex attributes, fragment outputs, and function-local/parameter names must not
+      // collide with generated varying globals (some mobile GLSL ES drivers such as Maleoon 910 reject local
+      // shadowing of a global `out` varying with a different type).
+      !isOutput &&
+      (this._varyingConflicts.has(name) || context.attributeList.some(sameName) || context.mrtList.some(sameName));
     const key = `${isOutput ? "output" : "varying"}:${name}`;
     const generated = isUnsafeGLSLIdentifier(name)
       ? context.names.sourceName(key, name)
@@ -419,6 +421,28 @@ export abstract class GLESVisitor extends CodeGenVisitor implements ShaderBacken
     return structs?.length && this.context.getStructRole(structs)
       ? this.context.names.sourceName(`variable:${name}`, name)
       : name;
+  }
+
+  private _collectVaryingConflicts(symbolTable: ShaderData["symbolTable"], varyingList: readonly StructProp[]): void {
+    if (!varyingList.length) return;
+    const candidates = new Set(varyingList.map((prop) => prop.ident.lexeme));
+    const mark = (name: string): boolean => {
+      if (candidates.delete(name)) this._varyingConflicts.add(name);
+      return !candidates.size;
+    };
+    const visitParam = (node?: TreeNode): boolean =>
+      !!node &&
+      (node instanceof ASTNode.ParameterDeclaration
+        ? !!node.ident && mark(node.ident.lexeme)
+        : node.children.some((child) => child instanceof TreeNode && visitParam(child)));
+
+    symbolTable.forEach((symbol) => {
+      if (!candidates.size || mark(symbol.ident) || !(symbol instanceof FnSymbol)) return;
+      if (symbol.localVariables.some((variable) => mark(variable.ident))) return;
+      symbol.astNode.protoType.parameterList?.some((parameter) =>
+        parameter.ident ? mark(parameter.ident.lexeme) : visitParam(parameter.astNode)
+      );
+    });
   }
 
   private _collectEscapedDeclarations(node: TreeNode): void {
