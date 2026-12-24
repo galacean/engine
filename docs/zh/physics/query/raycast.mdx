@@ -86,32 +86,29 @@ function hasLineOfSight(scene: Scene, from: Vector3, to: Vector3): boolean {
 
 ## 获取全部命中与复用结果
 
-使用 [`raycastAll`](/apis/core/#PhysicsScene-raycastAll) 获取全部命中，结果顺序不固定。返回值表示是否命中，输出数组的长度会自动调整为命中数量。
+[`raycastAll`](/apis/core/#PhysicsScene-raycastAll) 返回所有命中的 `HitResult`，顺序不固定。未命中时返回空数组。
 
 ```typescript
-import { HitResult, Layer } from "@galacean/engine";
-
-// 沿用第一个示例的 scene 和 ray。
-const hits: HitResult[] = [];
-scene.physics.raycastAll(ray, 100, Layer.Everything, hits);
-
-// 长期保存时复制数值；hits.slice() 仍会共享结果对象。
-const saved = hits.map((hit) => ({
-  entity: hit.entity,
-  collider: hit.collider,
-  distance: hit.distance,
-  point: hit.point.clone(),
-  normal: hit.normal.clone()
-}));
-
-// 不用提前清空 hits，查询会复用现有对象并调整数组长度。
-scene.physics.raycastAll(ray, 5, Layer.Everything, hits);
+const hits = scene.physics.raycastAll(ray);
+for (let i = 0, n = hits.length; i < n; i++) {
+  console.log(hits[i].entity, hits[i].distance);
+}
 ```
 
-使用原则：
+**从布尔返回值迁移时**，将 `if (physics.raycastAll(ray, hits))` 改为查询后判断 `hits.length > 0`。空数组在条件判断中也为真。只关心是否命中时，直接用 `physics.raycast(ray)`。
 
-- **复用的数组不要提前清空**：每次查询前 `hits.length = 0` 或 `splice` 会丢弃已有对象并增加内存分配；把 `hits` 原样传给下次查询即可自动复用并调整长度。
-- **跨查询保留请复制数值**：下次使用同一数组查询会覆写其中元素（使用其他输出数组不会互相影响）。多出的元素会被清理并回收，不要继续保留对它们的引用，也不要让同一个 `HitResult` 同时出现在两个槽位。
-- **仅检测或未命中**：省略输出数组时只判断是否命中；未命中时会清空传入的输出数组。
+每帧查询时，在循环外创建一次数组并传给 `raycastAll`。查询会返回同一个数组，复用已有对象并把数组长度调整为本次命中数，无需提前清空。
+
+```typescript
+import { HitResult } from "@galacean/engine";
+
+const results: HitResult[] = [];
+
+// 每帧查询 5 个世界单位内的所有命中。
+scene.physics.raycastAll(ray, 5, results);
+```
+
+- **保留数据**时，在下次复用数组前复制所需的值，例如 `results[0]?.point.clone()`。`results.slice()` 仍会共享命中对象。
+- **每个槽位使用独立对象**。从空数组开始即可，避免使用 `fill(new HitResult())`。多出的对象会被清空并由当前 Engine 回收，移出数组后请勿继续使用。
 
 要检测有体积的物体沿途会撞到什么，使用[形状投射](/docs/physics/query/sweep)。要检查当前位置是否已被占用，使用[重叠检测](/docs/physics/query/overlap)。

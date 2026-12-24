@@ -98,10 +98,9 @@ describe("Mesh collider collision layers", () => {
         for (const layer of [Layer.Layer3, Layer.Layer0]) {
           const expected = layer === Layer.Layer3;
           const hit = new HitResult();
-          const hits: HitResult[] = [];
           expect(physics.raycast(ray, 10, layer, hit)).toBe(expected);
           expect(hit.collider).toBe(expected ? collider : null);
-          expect(physics.raycastAll(ray, 10, layer, hits)).toBe(expected);
+          const hits = physics.raycastAll(ray, 10, layer);
           expect(hits).toHaveLength(expected ? 1 : 0);
           if (expected) {
             expect(hits[0].collider).toBe(collider);

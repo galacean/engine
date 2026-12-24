@@ -86,32 +86,29 @@ function hasLineOfSight(scene: Scene, from: Vector3, to: Vector3): boolean {
 
 ## All hits and result reuse
 
-Use [`raycastAll`](/apis/core/#PhysicsScene-raycastAll) to collect every hit in unspecified order. It returns whether anything was hit and sets the output array length to the hit count.
+[`raycastAll`](/apis/core/#PhysicsScene-raycastAll) returns an array of all hits in unspecified order. A miss returns an empty array.
 
 ```typescript
-import { HitResult, Layer } from "@galacean/engine";
-
-// Reuse scene and ray from the first example.
-const hits: HitResult[] = [];
-scene.physics.raycastAll(ray, 100, Layer.Everything, hits);
-
-// Copy values that must survive the next query. hits.slice() still shares the result objects.
-const saved = hits.map((hit) => ({
-  entity: hit.entity,
-  collider: hit.collider,
-  distance: hit.distance,
-  point: hit.point.clone(),
-  normal: hit.normal.clone()
-}));
-
-// No need to clear hits first; the query reuses its objects and adjusts its length.
-scene.physics.raycastAll(ray, 5, Layer.Everything, hits);
+const hits = scene.physics.raycastAll(ray);
+for (let i = 0, n = hits.length; i < n; i++) {
+  console.log(hits[i].entity, hits[i].distance);
+}
 ```
 
-Usage rules:
+**Migrating from the boolean return value?** Replace `if (physics.raycastAll(ray, hits))` with a check for `hits.length > 0` after the query. Even an empty array is truthy. If you only need a hit test, use `physics.raycast(ray)`.
 
-- **Do not clear the reused array beforehand**: calling `hits.length = 0` or `splice` before a query discards existing objects and can increase allocations; pass `hits` as-is so the query reuses entries and resizes it.
-- **Copy values you need to keep**: the next query using the same array overwrites its entries (queries using different output arrays do not affect each other). Surplus entries are cleared and recycled, so drop references to removed items and keep each `HitResult` in at most one slot.
-- **Hit-test only and misses**: omit the output array to test only whether anything was hit; a miss empties the output array.
+For per-frame queries, create an array outside the loop and pass it to `raycastAll`. The query returns that same array, reuses existing objects and adjusts its length to the hit count. Leave the array intact between queries.
+
+```typescript
+import { HitResult } from "@galacean/engine";
+
+const results: HitResult[] = [];
+
+// Each frame, find all hits within 5 world units.
+scene.physics.raycastAll(ray, 5, results);
+```
+
+- **To keep hit data**, copy the values you need before reusing the array, for example with `results[0]?.point.clone()`. A shallow copy such as `results.slice()` still shares the hit objects.
+- **Use a distinct object per slot.** Start with an empty array and avoid `fill(new HitResult())`. The current Engine clears and recycles surplus objects. Discard references to them once they leave the array.
 
 For an object with volume, use [shape casting](/en/docs/physics/query/sweep) to check its path or [overlap detection](/en/docs/physics/query/overlap) to test its current location.

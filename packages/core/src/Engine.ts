@@ -19,7 +19,7 @@ import { EngineObject, EventDispatcher, Logger, Time } from "./base";
 import { InputManager } from "./input";
 import { ParticleBufferUtils } from "./particle/ParticleBufferUtils";
 import { Collider } from "./physics/collider/Collider";
-import { PhysicsScene } from "./physics/PhysicsScene";
+import type { HitResult } from "./physics/HitResult";
 import { PostProcessPass } from "./postProcess/PostProcessPass";
 import { PostProcessUberPass } from "./postProcess/PostProcessUberPass";
 import { Shader } from "./shader/Shader";
@@ -47,8 +47,6 @@ export class Engine extends EventDispatcher {
   static _outputSRGBCorrectMacro = ShaderMacro.getByName("ENGINE_OUTPUT_SRGB_CORRECT");
   /** @internal Conversion of space units to pixel units for 2D. */
   static _pixelsPerUnit: number = 100;
-  /** @internal */
-  static _physicalObjectsMap: Record<number, Collider> = Object.create(null);
 
   /** Input manager of Engine. */
   readonly inputManager: InputManager;
@@ -72,6 +70,10 @@ export class Engine extends EventDispatcher {
   _processingPendingDestroys = false;
   /** @internal */
   _nativePhysics: IPhysics | null;
+  /** @internal */
+  readonly _collidersById: Record<number, Collider> = Object.create(null);
+  /** @internal */
+  readonly _raycastHitPool: HitResult[] = [];
   /** @internal */
   _hardwareRenderer: IHardwareRenderer;
   /** @internal */
@@ -494,7 +496,7 @@ export class Engine extends EventDispatcher {
 
     this._sceneManager._destroyAllScene();
     Collider._clear(this);
-    PhysicsScene._clearPools();
+    this._raycastHitPool.length = 0;
     this._resourceManager._destroy();
     this._nativePhysics = null;
 
@@ -696,7 +698,7 @@ export class Engine extends EventDispatcher {
     this._renderElementPool.garbageCollection();
     this._textRenderElementPool.garbageCollection();
     this._renderContext.garbageCollection();
-    PhysicsScene._clearPools();
+    this._raycastHitPool.length = 0;
     const scenes = this._sceneManager._allCreatedScenes;
     for (let i = 0, n = scenes.length; i < n; i++) {
       scenes[i].physics._gc();

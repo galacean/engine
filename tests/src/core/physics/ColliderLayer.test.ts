@@ -49,8 +49,7 @@ describe("Collider layer initialization", () => {
   afterAll(() => engine.destroy());
 
   function expectRayColliders(ray: Ray, layer: Layer, colliders: readonly Collider[]): void {
-    const hits: HitResult[] = [];
-    expect(physics.raycastAll(ray, 200, layer, hits)).toBe(colliders.length > 0);
+    const hits = physics.raycastAll(ray, 200, layer);
     expect(hits).toHaveLength(colliders.length);
     const actual = new Set(hits.map((hit) => hit.collider));
     expect(actual.size).toBe(colliders.length);

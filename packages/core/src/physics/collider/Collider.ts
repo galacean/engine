@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import { Component } from "../../Component";
 import { DependentMode, dependentComponents } from "../../ComponentsDependencies";
-import { Engine } from "../../Engine";
+import type { Engine } from "../../Engine";
 import { Entity } from "../../Entity";
 import { EntityModifyFlags } from "../../enums/EntityModifyFlags";
 import { Layer } from "../../Layer";
@@ -257,7 +257,7 @@ export class Collider extends Component {
    * @internal
    */
   override _onEnableInScene(): void {
-    Engine._physicalObjectsMap[this._id] = this;
+    this.scene!.engine._collidersById[this._id] = this;
     this._updateAttachedRigidbody();
     this._dirtyFlags = ColliderDirtyFlags.Geometry;
     this._markAttachmentAndPoseDirty();
@@ -269,9 +269,10 @@ export class Collider extends Component {
   override _onDisableInScene(): void {
     this._unRegisterListener();
     this._attachedRigidbody = null;
-    this.scene!.physics._removeDirtyCollider(this);
+    const scene = this.scene!;
+    scene.physics._removeDirtyCollider(this);
     this._removeShape();
-    delete Engine._physicalObjectsMap[this._id];
+    delete scene.engine._collidersById[this._id];
   }
 
   /**

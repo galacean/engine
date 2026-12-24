@@ -4,7 +4,6 @@ import {
   CapsuleCollider,
   CapsuleColliderDirection,
   Collider,
-  Engine,
   Entity,
   HitResult,
   Layer,
@@ -475,7 +474,7 @@ describe("Collider", () => {
       // Core can register this collider after its destroy hook has already run.
       box["_unRegisterListener"]();
       box["_destroyNative"]();
-      delete Engine._physicalObjectsMap[box._id];
+      delete engine._collidersById[box._id];
     }
   });
 
@@ -3359,8 +3358,8 @@ describe("Collider", () => {
     });
   });
 
-  it("tracks Engine._physicalObjectsMap only while colliders are active in a scene", () => {
-    const map = Engine._physicalObjectsMap;
+  it("registers colliders with the scene's engine only while active", () => {
+    const map = engine._collidersById;
     expect(Object.getPrototypeOf(map)).toBeNull();
 
     const detached = engine.createEntity("detached-collider");
