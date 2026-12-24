@@ -443,21 +443,21 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._activeTargetWidth = bufferWidth;
     this._activeTargetHeight = bufferHeight;
 
-    const width = bufferWidth * viewport.z;
-    const height = bufferHeight * viewport.w;
-    const x = viewport.x * bufferWidth;
-    const y = this._getViewportY(viewport, bufferHeight, isFlipProjection);
-    const isFullViewport = x === 0 && y === 0 && width === bufferWidth && height === bufferHeight;
+    const vx = Math.trunc(viewport.x * bufferWidth);
+    const vy = Math.trunc(this._getViewportY(viewport, bufferHeight, isFlipProjection));
+    const vw = Math.trunc(bufferWidth * viewport.z);
+    const vh = Math.trunc(bufferHeight * viewport.w);
+    const isFullViewport = vx === 0 && vy === 0 && vw === bufferWidth && vh === bufferHeight;
     this._activeIsFullViewport = isFullViewport;
     if (renderTarget) {
-      const rx0 = Math.max(0, Math.min(bufferWidth, Math.trunc(x)));
-      const ry0 = Math.max(0, Math.min(bufferHeight, Math.trunc(y)));
-      const rx1 = Math.max(rx0, Math.min(bufferWidth, Math.trunc(x + width)));
-      const ry1 = Math.max(ry0, Math.min(bufferHeight, Math.trunc(y + height)));
+      const rx0 = Math.max(0, Math.min(bufferWidth, vx));
+      const ry0 = Math.max(0, Math.min(bufferHeight, vy));
+      const rx1 = Math.max(rx0, Math.min(bufferWidth, vx + vw));
+      const ry1 = Math.max(ry0, Math.min(bufferHeight, vy + vh));
       (renderTarget._platformRenderTarget as GLRenderTarget)._setResolveRect(rx0, ry0, rx1, ry1);
     }
-    this.viewport(x, y, width, height);
-    this.scissor(x, y, width, height);
+    this.viewport(vx, vy, vw, vh);
+    this.scissor(vx, vy, vw, vh);
 
     if (
       colorLoadAction === RenderBufferLoadAction.DontCare &&

@@ -544,7 +544,11 @@ describe("Global 3D Volumetric Fog", () => {
     resetScene();
     const scene = engine.sceneManager.activeScene!;
     const fog = scene.environment.fog;
-    const gl = (engine._hardwareRenderer as any).gl as WebGL2RenderingContext;
+    const rhi = engine._hardwareRenderer as any;
+
+    // Explicitly update scene once so _lightManager._sunlight is initialized even when this test runs in isolation
+    engine.update();
+    expect(scene._lightManager._sunlight).toBe(sunLight);
 
     const blueFill = new Uint8Array(width * height * 4);
     for (let i = 0; i < width * height; i++) {
@@ -574,7 +578,6 @@ describe("Global 3D Volumetric Fog", () => {
       );
       extRT.autoGenerateMipmaps = false;
 
-      // Also build a depth reader RT to verify left-half depth in extDepth was NOT overwritten
       const depthProbeShader = Shader.create(`Shader "Test/ExternalDepthProbe_${useDepthTexture}_${mode}" {
         SubShader "Default" {
           Pass "Forward" {
@@ -600,77 +603,113 @@ describe("Global 3D Volumetric Fog", () => {
       }`);
 
       try {
-        camera.renderTarget = extRT;
+        camera.nearClipPlane = 1;
+        camera.farClipPlane = 100;
         camera.enableHDR = false;
         camera.enablePostProcess = false;
-        camera.msaaSamples = MSAASamples.FourX;
 
-        // Pre-populate left half depth with a near wall (z = -5) when extDepth texture is attached
+        // Pre-populate shared extDepth via an INDEPENDENT 1x RT (so extRT's 4x MSAA depth RBO never holds the left-half depth!)
+        // Wall at z = -2 with near=1, far=100 => rawDepth = (100 * (2 - 1)) / (2 * 99) ≈ 0.505
         if (extDepth) {
-          fog.mode = FogMode.None;
-          camera.depthTextureMode = DepthTextureMode.None;
-          camera.opaqueTextureEnabled = false;
-          camera.viewport.set(0, 0, 0.5, 1);
-          wallMat.baseColor.set(0, 0, 1, 1);
-          wallEntity.transform.setPosition(0, 0, -5);
-          camera.render();
-          // Re-fill color blue so left half is clean [0, 0, 255, 255] while left half depth stays near (~0.98)
-          extColor.setPixelBuffer(blueFill);
+          const prefillColor = new Texture2D(engine, width, height, TextureFormat.R8G8B8A8_UNorm, false, false);
+          const prefill1xRT = new RenderTarget(engine, width, height, prefillColor, extDepth, MSAASamples.None);
+          try {
+            fog.mode = FogMode.None;
+            camera.depthTextureMode = DepthTextureMode.None;
+            camera.opaqueTextureEnabled = false;
+            camera.msaaSamples = MSAASamples.None;
+            camera.viewport.set(0, 0, 1, 1);
+            camera.renderTarget = prefill1xRT;
+            wallMat.baseColor.set(0, 0, 1, 1);
+            wallEntity.transform.setPosition(0, 0, -2);
+            camera.render();
+          } finally {
+            camera.renderTarget = null;
+            prefill1xRT.destroy(false);
+            prefillColor.destroy();
+          }
         }
 
-        // Now render ONLY right half with CopyAfterOpaque
+        // Now render ONLY right half into the 4x MSAA extRT with CopyAfterOpaque
+        camera.renderTarget = extRT;
+        camera.msaaSamples = MSAASamples.FourX;
         camera.viewport.set(0.5, 0, 0.5, 1);
         camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
-        wallEntity.transform.setPosition(0, 0, -25);
+        wallEntity.transform.setPosition(0, 0, -25); // rawDepth ≈ 0.970
 
         if (mode === "opaqueOnly") {
           fog.mode = FogMode.None;
           camera.opaqueTextureEnabled = true;
           wallMat.baseColor.set(1, 0, 0, 1);
+          camera.render();
         } else {
           fog.mode = FogMode.Volumetric;
           fog.volumetricQuality = FogVolumetricQuality.Low;
-          fog.density = 0.04;
+          fog.density = 0.05;
           fog.maxOpacity = 0;
           fog.scatteringIntensity = 1.5;
           fog.scatteringAnisotropy = 0.6;
           sunEntity.transform.lookAt(new Vector3(0, 0, 1));
+          sunLight.color.set(1, 1, 1, 1);
           sunLight.volumetricScatteringIntensity = 2.0;
-          scene.background.solidColor.set(1, 0.5, 0, 1);
+          scene.background.solidColor.set(1, 1, 0, 1);
           wallMat.baseColor.set(1, 0, 0, 1);
+          // Place wall on lower half so sky is visible above and Low radial god rays visibly scatter onto the red wall
+          wallEntity.transform.setPosition(0, -14, -25);
+          wallEntity.transform.setScale(140, 1, 20);
           camera.opaqueTextureEnabled = false;
-        }
+          // Refresh sunlight uniforms in light manager after modifying sun orientation/color
+          scene._lightManager._updateShaderData(scene.shaderData);
 
-        const blitSpy = vi.spyOn(gl, "blitFramebuffer");
-        camera.render();
-
-        // Low volumetric path must NOT perform duplicate MSAA depth resolve of extDepth
-        if (mode === "lowVolumetric" && extDepth) {
-          const rhi = engine._hardwareRenderer as any;
           const finishSpy = vi.spyOn(rhi, "finishRenderTarget");
           camera.render();
-          const lowDepthResolves = finishSpy.mock.calls.filter(
+
+          // Assert Low color-only resolve ACTUALLY executed (proving Low path did not early-exit!)
+          const lowColorOnlyResolves = finishSpy.mock.calls.filter(
+            (call) =>
+              call[0] === extRT &&
+              call[1] === RenderBufferStoreAction.StoreAndResolve &&
+              call[2] === RenderBufferStoreAction.Store
+          );
+          expect(lowColorOnlyResolves.length).toBe(1);
+
+          // Assert ONLY frame-end resolved depth on extRT (no duplicate depth resolve in Low pass!)
+          const depthResolves = finishSpy.mock.calls.filter(
             (call) => call[0] === extRT && call[2] === RenderBufferStoreAction.StoreAndResolve
           );
-          // Only frame-end finishRenderTarget should resolve depth on extRT (not Low pass!)
-          expect(lowDepthResolves.length).toBe(1);
+          expect(depthResolves.length).toBe(1);
           finishSpy.mockRestore();
         }
-        blitSpy.mockRestore();
 
-        // Verify left half (outside viewport) stayed pure blue [0, 0, 255, 255]
-        const leftPx = new Uint8Array(4);
-        const rightPx = new Uint8Array(4);
-        extColor.getPixelBuffer(32, 64, 1, 1, 0, leftPx);
-        extColor.getPixelBuffer(96, 64, 1, 1, 0, rightPx);
-        expect(leftPx[0]).toBe(0);
-        expect(leftPx[1]).toBe(0);
-        expect(leftPx[2]).toBe(255);
-        expect(leftPx[3]).toBe(255);
-        expect(rightPx[0]).toBeGreaterThan(240);
-        expect(rightPx[2]).toBeLessThan(15);
+        // Full left-half pixel check: EVERY pixel outside viewport (x < 64) must remain exact [0, 0, 255, 255]
+        const fullPixels = new Uint8Array(width * height * 4);
+        extColor.getPixelBuffer(0, 0, width, height, 0, fullPixels);
+        let corruptedLeft = 0;
+        for (let py = 0; py < height; py++) {
+          for (let px = 0; px < width / 2; px++) {
+            const idx = (py * width + px) * 4;
+            if (
+              fullPixels[idx] !== 0 ||
+              fullPixels[idx + 1] !== 0 ||
+              fullPixels[idx + 2] !== 255 ||
+              fullPixels[idx + 3] !== 255
+            ) {
+              corruptedLeft++;
+            }
+          }
+        }
+        expect(corruptedLeft).toBe(0);
 
-        // Verify outside-viewport left-half depth in extDepth remained intact (< right half depth)
+        const rightIdx = (96 * width + 96) * 4;
+        expect(fullPixels[rightIdx]).toBeGreaterThan(240);
+        if (mode === "opaqueOnly") {
+          expect(fullPixels[rightIdx + 2]).toBeLessThan(15);
+        } else {
+          // Low god-rays from yellow sky visibly bleed green energy onto the red lower wall
+          expect(fullPixels[rightIdx + 1]).toBeGreaterThan(10);
+        }
+
+        // Verify outside-viewport left-half depth in shared extDepth stayed ~0.505 (NOT overwritten by MSAA RBO's 0 or 1!)
         if (extDepth) {
           const probeTex = new Texture2D(engine, width, height, TextureFormat.R32G32B32A32_SFloat, false, false);
           const probeRT = new RenderTarget(engine, width, height, probeTex, null, 1);
@@ -692,17 +731,19 @@ describe("Global 3D Volumetric Fog", () => {
 
           const dLeft = new Float32Array(4);
           const dRight = new Float32Array(4);
-          probeTex.getPixelBuffer(32, 64, 1, 1, 0, dLeft);
-          probeTex.getPixelBuffer(96, 64, 1, 1, 0, dRight);
-          // Left half (wall at z=-5) must stay strictly closer than right half (wall at z=-25)
-          expect(dLeft[0]).toBeGreaterThan(0.5);
-          expect(dLeft[0]).toBeLessThan(dRight[0] - 0.005);
+          probeTex.getPixelBuffer(32, 96, 1, 1, 0, dLeft);
+          probeTex.getPixelBuffer(96, 96, 1, 1, 0, dRight);
+          expect(dLeft[0]).toBeCloseTo(0.505, 2);
+          expect(dRight[0]).toBeCloseTo(0.97, 2);
 
           wallEntity.isActive = true;
           probeEnt.destroy();
           probeRT.destroy(true);
         }
       } finally {
+        wallEntity.transform.setScale(140, 1, 140);
+        camera.nearClipPlane = 0.1;
+        camera.farClipPlane = 200;
         camera.renderTarget = renderTarget;
         camera.viewport.set(0, 0, 1, 1);
         camera.opaqueTextureEnabled = false;
@@ -716,6 +757,102 @@ describe("Global 3D Volumetric Fog", () => {
     runSubViewportCase(true, "opaqueOnly");
     runSubViewportCase(false, "lowVolumetric");
     runSubViewportCase(true, "lowVolumetric");
+  });
+
+  it("preserves every pixel outside non-integer MSAA viewports (64x64 fractional and 127x127 odd-width)", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    fog.mode = FogMode.None;
+    wallMat.baseColor.set(1, 0, 0, 1);
+    wallEntity.transform.setPosition(0, 0, -10);
+
+    const cases = [
+      {
+        size: 64,
+        vp: new Vector4(0.1, 0.25, 0.4, 0.5),
+        depthMode: DepthTextureMode.None,
+        opaqueTex: false
+      },
+      {
+        size: 64,
+        vp: new Vector4(0.1, 0.1, 0.4, 0.4),
+        depthMode: DepthTextureMode.CopyAfterOpaque,
+        opaqueTex: true
+      },
+      {
+        size: 127,
+        vp: new Vector4(0.5, 0, 0.5, 1),
+        depthMode: DepthTextureMode.CopyAfterOpaque,
+        opaqueTex: false
+      }
+    ];
+
+    try {
+      camera.enableHDR = false;
+      camera.enablePostProcess = false;
+      camera.msaaSamples = MSAASamples.FourX;
+
+      for (const { size, vp, depthMode, opaqueTex } of cases) {
+        const blueFill = new Uint8Array(size * size * 4);
+        for (let i = 0; i < size * size; i++) {
+          blueFill[i * 4] = 0;
+          blueFill[i * 4 + 1] = 0;
+          blueFill[i * 4 + 2] = 255;
+          blueFill[i * 4 + 3] = 255;
+        }
+        const tex = new Texture2D(engine, size, size, TextureFormat.R8G8B8A8_UNorm, false, false);
+        tex.setPixelBuffer(blueFill);
+        const rt = new RenderTarget(engine, size, size, tex, TextureFormat.Depth24, MSAASamples.FourX);
+        rt.autoGenerateMipmaps = false;
+
+        try {
+          camera.renderTarget = rt;
+          camera.viewport.copyFrom(vp);
+          camera.depthTextureMode = depthMode;
+          camera.opaqueTextureEnabled = opaqueTex;
+          camera.render();
+
+          const vx = Math.trunc(vp.x * size);
+          const vy = Math.trunc(vp.y * size);
+          const vw = Math.trunc(vp.z * size);
+          const vh = Math.trunc(vp.w * size);
+
+          const out = new Uint8Array(size * size * 4);
+          tex.getPixelBuffer(0, 0, size, size, 0, out);
+
+          let corruptedOutside = 0;
+          let drawnInside = 0;
+          for (let py = 0; py < size; py++) {
+            for (let px = 0; px < size; px++) {
+              const inside = px >= vx && px < vx + vw && py >= vy && py < vy + vh;
+              const idx = (py * size + px) * 4;
+              if (inside) {
+                if (out[idx] > 240 && out[idx + 2] < 15) {
+                  drawnInside++;
+                }
+              } else {
+                if (out[idx] !== 0 || out[idx + 1] !== 0 || out[idx + 2] !== 255 || out[idx + 3] !== 255) {
+                  corruptedOutside++;
+                }
+              }
+            }
+          }
+          expect(corruptedOutside).toBe(0);
+          expect(drawnInside).toBe(vw * vh);
+        } finally {
+          camera.renderTarget = renderTarget;
+          rt.destroy(true);
+        }
+      }
+    } finally {
+      camera.renderTarget = renderTarget;
+      camera.viewport.set(0, 0, 1, 1);
+      camera.depthTextureMode = DepthTextureMode.PrePass;
+      camera.opaqueTextureEnabled = false;
+      camera.enableHDR = true;
+      camera.msaaSamples = MSAASamples.None;
+    }
   });
 
   it("composites volumetric fog into the target mip level without polluting mip 0 for both PrePass and CopyAfterOpaque", () => {
