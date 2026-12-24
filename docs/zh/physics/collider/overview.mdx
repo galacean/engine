@@ -98,6 +98,8 @@ PlaneCollider 没有形状属性。它是朝向实体局部 +Y 轴的无限平�
 
 `MeshCollider` 要求实体的绝对世界缩放各分量按 Float32 舍入后均在 `[1e-6, 1e6]` 范围内；超出该范围时碰撞器会移出模拟与查询，待缩放恢复到范围内后自动重新生效。
 
+赋入已销毁的网格会抛出异常。在 `onUpdate` 中调用 `mesh.destroy(true)` 时，网格到帧末才会销毁。销毁后，已烘焙的形状仍可能生效。下次需要烘焙该网格时，引擎会在控制台报错，并将形状移出模拟和查询。要主动移除形状，请设置 `collider.mesh = null`。
+
 ## 物理材质
 
 [`collider.material`](/apis/core/#Collider-material) 为 `null` 时使用引擎共享的默认材质。读取这个属性不会创建材质。要单独调整一个碰撞器的弹性，可复制现有材质，或在使用默认材质时新建一个：
@@ -111,6 +113,8 @@ collider.material = material;
 ```
 
 先为引擎[初始化物理后端](/docs/physics/overall)。[PhysicsMaterial](/apis/core/#PhysicsMaterial) 由创建它的引擎管理，`clone()` 创建的副本仍属于同一引擎。赋给其他引擎的碰撞器或赋入已销毁的材质都会抛出异常。
+
+在 `onUpdate` 中调用 `material.destroy(true)` 时，材质到帧末才会销毁。如果创建或重建碰撞形状时发现材质已销毁，引擎会在控制台报错并使用默认材质。`collider.material` 仍指向已销毁的材质。要清除引用，请设置 `collider.material = null`。
 
 **共享与释放**
 
@@ -127,6 +131,8 @@ collider.material = material;
 | [**bounciness**](/apis/core/#PhysicsMaterial-bounciness) | 弹性系数，范围 0（不反弹）到 1 | 0 |
 | [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | 两个物体弹性系数的组合方式：Average、Minimum、Multiply 或 Maximum | Average |
 | [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | 两个物体摩擦系数的组合方式：Average、Minimum、Multiply 或 Maximum | Average |
+
+静摩擦系数和动摩擦系数必须能表示为有限的 Float32，否则赋值会抛出异常。范围内的负值会被限制为 0，并在控制台报错。
 
 ## 脚本使用
 

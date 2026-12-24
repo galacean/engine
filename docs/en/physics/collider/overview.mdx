@@ -98,9 +98,11 @@ PlaneCollider has no shape properties. It is an infinite plane facing the Entity
 
 `MeshCollider` requires each absolute world scale component to round in Float32 within `[1e-6, 1e6]`. While outside that range, the collider is excluded from simulation and queries and automatically resumes once the scale returns to range.
 
+Assigning a destroyed mesh throws. If you call `mesh.destroy(true)` in `onUpdate`, the engine destroys the mesh at the end of the frame. The cooked shape may remain active after that. The next time the engine needs to cook the destroyed mesh, it logs an error and excludes the shape from simulation and queries. To remove the shape explicitly, set `collider.mesh = null`.
+
 ## Physics Material
 
-[`collider.material`](/apis/core/#Collider-material) returns `null` when the collider uses the engine's shared default material. Reading it never creates a material. To change bounciness for just one collider, clone its assigned material or create one if it uses the default:
+When [`collider.material`](/apis/core/#Collider-material) is `null`, the collider uses the engine's shared default material. Reading the property never creates a material. To change bounciness for just one collider, clone its assigned material or create one if it uses the default:
 
 ```typescript
 import { PhysicsMaterial } from "@galacean/engine";
@@ -111,6 +113,8 @@ collider.material = material;
 ```
 
 [Initialize physics](/en/docs/physics/overall) before creating a [PhysicsMaterial](/apis/core/#PhysicsMaterial). The engine manages the material and any copies made with `clone()`. Assigning a destroyed material or one from another engine throws.
+
+If you call `material.destroy(true)` in `onUpdate`, the engine destroys the material at the end of the frame. When the engine creates or rebuilds the shape with a destroyed material, it logs an error and uses the default material. The `collider.material` property still refers to the destroyed material. Set it to `null` to clear the reference.
 
 **Sharing and cleanup**
 
@@ -127,6 +131,8 @@ A `.physMat` file is a JSON object loaded via `engine.resourceManager.load<Physi
 | [**bounciness**](/apis/core/#PhysicsMaterial-bounciness) | Restitution, between 0 (no bounce) and 1 | 0 |
 | [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | How the bounciness of two objects is combined: Average, Minimum, Multiply or Maximum | Average |
 | [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | How the friction of two objects is combined: Average, Minimum, Multiply or Maximum | Average |
+
+Static and dynamic friction coefficients must fit in a finite Float32 or the assignment throws. Negative values in that range are clamped to zero and log an error.
 
 ## Script Usage
 

@@ -54,6 +54,8 @@ label: Physics
 
 修改生效中的约束会立即唤醒相关动态刚体。如果随后调用 `sleep()`，提交这些参数时不会再次唤醒刚体。
 
+`Joint.breakForce`、`Joint.breakTorque`、`SpringJoint.maxDistance` 和 `JointMotor.forceLimit` 接受所有非负数，包括 `Infinity`。超过 Float32 最大值时，读取属性仍会得到原值，PhysX 按 Float32 最大值处理。赋入负数或 `NaN` 会抛出异常。
+
 ## 脚本使用
 
 ### 创建关节

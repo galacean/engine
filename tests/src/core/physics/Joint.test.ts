@@ -5,6 +5,8 @@ import {
   AnimationVector3Curve,
   FixedJoint,
   HingeJoint,
+  JointLimits,
+  JointMotor,
   SpringJoint,
   Entity,
   Rigidbody,
@@ -64,6 +66,45 @@ describe("Joint", function () {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("preserves nonnegative joint limits beyond the Float32 range", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const spring = rootEntity.createChild().addComponent(SpringJoint);
+    const hinge = rootEntity.createChild().addComponent(HingeJoint);
+    const motor = new JointMotor();
+    hinge.motor = motor;
+    hinge.useMotor = true;
+    for (const value of [Number.MAX_VALUE, Infinity, 0]) {
+      spring.breakForce = value;
+      spring.breakTorque = value;
+      spring.maxDistance = value;
+      motor.forceLimit = value;
+      physics._update(physics.fixedTimeStep);
+      expect(spring.breakForce).toBe(value);
+      expect(spring.breakTorque).toBe(value);
+      expect(spring.maxDistance).toBe(value);
+      expect(motor.forceLimit).toBe(value);
+    }
+    for (const invalid of [-1, NaN]) {
+      expect(() => (spring.breakForce = invalid)).toThrow();
+      expect(() => (spring.breakTorque = invalid)).toThrow();
+      expect(() => (spring.maxDistance = invalid)).toThrow();
+      expect(() => (motor.forceLimit = invalid)).toThrow();
+    }
+    expect(() => (spring.minDistance = Number.MAX_VALUE)).toThrow();
+  });
+
+  it("clamps negative damping on springs and hinge limits", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const spring = rootEntity.createChild().addComponent(SpringJoint);
+    const limits = new JointLimits();
+    limits.damping = 1;
+    spring.damping = -1;
+    limits.damping = -1e-7;
+    expect(spring.damping).toBe(0);
+    expect(limits.damping).toBe(0);
+    expect(error).toHaveBeenCalledTimes(2);
+  });
 
   it("automatically adds a Rigidbody and can reconnect from a body to world space", () => {
     const entity = rootEntity.createChild("joint");

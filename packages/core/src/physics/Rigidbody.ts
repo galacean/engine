@@ -24,13 +24,25 @@ import { PhysicsUtils } from "./PhysicsUtils";
 @dependentComponents(Transform, DependentMode.CheckOnly)
 export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShapeOwner {
   private static readonly _tempVec0 = new Vector3();
+  private static readonly _invalidInertiaMessage =
+    "Rigidbody inertiaTensor must have nonnegative, finite Float32 components. Nonzero values must be normal.";
 
-  private static _validateInertiaTensor(value: Vector3): void {
-    if (!PhysicsUtils.isValidVec3(value, PhysicsUtils.isZeroOrPositiveFloat32)) {
-      throw new Error(
-        "Rigidbody inertiaTensor must have nonnegative, finite Float32 components. Nonzero values must be normal."
-      );
+  // Vector3 notifies after writing, so a failed edit has already changed the vector.
+  private static _restoreVector(
+    vector: Vector3,
+    previous: Vector3 | undefined,
+    valid = PhysicsUtils.isFiniteFloat32,
+    fallback = 0
+  ): void {
+    if (previous) {
+      PhysicsUtils.copySilent(vector, previous);
+      return;
     }
+
+    // Before actor creation, reset only the invalid components.
+    const { x, y, z } = vector;
+    const restored = Rigidbody._tempVec0.set(valid(x) ? x : fallback, valid(y) ? y : fallback, valid(z) ? z : fallback);
+    PhysicsUtils.copySilent(vector, restored);
   }
 
   /** @internal */
@@ -82,15 +94,15 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   private _automaticInertiaTensor = true;
 
   /**
-   * The linear damping of the Rigidbody.
-   * @throws When assigned a negative or non-finite Float32 value.
+   * The linear damping of the Rigidbody. Negative values are clamped to zero.
+   * @throws When the value does not fit in a finite Float32.
    */
   get linearDamping(): number {
     return this._linearDamping;
   }
 
   set linearDamping(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody linearDamping");
+    value = PhysicsUtils.clampNonNegativeFloat32(value, "Rigidbody linearDamping");
     if (this._linearDamping !== value) {
       this._linearDamping = value;
       this._nativeActor?.setLinearDamping(value);
@@ -98,15 +110,15 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   }
 
   /**
-   * The angular damping of the Rigidbody.
-   * @throws When assigned a negative or non-finite Float32 value.
+   * The angular damping of the Rigidbody. Negative values are clamped to zero.
+   * @throws When the value does not fit in a finite Float32.
    */
   get angularDamping(): number {
     return this._angularDamping;
   }
 
   set angularDamping(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "Rigidbody angularDamping");
+    value = PhysicsUtils.clampNonNegativeFloat32(value, "Rigidbody angularDamping");
     if (this._angularDamping !== value) {
       this._angularDamping = value;
       this._nativeActor?.setAngularDamping(value);
@@ -234,7 +246,9 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   }
 
   set inertiaTensor(value: Vector3) {
-    Rigidbody._validateInertiaTensor(value);
+    if (!PhysicsUtils.isValidVec3(value, PhysicsUtils.isZeroOrPositiveFloat32)) {
+      throw new Error(Rigidbody._invalidInertiaMessage);
+    }
     (this._inertiaTensor ??= this._createMassVector(MassProperty.InertiaTensor)).copyFrom(value);
   }
 
@@ -575,17 +589,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       const transform = this.entity.transform;
       const position = transform.worldPosition;
       const rotation = transform.worldRotationQuaternion;
-      // Vector3 writes components before validation runs.
       const linear = this._linearVelocity;
       const angular = this._angularVelocity;
-      const center = this._automaticCenterOfMass ? undefined : this._centerOfMass;
-      const inertia = this._automaticInertiaTensor ? undefined : this._inertiaTensor;
-      if (linear && !PhysicsUtils.isFiniteVectorF32(linear)) PhysicsUtils.copySilent(linear, Vector3._zero);
-      if (angular && !PhysicsUtils.isFiniteVectorF32(angular)) PhysicsUtils.copySilent(angular, Vector3._zero);
-      if (center && !PhysicsUtils.isFiniteVectorF32(center)) PhysicsUtils.copySilent(center, Vector3._zero);
-      if (inertia && !PhysicsUtils.isValidVec3(inertia, PhysicsUtils.isZeroOrPositiveFloat32)) {
-        PhysicsUtils.copySilent(inertia, Vector3._one);
-      }
       this._nativeActor = actor = this.engine._nativePhysics!.createDynamicActor({
         position,
         rotation,
@@ -598,8 +603,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
         linearVelocity: !this._isKinematic && PhysicsUtils.hasNonZeroComponents(linear) ? linear : undefined,
         angularVelocity: !this._isKinematic && PhysicsUtils.hasNonZeroComponents(angular) ? angular : undefined,
         mass: this._mass,
-        centerOfMass: center,
-        inertiaTensor: inertia,
+        centerOfMass: this._automaticCenterOfMass ? undefined : this._centerOfMass,
+        inertiaTensor: this._automaticInertiaTensor ? undefined : this._inertiaTensor,
         maxAngularVelocity: this._maxAngularVelocity,
         maxDepenetrationVelocity: this._maxDepenetrationVelocity,
         sleepThreshold: this._sleepThreshold,
@@ -728,12 +733,6 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       }
     }
     if (computeAutomatic) {
-      if (center && !PhysicsUtils.isFiniteVectorF32(center)) {
-        PhysicsUtils.copySilent(center, actor.getCenterOfMass(Rigidbody._tempVec0));
-      }
-      if (inertia && !PhysicsUtils.isValidVec3(inertia, PhysicsUtils.isZeroOrPositiveFloat32)) {
-        PhysicsUtils.copySilent(inertia, actor.getInertiaTensor(Rigidbody._tempVec0));
-      }
       actor.updateMassAndInertia(mass, center, inertia);
     } else {
       actor.setMassProperties(mass);
@@ -778,10 +777,15 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     const angular = type === VelocityType.Angular;
     const velocity = new Vector3();
     velocity._onValueChanged = () => {
-      PhysicsUtils.validateFiniteVectorF32(
-        velocity,
-        angular ? "Rigidbody angularVelocity" : "Rigidbody linearVelocity"
-      );
+      if (!PhysicsUtils.isFiniteVectorF32(velocity)) {
+        const actor = this._nativeActor;
+        const previous = angular
+          ? actor?.getAngularVelocity(Rigidbody._tempVec0)
+          : actor?.getLinearVelocity(Rigidbody._tempVec0);
+        Rigidbody._restoreVector(velocity, previous);
+        const property = angular ? "angularVelocity" : "linearVelocity";
+        throw new Error(`Rigidbody ${property} must have finite Float32 components.`);
+      }
       if (!this._isKinematic) {
         if (angular) this._nativeActor?.setAngularVelocity(velocity);
         else this._nativeActor?.setLinearVelocity(velocity);
@@ -795,11 +799,19 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     const vector = inertia ? new Vector3(1, 1, 1) : new Vector3();
     vector._onValueChanged = () => {
       if (inertia) {
-        Rigidbody._validateInertiaTensor(vector);
+        const valid = PhysicsUtils.isZeroOrPositiveFloat32;
+        if (!PhysicsUtils.isValidVec3(vector, valid)) {
+          const previous = this._nativeActor?.getInertiaTensor(Rigidbody._tempVec0);
+          Rigidbody._restoreVector(vector, previous, valid, 1);
+          throw new Error(Rigidbody._invalidInertiaMessage);
+        }
         this._automaticInertiaTensor = false;
         this._nativeActor?.setMassProperties(undefined, undefined, vector);
       } else {
-        PhysicsUtils.validateFiniteVectorF32(vector, "Rigidbody centerOfMass");
+        if (!PhysicsUtils.isFiniteVectorF32(vector)) {
+          Rigidbody._restoreVector(vector, this._nativeActor?.getCenterOfMass(Rigidbody._tempVec0));
+          throw new Error("Rigidbody centerOfMass must have finite Float32 components.");
+        }
         this._automaticCenterOfMass = false;
         this._nativeActor?.setMassProperties(undefined, vector);
       }

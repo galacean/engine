@@ -55,8 +55,11 @@ export class Collider extends Component {
   }
 
   private static _onEntityModified(flag: number, entity?: Entity): void {
-    // Adding, removing or reordering siblings cannot change a collider's ancestors.
-    if (flag === EntityModifyFlags.Child || !entity) return;
+    const affectsOwnership =
+      flag === EntityModifyFlags.Parent ||
+      flag === EntityPhysicsModifyFlags.RigidbodyChanged ||
+      flag === EntityPhysicsModifyFlags.RigidbodyIsKinematicChanged;
+    if (!affectsOwnership || !entity) return;
 
     const observers = Collider._ownershipObservers.get(entity)!;
     if (observers instanceof Set) {
@@ -172,7 +175,7 @@ export class Collider extends Component {
   /**
    * The assigned material, or null to use the shared default material.
    * @defaultValue null
-   * @remarks Retains an assigned material until replaced or the Collider is destroyed.
+   * @remarks Retains the assigned material. If it is forcibly destroyed, the next shape creation uses the default material.
    * @throws When the material has been destroyed or belongs to another engine.
    */
   get material(): PhysicsMaterial | null {
@@ -180,16 +183,13 @@ export class Collider extends Component {
   }
 
   set material(value: PhysicsMaterial | null) {
-    if (this._material !== value) {
-      if (value) {
-        if (value.destroyed) throw new Error("The physics material has been destroyed.");
-        if (value.engine !== this.engine) throw new Error("The physics material belongs to another engine.");
-      }
-      this._material && this._addResourceReferCount(this._material, -1);
-      value && this._addResourceReferCount(value, 1);
-      this._material = value;
-      this._getNative()?.setMaterial(this._getNativeMaterial());
-    }
+    if (value?.destroyed) throw new Error("The physics material has been destroyed.");
+    if (this._material === value) return;
+    if (value && value.engine !== this.engine) throw new Error("The physics material belongs to another engine.");
+    if (this._material) this._addResourceReferCount(this._material, -1);
+    if (value) this._addResourceReferCount(value, 1);
+    this._material = value;
+    this._getNative()?.setMaterial(this._getNativeMaterial());
   }
 
   /**
@@ -462,8 +462,10 @@ export class Collider extends Component {
   protected _getNativeMaterial(): IPhysicsMaterial {
     if (this._material) {
       const material = this._material._nativeMaterial;
-      if (!material) throw new Error("The physics material has been destroyed.");
-      return material;
+      if (material) return material;
+      console.error(
+        `${this.constructor.name} on "${this.entity.name}": the material was destroyed. Using the default physics material.`
+      );
     }
     const engine = this.engine;
     let material = Collider._defaultMaterials.get(engine);
@@ -494,12 +496,8 @@ export class Collider extends Component {
     }
 
     const previousBody = this._attachedRigidbody;
-    if (flag === EntityModifyFlags.Parent) {
-      // A disabled Rigidbody added during onDisable may not be the cached owner yet.
-      if (entity === previousBody?.entity) return;
-    } else if (flag !== EntityPhysicsModifyFlags.RigidbodyChanged) {
-      return;
-    }
+    // Only skip the cached body. A disabled Rigidbody added during onDisable may not be cached yet.
+    if (flag === EntityModifyFlags.Parent && entity === previousBody?.entity) return;
 
     this._updateAttachedRigidbody();
     if (this._attachedRigidbody !== previousBody) {

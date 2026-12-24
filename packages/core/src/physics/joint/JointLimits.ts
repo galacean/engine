@@ -81,14 +81,14 @@ export class JointLimits extends DataObject {
   }
 
   /**
-   * The damper force uses to dampen the spring.
+   * The damping applied by the spring. Negative values are clamped to zero.
    */
   get damping(): number {
     return this._damping;
   }
 
   set damping(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "JointLimits damping");
+    value = PhysicsUtils.clampNonNegativeFloat32(value, "JointLimits damping");
     if (this._damping !== value) {
       this._damping = value;
       this._updateFlagManager.dispatch(JointLimitMode.Soft);

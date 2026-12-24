@@ -51,8 +51,8 @@ export class MeshCollider extends Collider {
   }
 
   set mesh(value: ModelMesh | null) {
-    if (this._mesh === value) return;
     if (value?.destroyed) throw new Error("The mesh has been destroyed.");
+    if (this._mesh === value) return;
     const attachmentChanged = !this._convex && (this._mesh === null) !== (value === null);
     this._setMesh(value);
     // A rejected collider can stay detached without another geometry sync.
@@ -182,7 +182,12 @@ export class MeshCollider extends Collider {
   }
 
   private _cook(shape: IMeshPhysicsShape | null, mesh: ModelMesh, scale: Vector3): IMeshPhysicsShape | null {
-    if (mesh.destroyed) throw new Error("The mesh has been destroyed.");
+    if (mesh.destroyed) {
+      console.error(
+        `MeshCollider on "${this.entity.name}": the mesh was destroyed. Excluding the collider from simulation and queries.`
+      );
+      return null;
+    }
     const convex = this._convex;
     if (!mesh.accessible) {
       console.warn(

@@ -151,7 +151,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set breakForce(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "Joint breakForce", true);
+    PhysicsUtils.validateNonNegative(value, "Joint breakForce");
     if (value !== this._breakForce) {
       this._breakForce = value;
       this._markDirty(JointDirtyFlags.BreakThresholds);
@@ -166,7 +166,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set breakTorque(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "Joint breakTorque", true);
+    PhysicsUtils.validateNonNegative(value, "Joint breakTorque");
     if (value !== this._breakTorque) {
       this._breakTorque = value;
       this._markDirty(JointDirtyFlags.BreakThresholds);

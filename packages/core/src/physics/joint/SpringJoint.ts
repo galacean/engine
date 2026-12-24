@@ -31,14 +31,14 @@ export class SpringJoint extends Joint {
   }
 
   /**
-   * The maximum distance.
+   * The maximum distance. Set to Infinity to remove the upper limit.
    */
   get maxDistance(): number {
     return this._maxDistance;
   }
 
   set maxDistance(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint maxDistance", true);
+    PhysicsUtils.validateNonNegative(value, "SpringJoint maxDistance");
     if (this._maxDistance !== value) {
       this._maxDistance = value;
       this._markDirty(JointDirtyFlags.MaxDistance);
@@ -78,7 +78,7 @@ export class SpringJoint extends Joint {
   }
 
   /**
-   * The damping applied by the spring.
+   * The damping applied by the spring. Negative values are clamped to zero.
    * @defaultValue 0.2
    */
   get damping(): number {
@@ -86,7 +86,7 @@ export class SpringJoint extends Joint {
   }
 
   set damping(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint damping");
+    value = PhysicsUtils.clampNonNegativeFloat32(value, "SpringJoint damping");
     if (this._damping !== value) {
       this._damping = value;
       this._markDirty(JointDirtyFlags.Damping);

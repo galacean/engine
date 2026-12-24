@@ -54,6 +54,8 @@ You can read new motor, limit, spring, mass scale, and break threshold values im
 
 Changing an active constraint wakes the affected dynamic bodies immediately. If you then call `sleep()`, applying those settings will not wake them again.
 
+`Joint.breakForce`, `Joint.breakTorque`, `SpringJoint.maxDistance`, and `JointMotor.forceLimit` accept any nonnegative number, including `Infinity`. If the value exceeds the Float32 maximum, the property retains the original value and PhysX uses the Float32 maximum. Assigning a negative number or `NaN` throws.
+
 ## Script Usage
 
 ### Creating Joints

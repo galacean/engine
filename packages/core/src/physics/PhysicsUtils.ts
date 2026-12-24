@@ -39,6 +39,10 @@ export class PhysicsUtils {
     return !!value && (value.x !== 0 || value.y !== 0 || value.z !== 0);
   }
 
+  static isFiniteFloat32(value: number): boolean {
+    return Number.isFinite(Math.fround(value));
+  }
+
   static isFiniteVectorF32(value: Vector3): boolean {
     return (
       Number.isFinite(Math.fround(value.x)) &&
@@ -117,10 +121,20 @@ export class PhysicsUtils {
     return Math.max(0, value);
   }
 
-  // Validate nonnegative values that cross the physics Float32 boundary.
-  static validateNonNegativeFloat32(value: number, property: string, allowInfinity = false): void {
-    if (!(value >= 0 && (Number.isFinite(Math.fround(value)) || (allowInfinity && value === Infinity)))) {
-      throw new Error(`${property} must be nonnegative and fit in Float32${allowInfinity ? " or be Infinity" : ""}.`);
+  static clampNonNegativeFloat32(value: number, property: string): number {
+    if (!PhysicsUtils.isFiniteFloat32(value)) throw new Error(`${property} must fit in a finite Float32.`);
+    if (value >= 0) return value;
+    console.error(`${property} cannot be negative. Clamped ${value} to 0.`);
+    return 0;
+  }
+
+  static validateNonNegative(value: number, property: string): void {
+    if (!(value >= 0)) throw new Error(`${property} must be nonnegative.`);
+  }
+
+  static validateNonNegativeFloat32(value: number, property: string): void {
+    if (value < 0 || !PhysicsUtils.isFiniteFloat32(value)) {
+      throw new Error(`${property} must be nonnegative and fit in Float32.`);
     }
   }
 

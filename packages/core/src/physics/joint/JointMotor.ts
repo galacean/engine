@@ -40,7 +40,7 @@ export class JointMotor extends DataObject {
   }
 
   set forceLimit(value: number) {
-    PhysicsUtils.validateNonNegativeFloat32(value, "JointMotor forceLimit", true);
+    PhysicsUtils.validateNonNegative(value, "JointMotor forceLimit");
     if (this._forceLimit !== value) {
       this._forceLimit = value;
       this._updateFlagManager.dispatch(JointDirtyFlags.ForceLimit);

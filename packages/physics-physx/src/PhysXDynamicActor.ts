@@ -55,7 +55,10 @@ export class PhysXDynamicActor extends PhysXActor<PxDynamicActorHandle> implemen
 
   getInertiaTensor(out: Vector3): Vector3 {
     const offset = this._physX._pxBodyGetInertiaTensor(this._pxActor) >>> 2;
-    return out.copyFromArray(this._physX.HEAPF32, offset);
+    const heap = this._physX.HEAPF32;
+    // PhysX stores inverse moments. Taking the reciprocal again can overflow at Float32 max.
+    const max = 3.4028234663852886e38;
+    return out.set(Math.min(heap[offset], max), Math.min(heap[offset + 1], max), Math.min(heap[offset + 2], max));
   }
 
   setMaxAngularVelocity(value: number): void {

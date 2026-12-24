@@ -171,7 +171,7 @@ describe("PhysicsMaterial ownership", () => {
     expect(material.refCount).toBe(0);
   });
 
-  it("throws when assigning or syncing a destroyed material without creating a native shape", () => {
+  it("rejects a destroyed material without replacing the assigned one", () => {
     const scene = engine.sceneManager.activeScene;
     const assignedEntity = scene.createRootEntity();
     const box = assignedEntity.addComponent(BoxCollider);
@@ -182,33 +182,37 @@ describe("PhysicsMaterial ownership", () => {
     expect(() => (box.material = destroyedMaterial)).toThrow(/has been destroyed/);
     expect(box.material).toBe(validMaterial);
     expect(validMaterial.refCount).toBe(1);
+  });
 
-    const rebuiltEntity = scene.createRootEntity();
-    const capsule = rebuiltEntity.addComponent(CapsuleCollider);
+  it("uses the default material when a bound material is destroyed before shape creation or rebuild", () => {
+    const scene = engine.sceneManager.activeScene;
+    const createBoxShape = vi.spyOn(physics, "createBoxShape");
+    const other = scene.createRootEntity();
+    other.transform.setPosition(5, 0, 0);
+    other.addComponent(BoxCollider);
+    const capsule = scene.createRootEntity().addComponent(CapsuleCollider);
     const rebuiltMaterial = new PhysicsMaterial(engine);
     capsule.material = rebuiltMaterial;
     const originRay = new Ray(new Vector3(0, 0, 5), new Vector3(0, 0, -1));
     expect(scene.physics.raycast(originRay)).toBe(true);
+    const defaultMaterial = createBoxShape.mock.calls[0][2];
 
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(rebuiltMaterial.destroy(true)).toBe(true);
-    expect(rebuiltMaterial.destroyed).toBe(true);
+    expect(() => (capsule.material = rebuiltMaterial)).toThrow(/has been destroyed/);
     capsule.height = 0.5;
     const createSphereShape = vi.spyOn(physics, "createSphereShape");
-    expect(() => scene.physics.raycast(originRay)).toThrow(/has been destroyed/);
-    expect(createSphereShape).not.toHaveBeenCalled();
+    expect(scene.physics.raycast(originRay)).toBe(true);
+    expect(createSphereShape.mock.calls[0][2]).toBe(defaultMaterial);
 
     const preSyncEntity = scene.createRootEntity();
-    preSyncEntity.transform.setPosition(5, 0, 0);
+    preSyncEntity.transform.setPosition(10, 0, 0);
     const preSyncMaterial = new PhysicsMaterial(engine);
     preSyncEntity.addComponent(BoxCollider).material = preSyncMaterial;
     expect(preSyncMaterial.destroy(true)).toBe(true);
-    expect(preSyncMaterial.destroyed).toBe(true);
-
-    const createBoxShape = vi.spyOn(physics, "createBoxShape");
-    expect(() => scene.physics.raycast(new Ray(new Vector3(5, 0, 5), new Vector3(0, 0, -1)))).toThrow(
-      /has been destroyed/
-    );
-    expect(createBoxShape).not.toHaveBeenCalled();
+    expect(scene.physics.raycast(new Ray(new Vector3(10, 0, 5), new Vector3(0, 0, -1)))).toBe(true);
+    expect(createBoxShape.mock.calls[1][2]).toBe(defaultMaterial);
+    expect(errors).toHaveBeenCalledTimes(2);
   });
 
   it("allows reassigning and replacing a material after resetting to the default", () => {

@@ -179,25 +179,39 @@ describe("Rigidbody", function () {
     expect(formatValue(box.transform.position.x)).eq(1);
   });
 
-  it("keeps invalid in-place edits out of actor creation", () => {
+  it("clears only invalid initial components before cloning or creating a body", () => {
     const entity = new Entity(engine);
     const body = entity.addComponent(Rigidbody);
-    body.centerOfMass.set(0, 1, 0);
-    body.inertiaTensor.set(1, 2, 3);
-    expect(() => body.linearVelocity.set(4, NaN, 0)).toThrow(/finite Float32/);
-    expect(() => (body.angularVelocity.x = Infinity)).toThrow(/finite Float32/);
+    body.linearVelocity.set(1, 2, 3);
+    body.centerOfMass.set(2, 1, 3);
+    body.inertiaTensor.set(2, 3, 4);
+    expect(() => (body.linearVelocity.x = NaN)).toThrow(/finite Float32/);
+    expect(() => body.angularVelocity.set(4, Infinity, 1e40)).toThrow(/finite Float32/);
     expect(() => (body.centerOfMass.y = NaN)).toThrow(/finite Float32/);
-    expect(() => (body.inertiaTensor.x = 1e-40)).toThrow(/inertiaTensor/);
+    expect(() => (body.inertiaTensor.x = -1)).toThrow(/inertiaTensor/);
 
+    const clone = entity.clone();
     const createActor = vi.spyOn(backend, "createDynamicActor");
     rootEntity.addChild(entity);
-    const [options] = createActor.mock.calls[0];
-    expect(options.linearVelocity).toBeUndefined();
-    expect(options.angularVelocity).toBeUndefined();
-    expect(options.centerOfMass).toMatchObject({ x: 0, y: 0, z: 0 });
-    expect(options.inertiaTensor).toMatchObject({ x: 1, y: 1, z: 1 });
-    body.linearVelocity.set(2, 0, 0);
-    expect(body.linearVelocity.x).toBe(2);
+    rootEntity.addChild(clone);
+    expect(createActor).toHaveBeenCalledTimes(2);
+    for (const [options] of createActor.mock.calls) {
+      expect(options.linearVelocity).toMatchObject({ x: 0, y: 2, z: 3 });
+      expect(options.angularVelocity).toMatchObject({ x: 4, y: 0, z: 0 });
+      expect(options.centerOfMass).toMatchObject({ x: 2, y: 0, z: 3 });
+      expect(options.inertiaTensor).toMatchObject({ x: 1, y: 3, z: 4 });
+    }
+  });
+
+  it("restores the live velocity reference before a subsequent edit", () => {
+    const body = rootEntity.createChild().addComponent(Rigidbody);
+    for (const key of ["linearVelocity", "angularVelocity"] as const) {
+      const velocity = body[key];
+      velocity.set(1, 2, 3);
+      expect(() => (velocity.x = NaN)).toThrow(/finite Float32/);
+      velocity.z = 4;
+      expect(body[key]).toMatchObject({ x: 1, y: 2, z: 4 });
+    }
   });
 
   it("uses the actor's manual mass properties when a component edit failed before recomputation", () => {
@@ -609,10 +623,22 @@ describe("Rigidbody", function () {
     const initial = tensor.clone();
     expect(() => (body.inertiaTensor = new Vector3(1e-40, 1, 1))).toThrow(/inertiaTensor/);
     expect(() => (tensor.z = 1e-50)).toThrow(/inertiaTensor/);
-    expect(Vector3.equals(body.inertiaTensor, initial)).toBe(true);
+    expect(Vector3.equals(tensor, initial)).toBe(true);
     expect(body.automaticInertiaTensor).toBe(true);
     tensor.set(0, 1, 2 ** -126);
     expect(body.inertiaTensor.x).toBe(0);
+  });
+
+  it("keeps the largest finite moment when correcting another axis after a failed edit", () => {
+    const entity = rootEntity.createChild();
+    const body = entity.addComponent(Rigidbody);
+    const max = 3.4028234663852886e38;
+    const tensor = body.inertiaTensor;
+    tensor.set(max, 2, 3);
+    expect(() => (tensor.y = -1)).toThrow(/inertiaTensor/);
+    expect(tensor).toMatchObject({ x: max, y: 2, z: 3 });
+    tensor.y = 4;
+    expect(entity.clone().getComponent(Rigidbody)!.inertiaTensor).toMatchObject({ x: max, y: 4, z: 3 });
   });
 
   it.each([
@@ -653,14 +679,17 @@ describe("Rigidbody", function () {
     expect(formatValue(boxCollider.inertiaTensor.y)).eq(1);
   });
 
-  it("rejects negative damping without replacing the current values", () => {
+  it("clamps negative damping but rejects non-finite Float32 values", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const body = rootEntity.createChild().addComponent(Rigidbody);
     body.linearDamping = 1;
-    body.angularDamping = 2;
-    expect(() => (body.linearDamping = -1)).toThrow(/Rigidbody linearDamping/);
-    expect(() => (body.angularDamping = -1)).toThrow(/Rigidbody angularDamping/);
-    expect(body.linearDamping).toBe(1);
-    expect(body.angularDamping).toBe(2);
+    body.linearDamping = -1e-7;
+    body.angularDamping = -1;
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(body.linearDamping).toBe(0);
+    expect(body.angularDamping).toBe(0);
+    expect(() => (body.linearDamping = NaN)).toThrow(/Rigidbody linearDamping/);
+    expect(() => (body.angularDamping = Infinity)).toThrow(/Rigidbody angularDamping/);
   });
 
   it("maxAngularVelocity", function () {
