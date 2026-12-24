@@ -475,7 +475,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   ) {
     const gl = this._gl;
     const srcPlatformRT = srcRT?._platformRenderTarget as GLRenderTarget | undefined;
-    let srcFrameBuffer = srcPlatformRT ? (srcPlatformRT._MSAAFrameBuffer ?? srcPlatformRT._frameBuffer) : null;
     const destFrameBuffer = (destRT._platformRenderTarget as GLRenderTarget)._frameBuffer;
     const bufferWidth = this.getMainFrameBufferWidth();
     const bufferHeight = this.getMainFrameBufferHeight();
@@ -530,12 +529,18 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const yStart = needFlipY ? yBottom + blitHeight : yBottom;
     const yEnd = needFlipY ? yBottom : yBottom + blitHeight;
 
+    // Reuse already-resolved single-sample depthTexture (e.g. from OpaqueTexturePass) to avoid a duplicate MSAA resolve
+    const isSrcMSAA =
+      !!srcPlatformRT?._MSAAFrameBuffer && !(srcPlatformRT._isDepthResolved && blitMask === gl.DEPTH_BUFFER_BIT);
+    let srcFrameBuffer = srcPlatformRT
+      ? isSrcMSAA
+        ? srcPlatformRT._MSAAFrameBuffer
+        : srcPlatformRT._frameBuffer
+      : null;
+
     // WebGL2 multisample blitFramebuffer requires identical source and destination rectangle bounds
     let resolveTarget: RenderTarget | null = null;
-    if (
-      srcPlatformRT?._MSAAFrameBuffer &&
-      (xStart !== 0 || yStart !== 0 || xEnd !== blitWidth || yEnd !== blitHeight)
-    ) {
+    if (isSrcMSAA && (xStart !== 0 || yStart !== 0 || xEnd !== blitWidth || yEnd !== blitHeight)) {
       const colorTexture = needBlitColor ? srcRT!.getColorTexture(0) : null;
       resolveTarget = srcRT!.engine._renderTargetPool.allocateRenderTarget(
         srcWidth,

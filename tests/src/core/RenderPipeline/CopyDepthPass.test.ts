@@ -580,9 +580,10 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
     occludedMat.baseColor.set(0, 0, 1, 1);
     addQuad(camera, "occludedTransparent", occludedMat, 0, 0, -1, 4, 4);
 
-    // Transparent foreground reader at z = 3 sampling BOTH camera_OpaqueTexture (r=1) and camera_DepthTexture (g=0.375)
+    // Transparent foreground reader at z = 3 covering ONLY the right half (x = [32, 64)) so the left half independently
+    // verifies that occludedTransparent (blue, z = -1) stayed occluded by the preserved 4x MSAA depth buffer
     const comboMat = new Material(engine, createDepthAndOpaqueReaderShader("Test/OpaqueAndDepthCombo"));
-    addQuad(camera, "comboTransparent", comboMat, 0, 0, 3, 4, 4);
+    addQuad(camera, "comboTransparent", comboMat, 1, 0, 3, 2, 4);
 
     // Post-process pass verifying camera_DepthTexture stays valid after internalColorTarget resolves/discards depth
     let postProcessDepthTexture: Texture2D | null = null;
@@ -620,13 +621,37 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
     expect(invalidate).toHaveBeenCalledWith(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
     expect(invalidate).toHaveBeenCalledWith(gl.FRAMEBUFFER, [gl.STENCIL_ATTACHMENT]);
 
-    // Verify final screen pixel: R ~= 1.0 (opaque red), G ~= 0.375 linear -> ~0.648 sRGB (~165), B ~= 0 (blue occluded!)
-    const pixel = new Uint8Array(4);
-    gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
-    expect(pixel[0]).toBeGreaterThan(240);
-    expect(pixel[1]).toBeGreaterThan(140);
-    expect(pixel[1]).toBeLessThan(190);
-    expect(pixel[2]).toBeLessThan(15);
+    // Right half (x=48, y=32): comboTransparent verifies camera_OpaqueTexture (R~=1) and camera_DepthTexture (G~=0.375 -> ~165 sRGB)
+    const rightPixel = new Uint8Array(4);
+    gl.readPixels(48, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rightPixel);
+    expect(rightPixel[0]).toBeGreaterThan(240);
+    expect(rightPixel[1]).toBeGreaterThan(140);
+    expect(rightPixel[1]).toBeLessThan(190);
+    expect(rightPixel[2]).toBeLessThan(15);
+
+    // Left half (x=16, y=32, uncovered by comboTransparent): pure opaque red (R~=1, B~=0) proves MSAA depth occluded blue
+    const leftPixel = new Uint8Array(4);
+    gl.readPixels(16, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, leftPixel);
+    expect(leftPixel[0]).toBeGreaterThan(240);
+    expect(leftPixel[1]).toBeLessThan(15);
+    expect(leftPixel[2]).toBeLessThan(15);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+
+    // Reverse control: intentionally clearing depth upon post-opaque RT restore MUST allow blue to overwrite red on left half
+    activateSpy.mockRestore();
+    const origActiveRT = rhi.activeRenderTarget.bind(rhi);
+    let restoreCalls = 0;
+    vi.spyOn(rhi, "activeRenderTarget").mockImplementation((...args) => {
+      origActiveRT(...args);
+      if (args[0] === internalTarget && ++restoreCalls === 2) {
+        rhi.clearRenderTarget(engine, CameraClearFlags.Depth, null);
+      }
+    });
+    camera.render();
+    const unoccludedLeftPixel = new Uint8Array(4);
+    gl.readPixels(16, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, unoccludedLeftPixel);
+    expect(unoccludedLeftPixel[2]).toBeGreaterThan(240);
+    expect(unoccludedLeftPixel[0]).toBeLessThan(15);
     expect(gl.getError()).toBe(gl.NO_ERROR);
 
     postPass.destroy();
@@ -1322,4 +1347,47 @@ describe("CopyDepthPass (DepthTextureMode.CopyAfterOpaque)", () => {
       expect(gl.getError()).toBe(gl.NO_ERROR);
     }
   );
+
+  it("reuses already-resolved external depthTexture when opaqueTextureEnabled is on (no duplicate MSAA resolve on offset viewport)", () => {
+    const color = new Texture2D(engine, 64, 64, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const attachedDepth = new Texture2D(engine, 64, 64, TextureFormat.Depth24, false, false);
+    attachedDepth.filterMode = TextureFilterMode.Point;
+    const rt = new RenderTarget(engine, 64, 64, color, attachedDepth, 4);
+
+    const camera = createCamera(engine);
+    camera.renderTarget = rt;
+    camera.viewport = new Vector4(0.5, 0.25, 0.5, 0.5);
+    camera.opaqueTextureEnabled = true;
+    camera.depthTextureMode = DepthTextureMode.CopyAfterOpaque;
+
+    addQuad(camera, "reuseOpaque", new UnlitMaterial(engine), 0, 0, 1, 4, 4); // depth 0.375
+    addQuad(
+      camera,
+      "reuseReader",
+      new Material(engine, createDepthSampleShader("Test/ReuseResolvedDepthReader", RenderQueueType.Transparent)),
+      0,
+      0,
+      3,
+      4,
+      4
+    );
+
+    const blitSpy = vi.spyOn(gl, "blitFramebuffer");
+    const allocSpy = vi.spyOn(engine._renderTargetPool, "allocateRenderTarget");
+
+    camera.render();
+
+    // Only 3 DEPTH_BUFFER_BIT blits total: (1) mid-pass OpaqueTexture resolve, (2) direct 1x crop to copyDepthTarget, (3) frame-end resolve
+    const depthBlits = blitSpy.mock.calls.filter((call) => (call[8] & gl.DEPTH_BUFFER_BIT) !== 0);
+    expect(depthBlits.length).toBe(3);
+
+    // No 64x64 transient resolve RT allocated from RenderTargetPool (only 32x32 opaque & 32x32 copyDepth targets)
+    const transientResolveAllocs = allocSpy.mock.calls.filter((call) => call[0] === 64 && call[1] === 64);
+    expect(transientResolveAllocs.length).toBe(0);
+
+    const px = new Uint8Array(4);
+    color.getPixelBuffer(48, 32, 1, 1, 0, px);
+    expect(px[0] / 255).toBeCloseTo(0.375, 2);
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  });
 });
