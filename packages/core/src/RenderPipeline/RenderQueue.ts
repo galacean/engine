@@ -8,6 +8,7 @@ import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
 import { RenderElement } from "./RenderElement";
+import { PipelineStage } from "./enums/PipelineStage";
 import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
 
 /**
@@ -66,6 +67,7 @@ export class RenderQueue {
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
     const needMaskType = maskType !== RenderQueueMaskType.No;
+    const isForwardStage = pipelineStageTagValue === PipelineStage.Forward;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -83,14 +85,13 @@ export class RenderQueue {
       }
 
       // Resolve mask render states
-      const maskInteraction = component._maskInteraction;
-      const needMaskInteraction = maskInteraction !== SpriteMaskInteraction.None;
       let customStates: RenderStateElementMap | null = null;
 
       if (needMaskType) {
         customStates = BasicResources.getMaskTypeRenderStates(maskType);
-      } else {
-        if (needMaskInteraction) {
+      } else if (isForwardStage) {
+        const maskInteraction = component._maskInteraction;
+        if (maskInteraction !== SpriteMaskInteraction.None) {
           maskManager.drawMask(context, pipelineStageTagValue, component._maskLayer);
           customStates = BasicResources.getMaskInteractionRenderStates(maskInteraction);
         } else {
