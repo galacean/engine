@@ -19,8 +19,8 @@ export class Environment {
   /**
    * @internal
    */
-  _updateCameraShaderData(camera: Camera): void {
-    this.fog._updateCameraShaderData(camera);
+  _updateCameraShaderData(camera: Camera, allowVolumetric: boolean = true): void {
+    this.fog._updateCameraShaderData(camera, allowVolumetric);
   }
 
   /**

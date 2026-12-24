@@ -46,6 +46,12 @@ export class Camera extends Component {
   static _cameraOpaqueTextureProperty = ShaderProperty.getByName("camera_OpaqueTexture");
   /** @internal */
   static _cameraAOTextureProperty = ShaderProperty.getByName("camera_AOTexture");
+  /** @internal */
+  static _cameraVolumetricFogTextureProperty = ShaderProperty.getByName("camera_VolumetricFogTexture");
+  /** @internal */
+  static _cameraVolumetricParamsProperty = ShaderProperty.getByName("camera_VolumetricParams");
+  /** @internal */
+  static _cameraVolumetricScreenParamsProperty = ShaderProperty.getByName("camera_VolumetricScreenParams");
 
   private static _inverseViewMatrixProperty = ShaderProperty.getByName("camera_ViewInvMat");
   private static _cameraPositionProperty = ShaderProperty.getByName("camera_Position");
@@ -83,7 +89,8 @@ export class Camera extends Component {
 
   /**
    * Depth texture mode.
-   * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
+   * When set to `DepthTextureMode.PrePass` or `DepthTextureMode.CopyAfterOpaque`, the depth texture can be accessed
+   * in shaders via `camera_DepthTexture`.
    *
    * @defaultValue `DepthTextureMode.None`
    */
@@ -649,7 +656,7 @@ export class Camera extends Component {
     }
 
     this._updateShaderData();
-    scene.environment._updateCameraShaderData(this);
+    scene.environment._updateCameraShaderData(this, cubeFace === undefined);
 
     // union scene and camera macro.
     ShaderMacroCollection.unionCollection(
@@ -758,6 +765,26 @@ export class Camera extends Component {
     }
 
     return false;
+  }
+
+  /**
+   * @internal
+   */
+  _getActiveDepthFormat(): TextureFormat | null {
+    if (this._renderTarget) {
+      return this._renderTarget._depthFormat;
+    }
+    const rhi = this._engine._hardwareRenderer;
+    if (rhi._options.depth && rhi._options.stencil) {
+      return TextureFormat.Depth24Stencil8;
+    }
+    if (rhi._options.depth) {
+      return TextureFormat.Depth24;
+    }
+    if (rhi._options.stencil) {
+      return TextureFormat.Stencil;
+    }
+    return null;
   }
 
   /**

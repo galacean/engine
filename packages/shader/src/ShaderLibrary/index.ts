@@ -10,6 +10,7 @@ import Common_Fog from "./Common/Fog.glsl";
 import Common_Normal from "./Common/Normal.glsl";
 import Common_SkyFog from "./Common/SkyFog.glsl";
 import Common_Transform from "./Common/Transform.glsl";
+import Environment_FogVolumetricCommon from "./Environment/FogVolumetricCommon.glsl";
 import Lighting_AmbientOcclusion_BilateralBlur from "./Lighting/AmbientOcclusion/BilateralBlur.glsl";
 import Lighting_AmbientOcclusion_ScalableAmbientOcclusion from "./Lighting/AmbientOcclusion/ScalableAmbientOcclusion.glsl";
 import Lighting_Light from "./Lighting/Light.glsl";
@@ -72,6 +73,7 @@ export const shaderLibrary: IShaderSource[] = [
   { source: Common_Normal, path: "ShaderLibrary/Common/Normal.glsl" },
   { source: Common_SkyFog, path: "ShaderLibrary/Common/SkyFog.glsl" },
   { source: Common_Transform, path: "ShaderLibrary/Common/Transform.glsl" },
+  { source: Environment_FogVolumetricCommon, path: "ShaderLibrary/Environment/FogVolumetricCommon.glsl" },
   { source: Lighting_AmbientOcclusion_BilateralBlur, path: "ShaderLibrary/Lighting/AmbientOcclusion/BilateralBlur.glsl" },
   { source: Lighting_AmbientOcclusion_ScalableAmbientOcclusion, path: "ShaderLibrary/Lighting/AmbientOcclusion/ScalableAmbientOcclusion.glsl" },
   { source: Lighting_Light, path: "ShaderLibrary/Lighting/Light.glsl" },

@@ -22,19 +22,27 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   /** @internal */
   _hasIntegerColorAttachment: boolean = false;
   /** @internal */
+  _frameBuffer: WebGLFramebuffer | null;
+  /** @internal */
   _MSAAFrameBuffer: WebGLFramebuffer | null;
+  /** @internal */
+  _curMipLevel: number = 0;
+  /** @internal */
+  _isDepthResolved: boolean = false;
 
   private _rhi: WebGLGraphicDevice;
   private _gl: WebGL2RenderingContext;
   private _target: RenderTarget;
-  private _frameBuffer: WebGLFramebuffer | null;
   private _depthRenderBuffer: WebGLRenderbuffer | null;
   private _MSAAColorRenderBuffers: (WebGLRenderbuffer | null)[] = [];
   private _MSAADepthRenderBuffer: WebGLRenderbuffer | null;
   private _blitDrawBuffers: GLenum[] | null;
-  private _curMipLevel: number = 0;
   private _curFaceIndex: TextureCubeFace | undefined = undefined;
   private _antiAliasing: number;
+  private _resolveX0: number = 0;
+  private _resolveY0: number = 0;
+  private _resolveX1: number = 0;
+  private _resolveY1: number = 0;
 
   /**
    * Create render target in WebGL platform.
@@ -47,6 +55,8 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
     /** @ts-ignore */
     const { _colorTextures, _depth, width, height } = target;
+    this._resolveX1 = width;
+    this._resolveY1 = height;
 
     /** todo
      * MRT + Cube + [,MSAA]
@@ -109,6 +119,7 @@ export class GLRenderTarget implements IPlatformRenderTarget {
   activeRenderTarget(mipLevel: number, faceIndex?: TextureCubeFace): void {
     // @todo: support MRT
     const { _gl: gl, _target: target } = this;
+    this._isDepthResolved = false;
 
     const mipChanged = mipLevel !== this._curMipLevel;
     const faceChanged = faceIndex !== this._curFaceIndex;
@@ -195,6 +206,17 @@ export class GLRenderTarget implements IPlatformRenderTarget {
     this._MSAAFrameBuffer = null;
     this._MSAAColorRenderBuffers.length = 0;
     this._MSAADepthRenderBuffer = null;
+    this._isDepthResolved = false;
+  }
+
+  /**
+   * @internal
+   */
+  _setResolveRect(x0: number, y0: number, x1: number, y1: number): void {
+    this._resolveX0 = x0;
+    this._resolveY0 = y0;
+    this._resolveX1 = x1;
+    this._resolveY1 = y1;
   }
 
   /**
@@ -202,7 +224,10 @@ export class GLRenderTarget implements IPlatformRenderTarget {
    */
   _resolveMSAA(resolveColor: boolean, resolveDepth: boolean): void {
     const { _gl: gl, _rhi: rhi, _target: target } = this;
-    const { colorTextureCount, width, height } = target;
+    const { _resolveX0: x0, _resolveY0: y0, _resolveX1: x1, _resolveY1: y1 } = this;
+    if (x1 <= x0 || y1 <= y0) return;
+
+    const { colorTextureCount } = target;
 
     rhi._bindFramebuffer(gl.READ_FRAMEBUFFER, this._MSAAFrameBuffer);
     rhi._bindFramebuffer(gl.DRAW_FRAMEBUFFER, this._frameBuffer);
@@ -216,12 +241,16 @@ export class GLRenderTarget implements IPlatformRenderTarget {
 
         gl.readBuffer(attachment);
         gl.drawBuffers(this._blitDrawBuffers!);
-        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, mask, gl.NEAREST);
+        gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, mask, gl.NEAREST);
 
         this._blitDrawBuffers![textureIndex] = gl.NONE;
       }
     } else {
-      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      gl.blitFramebuffer(x0, y0, x1, y1, x0, y0, x1, y1, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    }
+
+    if (resolveDepth) {
+      this._isDepthResolved = true;
     }
   }
 

@@ -28,7 +28,9 @@ import {
   Texture2DArray,
   TextureCube,
   TextureCubeFace,
-  TextureFormat
+  TextureFilterMode,
+  TextureFormat,
+  TextureWrapMode
 } from "@galacean/engine-core";
 import { Color, Vector4 } from "@galacean/engine-math";
 import { GLBuffer } from "./GLBuffer";
@@ -428,8 +430,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       const platformRenderTarget = renderTarget._platformRenderTarget as GLRenderTarget;
       platformRenderTarget.activeRenderTarget(mipLevel, faceIndex);
 
-      bufferWidth = renderTarget.width >> mipLevel;
-      bufferHeight = renderTarget.height >> mipLevel;
+      bufferWidth = Math.max(1, renderTarget.width >> mipLevel);
+      bufferHeight = Math.max(1, renderTarget.height >> mipLevel);
     } else {
       const gl = this._gl;
       this._bindFramebuffer(gl.FRAMEBUFFER, this._mainFrameBuffer);
@@ -441,14 +443,21 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._activeTargetWidth = bufferWidth;
     this._activeTargetHeight = bufferHeight;
 
-    const width = bufferWidth * viewport.z;
-    const height = bufferHeight * viewport.w;
-    const x = viewport.x * bufferWidth;
-    const y = isFlipProjection ? viewport.y * bufferHeight : bufferHeight - viewport.y * bufferHeight - height;
-    const isFullViewport = x === 0 && y === 0 && width === bufferWidth && height === bufferHeight;
+    const vx = Math.trunc(viewport.x * bufferWidth);
+    const vy = Math.trunc(this._getViewportY(viewport, bufferHeight, isFlipProjection));
+    const vw = Math.trunc(bufferWidth * viewport.z);
+    const vh = Math.trunc(bufferHeight * viewport.w);
+    const isFullViewport = vx === 0 && vy === 0 && vw === bufferWidth && vh === bufferHeight;
     this._activeIsFullViewport = isFullViewport;
-    this.viewport(x, y, width, height);
-    this.scissor(x, y, width, height);
+    if (renderTarget) {
+      const rx0 = Math.max(0, Math.min(bufferWidth, vx));
+      const ry0 = Math.max(0, Math.min(bufferHeight, vy));
+      const rx1 = Math.max(rx0, Math.min(bufferWidth, vx + vw));
+      const ry1 = Math.max(ry0, Math.min(bufferHeight, vy + vh));
+      (renderTarget._platformRenderTarget as GLRenderTarget)._setResolveRect(rx0, ry0, rx1, ry1);
+    }
+    this.viewport(vx, vy, vw, vh);
+    this.scissor(vx, vy, vw, vh);
 
     if (
       colorLoadAction === RenderBufferLoadAction.DontCare &&
@@ -472,14 +481,12 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     viewport: Vector4
   ) {
     const gl = this._gl;
-    // @ts-ignore
-    const srcFrameBuffer = srcRT ? srcRT._platformRenderTarget._frameBuffer : null;
-    // @ts-ignore
-    const destFrameBuffer = destRT ? destRT._platformRenderTarget._frameBuffer : null;
+    const srcPlatformRT = srcRT?._platformRenderTarget as GLRenderTarget | undefined;
+    const destFrameBuffer = (destRT._platformRenderTarget as GLRenderTarget)._frameBuffer;
     const bufferWidth = this.getMainFrameBufferWidth();
     const bufferHeight = this.getMainFrameBufferHeight();
-    const srcWidth = srcRT ? srcRT.width : bufferWidth;
-    const srcHeight = srcRT ? srcRT.height : bufferHeight;
+    const srcWidth = srcRT ? Math.max(1, srcRT.width >> srcPlatformRT!._curMipLevel) : bufferWidth;
+    const srcHeight = srcRT ? Math.max(1, srcRT.height >> srcPlatformRT!._curMipLevel) : bufferHeight;
     const blitWidth = destRT.width;
     const blitHeight = destRT.height;
     const needFlipY = !srcRT;
@@ -487,8 +494,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const needBlitDepth = (clearFlags & CameraClearFlags.Depth) === 0;
     const needBlitStencil = (clearFlags & CameraClearFlags.Stencil) === 0;
 
-    this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
-    this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, destFrameBuffer);
     this._disableScissorTest();
 
     let blitMask = needBlitColor ? gl.COLOR_BUFFER_BIT : 0;
@@ -523,12 +528,59 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       }
     }
 
-    const xStart = viewport.x * srcWidth;
+    const isSrcCube =
+      !!srcRT && (srcRT.getColorTexture(0) instanceof TextureCube || srcRT.depthTexture instanceof TextureCube);
+    const xStart = Math.trunc(viewport.x * srcWidth);
     const xEnd = xStart + blitWidth;
-    const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : srcHeight - viewport.y * srcHeight - blitHeight;
-    const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
+    const yBottom = Math.trunc(this._getViewportY(viewport, srcHeight, !!srcRT && !isSrcCube));
+    const yStart = needFlipY ? yBottom + blitHeight : yBottom;
+    const yEnd = needFlipY ? yBottom : yBottom + blitHeight;
 
+    // Reuse already-resolved single-sample depthTexture (e.g. from OpaqueTexturePass) to avoid a duplicate MSAA resolve
+    const isSrcMSAA =
+      !!srcPlatformRT?._MSAAFrameBuffer && !(srcPlatformRT._isDepthResolved && blitMask === gl.DEPTH_BUFFER_BIT);
+    let srcFrameBuffer = srcPlatformRT
+      ? isSrcMSAA
+        ? srcPlatformRT._MSAAFrameBuffer
+        : srcPlatformRT._frameBuffer
+      : null;
+
+    // WebGL2 multisample blitFramebuffer requires identical source and destination rectangle bounds
+    let resolveTarget: RenderTarget | null = null;
+    if (isSrcMSAA && (xStart !== 0 || yStart !== 0 || xEnd !== blitWidth || yEnd !== blitHeight)) {
+      const colorTexture = needBlitColor ? srcRT!.getColorTexture(0) : null;
+      resolveTarget = srcRT!.engine._renderTargetPool.allocateRenderTarget(
+        srcWidth,
+        srcHeight,
+        colorTexture ? colorTexture.format : null,
+        needBlitDepth || needBlitStencil ? srcRT!._depthFormat : null,
+        false,
+        false,
+        colorTexture ? colorTexture.isSRGBColorSpace : false,
+        1,
+        TextureWrapMode.Clamp,
+        TextureFilterMode.Point
+      );
+      const resolveFBO = (resolveTarget._platformRenderTarget as GLRenderTarget)._frameBuffer;
+      this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
+      this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolveFBO);
+      gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, xStart, yStart, xEnd, yEnd, blitMask, gl.NEAREST);
+      srcFrameBuffer = resolveFBO;
+    }
+
+    this._bindFramebuffer(gl.READ_FRAMEBUFFER, srcFrameBuffer);
+    this._bindFramebuffer(gl.DRAW_FRAMEBUFFER, destFrameBuffer);
     gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
+
+    if (resolveTarget) {
+      srcRT!.engine._renderTargetPool.freeRenderTarget(resolveTarget);
+    }
+  }
+
+  private _getViewportY(viewport: Vector4, targetHeight: number, isFlipProjection: boolean): number {
+    return isFlipProjection
+      ? viewport.y * targetHeight
+      : targetHeight - viewport.y * targetHeight - viewport.w * targetHeight;
   }
 
   copyRenderTargetToSubTexture(srcRT: RenderTarget | null, grabTexture: Texture2D, viewport: Vector4) {
@@ -690,11 +742,17 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       !!target.depthTexture && (depthStoreAction === Resolve || depthStoreAction === StoreAndResolve);
     if (!resolveColor && !resolveDepth) return;
 
-    if (isActiveFullViewport) {
-      // A full-viewport pass can leave a temporary scissor enabled
+    // _resolveMSAA blits the target's explicit viewport rect directly; temporarily disable any ambient scissor and
+    // restore it when resolving a different/non-full-viewport target so active scissor state is preserved.
+    const restoreScissor = !isActiveFullViewport && this._scissorEnable;
+    if (this._scissorEnable) {
       this._disableScissorTest();
     }
     glRT._resolveMSAA(resolveColor, resolveDepth);
+    if (restoreScissor) {
+      this._gl.enable(this._gl.SCISSOR_TEST);
+      this._scissorEnable = true;
+    }
 
     if (isActiveFullViewport) {
       const discardColor = resolveColor && colorStoreAction === Resolve;

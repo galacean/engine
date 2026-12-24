@@ -40,6 +40,7 @@ export abstract class Light extends Component {
   _lightIndex = -1;
 
   private _shadowStrength = 1.0;
+  private _volumetricScatteringIntensity = 0;
   private _color = new Color(1, 1, 1, 1);
   @ignoreClone
   private _viewMat: Matrix;
@@ -53,6 +54,19 @@ export abstract class Light extends Component {
 
   set shadowStrength(value: number) {
     this._shadowStrength = MathUtil.clamp(value, 0, 1);
+  }
+
+  /**
+   * Volumetric scattering intensity multiplier for this light in `FogMode.Volumetric`.
+   * @remarks Defaults to `0` (no volumetric light contribution) across all light types.
+   * @defaultValue `0`
+   */
+  get volumetricScatteringIntensity(): number {
+    return this._volumetricScatteringIntensity;
+  }
+
+  set volumetricScatteringIntensity(value: number) {
+    this._volumetricScatteringIntensity = Number.isFinite(value) && value > 0 ? value : 0;
   }
 
   /**

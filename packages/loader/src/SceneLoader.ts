@@ -140,6 +140,18 @@ export function applySceneData(
     if (envFog.maxOpacity != undefined) fog.maxOpacity = envFog.maxOpacity;
     if (envFog.colorMode != undefined) fog.colorMode = envFog.colorMode;
     if (envFog.color) fog.color.set(envFog.color[0], envFog.color[1], envFog.color[2], envFog.color[3]);
+    if (envFog.volumetricQuality != undefined) fog.volumetricQuality = envFog.volumetricQuality;
+    if (envFog.volumetricMaxDistance != undefined) fog.volumetricMaxDistance = envFog.volumetricMaxDistance;
+    if (envFog.scatteringIntensity != undefined) fog.scatteringIntensity = envFog.scatteringIntensity;
+    if (envFog.scatteringAnisotropy != undefined) fog.scatteringAnisotropy = envFog.scatteringAnisotropy;
+    if (envFog.scatteringAlbedo) {
+      fog.scatteringAlbedo.set(
+        envFog.scatteringAlbedo[0],
+        envFog.scatteringAlbedo[1],
+        envFog.scatteringAlbedo[2],
+        envFog.scatteringAlbedo[3]
+      );
+    }
   }
 
   // Post Process

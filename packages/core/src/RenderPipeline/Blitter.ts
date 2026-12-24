@@ -69,7 +69,8 @@ export class Blitter {
     material: Material | null,
     passIndex: number,
     sourceScaleOffset: Vector4 | undefined,
-    colorLoadAction: RenderBufferLoadAction
+    colorLoadAction: RenderBufferLoadAction,
+    destMipLevel: number = 0
   ): void {
     const basicResources = engine._basicResources;
     const blitMesh = destination ? basicResources.flipYBlitMesh : basicResources.blitMesh;
@@ -81,7 +82,7 @@ export class Blitter {
     // We not use projection matrix when blit, but we must modify flipProjection to make front face correct
     context.flipProjection = !!destination;
 
-    context.setRenderTarget(destination, viewport, 0, undefined, colorLoadAction);
+    context.setRenderTarget(destination, viewport, destMipLevel, undefined, colorLoadAction);
 
     const rendererShaderData = Blitter._rendererShaderData;
 
