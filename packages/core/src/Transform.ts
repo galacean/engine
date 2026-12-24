@@ -797,9 +797,10 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   /**
    * Update all world transform property dirty flag, the principle is the same as above.
+   * @internal
    * @param flags - Dirty flag
    */
-  private _updateAllWorldFlag(flags: TransformModifyFlags): void {
+  _updateAllWorldFlag(flags: TransformModifyFlags): void {
     if (!this._isContainDirtyFlags(flags)) {
       this._worldAssociatedChange(flags);
       const children = this._entity._children;
