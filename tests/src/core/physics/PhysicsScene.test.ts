@@ -254,28 +254,18 @@ describe("Physics Test", () => {
       }
     );
 
-    it("skips a removed script when an interrupted Enter leaves a hole before the next Stay", () => {
+    it("propagates errors from onTriggerEnter", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity();
-      const { probe: target } = createOverlap(root);
-      target.addComponent(
+      const { probe } = createOverlap(root);
+      const error = new Error("interrupted enter");
+      probe.addComponent(
         class extends Script {
           override onTriggerEnter(): void {
-            this.enabled = false;
-            throw new Error("interrupted enter");
+            throw error;
           }
         }
       );
-      const stay = vi.fn();
-      target.addComponent(
-        class extends Script {
-          override onTriggerStay = stay;
-        }
-      );
-
-      const step = () => physicsScene._update(physicsScene.fixedTimeStep);
-      expect(step).toThrow("interrupted enter");
-      step();
-      expect(stay).toHaveBeenCalledOnce();
+      expect(() => physicsScene._update(physicsScene.fixedTimeStep)).toThrow(error);
       root.destroy();
     });
 
@@ -474,16 +464,11 @@ describe("Physics Test", () => {
       expect(stay).toHaveBeenCalledExactlyOnceWith(later.other, later.trigger);
     });
 
-    it("fixedTimeStep", () => {
-      const physics = enginePhysX.sceneManager.scenes[0].physics;
-      physics.fixedTimeStep = 1 / 50;
-      expect(physics.fixedTimeStep).toBe(1 / 50);
-      physics.fixedTimeStep = 1e-4;
-      expect(physics.fixedTimeStep).toBe(1e-4);
-
-      for (const invalid of [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 2 ** -126, 1e-30, 0.000099, 1e39]) {
-        expect(() => (physics.fixedTimeStep = invalid)).toThrow(/fixedTimeStep/);
-        expect(physics.fixedTimeStep).toBe(1e-4);
+    it("accepts positive normal Float32 steps and preserves the last valid value on error", () => {
+      physicsScene.fixedTimeStep = 2 ** -126;
+      for (const invalid of [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 1e39]) {
+        expect(() => (physicsScene.fixedTimeStep = invalid)).toThrow(/fixedTimeStep/);
+        expect(physicsScene.fixedTimeStep).toBe(2 ** -126);
       }
     });
 

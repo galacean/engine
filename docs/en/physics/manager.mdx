@@ -9,7 +9,9 @@ Each [Scene](/apis/core/#Scene) has its own [PhysicsScene](/apis/core/#PhysicsSc
 
 ## Physics Update
 
-[`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) controls how many seconds each simulation step advances. It defaults to `1 / 60`. Values below `0.0001` seconds throw an error and leave the previous step unchanged. The engine accumulates elapsed time, runs one step for each full interval and carries the remainder to the next frame. A frame can contain zero, one or multiple steps.
+[`scene.physics.fixedTimeStep`](/apis/core/#PhysicsScene-fixedTimeStep) controls how many seconds each simulation step advances. It defaults to `1 / 60`. The engine accumulates elapsed time, runs one step for each full interval and carries the remainder to the next frame.
+
+Assigning a step that does not round to a positive, normal Float32 throws an error. Smaller steps increase the number of simulations per frame. Extremely small steps can freeze the page or prevent the simulation loop from terminating.
 
 ### Physics Update Callback
 
