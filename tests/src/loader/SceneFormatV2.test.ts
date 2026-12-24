@@ -5,6 +5,7 @@ import {
   BackgroundMode,
   Camera,
   BloomEffect,
+  ColorGradingEffect,
   DiffuseMode,
   Entity,
   FogMode,
@@ -727,6 +728,11 @@ describe("SceneParser v2 entity tree", () => {
                   intensity: { value: 1.25 }
                 }
               }
+            },
+            {
+              method: "addEffect",
+              args: [{ $class: "ColorGradingEffect" }],
+              result: { props: { contrast: { value: 1.5 }, tint: { value: -0.2 }, saturation: { value: 0 } } }
             }
           ]
         } as any
@@ -746,6 +752,13 @@ describe("SceneParser v2 entity tree", () => {
     expect(effect).to.be.instanceOf(BloomEffect);
     expect(effect.threshold.value).to.equal(0.85);
     expect(effect.intensity.value).to.equal(1.25);
+    const grading = postProcess.getEffect(ColorGradingEffect)!;
+    expect(grading.temperature.value).to.equal(0);
+    expect(grading.tint.value).to.equal(-0.2);
+    expect(grading.contrast.value).to.equal(1.5);
+    expect(grading.saturation.value).to.equal(0);
+    expect(Loader.getClassName(grading.constructor)).to.equal("ColorGradingEffect");
+    scene.destroy();
   });
 
   it("should throw a clear error when component type is not registered", async () => {
