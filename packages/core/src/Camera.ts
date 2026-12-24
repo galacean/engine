@@ -11,6 +11,7 @@ import { VirtualCamera } from "./VirtualCamera";
 import { ignoreClone } from "./clone/CloneDecorators";
 import { AntiAliasing } from "./enums/AntiAliasing";
 import { CameraClearFlags } from "./enums/CameraClearFlags";
+import { CameraEnvironmentFlags } from "./enums/CameraEnvironmentFlags";
 import { CameraModifyFlags } from "./enums/CameraModifyFlags";
 import { CameraType } from "./enums/CameraType";
 import { DepthTextureMode } from "./enums/DepthTextureMode";
@@ -74,6 +75,13 @@ export class Camera extends Component {
   postProcessMask: Layer = Layer.Everything;
 
   /**
+   * Determines which environment effects this camera renders.
+   * @remarks Supports bit manipulation, corresponding to `CameraEnvironmentFlags`.
+   * @defaultValue `CameraEnvironmentFlags.All`
+   */
+  environmentFlags: CameraEnvironmentFlags = CameraEnvironmentFlags.All;
+
+  /**
    * Depth texture mode.
    * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
    *
@@ -130,6 +138,9 @@ export class Camera extends Component {
   /** @internal */
   @ignoreClone
   _cameraIndex: number = -1;
+  /** @internal */
+  @ignoreClone
+  _appliedFogState: number = 0;
 
   private _priority: number = 0;
   private _isCustomViewMatrix = false;
@@ -638,6 +649,7 @@ export class Camera extends Component {
     }
 
     this._updateShaderData();
+    scene.environment._updateCameraShaderData(this);
 
     // union scene and camera macro.
     ShaderMacroCollection.unionCollection(

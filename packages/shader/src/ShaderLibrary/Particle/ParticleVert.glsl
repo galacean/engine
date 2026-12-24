@@ -30,7 +30,7 @@ vec3 renderer_PivotOffset;
 mat4 camera_ViewMat;
 mat4 camera_ProjMat;
 
-#ifdef RENDERER_MODE_STRETCHED_BILLBOARD
+#if defined(RENDERER_MODE_STRETCHED_BILLBOARD) || CAMERA_FOG_MODE != 0
     vec3 camera_Position;
 #endif
 vec3 camera_Forward;
@@ -109,6 +109,9 @@ struct Varyings {
     #endif
     #if defined(RENDERER_MODE_MESH) && !defined(RENDERER_MODE_SPHERE_BILLBOARD) && !defined(RENDERER_MODE_STRETCHED_BILLBOARD) && !defined(RENDERER_MODE_HORIZONTAL_BILLBOARD) && !defined(RENDERER_MODE_VERTICAL_BILLBOARD)
         vec4 v_MeshColor;
+    #endif
+    #if CAMERA_FOG_MODE != 0
+        vec3 v_PositionWS;
     #endif
 };
 

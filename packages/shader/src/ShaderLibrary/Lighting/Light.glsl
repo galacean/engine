@@ -106,13 +106,14 @@ float getDistanceAttenuation(float distanceSq, float cutoffDistance) {
 #endif
 
 // Ambient light
+#ifndef ENV_MAP_LIGHT_INCLUDED
+#define ENV_MAP_LIGHT_INCLUDED
 struct EnvMapLight {
     vec3 diffuse;
     float mipMapLevel;
     float diffuseIntensity;
     float specularIntensity;
 };
-
 
 EnvMapLight scene_EnvMapLight;
 
@@ -122,6 +123,7 @@ EnvMapLight scene_EnvMapLight;
 
 #ifdef SCENE_USE_SPECULAR_ENV
     samplerCube scene_EnvSpecularSampler;
+#endif
 #endif
 
 

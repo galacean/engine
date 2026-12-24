@@ -17,7 +17,6 @@
 #endif
 
 #include "ShaderLibrary/Common/Common.glsl"
-#include "ShaderLibrary/Common/Fog.glsl"
 #include "ShaderLibrary/Common/Transform.glsl"
 #include "ShaderLibrary/Common/Attributes.glsl"
 #include "ShaderLibrary/Skin/Skin.glsl"
@@ -28,6 +27,7 @@
 #include "ShaderLibrary/PBR/LightIndirectPBR.glsl"
 #include "ShaderLibrary/PBR/VertexPBR.glsl"
 #include "ShaderLibrary/PBR/FragmentPBR.glsl"
+#include "ShaderLibrary/Common/Fog.glsl"
 
 
 Varyings PBRVertex(Attributes attributes) {
@@ -47,11 +47,6 @@ Varyings PBRVertex(Attributes attributes) {
 
   // positionWS
   varyings.positionWS = vertexInputs.positionWS;
-
-  // positionVS
-  #if SCENE_FOG_MODE != 0
-	  varyings.positionVS = vertexInputs.positionVS;
-	#endif
 
   // normalWS、tangentWS、bitangentWS
   #ifdef RENDERER_HAS_NORMAL
@@ -124,8 +119,8 @@ void PBRFragment(Varyings varyings) {
   color.rgb += surfaceData.emissiveColor;
 
 
-  #if SCENE_FOG_MODE != 0
-      color = fog(color, varyings.positionVS);
+  #if CAMERA_FOG_MODE != 0
+      color = applyHeightFog(color, varyings.positionWS, camera_Position, camera_Forward);
   #endif
 
   gl_FragColor = color;
