@@ -5,6 +5,7 @@ import { PhysicsUtils } from "../PhysicsUtils";
 
 /**
  * The angular limits and spring settings of a hinge.
+ * @remarks PhysX clamps each limit to [−177°, 177°] without changing the configured values.
  */
 export class JointLimits extends DataObject {
   /** @internal */

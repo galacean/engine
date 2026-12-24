@@ -257,7 +257,12 @@ describe("HingeJoint", function () {
     expect(formatValue(joint.angle)).eq(50.06221);
   });
 
-  it.each([false, true])("widens active limits to a full turn (spring=%s)", (useSpring) => {
+  it.each([
+    { min: -360, max: 360, velocity: -2, expected: -177, useSpring: false },
+    { min: -360, max: 360, velocity: -2, expected: -177, useSpring: true },
+    { min: 0, max: 270, velocity: 2, expected: 177, useSpring: false },
+    { min: 0, max: 270, velocity: 2, expected: 177, useSpring: true }
+  ])("applies [$min, $max] within ±177° (spring=$useSpring)", ({ min, max, velocity, expected, useSpring }) => {
     const joint = rootEntity.createChild().addComponent(HingeJoint);
     const limits = (joint.limits = new JointLimits());
     limits.min = -10;
@@ -267,20 +272,21 @@ describe("HingeJoint", function () {
     joint.useSpring = useSpring;
     joint.useLimits = true;
     const motor = (joint.motor = new JointMotor());
-    motor.targetVelocity = 5;
+    motor.targetVelocity = velocity;
+    motor.forceLimit = 1;
     joint.useMotor = true;
 
     const physics = engine.sceneManager.activeScene.physics;
     physics._update(0.5);
-    // A spring limit can yield slightly under motor torque.
-    expect(Math.abs(joint.angle)).toBeLessThan(20);
+    expect(Math.abs(joint.angle)).toBeCloseTo(10, 0);
 
-    limits.min = -360;
-    limits.max = 360;
-    physics._update(0.5);
-    expect(joint.angle).toBeGreaterThan(100);
-    expect(limits.min).toBe(-360);
-    expect(limits.max).toBe(360);
+    limits.min = min;
+    limits.max = max;
+    physics._update(2);
+    // A spring limit can yield slightly under motor torque.
+    expect(joint.angle).toBeCloseTo(expected, 0);
+    expect(limits.min).toBe(min);
+    expect(limits.max).toBe(max);
   });
 
   it("reverses a torque-limited motor with an infinite target velocity", () => {

@@ -67,7 +67,9 @@ To restore automatic calculation, set `limits.automaticContactDistance = true`. 
 
 `contactDistance`, `stiffness` and `damping` must be nonnegative and fit in a finite Float32. Invalid assignments log an error and leave the value and automatic mode unchanged.
 
-PhysX applies each angular limit within its open range of −360° to 360°. The properties retain the values you set. If `max` is below `min`, the solver uses `min` for both ends.
+PhysX clamps each limit to the range −177° to 177°, leaving a 3° margin before the angle wraps at ±180°. For example, setting `min = 0` and `max = 270` applies limits of 0° and 177°, while `max` still reads 270. If `max` is below `min`, the solver uses `min` for both ends before clamping.
+
+Soft limits allow the hinge to move past the specified angles. At high speeds or under sustained high motor torque, the hinge can still cross ±180° and the solver angle can wrap.
 
 ### Motor Drive
 - [**useMotor**](/apis/core/#HingeJoint-useMotor)  

@@ -10,9 +10,8 @@ import { PhysXJoint } from "./PhysXJoint";
  */
 export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements IHingeJoint {
   private static _toLimitRadians(degrees: number): number {
-    // Largest Float32 strictly below PhysX's open limit of two pi radians.
-    const max = 6.283185005187988;
-    return MathUtil.clamp(MathUtil.degreeToRadian(degrees), -max, max);
+    // Leave 3° of margin before the solver wraps the hinge angle at ±180°.
+    return MathUtil.degreeToRadian(MathUtil.clamp(degrees, -177, 177));
   }
 
   private _anchor = Vector3._zero;
