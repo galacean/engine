@@ -122,6 +122,7 @@ export class BasicResources {
   readonly whiteTextureCube: TextureCube;
   readonly whiteTexture2DArray: Texture2DArray;
   readonly uintWhiteTexture2D: Texture2D;
+  readonly transparentBlackTexture2D: Texture2D;
 
   readonly spriteDefaultMaterial: Material;
   readonly textDefaultMaterial: Material;
@@ -197,6 +198,15 @@ export class BasicResources {
       TextureType.Texture2D,
       TextureFormat.R32G32B32A32_UInt,
       whitePixel32,
+      false
+    );
+
+    const transparentBlackPixel = new Uint8Array([0, 0, 0, 0]);
+    this.transparentBlackTexture2D = this._create1x1Texture(
+      engine,
+      TextureType.Texture2D,
+      TextureFormat.R8G8B8A8_UNorm,
+      transparentBlackPixel,
       false
     );
 
