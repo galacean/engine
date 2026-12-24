@@ -1,4 +1,5 @@
 import {
+  Camera,
   deepClone,
   dependentComponents,
   DependentMode,
@@ -410,6 +411,37 @@ describe("Transform test", function () {
     }
   );
 
+  it("invalidates cached camera data when replacing the Transform", () => {
+    const entity = scene.createRootEntity();
+    const camera = entity.addComponent(Camera);
+    expect(camera.viewMatrix.elements[12]).toBeCloseTo(0);
+
+    const replacement = entity.addComponent(SubClassOfTransform);
+    replacement.position.x = 5;
+    expect(camera.viewMatrix.elements[12]).toBeCloseTo(-5);
+    entity.destroy();
+  });
+
+  it("notifies once with the installed Transform after updating its children", () => {
+    class ReadingTransform extends Transform {
+      constructor(entity: Entity) {
+        super(entity);
+        void this.worldMatrix;
+      }
+    }
+
+    const entity = scene.createRootEntity();
+    const child = entity.createChild();
+    void child.transform.worldMatrix;
+    const seen: number[] = [];
+    child._updateFlagManager.addListener(() => seen.push(child.transform.instanceId));
+    entity._updateFlagManager.addListener(() => seen.push(entity.transform.instanceId));
+
+    const replacement = entity.addComponent(ReadingTransform);
+    expect(seen).toEqual([child.transform.instanceId, replacement.instanceId]);
+    entity.destroy();
+  });
+
   it("updates cached child world transforms after replacing the parent Transform", () => {
     const entity = scene.createRootEntity("replacement-child-cache");
     entity.transform.setPosition(1, 2, 3);
@@ -602,6 +634,7 @@ describe("Transform test", function () {
     layer.createChild("leaf").addComponent(WorldReaderOnClone);
 
     const clone = source.clone();
+    expect(clone.findByName("leaf").transform.worldMatrix.elements[12]).to.equal(10);
     const cloneLayer = clone.findByName("layer");
 
     const holder = scene.createRootEntity("holder-cloneto");
