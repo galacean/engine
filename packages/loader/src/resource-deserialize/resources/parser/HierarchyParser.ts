@@ -5,15 +5,13 @@ import { resolveRefItem } from "../../../schema/refs";
 import {
   type ComponentSchema,
   type ComponentSelector,
-  type ComponentOverride,
-  type EntityPropOverride,
+  type HierarchyFile,
   type EntityOverrideProps,
   type EntitySchema,
   type InstanceOverrides,
   type PrefabInstanceEntitySchema
 } from "../../../schema/HierarchySchema";
 import type { RefItem } from "../../../schema/CommonSchema";
-import type { HierarchyFile } from "../../../schema/HierarchySchema";
 import { ParserContext, ParserType } from "./ParserContext";
 import { findComponent, getEntityAt, ReflectionParser, resolveClass } from "./ReflectionParser";
 
@@ -201,9 +199,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
         if (!HierarchyParser._isPrefabInstanceEntity(entityConfig)) continue;
 
         const overrides = entityConfig.instance.overrides;
-        if (!overrides) continue;
-
-        this._applyOverrides(entityInstances[i], overrides, promises);
+        if (overrides) this._applyOverrides(entityInstances[i], overrides, promises);
       }
     } catch (error) {
       // Observe earlier mutations even when a later override fails synchronously.
@@ -219,7 +215,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
     // entityProps — entity-level property overrides
     if (overrides.entityProps) {
       for (let j = 0, m = overrides.entityProps.length; j < m; j++) {
-        const override = overrides.entityProps[j] as EntityPropOverride;
+        const override = overrides.entityProps[j];
         HierarchyParser._applyEntityProps(HierarchyParser._resolveEntity(rootEntity, override.path), override);
       }
     }
@@ -227,7 +223,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
     // componentProps — component-level property overrides
     if (overrides.componentProps) {
       for (let j = 0, m = overrides.componentProps.length; j < m; j++) {
-        const override = overrides.componentProps[j] as ComponentOverride;
+        const override = overrides.componentProps[j];
         const entity = HierarchyParser._resolveEntity(rootEntity, override.path);
         const target = HierarchyParser._resolveComponent(entity, override.selector);
         promises.push(reflectionParser.parseMutationBlock(target, override));
@@ -321,8 +317,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
       config.script != null
         ? resolveRefItem(refs, config.script, "HierarchyParser", "component.script").url
         : config.type;
-    const Class = resolveClass(key, Component);
-    return entity.addComponent(Class);
+    return entity.addComponent(resolveClass(key, Component));
   }
 
   private static _isPrefabInstanceEntity(entityConfig: EntitySchema): entityConfig is PrefabInstanceEntitySchema {

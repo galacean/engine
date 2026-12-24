@@ -48,26 +48,18 @@ class AnimatorControllerLoader extends Loader<AnimatorController> {
               const statesMap: Record<string, AnimatorState> = {};
               const transitionsMap: Record<string, AnimatorStateTransition> = {};
               for (let j = 0, m = states.length; j < m; j++) {
-                const {
-                  id,
-                  name,
-                  speed,
-                  wrapMode,
-                  clipStartNormalizedTime,
-                  clipEndNormalizedTime,
-                  clip: clipData,
-                  scripts
-                } = states[j] as IStateData;
-                const state = stateMachine.addState(name);
-                state.speed = speed;
-                state.wrapMode = wrapMode;
-                state.clipStartTime = clipStartNormalizedTime;
-                state.clipEndTime = clipEndNormalizedTime;
+                const config: IStateData = states[j];
+                const { id, scripts, clip } = config;
+                const state = stateMachine.addState(config.name);
+                state.speed = config.speed;
+                state.wrapMode = config.wrapMode;
+                state.clipStartTime = config.clipStartNormalizedTime;
+                state.clipEndTime = config.clipEndNormalizedTime;
                 for (let k = 0, count = scripts.length; k < count; k++) {
                   state.addStateMachineScript(resolveClass(scripts[k], StateMachineScript));
                 }
                 statesMap[id!] = state;
-                if (clipData) clips.push({ state, ref: clipData });
+                if (clip) clips.push({ state, ref: clip });
               }
               transitions.forEach((transitionData: ITransitionData) => {
                 const transition = this._createTransition(transitionData, statesMap[transitionData.destinationStateId]);
@@ -75,7 +67,7 @@ class AnimatorControllerLoader extends Loader<AnimatorController> {
               });
 
               for (let j = 0, m = states.length; j < m; j++) {
-                const { id, transitions } = states[j] as IStateData;
+                const { id, transitions }: IStateData = states[j];
                 transitions.forEach((transitionId) => {
                   const transition = transitionsMap[transitionId];
                   transition && statesMap[id!].addTransition(transition);
@@ -103,12 +95,9 @@ class AnimatorControllerLoader extends Loader<AnimatorController> {
           const animatorController = new AnimatorController(resourceManager.engine);
           for (let i = 0, n = controllerLayers.length; i < n; i++) animatorController.addLayer(controllerLayers[i]);
           for (let i = 0, n = parameters.length; i < n; i++) {
-            const parameterData = parameters[i];
-            if (parameterData.isTrigger) {
-              animatorController.addTriggerParameter(parameterData.name);
-            } else {
-              animatorController.addParameter(parameterData.name, parameterData.defaultValue);
-            }
+            const { name, isTrigger, defaultValue } = parameters[i];
+            if (isTrigger) animatorController.addTriggerParameter(name);
+            else animatorController.addParameter(name, defaultValue);
           }
           for (let i = 0, n = clips.length; i < n; i++) clips[i].state.clip = assets[i];
           resolve(animatorController);

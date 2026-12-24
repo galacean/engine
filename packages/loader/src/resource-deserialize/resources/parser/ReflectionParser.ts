@@ -283,12 +283,8 @@ export class ReflectionParser {
     }
 
     if (hasOwn.call(value, "$ref")) {
-      const refItem = resolveRefItem(
-        this._refs,
-        typeof value.$ref === "number" ? value.$ref : NaN,
-        "ReflectionParser",
-        "$ref"
-      );
+      const index = typeof value.$ref === "number" ? value.$ref : NaN;
+      const refItem = resolveRefItem(this._refs, index, "ReflectionParser", "$ref");
       const { resourceManager, resource: owner } = this._context;
       const resource = await resourceManager.getResourceByRef(refItem);
       if (resource && owner instanceof PrefabResource) owner._addDependenceAsset(resource);
