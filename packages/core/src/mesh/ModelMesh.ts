@@ -432,9 +432,11 @@ export class ModelMesh extends Mesh {
    * @param elements - Vertex element collection
    *
    * @remarks
-   * Call this method will clear the vertex data set by the setPositions(), setNormals(), setColors(), setBoneWeights(), setBoneIndices(), setTangents(), setUVs() methods.
+   * Retains pending writes for declared attributes unless a newer buffer supersedes them.
    */
   setVertexElements(elements: VertexElement[]): void {
+    const vertexElementMap = this._primitive._vertexElementMap;
+    const versions = this._advancedVertexDataVersions;
     this._vertexElementsChanged = false;
     this._setVertexElements(elements);
     const applied = this._primitive.vertexElements;
@@ -443,29 +445,28 @@ export class ModelMesh extends Mesh {
       this._vertexElements[i] = applied[i];
     }
 
-    // Clear data if vertex element not contains
-    const vertexElementMap = this._primitive._vertexElementMap;
-    vertexElementMap[VertexAttribute.Position] || this.setPositions(null);
-    vertexElementMap[VertexAttribute.Normal] || this.setNormals(null);
-    vertexElementMap[VertexAttribute.Color] || this.setColors(null);
-    vertexElementMap[VertexAttribute.BoneWeight] || this.setBoneWeights(null);
-    vertexElementMap[VertexAttribute.BoneIndex] || this.setBoneIndices(null);
-    vertexElementMap[VertexAttribute.Tangent] || this.setTangents(null);
-    vertexElementMap[VertexAttribute.UV] || this.setUVs(null, 0);
-    vertexElementMap[VertexAttribute.UV1] || this.setUVs(null, 1);
-    vertexElementMap[VertexAttribute.UV2] || this.setUVs(null, 2);
-    vertexElementMap[VertexAttribute.UV3] || this.setUVs(null, 3);
-    vertexElementMap[VertexAttribute.UV4] || this.setUVs(null, 4);
-    vertexElementMap[VertexAttribute.UV5] || this.setUVs(null, 5);
-    vertexElementMap[VertexAttribute.UV6] || this.setUVs(null, 6);
-    vertexElementMap[VertexAttribute.UV7] || this.setUVs(null, 7);
-
     // Destroy internal vertex buffer immediately
     if (this._internalVertexBufferIndex !== -1) {
       this._setVertexBufferBinding(this._internalVertexBufferIndex, null);
       this._clearInternalVertexLayout();
     }
 
+    // Cached values were decoded using the previous layout, even if the buffer is unchanged.
+    for (let i = 0; i < _advancedVertexAttributes.length; i++) {
+      const flag = 1 << i;
+      const [attribute, field] = _advancedVertexAttributes[i];
+      const element = vertexElementMap[attribute];
+      if (
+        this._advancedDataUpdateFlag & flag &&
+        this[field] &&
+        element &&
+        versions[i] > this._getBufferDataVersion(element)
+      )
+        continue;
+      this[field] = null;
+      versions[i] = -1;
+      this._advancedDataUpdateFlag &= ~flag;
+    }
     this._advancedElementUpdateFlag = VertexElementFlags.None;
     const position = vertexElementMap[VertexAttribute.Position];
     const binding = position && this._primitive.vertexBufferBindings[position.bindingIndex];
@@ -675,14 +676,27 @@ export class ModelMesh extends Mesh {
         updateInfo = updateInfos[index] = new BufferUpdateInfo(() => {
           if (!this._advancedDataSyncToBuffer) {
             updateInfos[index].dataVersion = this._dataVersionCounter++;
+            // Cancel superseded writes while the binding still identifies the affected attributes.
+            const pending = this._advancedDataUpdateFlag;
+            if (!pending) return;
+            const elements = this._primitive._vertexElementMap;
+            for (let i = 0; i < _advancedVertexAttributes.length; i++) {
+              const flag = 1 << i;
+              if (pending & flag && elements[_advancedVertexAttributes[i][0]]?.bindingIndex === index) {
+                this._advancedDataUpdateFlag &= ~flag;
+              }
+            }
           }
         });
       }
       binding.buffer._dataUpdateManager.addListener(updateInfo.onBufferChanged);
       updateInfo.reset();
       updateInfo.onBufferChanged();
-    } else if (index + 1 == vertexBufferBindings.length) {
-      vertexBufferBindings.length--;
+    } else {
+      updateInfo?.reset();
+      if (index + 1 == vertexBufferBindings.length) {
+        vertexBufferBindings.length--;
+      }
     }
   }
 
@@ -729,6 +743,10 @@ export class ModelMesh extends Mesh {
     return null;
   }
 
+  private _getBufferDataVersion(element: VertexElement): number {
+    return this._vertexBufferInfos[element.bindingIndex]?.dataVersion ?? -1;
+  }
+
   private _getVertexElementData<T extends VertexType>(
     vertices: T[] | null,
     vertexAttribute: VertexAttribute,
@@ -739,7 +757,7 @@ export class ModelMesh extends Mesh {
     if (!element) return vertices;
 
     const versions = this._advancedVertexDataVersions;
-    const bufferDataVersion = this._vertexBufferInfos[element.bindingIndex]?.dataVersion ?? -1;
+    const bufferDataVersion = this._getBufferDataVersion(element);
     if ((versions[elementIndex] ?? -1) >= bufferDataVersion) return vertices;
     // The internal buffer still uses the last uploaded layout until it is repacked.
     if (element.bindingIndex === this._internalVertexBufferIndex) {
@@ -1136,8 +1154,8 @@ export class ModelMesh extends Mesh {
     // prettier-ignore
     const { _positions, _normals, _colors, _advancedDataUpdateFlag, _boneWeights, _boneIndices, _tangents, _uv, _uv1, _uv2, _uv3, _uv4, _uv5, _uv6, _uv7 } = this;
 
-    if (_advancedDataUpdateFlag & VertexElementFlags.Position) {
-      this._writeVector3AdvancedVertexData(VertexAttribute.Position, VertexElementIndex.Position, _positions!);
+    if (_positions && _advancedDataUpdateFlag & VertexElementFlags.Position) {
+      this._writeVector3AdvancedVertexData(VertexAttribute.Position, VertexElementIndex.Position, _positions);
     }
 
     if (_normals && _advancedDataUpdateFlag & VertexElementFlags.Normal) {
@@ -1326,3 +1344,21 @@ enum VertexElementIndex {
 }
 
 type VertexType = Vector2 | Vector3 | Vector4 | Color;
+
+// Indexed by VertexElementIndex, with the matching bit in VertexElementFlags.
+const _advancedVertexAttributes = [
+  [VertexAttribute.Position, "_positions"],
+  [VertexAttribute.Normal, "_normals"],
+  [VertexAttribute.Color, "_colors"],
+  [VertexAttribute.Tangent, "_tangents"],
+  [VertexAttribute.BoneWeight, "_boneWeights"],
+  [VertexAttribute.BoneIndex, "_boneIndices"],
+  [VertexAttribute.UV, "_uv"],
+  [VertexAttribute.UV1, "_uv1"],
+  [VertexAttribute.UV2, "_uv2"],
+  [VertexAttribute.UV3, "_uv3"],
+  [VertexAttribute.UV4, "_uv4"],
+  [VertexAttribute.UV5, "_uv5"],
+  [VertexAttribute.UV6, "_uv6"],
+  [VertexAttribute.UV7, "_uv7"]
+] as const;
