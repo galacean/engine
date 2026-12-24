@@ -204,10 +204,12 @@ export class FogVolumetricPass {
     const rhi = engine._hardwareRenderer;
     const targetW = colorTarget ? Math.max(1, colorTarget.width >> targetMipLevel) : engine.canvas.width;
     const targetH = colorTarget ? Math.max(1, colorTarget.height >> targetMipLevel) : engine.canvas.height;
-    const vpW = Math.max(colorViewport.z * targetW, 1);
-    const vpH = Math.max(colorViewport.w * targetH, 1);
-    let lowW = Math.max(16, Math.round(vpW * 0.25));
-    let lowH = Math.max(16, Math.round(vpH * 0.25));
+    const vx = Math.max(0, Math.min(targetW, Math.trunc(colorViewport.x * targetW)));
+    const vy = Math.max(0, Math.min(targetH, Math.trunc(colorViewport.y * targetH)));
+    const vw = Math.max(1, Math.min(targetW - vx, Math.trunc(colorViewport.z * targetW)));
+    const vh = Math.max(1, Math.min(targetH - vy, Math.trunc(colorViewport.w * targetH)));
+    let lowW = Math.max(16, Math.round(vw * 0.25));
+    let lowH = Math.max(16, Math.round(vh * 0.25));
     if (lowH > LOW_MAX_HEIGHT) {
       lowW = Math.max(16, Math.round((lowW * LOW_MAX_HEIGHT) / lowH));
       lowH = LOW_MAX_HEIGHT;
@@ -232,7 +234,7 @@ export class FogVolumetricPass {
     shaderData.setMatrix(FogVolumetricPass._invViewProjMatProp, this._invViewProjMat);
     shaderData.setVector4(
       FogVolumetricPass._sunScreenPosProp,
-      this._sunScreenPos.set(sunU, sunV, vpW / Math.max(vpH, 1), 0)
+      this._sunScreenPos.set(sunU, sunV, vw / Math.max(vh, 1), 0)
     );
     shaderData.setVector4(
       FogVolumetricPass._sunDirGProp,
@@ -260,7 +262,7 @@ export class FogVolumetricPass {
       PipelineUtils.defaultViewport,
       material,
       0,
-      this._sourceScaleOffset.set(colorViewport.z, colorViewport.w, colorViewport.x, colorViewport.y),
+      this._sourceScaleOffset.set(vw / targetW, vh / targetH, vx / targetW, vy / targetH),
       RenderBufferLoadAction.DontCare
     );
 

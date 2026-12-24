@@ -42,16 +42,15 @@
         #endif
     #endif
 
-    // Analytic exponential height fog line integral along a segment of length `dist`
+    // Analytic exponential height fog optical depth along a segment of length `dist`
     // from altitude `originY` to `targetY`, starting at `startDistance`.
-    float computeHeightFogFactorWithStart(float originY, float targetY, float dist, float startDistance) {
+    float computeHeightFogOpticalDepth(float originY, float targetY, float dist, float startDistance) {
         float density = camera_FogParams.x;
         float baseHeight = camera_FogParams.y;
         float heightFalloff = camera_FogParams.z;
-        float maxOpacity = camera_FogColor.a;
 
         float effectiveDist = max(dist - startDistance, 0.0);
-        if (density <= 0.0 || maxOpacity <= 0.0 || effectiveDist <= 0.0) {
+        if (density <= 0.0 || effectiveDist <= 0.0) {
             return 0.0;
         }
 
@@ -63,8 +62,15 @@
         float minExp = clamp(min(a, b), -40.0, 80.0);
         float delta = abs(b - a);
         float phi = delta > 1e-3 ? (1.0 - exp(-delta)) / delta : (1.0 - delta * (0.5 - delta * 0.16666667));
-        float opticalDepth = density * effectiveDist * exp(-minExp) * phi;
+        return density * effectiveDist * exp(-minExp) * phi;
+    }
 
+    float computeHeightFogFactorWithStart(float originY, float targetY, float dist, float startDistance) {
+        float maxOpacity = camera_FogColor.a;
+        if (maxOpacity <= 0.0) {
+            return 0.0;
+        }
+        float opticalDepth = computeHeightFogOpticalDepth(originY, targetY, dist, startDistance);
         return min(1.0 - exp(-opticalDepth), maxOpacity);
     }
 
@@ -75,10 +81,27 @@
             #ifdef MATERIAL_IS_TRANSPARENT
                 return computeHeightFogFactorWithStart(originY, targetY, dist, camera_FogParams.w);
             #else
-                // FogVolumetricPass handles [startDistance, volumetricCutoff];
-                // opaque surfaces integrate only the far tail beyond volumetricCutoff (zero double-fogging).
-                float effectiveStart = max(camera_FogParams.w, camera_VolumetricParams.x);
-                return computeHeightFogFactorWithStart(originY, targetY, dist, effectiveStart);
+                // FogVolumetricPass integrates [startDistance, volumetricCutoff] capped at maxOpacity;
+                // opaque surfaces integrate ONLY the residual far factor so T_near * T_far == max(exp(-(tau_near + tau_far)), 1 - maxOpacity).
+                float startDist = camera_FogParams.w;
+                float volCutoff = camera_VolumetricParams.x;
+                float maxOpacity = camera_FogColor.a;
+                if (maxOpacity <= 0.0) {
+                    return 0.0;
+                }
+                if (volCutoff <= startDist) {
+                    return computeHeightFogFactorWithStart(originY, targetY, dist, startDist);
+                }
+                if (dist <= volCutoff) {
+                    return 0.0;
+                }
+                float tMin = 1.0 - maxOpacity;
+                float yCut = mix(originY, targetY, volCutoff / max(dist, 1e-6));
+                float tauNear = computeHeightFogOpticalDepth(originY, yCut, volCutoff, startDist);
+                float tNear = max(exp(-tauNear), tMin);
+                float tauFar = computeHeightFogOpticalDepth(yCut, targetY, dist - volCutoff, 0.0);
+                float tTotal = max(exp(-(tauNear + tauFar)), tMin);
+                return clamp(1.0 - tTotal / max(tNear, 1e-6), 0.0, 1.0);
             #endif
         #else
             return 0.0;

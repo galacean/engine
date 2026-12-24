@@ -15,6 +15,7 @@ Shader "Environment/FogVolumetric" {
 
       sampler2D renderer_BlitTexture;
       float renderer_BlitMipLevel;
+      vec4 renderer_texelSize;
       vec4 renderer_SourceScaleOffset;
       #ifdef FOG_VL_USE_DEPTH
         highp sampler2D camera_DepthTexture;
@@ -24,7 +25,10 @@ Shader "Environment/FogVolumetric" {
 
       void frag(Varyings v) {
         vec2 uv = v.v_uv;
-        vec2 colorUV = uv * renderer_SourceScaleOffset.xy + renderer_SourceScaleOffset.zw;
+        vec2 halfTexel = renderer_texelSize.xy * (0.5 * exp2(renderer_BlitMipLevel));
+        vec2 uvMin = renderer_SourceScaleOffset.zw + halfTexel;
+        vec2 uvMax = max(uvMin, renderer_SourceScaleOffset.zw + renderer_SourceScaleOffset.xy - halfTexel);
+        vec2 colorUV = clamp(uv * renderer_SourceScaleOffset.xy + renderer_SourceScaleOffset.zw, uvMin, uvMax);
         vec3 col = textureLod(renderer_BlitTexture, colorUV, renderer_BlitMipLevel).rgb;
         float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
 

@@ -995,4 +995,149 @@ describe("Global 3D Volumetric Fog", () => {
       cubeRT.destroy(true);
     }
   });
+
+  it("enforces exact single maxOpacity cap across Stage 5 near 3D fog and far A1 opaque/sky/transparent tail", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+    fog.mode = FogMode.Volumetric;
+    fog.volumetricQuality = FogVolumetricQuality.Medium;
+    fog.heightFalloff = 0;
+    fog.maxOpacity = 0.5;
+    fog.color.set(1, 1, 1, 1);
+    fog.volumetricMaxDistance = 20;
+    sunLight.volumetricScatteringIntensity = 0;
+
+    wallMat.baseColor.set(1, 0, 0, 1);
+    wallEntity.transform.setPosition(0, 0, -60);
+
+    const transEnt = scene.createRootEntity("FarMaxOpacityTrans");
+    transEnt.transform.setRotation(90, 0, 0);
+    transEnt.transform.setPosition(0, 0, -58);
+    transEnt.transform.setScale(140, 1, 140);
+    const transRen = transEnt.addComponent(MeshRenderer);
+    transRen.mesh = PrimitiveMesh.createPlane(engine, 1, 1);
+    const transMat = new UnlitMaterial(engine);
+    transMat.isTransparent = true;
+    transMat.renderFace = RenderFace.Double;
+    transMat.baseColor.set(1, 0, 0, 1);
+    transRen.setMaterial(transMat);
+    transRen.castShadows = false;
+
+    try {
+      for (const depthMode of [DepthTextureMode.PrePass, DepthTextureMode.CopyAfterOpaque]) {
+        camera.depthTextureMode = depthMode;
+
+        // Case A: high density (near segment alone saturates maxOpacity = 0.5, far segment would double-clamp to 0.75 if buggy)
+        // Case B: medium density (near segment ~0.33 < 0.5, combined 60m ~0.70 > 0.5 -> must cap at exact 0.50)
+        for (const density of [0.12, 0.02]) {
+          fog.density = density;
+
+          // 1. Opaque red wall at 60m: G == fogOpacity must be 0.50 (never 0.75!)
+          wallEntity.isActive = true;
+          transEnt.isActive = false;
+          scene.background.solidColor.set(0, 0, 0, 1);
+          const opaquePx = readRegionMean(64, 64, 2);
+          expect(opaquePx[1]).toBeCloseTo(0.5, 2);
+
+          // 2. Infinite-distance red background (SkyFog path): G == fogOpacity must be 0.50
+          wallEntity.isActive = false;
+          scene.background.solidColor.set(1, 0, 0, 1);
+          const skyPx = readRegionMean(64, 64, 2);
+          expect(skyPx[1]).toBeCloseTo(0.5, 2);
+
+          // 3. Red alpha=1 transparent plane at 58m: G == fogOpacity must be 0.50
+          scene.background.solidColor.set(0, 0, 0, 1);
+          transEnt.isActive = true;
+          const transPx = readRegionMean(64, 64, 2);
+          expect(transPx[1]).toBeCloseTo(0.5, 2);
+        }
+      }
+    } finally {
+      wallEntity.isActive = true;
+      transEnt.destroy();
+    }
+  });
+
+  it("prevents Low volumetric god-rays from bleeding exterior fill into fractional sub-viewports", () => {
+    resetScene();
+    const scene = engine.sceneManager.activeScene!;
+    const fog = scene.environment.fog;
+
+    engine.update();
+    expect(scene._lightManager._sunlight).toBe(sunLight);
+
+    fog.mode = FogMode.Volumetric;
+    fog.volumetricQuality = FogVolumetricQuality.Low;
+    fog.density = 0.08;
+    fog.maxOpacity = 0;
+    fog.scatteringIntensity = 2.0;
+    fog.scatteringAnisotropy = 0.6;
+    sunEntity.transform.lookAt(new Vector3(0, 0, 1));
+    sunLight.color.set(1, 1, 1, 1);
+    sunLight.volumetricScatteringIntensity = 2.0;
+    scene.background.solidColor.set(0, 0, 0, 1);
+    wallEntity.isActive = false;
+    scene._lightManager._updateShaderData(scene.shaderData);
+
+    const size = 64;
+    const vp = new Vector4(0.1, 0.1, 0.4, 0.4); // integer pixels [6, 31) x [6, 31)
+    const vx = Math.trunc(vp.x * size);
+    const vy = Math.trunc(vp.y * size);
+    const vw = Math.trunc(vp.z * size);
+    const vh = Math.trunc(vp.w * size);
+
+    const whiteFill = new Uint8Array(size * size * 4).fill(255);
+
+    try {
+      camera.enableHDR = false;
+      camera.enablePostProcess = false;
+
+      for (const samples of [MSAASamples.None, MSAASamples.FourX]) {
+        for (const depthMode of [DepthTextureMode.None, DepthTextureMode.CopyAfterOpaque]) {
+          const tex = new Texture2D(engine, size, size, TextureFormat.R8G8B8A8_UNorm, false, false);
+          tex.setPixelBuffer(whiteFill);
+          const rt = new RenderTarget(engine, size, size, tex, TextureFormat.Depth24, samples);
+          rt.autoGenerateMipmaps = false;
+          try {
+            camera.renderTarget = rt;
+            camera.msaaSamples = samples;
+            camera.viewport.copyFrom(vp);
+            camera.depthTextureMode = depthMode;
+            camera.render();
+
+            const out = new Uint8Array(size * size * 4);
+            tex.getPixelBuffer(0, 0, size, size, 0, out);
+
+            let leakedInside = 0;
+            let corruptedOutside = 0;
+            for (let py = 0; py < size; py++) {
+              for (let px = 0; px < size; px++) {
+                const inside = px >= vx && px < vx + vw && py >= vy && py < vy + vh;
+                const idx = (py * size + px) * 4;
+                if (inside) {
+                  if (out[idx] > 0) leakedInside++;
+                } else {
+                  if (out[idx] !== 255 || out[idx + 1] !== 255 || out[idx + 2] !== 255 || out[idx + 3] !== 255) {
+                    corruptedOutside++;
+                  }
+                }
+              }
+            }
+            expect(leakedInside).toBe(0);
+            expect(corruptedOutside).toBe(0);
+          } finally {
+            camera.renderTarget = renderTarget;
+            rt.destroy(true);
+          }
+        }
+      }
+    } finally {
+      wallEntity.isActive = true;
+      camera.renderTarget = renderTarget;
+      camera.viewport.set(0, 0, 1, 1);
+      camera.enableHDR = true;
+      camera.msaaSamples = MSAASamples.None;
+    }
+  });
 });

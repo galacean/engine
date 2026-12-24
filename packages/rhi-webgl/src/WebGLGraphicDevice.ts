@@ -742,9 +742,17 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       !!target.depthTexture && (depthStoreAction === Resolve || depthStoreAction === StoreAndResolve);
     if (!resolveColor && !resolveDepth) return;
 
-    // _resolveMSAA blits the target's explicit viewport rect directly, so disable any ambient scissor first
-    this._disableScissorTest();
+    // _resolveMSAA blits the target's explicit viewport rect directly; temporarily disable any ambient scissor and
+    // restore it when resolving a different/non-full-viewport target so active scissor state is preserved.
+    const restoreScissor = !isActiveFullViewport && this._scissorEnable;
+    if (this._scissorEnable) {
+      this._disableScissorTest();
+    }
     glRT._resolveMSAA(resolveColor, resolveDepth);
+    if (restoreScissor) {
+      this._gl.enable(this._gl.SCISSOR_TEST);
+      this._scissorEnable = true;
+    }
 
     if (isActiveFullViewport) {
       const discardColor = resolveColor && colorStoreAction === Resolve;
