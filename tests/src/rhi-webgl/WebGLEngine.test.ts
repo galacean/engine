@@ -1,4 +1,4 @@
-import { Camera, Entity, Script } from "@galacean/engine-core";
+import { Camera, Entity, MeshRenderer, PrimitiveMesh, Script, UnlitMaterial } from "@galacean/engine-core";
 import { Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { vi, describe, expect, it } from "vitest";
@@ -118,6 +118,68 @@ describe("webgl engine test", () => {
       if (error) throw error;
     } finally {
       window.onerror = originalOnError;
+      engine.destroy();
+    }
+  });
+
+  it("redraws an indexed mesh after device restoration and deletes only current VAOs", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 32;
+    const engine = await WebGLEngine.create({ canvas });
+    const gl = canvas.getContext("webgl2")!;
+    const createVAO = vi.spyOn(gl, "createVertexArray");
+    const deleteVAO = vi.spyOn(gl, "deleteVertexArray");
+    try {
+      const scene = engine.sceneManager.activeScene;
+      scene.background.solidColor.set(0, 0, 0, 1);
+      const root = scene.createRootEntity();
+      const camera = root.createChild().addComponent(Camera);
+      camera.entity.transform.setPosition(0, 0, 3);
+      const renderer = root.createChild().addComponent(MeshRenderer);
+      const mesh = PrimitiveMesh.createCuboid(engine, 1, 1, 1);
+      renderer.mesh = mesh;
+      const material = new UnlitMaterial(engine);
+      material.baseColor.set(1, 0, 0, 1);
+      renderer.setMaterial(material);
+
+      function draw() {
+        engine.update();
+        const pixels = new Uint8Array(32 * 32 * 4);
+        gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return pixels;
+      }
+
+      const before = draw();
+      const center = (16 * 32 + 16) * 4;
+      expect([...before.slice(center, center + 4)]).toEqual([255, 0, 0, 255]);
+      const oldVAOs = createVAO.mock.results.map((result) => result.value);
+      expect(oldVAOs.length).toBeGreaterThan(0);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+
+      const lost = new Promise<void>((resolve) => engine.once("devicelost", resolve));
+      engine.forceLoseDevice();
+      await lost;
+      // WEBGL_lose_context permits restoration on a subsequent browser task.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const restored = new Promise<void>((resolve) => engine.once("devicerestored", resolve));
+      engine.forceRestoreDevice();
+      await restored;
+
+      // Shader program cleanup can report INVALID_OPERATION during restoration.
+      // Check redraw and mesh cleanup from the restored-event boundary.
+      expect([gl.NO_ERROR, gl.INVALID_OPERATION]).toContain(gl.getError());
+      expect(draw()).toEqual(before);
+      renderer.mesh = null;
+      const deletedBeforeDestroy = deleteVAO.mock.calls.length;
+      expect(mesh.destroy()).toBe(true);
+      expect(deleteVAO.mock.calls.length).toBeGreaterThan(deletedBeforeDestroy);
+      for (const [vao] of deleteVAO.mock.calls) {
+        expect(oldVAOs).not.toContain(vao);
+      }
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    } finally {
+      createVAO.mockRestore();
+      deleteVAO.mockRestore();
       engine.destroy();
     }
   });

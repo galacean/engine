@@ -4,6 +4,11 @@ Shader "Pipeline/DepthOnly" {
       Tags { pipelineStage = "DepthOnly" }
 
       RenderQueueType material_DepthOnlyRenderQueue;
+      CullMode rasterStateCullMode;
+
+      RasterState = {
+        CullMode = rasterStateCullMode;
+      }
 
       RenderQueueType = material_DepthOnlyRenderQueue;
 
