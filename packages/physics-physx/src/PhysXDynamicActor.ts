@@ -1,5 +1,5 @@
 import type { PxDynamicActorHandle } from "./PhysXApi";
-import { Quaternion, Vector3 } from "@galacean/engine";
+import type { Quaternion, Vector3 } from "@galacean/engine";
 import { IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
 import { PhysXActor } from "./PhysXActor";
 
@@ -7,9 +7,6 @@ import { PhysXActor } from "./PhysXActor";
  * Dynamic PhysX rigid actor controlled by forces or kinematic motion.
  */
 export class PhysXDynamicActor extends PhysXActor<PxDynamicActorHandle> implements IDynamicActor {
-  private static readonly _tempInertia = new Vector3();
-  private static readonly _minNormalFloat32 = 2 ** -126;
-
   getWorldTransform(outPosition: Vector3, outRotation: Quaternion): void {
     const offset = this._physX._pxBodyGetWorldPose(this._pxActor) >>> 2;
     const heap = this._physX.HEAPF32;
@@ -49,13 +46,6 @@ export class PhysXDynamicActor extends PhysXActor<PxDynamicActorHandle> implemen
 
   updateMassAndInertia(mass: number, centerOfMass: Vector3 | null, inertiaTensor: Vector3 | null): void {
     this._setMass(true, mass, centerOfMass, inertiaTensor);
-    if (inertiaTensor) return;
-
-    // An overflowing inverse moment reads back as zero.
-    const { x, y, z } = this.getInertiaTensor(PhysXDynamicActor._tempInertia);
-    if (Math.min(x, y, z) < PhysXDynamicActor._minNormalFloat32 || !Number.isFinite(Math.max(x, y, z))) {
-      this.setMassProperties(undefined, undefined, Vector3._one);
-    }
   }
 
   getCenterOfMass(out: Vector3): Vector3 {

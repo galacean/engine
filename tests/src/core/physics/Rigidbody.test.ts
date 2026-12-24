@@ -615,19 +615,23 @@ describe("Rigidbody", function () {
     expect(body.inertiaTensor.x).toBe(0);
   });
 
-  it("keeps automatically scaled inertia finite when its reciprocal overflows Float32", () => {
+  it.each([
+    [0.1, 1e-36],
+    // A cube's moment is mass * size² / 6. At Float32 max, reading back the stored inverse overflows.
+    [3, (3.4028234663852886e38 * 2) / 3]
+  ])("keeps automatic inertia finite for a cube of size %s and mass %s", (size, mass) => {
     useFixedTimeStep();
     const entity = rootEntity.createChild();
     const body = entity.addComponent(Rigidbody);
-    entity.addComponent(BoxCollider).size.set(0.1, 0.1, 0.1);
-    body.mass = 1e-36;
+    entity.addComponent(BoxCollider).size.set(size, size, size);
+    body.mass = mass;
     engine.update();
     expect(Number.isFinite(entity.transform.position.y)).toBe(true);
     expect(Number.isFinite(body.angularVelocity.x)).toBe(true);
     expect(body.inertiaTensor).toMatchObject({ x: 1, y: 1, z: 1 });
     expect(body.automaticInertiaTensor).toBe(true);
     body.mass = 1;
-    expect(body.inertiaTensor.x).toBeCloseTo(0.01 / 6, 6);
+    expect(body.inertiaTensor.x).toBeCloseTo((size * size) / 6, 6);
   });
 
   it("automaticInertiaTensor", function () {

@@ -44,10 +44,10 @@ export class PhysXPhysics implements IPhysics {
     this._runtimeMode = runtimeMode;
     this._wasmSIMDModeUrl =
       runtimeUrls?.wasmSIMDModeUrl ??
-      "https://mdn.alipayobjects.com/rms/afts/file/A*0ZPUSJjj8jsAAAAAQWAAAAgAehQnAQ/physx.release.simd.js";
+      "https://mdn.alipayobjects.com/rms/afts/file/A*HciJTpkbTwoAAAAAQWAAAAgAehQnAQ/physx.release.simd.js";
     this._wasmModeUrl =
       runtimeUrls?.wasmModeUrl ??
-      "https://mdn.alipayobjects.com/rms/afts/file/A*xr7bQ5A511AAAAAAQWAAAAgAehQnAQ/physx.release.js";
+      "https://mdn.alipayobjects.com/rms/afts/file/A*nTqMS4Zkd54AAAAAQWAAAAgAehQnAQ/physx.release.js";
   }
 
   /**
