@@ -240,8 +240,9 @@ export class PhysicsScene implements IShapeOwner {
   /**
    * Returns all ray hits in the supplied array, in unspecified order.
    * @param ray - World-space ray.
-   * @param outHitResults - Reusable output array. Use a distinct object per slot.
-   * @remarks Removed entries may be recycled. Copy any values you need to keep before reusing the array.
+   * @param outHitResults - Reusable output array. Start with an empty array.
+   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
+   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
    */
   raycastAll(ray: Ray, outHitResults: HitResult[]): HitResult[];
 
@@ -249,8 +250,9 @@ export class PhysicsScene implements IShapeOwner {
    * Returns all ray hits within the given distance in the supplied array, in unspecified order.
    * @param ray - World-space ray.
    * @param distance - Maximum distance in world units.
-   * @param outHitResults - Reusable output array. Use a distinct object per slot.
-   * @remarks Removed entries may be recycled. Copy any values you need to keep before reusing the array.
+   * @param outHitResults - Reusable output array. Start with an empty array.
+   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
+   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
    */
   raycastAll(ray: Ray, distance: number, outHitResults: HitResult[]): HitResult[];
 
@@ -259,11 +261,11 @@ export class PhysicsScene implements IShapeOwner {
    * @param ray - World-space ray. The direction is normalized internally.
    * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
    * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
-   * @param outHitResults - Reusable output array. Omit to allocate a new array.
+   * @param outHitResults - Reusable output array. Start with an empty array or omit to allocate a new one.
    * @returns The supplied or newly allocated array, empty on a miss, invalid direction or non-positive distance.
-   * @remarks Use {@link raycast} to test for a hit only. Reuse the array as-is with a distinct object per slot.
-   * This call overwrites existing entries and may recycle removed entries, including caller-supplied objects.
-   * Copy any values you need to keep before reusing the array.
+   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
+   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
+   * Use {@link raycast} to test for a hit only.
    */
   raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: HitResult[]): HitResult[];
 

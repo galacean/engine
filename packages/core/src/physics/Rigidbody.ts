@@ -30,18 +30,22 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   // Vector3 notifies after writing, so a failed edit has already changed the vector.
   private static _restoreVector(
     vector: Vector3,
-    previous: Vector3 | undefined,
-    valid = PhysicsUtils.isFiniteFloat32,
-    fallback = 0
+    nativeVector: Vector3 | undefined,
+    isValid = PhysicsUtils.isFiniteFloat32,
+    defaultValue = 0
   ): void {
-    if (previous) {
-      PhysicsUtils.copySilent(vector, previous);
+    if (nativeVector) {
+      PhysicsUtils.copySilent(vector, nativeVector);
       return;
     }
 
     // Before actor creation, reset only the invalid components.
     const { x, y, z } = vector;
-    const restored = Rigidbody._tempVec0.set(valid(x) ? x : fallback, valid(y) ? y : fallback, valid(z) ? z : fallback);
+    const restored = Rigidbody._tempVec0.set(
+      isValid(x) ? x : defaultValue,
+      isValid(y) ? y : defaultValue,
+      isValid(z) ? z : defaultValue
+    );
     PhysicsUtils.copySilent(vector, restored);
   }
 
@@ -779,10 +783,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     velocity._onValueChanged = () => {
       if (!PhysicsUtils.isFiniteVectorF32(velocity)) {
         const actor = this._nativeActor;
-        const previous = angular
+        const nativeVelocity = angular
           ? actor?.getAngularVelocity(Rigidbody._tempVec0)
           : actor?.getLinearVelocity(Rigidbody._tempVec0);
-        Rigidbody._restoreVector(velocity, previous);
+        Rigidbody._restoreVector(velocity, nativeVelocity);
         const property = angular ? "angularVelocity" : "linearVelocity";
         throw new Error(`Rigidbody ${property} must have finite Float32 components.`);
       }
@@ -799,10 +803,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     const vector = inertia ? new Vector3(1, 1, 1) : new Vector3();
     vector._onValueChanged = () => {
       if (inertia) {
-        const valid = PhysicsUtils.isZeroOrPositiveFloat32;
-        if (!PhysicsUtils.isValidVec3(vector, valid)) {
-          const previous = this._nativeActor?.getInertiaTensor(Rigidbody._tempVec0);
-          Rigidbody._restoreVector(vector, previous, valid, 1);
+        const isValid = PhysicsUtils.isZeroOrPositiveFloat32;
+        if (!PhysicsUtils.isValidVec3(vector, isValid)) {
+          const nativeInertia = this._nativeActor?.getInertiaTensor(Rigidbody._tempVec0);
+          Rigidbody._restoreVector(vector, nativeInertia, isValid, 1);
           throw new Error(Rigidbody._invalidInertiaMessage);
         }
         this._automaticInertiaTensor = false;

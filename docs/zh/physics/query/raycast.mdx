@@ -108,7 +108,7 @@ const results: HitResult[] = [];
 scene.physics.raycastAll(ray, 5, results);
 ```
 
-- **保留数据**时，在下次复用数组前复制所需的值，例如 `results[0]?.point.clone()`。`results.slice()` 仍会共享命中对象。
-- **每个槽位使用独立对象**。从空数组开始即可，避免使用 `fill(new HitResult())`。多出的对象会被清空并由当前 Engine 回收，移出数组后请勿继续使用。
+- **需要多份结果时，分别创建空数组**。不要用 `results.slice()` 创建另一个输出数组，也不要用 `fill(new HitResult())` 填充数组。这两种写法都会让多个位置共享同一个命中对象。
+- **要保留数据，请在复用数组前复制所需的值**，例如 `results[0]?.point.clone()`。查询会覆盖已有对象，并回收多余的对象，包括你预先放入的对象。
 
 要检测有体积的物体沿途会撞到什么，使用[形状投射](/docs/physics/query/sweep)。要检查当前位置是否已被占用，使用[重叠检测](/docs/physics/query/overlap)。

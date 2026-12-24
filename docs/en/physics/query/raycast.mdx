@@ -108,7 +108,7 @@ const results: HitResult[] = [];
 scene.physics.raycastAll(ray, 5, results);
 ```
 
-- **To keep hit data**, copy the values you need before reusing the array, for example with `results[0]?.point.clone()`. A shallow copy such as `results.slice()` still shares the hit objects.
-- **Use a distinct object per slot.** Start with an empty array and avoid `fill(new HitResult())`. The current Engine clears and recycles surplus objects. Discard references to them once they leave the array.
+- **Start with a separate empty array for each set of results.** Do not use `results.slice()` to create another output array or `fill(new HitResult())` to populate one. Both share hit objects across entries.
+- **Copy any values you want to keep before reusing the array**, for example with `results[0]?.point.clone()`. The query overwrites existing entries and recycles surplus objects, including any you supplied.
 
 For an object with volume, use [shape casting](/en/docs/physics/query/sweep) to check its path or [overlap detection](/en/docs/physics/query/overlap) to test its current location.
