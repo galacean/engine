@@ -9,6 +9,8 @@ import {
   Entity,
   FogMode,
   Loader,
+  MeshRenderer,
+  ModelMesh,
   ParticleCurve,
   ParticleCurveMode,
   ParticleRenderer,
@@ -17,7 +19,8 @@ import {
   Script,
   ShadowCascadesMode,
   ShadowResolution,
-  Transform
+  Transform,
+  UnlitMaterial
 } from "@galacean/engine-core";
 import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
 import type { SceneFile } from "../../../packages/loader/src/schema/SceneSchema";
@@ -386,6 +389,45 @@ describe("ReflectionParser calls resolution", () => {
     }
 
     expect(target.receivedArgs).to.deep.equal(["ready"]);
+  });
+
+  it("loads mesh and material references concurrently while applying mutations in declaration order", async () => {
+    const scene = new Scene(engine);
+    const renderer = scene.createRootEntity().addComponent(MeshRenderer);
+    const mesh = new ModelMesh(engine);
+    const material = new UnlitMaterial(engine);
+    let releaseMesh: (value: ModelMesh) => void;
+    const pendingMesh = new AssetPromise<ModelMesh>((resolve) => {
+      releaseMesh = resolve;
+    });
+    const refs = [{ url: "box.mesh" }, { url: "surface.mat" }];
+    const getResource = vi
+      .spyOn(engine.resourceManager, "getResourceByRef")
+      .mockReturnValueOnce(pendingMesh)
+      .mockReturnValueOnce(AssetPromise.resolve(material));
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), refs);
+    try {
+      const loading = parser.parseMutationBlock(renderer, {
+        props: { mesh: { $ref: 0 }, enabled: false },
+        calls: [{ method: "setMaterials", args: [[{ $ref: 1 }]] }]
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const requestsBeforeMesh = getResource.mock.calls.map(([ref]) => ref.url);
+      const enabledBeforeMesh = renderer.enabled;
+      releaseMesh!(mesh);
+      await loading;
+
+      expect(requestsBeforeMesh.sort()).toEqual(["box.mesh", "surface.mat"]);
+      expect(enabledBeforeMesh).toBe(true);
+      expect(renderer.enabled).toBe(false);
+      expect(renderer.mesh).toBe(mesh);
+      expect(renderer.getMaterial()).toBe(material);
+    } finally {
+      getResource.mockRestore();
+      scene.destroy();
+      mesh.destroy();
+      material.destroy();
+    }
   });
 
   it("should restore particle curves and bursts through existing public APIs", async () => {
