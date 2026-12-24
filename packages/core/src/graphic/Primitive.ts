@@ -57,15 +57,6 @@ export class Primitive extends GraphicsResource {
     this._bufferStructChanged = true;
   }
 
-  removeVertexElement(index: number): void {
-    const vertexElements = this._vertexElements;
-    // Delete the old vertex element
-    const vertexElement = vertexElements[index];
-    vertexElements.splice(index, 1);
-    delete this._vertexElementMap[vertexElement.attribute];
-    this._bufferStructChanged = true;
-  }
-
   clearVertexElements(): void {
     this._vertexElements.length = 0;
     const vertexElementMap = this._vertexElementMap;
@@ -73,33 +64,6 @@ export class Primitive extends GraphicsResource {
       delete vertexElementMap[k];
     }
     this._bufferStructChanged = true;
-  }
-
-  /**
-   * @remarks should use together with `setVertexElementsLength`
-   */
-  setVertexElement(index: number, element: VertexElement): void {
-    const vertexElementMap = this._vertexElementMap;
-    const vertexElements = this._vertexElements;
-
-    // Delete the old vertex element
-    const oldVertexElement = vertexElements[index];
-    oldVertexElement && delete vertexElementMap[oldVertexElement.attribute];
-
-    vertexElementMap[element.attribute] = element;
-    vertexElements[index] = element;
-    this._bufferStructChanged = true;
-  }
-
-  setVertexElementsLength(length: number): void {
-    const vertexElementMap = this._vertexElementMap;
-    const vertexElements = this._vertexElements;
-
-    for (let i = length, n = vertexElements.length; i < n; i++) {
-      const element = vertexElements[i];
-      delete vertexElementMap[element.attribute];
-    }
-    vertexElements.length = length;
   }
 
   setVertexBufferBinding(index: number, binding: VertexBufferBinding | null): void {
@@ -160,7 +124,7 @@ export class Primitive extends GraphicsResource {
   }
 
   override _rebuild(): void {
-    this._engine._hardwareRenderer.createPlatformPrimitive(this);
+    this._platformPrimitive = this._engine._hardwareRenderer.createPlatformPrimitive(this);
     this._isContentLost = false;
   }
 

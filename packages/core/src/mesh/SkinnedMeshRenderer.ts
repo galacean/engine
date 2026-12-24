@@ -24,10 +24,6 @@ export class SkinnedMeshRenderer extends MeshRenderer {
   private static _jointSamplerProperty = ShaderProperty.getByName("renderer_JointSampler");
   private static _jointMatrixProperty = ShaderProperty.getByName("renderer_JointMatrix");
 
-  /** @internal */
-  @ignoreClone
-  _condensedBlendShapeWeights: Float32Array;
-
   private _localBounds: BoundingBox = new BoundingBox();
 
   @ignoreClone
