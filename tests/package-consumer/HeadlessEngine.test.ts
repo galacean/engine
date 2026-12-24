@@ -254,6 +254,87 @@ describe("@galacean/engine-rhi-null in Node without browser globals", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["scene", false],
+    ["prefab", false],
+    ["prefab", true]
+  ] as const)("discards late mesh references after a %s load fails (cached = %s)", async (kind, cached) => {
+    const { resourceManager: manager } = await createEngine();
+    const onMesh = vi.fn();
+    class MeshReceiver extends Script {
+      receive = onMesh;
+    }
+    Loader.registerClass("MeshReceiver", MeshReceiver);
+    const entities = [{ components: [0, 1, 2] }];
+    const refs = [{ url: "slow.mesh" }, { url: "hero.animCtrl" }];
+    const components = [
+      { type: "MeshRenderer", props: { mesh: { $ref: 0 } } },
+      { type: "MeshReceiver", calls: [{ method: "receive", args: [[{ $ref: 0 }]] }] },
+      { type: "Animator", props: { animatorController: { $ref: 1 } } }
+    ];
+    const scene = {
+      version: "2.0",
+      refs,
+      entities,
+      components,
+      scene: { rootEntities: [0], background: { mode: 0, color: [0, 0, 0, 1] } }
+    };
+    const base = { version: "2.0", root: 0, refs: [], entities, components: components.map(({ type }) => ({ type })) };
+    // The last selector fails synchronously after the first two overrides have started.
+    const componentProps = components.map(({ type, ...mutation }, i) => ({
+      path: [],
+      selector: { type, index: i === 2 ? 1 : 0 },
+      ...mutation
+    }));
+    const prefab = {
+      version: "2.0",
+      root: 0,
+      refs: [...refs, { url: "base.prefab" }],
+      components: [],
+      entities: [{ instance: { asset: 2, overrides: { componentProps } } }]
+    };
+    const stateMachine = {
+      states: [{ name: "idle", scripts: [], transitions: [], clip: { url: "missing.anim" } }],
+      transitions: [],
+      entryTransitions: [],
+      anyTransitions: []
+    };
+    const documents = new Map<string, unknown>([
+      ["hero.scene", scene],
+      ["hero.prefab", prefab],
+      ["base.prefab", base],
+      ["hero.animCtrl", { parameters: [], layers: [{ name: "base", stateMachine }] }]
+    ]);
+    const meshData = { type: "cuboid", cuboidWidth: 1, cuboidHeight: 1, cuboidDepth: 1 };
+    let finishMesh!: () => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (url === "slow.mesh") {
+        if (cached) return Response.json(meshData);
+        return new Promise<Response>((resolve) => (finishMesh = () => resolve(Response.json(meshData))));
+      }
+      if (url === "missing.anim") return new Response(null, { status: 404 });
+      return Response.json(documents.get(String(url)));
+    });
+    manager.registerVirtualResources([
+      { virtualPath: "base.prefab", path: "base.prefab", type: AssetType.Prefab },
+      { virtualPath: "slow.mesh", path: "slow.mesh", type: AssetType.PrimitiveMesh },
+      { virtualPath: "hero.animCtrl", path: "hero.animCtrl", type: AssetType.AnimatorController },
+      { virtualPath: "missing.anim", path: "missing.anim", type: AssetType.AnimationClip }
+    ]);
+    if (cached) await manager.load("slow.mesh");
+    await expect(manager.load("hero." + kind)).rejects.toThrow(
+      kind === "scene" ? "404" : "override target component not found"
+    );
+    if (!cached) finishMesh();
+    const mesh = await manager.load("slow.mesh");
+    // Let both pending consumers resume before checking for stale side effects.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(onMesh).not.toHaveBeenCalled();
+    expect(mesh.refCount).toBe(0);
+    manager.gc();
+    expect(mesh.destroyed).toBe(true);
+  });
+
   it("rejects unavailable image decoding and preserves HTTP failures", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("", { status: 503 }))

@@ -28,7 +28,6 @@ type SignalLike = { on(target: Component, methodName: string, ...args: unknown[]
 const hasOwn = Object.prototype.hasOwnProperty;
 const componentBuffer: Component[] = [];
 const RESERVED_KEYS = new Set(["constructor", "prototype", "__proto__"]);
-const SENTINEL_KEYS = ["$ref", "$number", "$type", "$class", "$entity", "$component", "$signal"] as const;
 
 const protectedCoreClasses: ReadonlyArray<ClassProto> = [Engine, Scene, ResourceManager, SceneManager, Canvas];
 const hostGlobal: Record<string, unknown> | undefined =
@@ -134,32 +133,37 @@ function getValueClass(name: unknown, field: "$type" | "$class"): new (...args: 
   return Class;
 }
 
+// A cloned Prefab may already hold a constructor assigned by an earlier $class value.
+function isClassField(target: object, key: string, value: object): boolean {
+  const name = Loader.getClassName(value);
+  return (
+    !!name && Object.getOwnPropertyDescriptor(target, key)?.value === value && getValueClass(name, "$class") === value
+  );
+}
+
+export function resolveClass<T extends new (...args: never[]) => unknown>(className: string, baseClass: T): T {
+  return requireSubclass(getRegisteredClass(className, "Serialized class name"), baseClass, className);
+}
+
+export function findComponent(entity: Entity | null, selector: { type?: unknown; index?: unknown }): Component | null {
+  const { type, index } = selector;
+  assertIndex(index);
+  if (typeof type !== "string" || !type) throw new Error("Serialized component type must be a non-empty string");
+  const Class = Loader.getClass(type);
+  if (!entity || !Class) return null;
+
+  entity.getComponents(requireSubclass(Class, Component, type), componentBuffer);
+  const component = index < componentBuffer.length ? componentBuffer[index] : null;
+  componentBuffer.length = 0;
+  return component;
+}
+
+export function getEntityAt(entities: readonly Entity[], index: unknown): Entity | null {
+  assertIndex(index);
+  return index < entities.length ? entities[index] : null;
+}
+
 export class ReflectionParser {
-  /** @internal */
-  static _resolveClass<T extends new (...args: never[]) => unknown>(className: string, baseClass: T): T {
-    return requireSubclass(getRegisteredClass(className, "Serialized class name"), baseClass, className);
-  }
-
-  /** @internal */
-  static _findComponent(entity: Entity | null, selector: { type?: unknown; index?: unknown }): Component | null {
-    const { type, index } = selector;
-    assertIndex(index);
-    if (typeof type !== "string" || !type) throw new Error("Serialized component type must be a non-empty string");
-    const Class = Loader.getClass(type);
-    if (!entity || !Class) return null;
-
-    entity.getComponents(requireSubclass(Class, Component, type), componentBuffer);
-    const component = index < componentBuffer.length ? componentBuffer[index] : null;
-    componentBuffer.length = 0;
-    return component;
-  }
-
-  /** @internal */
-  static _getEntityAt(entities: readonly Entity[], index: unknown): Entity | null {
-    assertIndex(index);
-    return index < entities.length ? entities[index] : null;
-  }
-
   constructor(
     private readonly _context: ParserContext,
     private readonly _refs: RefItem[]
@@ -181,7 +185,7 @@ export class ReflectionParser {
       const original = target[key];
       if (
         (instance instanceof Component && key === "_entity") ||
-        typeof original === "function" ||
+        (typeof original === "function" && !isClassField(target, key, original)) ||
         isProtectedRuntimeObject(original)
       ) {
         throw new Error("Protected serialized property: " + key);
@@ -189,9 +193,12 @@ export class ReflectionParser {
       return original;
     });
     await Promise.all(
-      keys.map(async (key, i) => {
-        target[key] = await this._resolveValue(props[key], originals[i]);
-      })
+      keys.map((key, i) =>
+        this._resolveValue(props[key], originals[i]).then((value) => {
+          this._assertOwnerAlive();
+          target[key] = value;
+        })
+      )
     );
     return instance;
   }
@@ -256,54 +263,57 @@ export class ReflectionParser {
       throw new Error("Disallowed serialized method: " + name);
     }
     const args = await Promise.all((call.args ?? []).map((arg) => this._resolveValue(arg)));
+    this._assertOwnerAlive();
     return Reflect.apply(method, target, args);
   }
 
-  private async _resolveValue(value: unknown, originValue?: unknown): Promise<unknown> {
-    if (!isRecord(value)) return value;
+  // Even cached references can outlive the hierarchy while nested arguments are resolving.
+  private _assertOwnerAlive(): void {
+    if (this._context.resource?.destroyed) throw new Error("Cannot apply mutations after the hierarchy was destroyed");
+  }
+
+  private _resolveValue(value: unknown, originValue?: unknown): Promise<unknown> {
+    return isRecord(value) ? this._resolveObject(value, originValue) : Promise.resolve(value);
+  }
+
+  private async _resolveObject(value: Record<string, unknown>, originValue?: unknown): Promise<unknown> {
     if (Array.isArray(value)) return Promise.all(value.map((v) => this._resolveValue(v)));
     if (hasOwn.call(value, "$args") && !hasOwn.call(value, "$type")) {
       throw new Error("$args requires $type");
     }
 
-    switch (SENTINEL_KEYS.find((key) => hasOwn.call(value, key))) {
-      case "$ref": {
-        const refItem = resolveRefItem(
-          this._refs,
-          typeof value.$ref === "number" ? value.$ref : NaN,
-          "ReflectionParser",
-          "$ref"
-        );
-        const resource = await this._context.resourceManager.getResourceByRef(refItem);
-        if (resource && this._context.resource instanceof PrefabResource) {
-          this._context.resource._addDependenceAsset(resource);
-        }
-        return resource;
-      }
-      case "$number":
-        if (Object.keys(value).length !== 1 || value.$number !== "Infinity") {
-          throw new Error('$number must be exactly "Infinity"');
-        }
-        return Infinity;
-      case "$type": {
-        const { $type, $args = [], ...rest } = value;
-        if (!Array.isArray($args)) throw new Error("$args must be an array when used with $type");
-        const Class = getValueClass($type, "$type");
-        const args = await Promise.all($args.map((arg) => this._resolveValue(arg)));
-        const instance = new Class(...args);
-        return Object.keys(rest).length ? this.parseProps(instance, rest) : instance;
-      }
-      case "$class":
-        return getValueClass(value.$class, "$class");
-      case "$entity":
-        return this._resolveEntityRef(value.$entity);
-      case "$component":
-        return this._resolveComponent(value.$component);
-      case "$signal":
-        return this._resolveSignal(originValue, value.$signal);
-      case undefined:
-        return this.parseProps(isRecord(originValue) && !Array.isArray(originValue) ? originValue : {}, value);
+    if (hasOwn.call(value, "$ref")) {
+      const refItem = resolveRefItem(
+        this._refs,
+        typeof value.$ref === "number" ? value.$ref : NaN,
+        "ReflectionParser",
+        "$ref"
+      );
+      const { resourceManager, resource: owner } = this._context;
+      const resource = await resourceManager.getResourceByRef(refItem);
+      if (resource && owner instanceof PrefabResource) owner._addDependenceAsset(resource);
+      return resource;
     }
+    if (hasOwn.call(value, "$number")) {
+      if (Object.keys(value).length !== 1 || value.$number !== "Infinity") {
+        throw new Error('$number must be exactly "Infinity"');
+      }
+      return Infinity;
+    }
+    if (hasOwn.call(value, "$type")) {
+      const { $type, $args = [], ...rest } = value;
+      if (!Array.isArray($args)) throw new Error("$args must be an array when used with $type");
+      const Class = getValueClass($type, "$type");
+      const args = await Promise.all($args.map((arg) => this._resolveValue(arg)));
+      this._assertOwnerAlive();
+      const instance = new Class(...args);
+      return Object.keys(rest).length ? this.parseProps(instance, rest) : instance;
+    }
+    if (hasOwn.call(value, "$class")) return getValueClass(value.$class, "$class");
+    if (hasOwn.call(value, "$entity")) return this._resolveEntityRef(value.$entity);
+    if (hasOwn.call(value, "$component")) return this._resolveComponent(value.$component);
+    if (hasOwn.call(value, "$signal")) return this._resolveSignal(originValue, value.$signal);
+    return this.parseProps(isRecord(originValue) && !Array.isArray(originValue) ? originValue : {}, value);
   }
 
   private async _resolveSignal(signal: unknown, listeners: unknown): Promise<SignalLike> {
@@ -318,6 +328,7 @@ export class ReflectionParser {
         const target = this._resolveComponent(listener?.target?.$component);
         if (target) {
           const args = await Promise.all((listener.args ?? []).map((arg) => this._resolveValue(arg)));
+          this._assertOwnerAlive();
           signal.on(target, listener.methodName, ...args);
         }
       })
@@ -327,7 +338,7 @@ export class ReflectionParser {
 
   private _resolveComponent(comp: unknown): Component | null {
     if (!isRecord(comp)) throw new Error("Serialized $component reference must be an object");
-    return ReflectionParser._findComponent(this._resolveEntityRef(comp.entity), comp);
+    return findComponent(this._resolveEntityRef(comp.entity), comp);
   }
 
   private _resolveEntityRef(path: unknown): Entity | null {
@@ -336,7 +347,7 @@ export class ReflectionParser {
     let entities: readonly Entity[] = this._context.entityInstances;
     let entity: Entity | null = null;
     for (let i = 0, n = path.length; i < n; i++) {
-      entity = ReflectionParser._getEntityAt(entities, path[i]);
+      entity = getEntityAt(entities, path[i]);
       if (!entity) break;
       entities = entity.children;
     }

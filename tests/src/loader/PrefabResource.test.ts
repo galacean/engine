@@ -27,6 +27,7 @@ class DiceScript extends Script {
 }
 
 class OverrideCallScript extends Script {
+  targetType: typeof Camera | typeof MeshRenderer | null = null;
   value = "";
   receivedArgs: string[] = [];
 
@@ -455,7 +456,7 @@ describe("Prefab instance overrides", () => {
       version: "2.0",
       refs: [],
       entities: [{ name: "root", components: [0] }],
-      components: [{ type: "OverrideCallScript" }],
+      components: [{ type: "OverrideCallScript", props: { targetType: { $class: "Camera" } } }],
       root: 0
     };
     const nestedPrefab = await PrefabParser.parse(engine, "nested-calls.prefab", nestedPrefabData);
@@ -475,7 +476,7 @@ describe("Prefab instance overrides", () => {
                 {
                   path: [],
                   selector: { type: "OverrideCallScript", index: 0 },
-                  props: { value: "base" },
+                  props: { value: "base", targetType: { $class: "MeshRenderer" } },
                   calls: [{ method: "captureResolvedArgs", args: ["override"] }]
                 }
               ]
@@ -492,6 +493,7 @@ describe("Prefab instance overrides", () => {
 
     const instanceEntity = root.children[0];
     const overrideScript = instanceEntity.getComponent(OverrideCallScript);
+    expect(overrideScript.targetType).toBe(MeshRenderer);
     expect(overrideScript.value).toBe("base");
     expect(overrideScript.receivedArgs).toEqual(["override"]);
 

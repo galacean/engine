@@ -135,6 +135,9 @@ describe("ReflectionParser v2 props resolution", () => {
       "Protected serialized property"
     );
     expect(target.enabled).toBe(true);
+    await expect(parser.parseProps(target, { update: { $class: "Camera" } })).rejects.toThrow(
+      "Protected serialized property"
+    );
   });
 
   it("should resolve nested plain objects recursively", async () => {
