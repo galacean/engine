@@ -267,14 +267,14 @@ describe("@galacean/engine-rhi-null in Node without browser globals", () => {
       };
       let finish!: () => void;
       const delayed = new Promise<void>((resolve) => (finish = resolve));
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
         if (url !== "child.prefab") return Response.json(parent);
         await delayed;
         return Response.json(child);
       });
       manager.registerVirtualResources([{ virtualPath: "child.prefab", path: "child.prefab", type: AssetType.Prefab }]);
       const loading = manager.load("parent." + kind);
-      await new Promise((resolve) => setImmediate(resolve));
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("child.prefab", expect.anything()));
       const shared = manager.load("child.prefab");
       loading.cancel();
       await expect(loading).rejects.toBe("canceled");
@@ -361,8 +361,9 @@ describe("@galacean/engine-rhi-null in Node without browser globals", () => {
       if (cached) await manager.load("slow.mesh");
       const getRef = vi.spyOn(manager, "getResourceByRef");
 
-      async function expectMeshReleased() {
-        expect(getRef).toHaveBeenCalledWith({ url: "slow.mesh" });
+      async function expectMeshReleased(expectedLookups: number) {
+        const meshLookups = getRef.mock.calls.filter(([ref]) => ref.url === "slow.mesh");
+        expect(meshLookups).toHaveLength(expectedLookups);
         if (!cached) finishMesh();
         const mesh = await manager.load("slow.mesh");
         // Let both pending consumers resume before checking for stale side effects.
@@ -396,7 +397,8 @@ describe("@galacean/engine-rhi-null in Node without browser globals", () => {
         { virtualPath: "missing.anim", path: "missing.anim", type: AssetType.AnimationClip }
       ]);
       await expect(manager.load("hero.scene")).rejects.toThrow("404");
-      await expectMeshReleased();
+      // The Scene preloads each ref once before the two components resolve their properties.
+      await expectMeshReleased(1 + meshComponents.length);
     });
 
     it.each([false, true])("discards earlier Prefab overrides when a selector fails (cached = %s)", async (cached) => {
@@ -422,7 +424,7 @@ describe("@galacean/engine-rhi-null in Node without browser globals", () => {
       });
       manager.registerVirtualResources([{ virtualPath: "base.prefab", path: "base.prefab", type: AssetType.Prefab }]);
       await expect(manager.load("hero.prefab")).rejects.toThrow("override target component not found");
-      await expectMeshReleased();
+      await expectMeshReleased(meshComponents.length);
     });
   });
 
