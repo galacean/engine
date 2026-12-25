@@ -101,12 +101,7 @@ describe("Transform test", function () {
       child.transform.setScale(4, 5, 6);
       child.transform.setRotation(90, 0, 0);
       expect(child.transform.lossyWorldScale).to.deep.equal(new Vector3(4, 15, 12));
-      // Unrotated parent uses exact scalar multiplication; rotated child still falls back to matrix decomposition.
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(1);
-
-      grandparent.transform.localMatrix = new Matrix();
-      expect(child.transform.lossyWorldScale).to.deep.equal(new Vector3(4, 5, 6));
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(1);
+      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(2);
 
       parent.transform.setPosition(4, 0, 0);
       grandparent.transform.setScale(2, 2, 3);
@@ -118,7 +113,6 @@ describe("Transform test", function () {
       // Establish a clean uniform baseline before testing set localMatrix after position + uniform rotation
       grandparent.transform.setScale(2, 2, 2);
       expect(child.transform.lossyWorldScale).to.deep.equal(new Vector3(8, 10, 12));
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(2);
 
       parent.transform.setPosition(1, 2, 3);
       parent.transform.setRotation(0, 90, 0);
@@ -129,78 +123,6 @@ describe("Transform test", function () {
     } finally {
       scaleMatMultiplySpy.mockRestore();
       grandparent.destroy();
-    }
-  });
-
-  it("keeps unrotated child lossyWorldScale exact without matrix decomposition while a non-uniform parent rotates", () => {
-    const parent = scene.createRootEntity("non-uniform-parent");
-    const child = parent.createChild("unrotated-child");
-    const grandchild = child.createChild("unrotated-grandchild");
-    const scaleMatMultiplySpy = vi.spyOn(Matrix3x3, "multiply");
-    try {
-      parent.transform.setScale(2, 3, 2);
-      grandchild.transform.setScale(2, 0.5, 4);
-
-      for (let step = 1; step <= 90; step++) {
-        parent.transform.setRotation(0, step * 3.7, 0);
-        expect(child.transform.lossyWorldScale).toEqual(new Vector3(2, 3, 2));
-        expect(grandchild.transform.lossyWorldScale).toEqual(new Vector3(4, 1.5, 8));
-      }
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(0);
-
-      child.transform.setRotation(0, 0, 90);
-      expect(child.transform.lossyWorldScale).toEqual(new Vector3(3, 2, 2));
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(1);
-
-      scaleMatMultiplySpy.mockClear();
-      child.transform.setRotationQuaternion(0, 0, 0, -1);
-      parent.transform.setRotation(0, 37, 0);
-      expect(child.transform.lossyWorldScale).toEqual(new Vector3(2, 3, 2));
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(0);
-
-      child.transform.setRotation(0, 0, 0);
-      parent.transform.setRotation(0, 74, 0);
-      expect(child.transform.lossyWorldScale).toEqual(new Vector3(2, 3, 2));
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(0);
-
-      // Unrotated child under a sheared parent still matches its matrix scale without extra multiplication.
-      const shearGrandparent = scene.createRootEntity("shear-grandparent");
-      const shearParent = shearGrandparent.createChild("shear-parent");
-      const shearChild = shearParent.createChild("shear-child");
-      try {
-        shearGrandparent.transform.setScale(2, 1, 1);
-        shearParent.transform.setRotation(0, 0, 45);
-        shearChild.transform.setScale(2, 3, 4);
-        const parentScale = shearParent.transform.lossyWorldScale.clone();
-        scaleMatMultiplySpy.mockClear();
-        const childScale = shearChild.transform.lossyWorldScale;
-        expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(0);
-        expect(childScale.x).toBeCloseTo(parentScale.x * 2, 6);
-        expect(childScale.y).toBeCloseTo(parentScale.y * 3, 6);
-        expect(childScale.z).toBeCloseTo(parentScale.z * 4, 6);
-      } finally {
-        shearGrandparent.destroy();
-      }
-    } finally {
-      scaleMatMultiplySpy.mockRestore();
-      parent.destroy();
-    }
-  });
-
-  it("falls back to matrix scale decomposition for singular localMatrix under a non-uniform parent", () => {
-    const parent = scene.createRootEntity("singular-parent");
-    const child = parent.createChild("singular-child");
-    const scaleMatMultiplySpy = vi.spyOn(Matrix3x3, "multiply");
-    try {
-      parent.transform.setScale(2, 1, 1);
-      // Columns (0,0,0), (-2,0,0), (0,0,3): decompose() fails and writes an identity quaternion.
-      const singularMatrix = new Matrix(0, 0, 0, 0, -2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1);
-      child.transform.localMatrix = singularMatrix;
-      expect(child.transform.lossyWorldScale).toEqual(new Vector3(0, 0, 3));
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(1);
-    } finally {
-      scaleMatMultiplySpy.mockRestore();
-      parent.destroy();
     }
   });
 
@@ -225,6 +147,98 @@ describe("Transform test", function () {
     expect(childFlags.some((flag) => (flag & TransformModifyFlags.WorldScale) !== 0)).to.equal(true);
     expect(child.transform.lossyWorldScale).to.deep.equal(new Vector3(2, 1, 1));
 
+    parent.destroy();
+  });
+
+  it("keeps cached scales during a rigid turn and refreshes them on a rotation below non-uniform scale", () => {
+    const root = scene.createRootEntity();
+    const child = root.createChild();
+    const leaf = child.createChild();
+    root.transform.setScale(2, 3, 2);
+    leaf.transform.setRotation(0, 0, 90);
+    const childScale = child.transform.lossyWorldScale.clone();
+    const leafScale = leaf.transform.lossyWorldScale.clone();
+    const project = vi.spyOn(Matrix3x3, "multiply");
+    try {
+      for (let i = 1; i <= 10; i++) {
+        root.transform.setRotation(0, i * 3.7, 0);
+        void leaf.transform.worldMatrix;
+        expect(child.transform.lossyWorldScale).toEqual(childScale);
+        expect(leaf.transform.lossyWorldScale).toEqual(leafScale);
+      }
+      expect(project).not.toHaveBeenCalled();
+
+      child.transform.setRotation(0, 0, 90);
+      expect(child.transform.lossyWorldScale.x).toBeCloseTo(3);
+      expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(2);
+    } finally {
+      project.mockRestore();
+      root.destroy();
+    }
+  });
+
+  it.each([2, 1.001])("keeps projected scale consistent after assigning a world matrix under scale %s", (stretch) => {
+    const root = scene.createRootEntity();
+    const source = root.createChild();
+    const parent = root.createChild();
+    const target = parent.createChild();
+    const child = target.createChild();
+    parent.transform.setScale(stretch, 1, 1);
+    source.transform.setRotation(0, 0, 45);
+    target.transform.worldMatrix = source.transform.worldMatrix;
+    parent.transform.setScale(1, 1, 1);
+
+    const scale = child.transform.lossyWorldScale.y;
+    child.transform.rotation.z = 1e-6;
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(scale, 6);
+    child.transform.rotation.z = 0;
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(scale, 6);
+
+    // A fresh sibling provides the projection without relying on the cached value.
+    root.transform.rotation.z = 30;
+    const fresh = target.createChild();
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(fresh.transform.lossyWorldScale.y, 6);
+
+    // A small stretch can leave a nearly unit quaternion even though recomposition drops shear.
+    child.transform.rotation.z = 45;
+    void child.transform.lossyWorldScale;
+    target.transform.rotation.z = 0;
+    fresh.transform.rotation.z = 45;
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(fresh.transform.lossyWorldScale.x, 6);
+    root.destroy();
+  });
+
+  it("refreshes scale under equal-length sheared axes and after restoring a rigid rotation", () => {
+    const root = scene.createRootEntity();
+    const child = root.createChild();
+    root.transform.localMatrix = new Matrix(5, 0, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    const initial = child.transform.lossyWorldScale.x;
+    child.transform.rotation.z = 90;
+    expect(child.transform.lossyWorldScale.x).not.toBeCloseTo(initial);
+    root.transform.setRotation(0, 0, 0);
+    expect(child.transform.lossyWorldScale.x).toBe(5);
+    root.destroy();
+  });
+
+  it("refreshes the cached scale when a non-finite rotation is corrected", () => {
+    const root = scene.createRootEntity();
+    const child = root.createChild();
+    root.transform.setScale(2, 1, 1);
+    expect(child.transform.lossyWorldScale.x).toBe(2);
+    root.transform.rotation.z = NaN;
+    expect(child.transform.lossyWorldScale.x).toBeNaN();
+    root.transform.rotation.z = 0;
+    expect(child.transform.lossyWorldScale.x).toBe(2);
+    root.destroy();
+  });
+
+  it("refreshes descendant scale when a local rotation replaces a singular matrix", () => {
+    const parent = scene.createRootEntity();
+    const child = parent.createChild();
+    parent.transform.localMatrix = new Matrix(0, 0, 0, 0, -2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1);
+    expect(child.transform.lossyWorldScale.y).toBe(0);
+    parent.transform.setRotation(0, 0, 90);
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(2);
     parent.destroy();
   });
 
@@ -660,10 +674,15 @@ describe("Transform test", function () {
   });
 
   it("clone keeps correct world position when a component reads worldMatrix during clone", () => {
-    // A child's clone hook can resolve the parent's transform cache before the parent's fields are copied.
-    // Copying the source's unresolved cache would discard the cloned parent link.
+    // A component that reads its (world) transform inside `_onClone` — exactly what the engine's own
+    // DynamicCollider does (`_onClone` -> `_syncNative` -> `_addNativeShape` reads `lossyWorldScale`).
+    // Clone fills children before the parent's own components, so this read resolves the PARENT's
+    // `_parentTransformCache` (and sets `_isParentDirty = false`) BEFORE the parent transform's
+    // `_parentTransformCache` is cloned. Without `@ignoreClone` that copy overwrites the resolved
+    // value with the source's `null`, leaving `cache === null` while `_isParentDirty === false`
+    // (a stale cache that is never revalidated), so after reparent the node renders at the origin.
     class WorldReaderOnClone extends Script implements ICloneHook<WorldReaderOnClone> {
-      _onClone(target: WorldReaderOnClone): void {
+      _onClone(target: any): void {
         target.entity.transform.worldMatrix;
       }
     }
