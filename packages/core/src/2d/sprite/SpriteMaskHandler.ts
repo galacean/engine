@@ -20,10 +20,10 @@ export class SpriteMaskHandler implements MaskHandler {
   private static readonly _increment = maskWriteStates(StencilOperation.IncrementSaturate);
   private static readonly _decrement = maskWriteStates(StencilOperation.DecrementSaturate);
 
+  readonly masks = new Set<SpriteMask>();
   private readonly _incrementQueue = new RenderQueue(RenderQueueType.Transparent);
   private readonly _decrementQueue = new RenderQueue(RenderQueueType.Transparent);
   private _preMaskLayer = SpriteMaskLayer.Nothing;
-  readonly masks = new Set<SpriteMask>();
 
   prepare(_context: RenderContext, element: RenderElement): MaskDrawState {
     const inside =

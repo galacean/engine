@@ -17,10 +17,6 @@ export class UIMaskChain {
   private readonly _forwardDraws: UIMaskDraw[] = [];
 
   readonly insideBounds = new Vector4(-Infinity, -Infinity, Infinity, Infinity);
-  /** Visible union in canvas pixels, used to size a multisample coverage texture. */
-  receiverBounds?: Vector4;
-  sampleRect?: Vector4;
-  sampleOffset?: Vector2;
   culledEnd = 0;
   /** Exclusive renderer index after this branch in the canvas traversal. */
   subtreeEnd = 0;
@@ -47,7 +43,6 @@ export class UIMaskChain {
     if (!parent) return;
     if (this._version !== version) {
       this._version = version;
-      this.receiverBounds?.set(Infinity, Infinity, -Infinity, -Infinity);
       parent.resolve(vp, version, overlayOrigin, false);
       const bounds = this.insideBounds.copyFrom(parent.insideBounds);
       const planes = this.planes;
@@ -91,25 +86,6 @@ export class UIMaskChain {
       else this._shaderCache?.clearTextures();
       this._shaderVersion = version;
     }
-  }
-
-  /** A convex quad contains the whole receiver union if it contains all four corners of the union's box. */
-  containsReceiverBounds(padX: number, padY: number): boolean {
-    const b = this.receiverBounds!;
-    const left = b.x - padX,
-      right = b.z + padX,
-      bottom = b.y - padY,
-      top = b.w + padY;
-    for (const plane of this.planes) {
-      if (
-        !plane.contains(left, bottom, null) ||
-        !plane.contains(right, bottom, null) ||
-        !plane.contains(left, top, null) ||
-        !plane.contains(right, top, null)
-      )
-        return false;
-    }
-    return true;
   }
 
   /** Vertical overlay rays have the same projected XY at every depth. Reject on the nearest fresh rectangle. */

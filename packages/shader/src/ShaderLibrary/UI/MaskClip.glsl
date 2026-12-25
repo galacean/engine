@@ -1,13 +1,6 @@
-#ifdef RENDERER_UI_SAMPLE_MASK
-sampler2D renderElement_UIMaskTexture;
-vec2 renderElement_UISampleOffset;
-void clipUI() {
-  vec2 bits = texelFetch(renderElement_UIMaskTexture, ivec2(gl_FragCoord.xy + renderElement_UISampleOffset), 0).rg;
-  gl_SampleMask[0] = int(round(bits.x * 64.0)) | (int(round(bits.y * 64.0)) << 4);
-}
-#elif defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED) || defined(RENDERER_UI_ALPHA_PAIR)
+#if defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED)
 #include "ShaderLibrary/UI/MaskSampling.glsl"
-#if defined(RENDERER_UI_MASK_EXTENDED) || defined(RENDERER_UI_ALPHA_PAIR)
+#ifdef RENDERER_UI_MASK_EXTENDED
 mat4 renderElement_UIExtendedPlanes[8];
 vec4 renderElement_UIExtendedUVs[8];
 sampler2D renderElement_UIExtendedTexture0;
@@ -29,35 +22,6 @@ vec4 renderElement_UIMaskSampling;
 sampler2D renderElement_UIMaskTexture;
 #endif
 
-#ifdef RENDERER_UI_ALPHA_PAIR
-#if RENDERER_UI_ALPHA_PAIR == 2
-mat4 camera_ProjMat;
-// The overlay projection maps canvas pixels to clip space with w = 1.
-// Rasterize the intersection on the destination samples before testing alpha.
-void clipUIVertex(vec4 position) {
-  vec4 p = vec4((position.xy + 1.0) / vec2(camera_ProjMat[0].x, camera_ProjMat[1].y), 1.0, 0.0);
-  vec2 a = (renderElement_UIExtendedPlanes[0] * p).xy;
-  vec2 b = (renderElement_UIExtendedPlanes[1] * p).xy;
-  gl_ClipDistance[0] = a.x;
-  gl_ClipDistance[1] = a.y;
-  gl_ClipDistance[2] = 1.0 - a.x;
-  gl_ClipDistance[3] = 1.0 - a.y;
-  gl_ClipDistance[4] = b.x;
-  gl_ClipDistance[5] = b.y;
-  gl_ClipDistance[6] = 1.0 - b.x;
-  gl_ClipDistance[7] = 1.0 - b.y;
-}
-#endif
-// Outlines have already been clipped or fully enclose the receivers.
-bool insideUISprite(int i, sampler2D tex) {
-  mat4 plane = renderElement_UIExtendedPlanes[i];
-  vec2 unitXY = (plane * uiMaskSamplePoint()).xy;
-  return sampleUIMask(tex, unitXY, renderElement_UIExtendedUVs[i], plane[3], true) == (plane[3].w > 0.0);
-}
-float uiCoverage() {
-  return float(insideUISprite(0, renderElement_UIExtendedTexture0)) * float(insideUISprite(1, renderElement_UIExtendedTexture1));
-}
-#else
 // On an edge, the inward normal chooses the same owner as single-sample stencil rasterization.
 // Allow for float roundoff in the shared sample coordinates, independent of either tile's size.
 bool insideUIEdge(float e, vec2 g, vec2 sampleTolerance) {
@@ -123,5 +87,4 @@ void clipUI() {
   }
   #endif
 }
-#endif
 #endif

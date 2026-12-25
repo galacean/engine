@@ -35,7 +35,6 @@ Shader "2D/UIMaskStencil" {
     }
     Pass "Initialize" {
       Tags { pipelineStage = "UIStencilInitialize" }
-      float renderElement_UISamples;
       VertexShader = vert;
       FragmentShader = frag;
       struct Attributes { vec4 POSITION_UV; };
@@ -43,15 +42,7 @@ Shader "2D/UIMaskStencil" {
         gl_Position = vec4(attr.POSITION_UV.xy, 0.0, 1.0);
       }
       void frag() {
-        #ifdef RENDERER_UI_SAMPLE_MASK
-          // Each passing sample contributes a distinct bit after the multisample average.
-          // Four bits per channel, scaled by 1/64 to leave room for UNorm rounding at up to eight samples.
-          int id = gl_SampleID;
-          float bit = float(1 << (id & 3)) * renderElement_UISamples / 64.0;
-          gl_FragColor = id < 4 ? vec4(bit, 0.0, 0.0, 0.0) : vec4(0.0, bit, 0.0, 0.0);
-        #else
-          gl_FragColor = vec4(0.0);
-        #endif
+        gl_FragColor = vec4(0.0);
       }
     }
     Pass "Composite" {

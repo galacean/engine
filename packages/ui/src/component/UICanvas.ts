@@ -489,10 +489,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           );
         }
       }
-      if (chain.depth && !chain.shaderData && context.targetSamples > 1 && !context.hasStencil) {
-        const r = (chain.receiverBounds ??= new Vector4(Infinity, Infinity, -Infinity, -Infinity));
-        r.set(Math.min(r.x, bounds.x), Math.min(r.y, bounds.y), Math.max(r.z, bounds.z), Math.max(r.w, bounds.w));
-      }
       this._submitRenderer(context, renderer, null, false);
       renderer._renderFrameCount = frameCount;
     }

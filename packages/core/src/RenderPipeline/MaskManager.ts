@@ -1,4 +1,3 @@
-import type { Vector4 } from "@galacean/engine-math";
 import type { RenderStateElementMap } from "../shader/enums/RenderStateElementKey";
 import type { Engine } from "../Engine";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
@@ -16,8 +15,6 @@ export interface MaskDrawState {
   shaderMacro?: ShaderMacro;
   /** Equal keys promise identical mask uniforms for consecutive draws of the same program. */
   uniformKey?: object;
-  /** Limit this draw to the region represented in the handler's coverage texture. */
-  scissor?: Vector4;
 }
 
 /** @internal One instance per scene and renderer mask type. */
@@ -61,7 +58,7 @@ export class MaskManager {
     return handler;
   }
 
-  _prepareMask(
+  prepareMask(
     context: RenderContext,
     stage: string,
     element: RenderElement,
@@ -77,7 +74,7 @@ export class MaskManager {
       draw = prepared;
       if (draw?.stencilStates && context.hasStencil) {
         if (this._stencilOwner !== handler) {
-          this._releaseStencil(context, stage);
+          this.releaseStencil(context, stage);
           this._stencilOwner = handler;
         }
         handler.drawStencil(context, stage, element, this.canClearStencil);
@@ -85,12 +82,12 @@ export class MaskManager {
       }
     }
 
-    this._prepareMaterialStencil(context, stage, pass, element.material.shaderData);
+    this.prepareMaterialStencil(context, stage, pass, element.material.shaderData);
     return draw;
   }
 
   /** Ordinary draws and shader-clipped draws both use their material's stencil state. */
-  _prepareMaterialStencil(context: RenderContext, stage: string, pass: ShaderPass, data: ShaderData): void {
+  prepareMaterialStencil(context: RenderContext, stage: string, pass: ShaderPass, data: ShaderData): void {
     if (!this._stencilOwner && !this.canClearStencil) return;
     const { stencilState: state, depthState } = pass._renderState;
     const bindings = pass._renderStateDataMap;
@@ -102,31 +99,25 @@ export class MaskManager {
       depthState._applyShaderDataValue(bindings, data);
       writes = state._canWrite(depthState, context.hasDepth);
     }
-    if (writes || state._canRead()) this._releaseStencil(context, stage);
+    if (writes || state._canRead()) this.releaseStencil(context, stage);
     if (writes) this.canClearStencil = false;
   }
 
   /** Finish while the retained attachment and its view are still bound. */
-  _finishMasks(context: RenderContext, stage: string): void {
-    this._releaseStencil(context, stage);
+  finishMasks(context: RenderContext, stage: string): void {
+    this.releaseStencil(context, stage);
     this.canClearStencil = false;
     for (const handler of this._handlers.values()) handler.endView?.();
   }
 
-  _discardMaskStencil(): void {
+  discardMaskStencil(): void {
     this.canClearStencil = false;
     this._stencilOwner?.resetStencil();
     this._stencilOwner = undefined;
   }
 
-  destroy(): void {
-    this._discardMaskStencil();
-    for (const handler of this._handlers.values()) handler.destroy?.();
-    this._handlers.clear();
-  }
-
   /** Flush before a target switch that preserves the current view. */
-  _releaseStencil(context: RenderContext, stage: string): void {
+  releaseStencil(context: RenderContext, stage: string): void {
     const owner = this._stencilOwner;
     if (!owner) return;
     this._stencilOwner = undefined;
@@ -137,5 +128,11 @@ export class MaskManager {
       this._engine._hardwareRenderer.clearRenderTarget(this._engine, CameraClearFlags.Stencil, null);
       owner.resetStencil();
     }
+  }
+
+  destroy(): void {
+    this.discardMaskStencil();
+    for (const handler of this._handlers.values()) handler.destroy?.();
+    this._handlers.clear();
   }
 }

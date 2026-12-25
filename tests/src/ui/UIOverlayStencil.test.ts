@@ -2,7 +2,6 @@ import {
   Blitter,
   CameraClearFlags,
   Font,
-  GLCapabilityType,
   Material,
   RenderBufferStoreAction,
   Script,
@@ -247,9 +246,7 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     const uploads = vi.spyOn(gl, "uniformMatrix4fv");
     render(f);
     expect([24, 44, 84, 104].map((x) => pixel(f, x, 64)[0])).toEqual([0, 255, 255, 0]);
-    if (f.engine._hardwareRenderer.canIUse(GLCapabilityType.sampleVariables)) {
-      expect(uploads.mock.calls.filter(([, , values]) => values.length === 8 * 16)).toHaveLength(2);
-    }
+    expect(uploads.mock.calls.filter(([, , values]) => values.length === 8 * 16)).toHaveLength(2);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
@@ -333,58 +330,15 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
-  it("packs Inside and Outside into separate regions of the same coverage target", async () => {
-    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
-    const rhi = f.engine._hardwareRenderer;
-    const supports = rhi.canIUse.bind(rhi);
-    vi.spyOn(rhi, "canIUse").mockImplementation((cap) => cap !== GLCapabilityType.clipCullDistance && supports(cap));
-    const finish = vi.spyOn(rhi, "finishRenderTarget");
-    for (const x of [-30, 30]) {
-      const { outer, inner } = addTwoSpriteMask(f);
-      outer.entity.transform.setPosition(x, 0, 0);
-      (inner.entity.transform as UITransform).size.set(12, 12);
-      if (x > 0) inner.mode = UIMaskMode.VisibleOutside;
-      addImage(f, inner.entity, 88, 88);
-      addImage(f, inner.entity, 6, 6);
-    }
-    for (let i = 0; i < 2; i++) {
-      render(f);
-      expect([34, 49, 64, 94, 109].map((x) => pixel(f, x, 64)[0])).toEqual([255, 0, 0, 0, 255]);
-    }
-    const resolves = finish.mock.calls.filter(([target]) => target?._depthFormat === TextureFormat.Stencil);
-    if (rhi.canIUse(GLCapabilityType.sampleVariables)) {
-      expect(resolves).toHaveLength(2);
-      expect(resolves[0][0]).toBe(resolves[1][0]);
-    }
-    expect(rhi.gl.getError()).toBe(rhi.gl.NO_ERROR);
-  });
-
-  it("keeps screen coordinates when returning from an offset coverage tile", async () => {
-    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
-    const { inner } = addTwoSpriteMask(f, f.ui, 124);
-    const stripes = new Texture2D(f.engine, 2, 1);
-    stripes.filterMode = TextureFilterMode.Point;
-    stripes.setPixelBuffer(new Uint8Array([255, 255, 255, 0, 255, 255, 255, 255]));
-    inner.sprite = new Sprite(f.engine, stripes);
-    addImage(f, inner.entity, 120, 120);
-    for (const size of [100, 80]) {
-      const nested = addMask(inner.entity, size, size);
-      setSpriteMask(nested, f.sprite);
-      addImage(f, nested.entity, 120, 120);
-    }
-    const last = addImage(f, inner.entity, 120, 120);
-    last.color.set(0, 0, 1, 1);
-    last.setMaterial(last.getMaterial()!.clone());
-    render(f);
-    expect([50, 62, 66, 78].map((x) => pixel(f, x, 64)[2])).toEqual([0, 0, 255, 255]);
-    expect(f.engine._hardwareRenderer.gl.getError()).toBe(0);
-  });
-
-  it("flushes the previous coverage atlas before reusing it across clipped and ordinary draws", async () => {
+  it("draws complex MSAA overlay masks directly with Extended shader and 0 offscreen RT / Blit", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
     const rhi = f.engine._hardwareRenderer;
     const { gl } = rhi;
+    const blit = vi.spyOn(Blitter, "blitTexture");
     const finish = vi.spyOn(rhi, "finishRenderTarget");
+    expect(gl.getParameter(gl.SAMPLES)).toBeGreaterThan(1);
+    expect(gl.getParameter(gl.STENCIL_BITS)).toBe(0);
+
     const outside = (size: number, hole: number, x: number) => {
       const { inner } = addTwoSpriteMask(f, f.ui, size);
       inner.mode = UIMaskMode.VisibleOutside;
@@ -392,7 +346,6 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
       inner.entity.transform.setPosition(x, 0, 0);
       return addImage(f, inner.entity, 120, 120, -x);
     };
-    // The two large rings cannot share a 128×128 atlas. The smaller ring exposes all prior draws.
     outside(120, 12, -32);
     const { outer, inner } = addTwoSpriteMask(f, f.ui, 48);
     outer.entity.transform.setRotation(0, 0, 24);
@@ -401,6 +354,7 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
     addImage(f, f.ui, 80, 8, 38).color.set(1, 1, 1, 1);
     outside(112, 88, 0).color.set(0, 0, 1, 1);
     render(f);
+
     const colors = [14, 24, 32, 48, 64, 96, 114, 124].map((x) => Array.from(pixel(f, x, 64).slice(0, 3)));
     expect(colors).toEqual([
       [0, 0, 255],
@@ -412,84 +366,11 @@ describe("UIOverlayPass 3-case routing and lifecycle", () => {
       [0, 0, 255],
       [255, 255, 255]
     ]);
-    if (rhi.canIUse(GLCapabilityType.sampleVariables)) {
-      const resolves = finish.mock.calls.filter(([target]) => target?._depthFormat === TextureFormat.Stencil);
-      expect(resolves).toHaveLength(rhi.canIUse(GLCapabilityType.clipCullDistance) ? 2 : 3);
-      expect(resolves.every(([target]) => target === resolves[0][0])).toBe(true);
-    }
+    const resolves = finish.mock.calls.filter(([target]) => target?._depthFormat === TextureFormat.Stencil);
+    expect(resolves).toHaveLength(0);
+    expect(blit).not.toHaveBeenCalled();
     expect(gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)).toBeNull();
     expect(gl.isEnabled(gl.SCISSOR_TEST)).toBe(false);
-    expect(gl.getError()).toBe(gl.NO_ERROR);
-  });
-
-  it.each([true, false])("keeps MSAA mask edges stable with clip distances allowed %s", async (allowClip) => {
-    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
-    const rhi = f.engine._hardwareRenderer;
-    const { gl } = rhi;
-    const supports = rhi.canIUse.bind(rhi);
-    const canIUse = vi.spyOn(rhi, "canIUse");
-    canIUse.mockImplementation((cap) => (allowClip || cap !== GLCapabilityType.clipCullDistance) && supports(cap));
-    const perSample = rhi.canIUse(GLCapabilityType.sampleVariables);
-    const clip = perSample && rhi.canIUse(GLCapabilityType.clipCullDistance);
-    const { outer, inner } = addTwoSpriteMask(f, f.ui, 72);
-    outer.entity.transform.setRotation(0, 0, 24);
-    inner.entity.transform.setRotation(0, 0, -48);
-    addImage(f, inner.entity, 120, 120);
-    const blit = vi.spyOn(Blitter, "blitTexture");
-    const finish = vi.spyOn(rhi, "finishRenderTarget");
-    const samples = gl.getParameter(gl.SAMPLES);
-    expect(samples).toBeGreaterThan(1);
-    expect(gl.getParameter(gl.STENCIL_BITS)).toBe(0);
-    const shared = addImage(f, inner.entity, 6, 6, 512);
-    shared.color.set(0, 1, 0, 1);
-    shared.setMaterial(shared.getMaterial()!.clone());
-    const resolves = () => finish.mock.calls.filter(([target]) => target?._depthFormat === TextureFormat.Stencil);
-    const readRed = () => {
-      finish.mockClear();
-      render(f);
-      expect(resolves()).toHaveLength(perSample && !clip ? 1 : 0);
-      if (clip) {
-        const { CLIP_DISTANCE0_WEBGL } = gl.getExtension(GLCapabilityType.clipCullDistance);
-        for (let i = 0; i < 8; i++) expect(gl.isEnabled(CLIP_DISTANCE0_WEBGL + i)).toBe(false);
-      }
-      const pixels = new Uint8Array(128 * 128 * 4);
-      gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      return pixels.filter((_, i) => i % 4 === 0);
-    };
-    shared.enabled = false;
-    const solo = readRed();
-    shared.enabled = true;
-    const culled = readRed();
-    shared.entity.transform.setPosition(0, 0, 0);
-    const centered = readRed();
-    expect(pixel(f, 64, 64)[1]).toBe(255);
-    const differences = (frame: Uint8Array, radius: number) =>
-      frame.filter((v, i) => v !== solo[i] && Math.hypot((i % 128) - 64, Math.floor(i / 128) - 64) >= radius).length;
-    expect.soft(differences(culled, 0)).toBe(0);
-    // Ignore only the area containing the green sibling.
-    expect.soft(differences(centered, 8)).toBe(0);
-    expect(blit).not.toHaveBeenCalled();
-    if (perSample) expect(solo.some((v) => v > 0 && v < 255)).toBe(true);
-    if (perSample && !clip) {
-      const [target, color, depth] = resolves()[0];
-      expect([target!.antiAliasing, color, depth]).toEqual([
-        samples,
-        RenderBufferStoreAction.Resolve,
-        RenderBufferStoreAction.Discard
-      ]);
-      expect(target!.getColorTexture(0)!.format).toBe(samples <= 4 ? TextureFormat.R8_UNorm : TextureFormat.R8G8_UNorm);
-      expect(target!.width).toBeLessThan(128);
-    }
-    const nested = addMask(inner.entity, 12, 12);
-    addImage(f, nested.entity, 120, 120).color.set(0, 0, 1, 1);
-    finish.mockClear();
-    canIUse.mockImplementation((cap) => cap !== GLCapabilityType.sampleVariables && supports(cap));
-    render(f);
-    expect(resolves()).toHaveLength(0);
-    expect(blit).not.toHaveBeenCalled();
-    expect(pixel(f, 64, 64)[2]).toBe(255);
-    expect(pixel(f, 80, 64)[0]).toBe(255);
-    expect(pixel(f, 10, 10)[0]).toBe(0);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 

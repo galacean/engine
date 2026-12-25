@@ -360,15 +360,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     }
   }
 
-  setClipDistanceEnabled(enabled: boolean): void {
-    const gl = this._gl;
-    const first = this.requireExtension(GLCapabilityType.clipCullDistance).CLIP_DISTANCE0_WEBGL;
-    for (let i = 0; i < 8; i++) {
-      if (enabled) gl.enable(first + i);
-      else gl.disable(first + i);
-    }
-  }
-
   colorMask(r: boolean, g: boolean, b: boolean, a: boolean): void {
     this._gl.colorMask(r, g, b, a);
   }

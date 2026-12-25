@@ -89,7 +89,7 @@ export class Sky {
     const { shaderData: materialShaderData, shader } = material;
 
     const pass = shader.subShaders[0].passes[0];
-    scene!._maskManager._prepareMaterialStencil(context, PipelineStage.Forward, pass, materialShaderData);
+    scene!._maskManager.prepareMaterialStencil(context, PipelineStage.Forward, pass, materialShaderData);
 
     // no-scale view matrix
     viewProjMatrix.copyFrom(viewMatrix);

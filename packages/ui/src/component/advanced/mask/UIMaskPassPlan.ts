@@ -14,11 +14,7 @@ export enum UIMaskPassPlan {
   /** Built-in Forward pass for chains exceeding compact shader capacity. */
   PreferStencil,
   /** Direct overlays leave the screen stencil untouched. */
-  Extended,
-  /** Final modes for multisampled overlays without a stencil attachment. */
-  AlphaPair,
-  ClipPair,
-  Coverage
+  Extended
 }
 
 export enum UIClipSupport {

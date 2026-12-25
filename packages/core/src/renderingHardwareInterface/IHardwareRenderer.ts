@@ -95,7 +95,6 @@ export interface IHardwareRenderer {
   copyRenderTargetToSubTexture(source: RenderTarget | null, texture: Texture2D, viewport: Vector4): void;
   viewport(x: number, y: number, width: number, height: number): void;
   scissor(x: number, y: number, width: number, height: number): void;
-  setClipDistanceEnabled?(enabled: boolean): void;
   activeTexture(textureID: number): void;
   bindTexture(texture: IPlatformTexture): void;
   bindUniformBufferBase(bindingPoint: number, buffer: IPlatformBuffer): void;
