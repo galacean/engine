@@ -5,8 +5,9 @@ import { Entity } from "./Entity";
 import { ignoreClone } from "./clone/CloneDecorators";
 import type { ICloneHook } from "./clone/ICloneHook";
 
-// A local rotation can replace a retained matrix or a non-unit quaternion. Never dispatched to listeners.
-const CHECK_ROTATION_SCALE = 1 << 30;
+// Local state only. Rebuilding TRS discards the supplied matrix but keeps the rotation.
+const NON_TRS_MATRIX = 1 << 28;
+const NON_UNIT_ROTATION = 1 << 29;
 
 /**
  * Used to implement transformation related functions.
@@ -59,6 +60,18 @@ export class Transform extends Component implements ICloneHook<Transform> {
   private _parentTransformCache: Transform | null = null;
   @ignoreClone
   private _dirtyFlag: number = TransformModifyFlags.LqLmWmWpWeWqWsWus;
+
+  // Orthogonal axes have zero pairwise dot products. Scale the tolerance by the column lengths.
+  private static _hasOrthogonalAxes(matrix: Matrix, scale: Vector3): boolean {
+    const e = matrix.elements;
+    const { x, y, z } = scale;
+    const tolerance = MathUtil.zeroTolerance;
+    return (
+      Math.abs(e[0] * e[4] + e[1] * e[5] + e[2] * e[6]) <= tolerance * Math.abs(x * y) &&
+      Math.abs(e[0] * e[8] + e[1] * e[9] + e[2] * e[10]) <= tolerance * Math.abs(x * z) &&
+      Math.abs(e[4] * e[8] + e[5] * e[9] + e[6] * e[10]) <= tolerance * Math.abs(y * z)
+    );
+  }
 
   /**
    * Local position.
@@ -273,11 +286,19 @@ export class Transform extends Component implements ICloneHook<Transform> {
     // @ts-ignore
     position._onValueChanged = rotationQuaternion._onValueChanged = scale._onValueChanged = null;
 
-    value.decompose(position, rotationQuaternion, scale);
-    this._setDirtyFlagTrue(CHECK_ROTATION_SCALE);
+    const decomposed = value.decompose(position, rotationQuaternion, scale);
     this._onLocalMatrixChanging();
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalEuler);
-    this._setDirtyFlagFalse(TransformModifyFlags.LocalQuat);
+    this._setDirtyFlagFalse(TransformModifyFlags.LocalQuat | NON_TRS_MATRIX | NON_UNIT_ROTATION);
+    const unitRotation = rotationQuaternion.normalized;
+    this._setDirtyFlagTrue(TransformModifyFlags.LocalEuler | (unitRotation ? 0 : NON_UNIT_ROTATION));
+
+    // Only a retained matrix can lose shear on the next edit. A unit quaternion alone does not rule it out.
+    if (
+      !this._isContainDirtyFlag(TransformModifyFlags.LocalMatrix) &&
+      (!decomposed || !unitRotation || !Transform._hasOrthogonalAxes(value, scale))
+    ) {
+      this._setDirtyFlagTrue(NON_TRS_MATRIX);
+    }
 
     // @ts-ignore
     position._onValueChanged = this._onPositionChanged;
@@ -286,7 +307,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
     // @ts-ignore
     scale._onValueChanged = this._onScaleChanged;
     this._localUniformScaling = scale.x === scale.y && scale.y === scale.z;
-    this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus);
+    this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus);
   }
 
   /**
@@ -578,7 +599,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
    */
   _parentChange(): void {
     this._isParentDirty = true;
-    this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus);
+    this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus);
   }
 
   /**
@@ -619,10 +640,11 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
     this._localUniformScaling = source._localUniformScaling;
 
-    const rotationDirtyBits = TransformModifyFlags.LocalEuler | TransformModifyFlags.LocalQuat | CHECK_ROTATION_SCALE;
-    this._dirtyFlag = (this._dirtyFlag & ~rotationDirtyBits) | (source._dirtyFlag & rotationDirtyBits);
+    // Clones rebuild the matrix from the copied TRS.
+    const rotationFlags = TransformModifyFlags.LocalEuler | TransformModifyFlags.LocalQuat | NON_UNIT_ROTATION;
+    this._dirtyFlag = (this._dirtyFlag & ~(rotationFlags | NON_TRS_MATRIX)) | (source._dirtyFlag & rotationFlags);
     this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
-    this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus);
+    this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus);
   }
 
   /**
@@ -685,8 +707,11 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   protected _onPositionChanged(): void {
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
-    this._updateWorldPositionFlag();
+    if (this._invalidateLocalMatrix()) {
+      this._updateWorldPositionAndScaleFlag(TransformModifyFlags.WmWpWs | TransformModifyFlags.IsWorldUniformScaling);
+    } else {
+      this._updateWorldPositionFlag();
+    }
   }
 
   @ignoreClone
@@ -717,24 +742,24 @@ export class Transform extends Component implements ICloneHook<Transform> {
     }
   }
 
-  private _updateWorldRotationFlag(): void {
-    const parent = this._getParentTransform();
-    const rotation = this._rotation;
-    const nonRigid = this._isContainDirtyFlag(TransformModifyFlags.LocalQuat)
-      ? !Number.isFinite(rotation.x) || !Number.isFinite(rotation.y) || !Number.isFinite(rotation.z)
-      : !this._rotationQuaternion.normalized;
+  /** Returns whether rebuilding TRS can change the linear part of a supplied matrix. */
+  private _invalidateLocalMatrix(): boolean {
+    const flags = this._dirtyFlag;
+    this._dirtyFlag = (flags & ~NON_TRS_MATRIX) | TransformModifyFlags.LocalMatrix;
+    return (flags & NON_TRS_MATRIX) !== 0;
+  }
 
-    // A rigid turn preserves scale throughout the subtree unless an ancestor stretches the rotation axes.
-    let flags = TransformModifyFlags.WmWeWq;
-    if (nonRigid || this._isContainDirtyFlag(CHECK_ROTATION_SCALE)) {
-      if (nonRigid) {
-        this._setDirtyFlagTrue(CHECK_ROTATION_SCALE);
-      } else {
-        this._setDirtyFlagFalse(CHECK_ROTATION_SCALE);
-      }
-      flags |= TransformModifyFlags.WorldScale | TransformModifyFlags.IsWorldUniformScaling;
-    } else if (parent && !parent._getWorldUniformScaling()) {
-      flags |= TransformModifyFlags.WorldScale;
+  private _updateWorldRotationFlag(isRigid: boolean): void {
+    const replacesMatrix = this._invalidateLocalMatrix();
+    let flags = TransformModifyFlags.WmWeWqWs | TransformModifyFlags.IsWorldUniformScaling;
+    if (!isRigid) {
+      this._setDirtyFlagTrue(NON_UNIT_ROTATION);
+    } else if (replacesMatrix || this._isContainDirtyFlag(NON_UNIT_ROTATION)) {
+      this._setDirtyFlagFalse(NON_UNIT_ROTATION);
+    } else {
+      // A rigid turn preserves scale throughout the subtree unless an ancestor stretches its axes.
+      const parent = this._getParentTransform();
+      flags = parent && !parent._getWorldUniformScaling() ? TransformModifyFlags.WmWeWqWs : TransformModifyFlags.WmWeWq;
     }
 
     if (this._isContainDirtyFlags(flags)) return;
@@ -742,7 +767,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
     const childFlags = flags | TransformModifyFlags.WorldPosition;
     const children = this._entity._children;
     for (let i = 0, n = children.length; i < n; i++) {
-      children[i].transform?._updateAllWorldFlag(childFlags);
+      children[i].transform?._propagateWorldFlags(childFlags);
     }
   }
 
@@ -781,23 +806,16 @@ export class Transform extends Component implements ICloneHook<Transform> {
     }
   }
 
-  /**
-   * Update all world transform property dirty flag, the principle is the same as above.
-   * @param flags - Dirty flag
-   */
-  private _updateAllWorldFlag(flags: TransformModifyFlags): void {
-    if (
-      flags === TransformModifyFlags.WmWpWeWq &&
-      this._isContainDirtyFlag(CHECK_ROTATION_SCALE) &&
-      !this._rotationQuaternion.normalized
-    ) {
+  private _propagateWorldFlags(flags: TransformModifyFlags): void {
+    // A non-unit quaternion can change projected scale even during an inherited rigid turn.
+    if (flags === TransformModifyFlags.WmWpWeWq && this._isContainDirtyFlag(NON_UNIT_ROTATION)) {
       flags |= TransformModifyFlags.WorldScale;
     }
     if (!this._isContainDirtyFlags(flags)) {
       this._worldAssociatedChange(flags);
       const children = this._entity._children;
       for (let i = 0, n = children.length; i < n; i++) {
-        children[i].transform?._updateAllWorldFlag(flags);
+        children[i].transform?._propagateWorldFlags(flags);
       }
     }
   }
@@ -841,9 +859,10 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   private _onRotationChanged(): void {
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix | TransformModifyFlags.LocalQuat);
+    this._setDirtyFlagTrue(TransformModifyFlags.LocalQuat);
     this._setDirtyFlagFalse(TransformModifyFlags.LocalEuler);
-    this._updateWorldRotationFlag();
+    const { x, y, z } = this._rotation;
+    this._updateWorldRotationFlag(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z));
   }
 
   @ignoreClone
@@ -860,9 +879,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   @ignoreClone
   private _onRotationQuaternionChanged(): void {
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix | TransformModifyFlags.LocalEuler);
+    this._setDirtyFlagTrue(TransformModifyFlags.LocalEuler);
     this._setDirtyFlagFalse(TransformModifyFlags.LocalQuat);
-    this._updateWorldRotationFlag();
+    this._updateWorldRotationFlag(this._rotationQuaternion.normalized);
   }
 
   @ignoreClone
@@ -882,9 +901,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
   @ignoreClone
   private _onScaleChanged(): void {
     const { x, y, z } = this._scale;
-    this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
-    const localUniformScaling = x == y && y == z;
-    if (this._localUniformScaling !== localUniformScaling) {
+    const replacesMatrix = this._invalidateLocalMatrix();
+    const localUniformScaling = x === y && y === z;
+    if (replacesMatrix || this._localUniformScaling !== localUniformScaling) {
       this._localUniformScaling = localUniformScaling;
       this._updateWorldScaleFlag(TransformModifyFlags.WmWsWus);
     } else {
@@ -894,10 +913,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
   private _getWorldUniformScaling(): boolean {
     if (this._isContainDirtyFlag(TransformModifyFlags.IsWorldUniformScaling)) {
-      if (
-        this._localUniformScaling &&
-        (!this._isContainDirtyFlag(CHECK_ROTATION_SCALE) || this.rotationQuaternion.normalized)
-      ) {
+      if (this._localUniformScaling && !this._isContainDirtyFlag(NON_TRS_MATRIX | NON_UNIT_ROTATION)) {
         const parent = this._getParentTransform();
         this._worldUniformScaling = parent ? parent._getWorldUniformScaling() : true;
       } else {
