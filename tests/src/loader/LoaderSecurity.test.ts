@@ -40,7 +40,7 @@ describe("v2 resource deserialization & prototype security", () => {
       [{ type: "MeshRenderer", props: { ["constructor"]: { value: 1 } } }, "Reserved serialized property"],
       [
         { type: "MeshRenderer", calls: [{ method: "constructor", args: ["globalThis.__galaceanV2RceTest()"] }] },
-        "Reserved serialized method"
+        "Disallowed serialized method"
       ],
       [{ type: "MeshRenderer", props: { _engine: { canvas: { _webCanvas: null } } } }, "Protected serialized property"],
       [
@@ -56,16 +56,10 @@ describe("v2 resource deserialization & prototype security", () => {
         },
         "not a safe object instance"
       ],
-      [
-        {
-          type: "MeshRenderer",
-          calls: [{ target: ["_engine", "resourceManager", "_assetUrlPool"], method: "hasOwnProperty", args: ["x"] }]
-        },
-        "Reserved serialized method: hasOwnProperty"
-      ],
+      [{ type: "MeshRenderer", calls: [{ method: "hasOwnProperty", args: ["x"] }] }, "Disallowed serialized method"],
       [
         { type: "MeshRenderer", calls: [{ method: "__defineGetter__", args: ["evil", "x"] }] },
-        "Reserved serialized method"
+        "Disallowed serialized method"
       ],
       [
         { type: "MeshRenderer", props: { target: { $component: { entity: [0], type: "Engine", index: 0 } } } },

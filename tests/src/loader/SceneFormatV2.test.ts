@@ -1,6 +1,7 @@
 import "@galacean/engine-loader";
 import {
   AssetPromise,
+  AssetType,
   AudioSource,
   BackgroundTextureFillMode,
   BackgroundMode,
@@ -10,6 +11,7 @@ import {
   DiffuseMode,
   Entity,
   FogMode,
+  JSONAsset,
   Loader,
   MeshRenderer,
   ParticleCurve,
@@ -862,53 +864,53 @@ describe("ReflectionParser $signal resolution", () => {
     scene.destroy();
   });
 
-  it("should skip binding when target component is missing", async () => {
+  it("binds listeners in declaration order across async arguments and missing targets", async () => {
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
-    const entity0 = new Entity(engine, "source");
-    context.entityInstances[0] = entity0;
-    // entity 1 does NOT exist in entityMap
-
-    const parser = new ReflectionParser(context, []);
-
-    const bound: any[] = [];
-    const mockSignal = {
-      on(target: any, method: string, ...args: any[]) {
-        bound.push({ target, method, args });
-      }
+    const entity = scene.createRootEntity();
+    const receiver = entity.addComponent(EventReceiver);
+    context.entityInstances.push(entity);
+    const parser = new ReflectionParser(context, [{ url: "level.json" }]);
+    const listener = {
+      target: { $component: { entity: [0], type: "EventReceiver", index: 0 } },
+      methodName: "receive"
     };
-
-    const target: any = { onClick: mockSignal };
-    await parser.parseProps(target, {
-      onClick: {
-        $signal: [{ target: { $component: { entity: [1], type: "Transform", index: 0 } }, methodName: "reset" }]
-      }
-    });
-
-    // Signal preserved, but no listener bound (entity missing)
-    expect(target.onClick).to.equal(mockSignal);
-    expect(bound.length).to.equal(0);
+    const url = URL.createObjectURL(new Blob(['{"level":42}'], { type: "application/json" }));
+    const manager = engine.resourceManager;
+    manager.registerVirtualResources([{ virtualPath: "level.json", path: url, type: AssetType.JSON }]);
+    const signal = new Signal();
+    const target = { onClick: signal };
+    try {
+      const asset = await manager.load("level.json");
+      await parser.parseProps(target, {
+        onClick: {
+          $signal: [
+            { ...listener, args: [{ mode: "hard" }] },
+            { ...listener, target: { $component: { entity: [1], type: "EventReceiver", index: 0 } } },
+            { ...listener, args: [{ $ref: 0 }] }
+          ]
+        }
+      });
+      expect(target.onClick).toBe(signal);
+      signal.invoke();
+      expect(receiver.receive).toHaveBeenCalledTimes(2);
+      expect(receiver.receive).toHaveBeenNthCalledWith(1, { mode: "hard" });
+      expect(receiver.receive.mock.calls[1][0]).toBe(asset);
+    } finally {
+      manager.getFromCache<JSONAsset>("level.json")?.destroy();
+      manager.unregisterVirtualResources(["level.json"]);
+      URL.revokeObjectURL(url);
+      scene.destroy();
+    }
   });
 
-  it("should throw a clear error when $signal target property is not initialized", async () => {
+  it("requires an initialized Signal even if the property has an on method", async () => {
     const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const entity0 = new Entity(engine, "source");
-    const entity1 = new Entity(engine, "target");
-    context.entityInstances[0] = entity0;
-    context.entityInstances[1] = entity1;
-
-    const parser = new ReflectionParser(context, []);
-
-    // onClick is undefined — not initialized as a Signal
-    const target: any = { onClick: undefined };
-    await expect(
-      parser.parseProps(target, {
-        onClick: {
-          $signal: [{ target: { $component: { entity: [1], type: "Transform", index: 0 } }, methodName: "reset" }]
-        }
-      })
-    ).rejects.toThrow("$signal");
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), []);
+    for (const onClick of [undefined, { on: vi.fn() }]) {
+      await expect(parser.parseProps({ onClick }, { onClick: { $signal: [] } })).rejects.toThrow("$signal");
+    }
+    scene.destroy();
   });
 
   it("should return null when $component references an unregistered type", async () => {

@@ -13,6 +13,7 @@ import {
   Renderer,
   ResourceManager,
   Script,
+  Signal,
   SubEmittersModule
 } from "@galacean/engine-core";
 import { Color, Matrix, Matrix3x3, Quaternion, Rect, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
@@ -22,7 +23,6 @@ import type { CallSpec, MutationBlock, RefItem, SignalListener } from "../../../
 import { ParserContext } from "./ParserContext";
 
 type ClassProto = { readonly prototype: object };
-type SignalLike = { on(target: Component, methodName: string, ...args: unknown[]): void };
 
 const hasOwn = Object.prototype.hasOwnProperty;
 const componentBuffer: Component[] = [];
@@ -69,10 +69,6 @@ function isInitializationCall(target: object, name: string): boolean {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
-}
-
-function isSignalLike(value: unknown): value is SignalLike {
-  return isRecord(value) && typeof value.on === "function";
 }
 
 function isReservedMember(key: string): boolean {
@@ -231,7 +227,6 @@ export class ReflectionParser {
   private async _invokeCall(instance: Record<string, unknown>, call: CallSpec): Promise<unknown> {
     const { method: name, target: path } = call;
     if (typeof name !== "string" || !name) throw new Error("Serialized method must be a non-empty string");
-    if (isReservedMember(name)) throw new Error("Reserved serialized method: " + name);
 
     let target = instance;
     if (path !== undefined) {
@@ -298,27 +293,31 @@ export class ReflectionParser {
     return this.parseProps(isRecord(originValue) && !Array.isArray(originValue) ? originValue : {}, value);
   }
 
-  private async _resolveSignal(signal: unknown, listeners: unknown): Promise<SignalLike> {
-    if (!isSignalLike(signal)) {
+  private async _resolveSignal(signal: unknown, listeners: unknown): Promise<Signal> {
+    if (!(signal instanceof Signal)) {
       throw new Error("$signal requires a pre-initialized Signal instance on the target property");
     }
     if (!Array.isArray(listeners)) {
       throw new Error("$signal listeners must be an array");
     }
-    await Promise.all(
+    // Resolve arguments concurrently, then register listeners in declaration order.
+    const bindings = await Promise.all(
       listeners.map(async (listener: SignalListener) => {
         const name = listener?.methodName;
         if (typeof name !== "string" || !name || name.startsWith("_") || name in Script.prototype) {
           throw new Error("Invalid serialized signal handler: " + name);
         }
         const target = this._resolveComponent(listener.target?.$component);
-        if (target) {
-          const args = await Promise.all((listener.args ?? []).map((arg) => this._resolveValue(arg)));
-          this._context._assertActive();
-          signal.on(target, name, ...args);
-        }
+        if (!target) return;
+        const args = await Promise.all((listener.args ?? []).map((arg) => this._resolveValue(arg)));
+        return { target, name, args };
       })
     );
+    this._context._assertActive();
+    for (let i = 0, n = bindings.length; i < n; i++) {
+      const binding = bindings[i];
+      if (binding) signal.on(binding.target, binding.name, ...binding.args);
+    }
     return signal;
   }
 
