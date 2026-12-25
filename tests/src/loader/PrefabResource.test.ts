@@ -50,6 +50,12 @@ afterAll(() => {
   engine?.destroy();
 });
 
+function parsePrefab(url: string, data: PrefabFile): Promise<PrefabResource> {
+  const parser = new PrefabParser(engine, url, data);
+  parser.start();
+  return parser.promise;
+}
+
 describe("PrefabResource refCount", () => {
   it("should reject prefab data with an unsupported version", () => {
     const prefabData = {
@@ -62,14 +68,14 @@ describe("PrefabResource refCount", () => {
 
     const referPool = (engine.resourceManager as any)._referResourcePool;
     const beforeCount = Object.keys(referPool).length;
-    expect(() => PrefabParser.parse(engine, "invalid.prefab", prefabData)).toThrow(
+    expect(() => parsePrefab("invalid.prefab", prefabData)).toThrow(
       'Unsupported prefab format version "1.0". Expected "2.0".'
     );
     expect(Object.keys(referPool).length).toBe(beforeCount);
   });
 
   it("should hide in-flight PrefabResource from findResourcesByType and protect it from gc", async () => {
-    const nestedPrefab = await PrefabParser.parse(engine, "in-flight-nested.prefab", {
+    const nestedPrefab = await parsePrefab("in-flight-nested.prefab", {
       version: "2.0",
       refs: [],
       entities: [{ name: "nestedRoot" }],
@@ -78,17 +84,15 @@ describe("PrefabResource refCount", () => {
     });
 
     let resolveNested!: (res: PrefabResource) => void;
-    const refSpy = vi
-      .spyOn(engine.resourceManager, "getResourceByRef")
-      .mockImplementationOnce(
-        () =>
-          new AssetPromise<PrefabResource>((resolve) => {
-            resolveNested = resolve;
-          }) as any
-      );
+    const refSpy = vi.spyOn(engine.resourceManager, "getResourceByRef").mockImplementationOnce(
+      () =>
+        new AssetPromise<PrefabResource>((resolve) => {
+          resolveNested = resolve;
+        }) as any
+    );
 
     try {
-      const outerPromise = PrefabParser.parse(engine, "in-flight-outer.prefab", {
+      const outerPromise = parsePrefab("in-flight-outer.prefab", {
         version: "2.0",
         refs: [{ url: "in-flight-nested.prefab", type: "prefab" }],
         entities: [{ name: "outerRoot", children: [1] }, { instance: { asset: 0 } }],
@@ -97,14 +101,14 @@ describe("PrefabResource refCount", () => {
       } as any);
 
       // In-flight PrefabResource must stay invisible to findResourcesByType and survive concurrent gc()
-      expect(engine.resourceManager.findResourcesByType(PrefabResource).some((r) => r.url === "in-flight-outer.prefab")).toBe(
-        false
-      );
+      expect(
+        engine.resourceManager.findResourcesByType(PrefabResource).some((r) => r.url === "in-flight-outer.prefab")
+      ).toBe(false);
       nestedPrefab.isGCIgnored = true;
       engine.resourceManager.gc();
-      expect(engine.resourceManager.findResourcesByType(PrefabResource).some((r) => r.url === "in-flight-outer.prefab")).toBe(
-        false
-      );
+      expect(
+        engine.resourceManager.findResourcesByType(PrefabResource).some((r) => r.url === "in-flight-outer.prefab")
+      ).toBe(false);
 
       resolveNested(nestedPrefab);
       const outerPrefab = await outerPromise;
@@ -128,7 +132,7 @@ describe("PrefabResource refCount", () => {
       root: 0
     };
 
-    const prefab = await PrefabParser.parse(engine, "prefab.json", prefabData);
+    const prefab = await parsePrefab("prefab.json", prefabData);
 
     expect(prefab.refCount).toBe(0);
 
@@ -154,7 +158,7 @@ describe("PrefabResource refCount", () => {
       root: 0
     };
 
-    const prefab = await PrefabParser.parse(engine, "lifecycle.prefab", prefabData);
+    const prefab = await parsePrefab("lifecycle.prefab", prefabData);
 
     // First cycle: instantiate → destroy
     const instance1 = prefab.instantiate();
@@ -259,7 +263,7 @@ describe("PrefabResource refCount", () => {
       components: [],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-root-instance.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested-root-instance.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested-root-instance.prefab"] = nestedPrefab;
 
@@ -272,7 +276,7 @@ describe("PrefabResource refCount", () => {
         root: 0
       };
 
-      const outerPrefab = await PrefabParser.parse(engine, "outer-root-instance.prefab", outerPrefabData);
+      const outerPrefab = await parsePrefab("outer-root-instance.prefab", outerPrefabData);
 
       expect(outerPrefab.refCount).toBe(0);
 
@@ -303,7 +307,7 @@ describe("$ref null guard in Prefab mode", () => {
       root: 0
     };
 
-    const prefab = await PrefabParser.parse(engine, "test.prefab", prefabData);
+    const prefab = await parsePrefab("test.prefab", prefabData);
     const root = prefab.instantiate();
     const script = root.getComponent(DiceScript);
     expect(script.skinMesh).toBeNull();
@@ -324,7 +328,7 @@ describe("Prefab instance overrides", () => {
 
     const referPool = (engine.resourceManager as any)._referResourcePool;
     const beforeCount = Object.keys(referPool).length;
-    await expect(PrefabParser.parse(engine, "invalid-ref.prefab", prefabData)).rejects.toThrow(
+    await expect(parsePrefab("invalid-ref.prefab", prefabData)).rejects.toThrow(
       "HierarchyParser: invalid ref index 0 for instance.asset"
     );
     expect(Object.keys(referPool).length).toBe(beforeCount);
@@ -339,7 +343,7 @@ describe("Prefab instance overrides", () => {
       components: [],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested.prefab"] = nestedPrefab;
 
@@ -365,7 +369,7 @@ describe("Prefab instance overrides", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "outer.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("outer.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
@@ -453,7 +457,7 @@ describe("Prefab instance overrides", () => {
       components: [{ type: "ClassReferenceScript", props: { targetType: { $class: "Camera" } } }],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-calls.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested-calls.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested-calls.prefab"] = nestedPrefab;
 
@@ -481,7 +485,7 @@ describe("Prefab instance overrides", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "outer-calls.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("outer-calls.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
@@ -501,7 +505,7 @@ describe("Prefab instance overrides", () => {
       components: [],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-ac.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested-ac.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested-ac.prefab"] = nestedPrefab;
 
@@ -529,7 +533,7 @@ describe("Prefab instance overrides", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "outer-ac.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("outer-ac.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
@@ -546,7 +550,7 @@ describe("Prefab instance overrides", () => {
     "resolves forward and cyclic references to added components before removals (%s)",
     async (removeOriginal) => {
       const url = `nested-component-refs-${removeOriginal}.prefab`;
-      const nested = await PrefabParser.parse(engine, url, {
+      const nested = await parsePrefab(url, {
         version: "2.0",
         refs: [],
         root: 0,
@@ -568,7 +572,7 @@ describe("Prefab instance overrides", () => {
         }
       });
       try {
-        const prefab = await PrefabParser.parse(engine, "component-refs.prefab", {
+        const prefab = await parsePrefab("component-refs.prefab", {
           version: "2.0",
           refs: [{ url }],
           root: 0,
@@ -605,7 +609,7 @@ describe("Prefab instance overrides", () => {
       }
     }
     Loader.registerClass("AddedScript", AddedScript);
-    const nested = await PrefabParser.parse(engine, "host.prefab", {
+    const nested = await parsePrefab("host.prefab", {
       version: "2.0",
       root: 0,
       refs: [],
@@ -615,7 +619,7 @@ describe("Prefab instance overrides", () => {
     const load = vi.spyOn(engine.resourceManager, "getResourceByRef").mockReturnValueOnce(AssetPromise.resolve(nested));
     try {
       await expect(
-        PrefabParser.parse(engine, "failed.prefab", {
+        parsePrefab("failed.prefab", {
           version: "2.0",
           root: 0,
           refs: [{ url: "host.prefab" }],
@@ -642,7 +646,7 @@ describe("Prefab instance overrides", () => {
       components: [],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-ae.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested-ae.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested-ae.prefab"] = nestedPrefab;
 
@@ -675,7 +679,7 @@ describe("Prefab instance overrides", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "outer-ae.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("outer-ae.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
@@ -702,7 +706,7 @@ describe("Prefab instance overrides", () => {
       components: [],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-re.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested-re.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested-re.prefab"] = nestedPrefab;
 
@@ -724,7 +728,7 @@ describe("Prefab instance overrides", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "outer-re.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("outer-re.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
@@ -743,7 +747,7 @@ describe("Prefab instance overrides", () => {
       components: [],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-re-multi.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested-re-multi.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested-re-multi.prefab"] = nestedPrefab;
 
@@ -765,7 +769,7 @@ describe("Prefab instance overrides", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "outer-re-multi.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("outer-re-multi.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
@@ -785,7 +789,7 @@ describe("Prefab instance overrides", () => {
       components: [{ type: "MeshRenderer" }, { type: "MeshRenderer" }, { type: "MeshRenderer" }],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-rc-multi.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested-rc-multi.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested-rc-multi.prefab"] = nestedPrefab;
 
@@ -815,7 +819,7 @@ describe("Prefab instance overrides", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "outer-rc-multi.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("outer-rc-multi.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
@@ -836,7 +840,7 @@ describe("Prefab instance overrides", () => {
       components: [{ type: "MeshRenderer" }],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "nested-rc.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("nested-rc.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["nested-rc.prefab"] = nestedPrefab;
 
@@ -858,7 +862,7 @@ describe("Prefab instance overrides", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "outer-rc.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("outer-rc.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
@@ -881,7 +885,7 @@ describe("Cross-prefab $component ref", () => {
       components: [{ type: "MeshRenderer" }],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "dice.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("dice.prefab", nestedPrefabData);
     // @ts-ignore — register to resourceManager so getResourceByRef can find it
     engine.resourceManager._objectPool["dice.prefab"] = nestedPrefab;
 
@@ -911,7 +915,7 @@ describe("Cross-prefab $component ref", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "DiceNode.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("DiceNode.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
     const script = root.getComponent(DiceScript);
 
@@ -933,7 +937,7 @@ describe("Cross-prefab $component ref", () => {
       components: [{ type: "MeshRenderer" }],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "dice.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("dice.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["dice.prefab"] = nestedPrefab;
 
@@ -966,7 +970,7 @@ describe("Cross-prefab $component ref", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "DiceNode.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("DiceNode.prefab", outerPrefabData);
 
     const instance1 = outerPrefab.instantiate();
     const instance2 = outerPrefab.instantiate();
@@ -1005,7 +1009,7 @@ describe("Cross-prefab $component ref", () => {
       components: [],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "deep-entity-nested.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("deep-entity-nested.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["deep-entity-nested.prefab"] = nestedPrefab;
 
@@ -1032,7 +1036,7 @@ describe("Cross-prefab $component ref", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "deep-entity-outer.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("deep-entity-outer.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
     const script = root.getComponent(EntityRefScript);
 
@@ -1058,7 +1062,7 @@ describe("Cross-prefab $component ref", () => {
       components: [{ type: "MeshRenderer" }],
       root: 0
     };
-    const nestedPrefab = await PrefabParser.parse(engine, "deep-comp-nested.prefab", nestedPrefabData);
+    const nestedPrefab = await parsePrefab("deep-comp-nested.prefab", nestedPrefabData);
     // @ts-ignore
     engine.resourceManager._objectPool["deep-comp-nested.prefab"] = nestedPrefab;
 
@@ -1078,7 +1082,7 @@ describe("Cross-prefab $component ref", () => {
       root: 0
     };
 
-    const outerPrefab = await PrefabParser.parse(engine, "deep-comp-outer.prefab", outerPrefabData);
+    const outerPrefab = await parsePrefab("deep-comp-outer.prefab", outerPrefabData);
     const root = outerPrefab.instantiate();
     const script = root.getComponent(DiceScript);
 

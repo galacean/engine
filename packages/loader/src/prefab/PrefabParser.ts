@@ -1,35 +1,19 @@
 import { Engine, Entity } from "@galacean/engine-core";
 import type { GLTFResource } from "../gltf/GLTFResource";
-import type { HierarchyFile } from "../schema/HierarchySchema";
 import type { PrefabFile } from "../schema/PrefabSchema";
 import { HierarchyParser } from "../resource-deserialize/resources/parser/HierarchyParser";
 import { ParserContext, ParserType } from "../resource-deserialize/resources/parser/ParserContext";
 import { PrefabResource } from "./PrefabResource";
 
 export class PrefabParser extends HierarchyParser<PrefabResource, ParserContext> {
-  static parse(
-    engine: Engine,
-    url: string,
-    data: PrefabFile,
-    onCancel?: (callback: () => void) => void
-  ): Promise<PrefabResource> {
-    HierarchyParser._validateVersion(data, ParserType.Prefab);
-    const prefabResource = new PrefabResource(engine, url);
-    prefabResource._isLoading = true;
-    const context = new ParserContext(engine, ParserType.Prefab, prefabResource);
-    const parser = new PrefabParser(data, context, prefabResource);
-    // Once the request has finished, cancellation belongs to the parser.
-    onCancel?.(() => context._abort());
-    parser.start();
-    return parser.promise;
-  }
+  readonly prefabResource: PrefabResource;
 
-  constructor(
-    data: HierarchyFile,
-    context: ParserContext,
-    public readonly prefabResource: PrefabResource
-  ) {
-    super(data, context);
+  constructor(engine: Engine, url: string, data: PrefabFile) {
+    HierarchyParser._validateVersion(data, ParserType.Prefab);
+    const resource = new PrefabResource(engine, url);
+    resource._isLoading = true;
+    super(data, new ParserContext(engine, ParserType.Prefab, resource));
+    this.prefabResource = resource;
   }
 
   protected override _onEntityCreated(entity: Entity): void {

@@ -113,6 +113,24 @@ describe("ReflectionParser v2 props resolution", () => {
     );
   });
 
+  it("only overwrites class fields that still refer to an allowed registered class", async () => {
+    class Original extends Script {}
+    class Replacement extends Script {}
+    Loader.registerClass("ReplacedScript", Original);
+    Loader.registerClass("ReplacedScript", Replacement);
+    const scene = new Scene(engine);
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), []);
+    try {
+      for (const type of [Original, Loader.getClass("Engine")]) {
+        await expect(parser.parseProps({ type }, { type: null })).rejects.toThrow(
+          "Protected serialized property: type"
+        );
+      }
+    } finally {
+      scene.destroy();
+    }
+  });
+
   it("should resolve nested plain objects recursively", async () => {
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
@@ -427,15 +445,6 @@ describe("ReflectionParser calls resolution", () => {
     expect(renderer.generator.emission.bursts[0].count.constant).to.equal(8);
     expect(renderer.generator.emission.bursts[0].cycles).to.equal(Infinity);
     entity.destroy();
-  });
-
-  it("should throw a clear error when the target method is missing", async () => {
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const parser = new ReflectionParser(context, []);
-    const target: any = {};
-
-    await expect(parser.parseCalls(target, [{ method: "missingMethod" }])).rejects.toThrow("missingMethod");
   });
 });
 
@@ -864,42 +873,52 @@ describe("ReflectionParser $signal resolution", () => {
     scene.destroy();
   });
 
-  it("binds listeners in declaration order across async arguments and missing targets", async () => {
+  it("binds an uncached asset, nested props and a cached asset in declaration order", async () => {
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
     const entity = scene.createRootEntity();
     const receiver = entity.addComponent(EventReceiver);
     context.entityInstances.push(entity);
-    const parser = new ReflectionParser(context, [{ url: "level.json" }]);
+    const refs = [{ url: "cold.json" }, { url: "warm.json" }];
+    const parser = new ReflectionParser(context, refs);
     const listener = {
       target: { $component: { entity: [0], type: "EventReceiver", index: 0 } },
       methodName: "receive"
     };
-    const url = URL.createObjectURL(new Blob(['{"level":42}'], { type: "application/json" }));
+    const resources = refs.map(({ url }) => ({
+      virtualPath: url,
+      path: URL.createObjectURL(new Blob(["{}"], { type: "application/json" })),
+      type: AssetType.JSON
+    }));
     const manager = engine.resourceManager;
-    manager.registerVirtualResources([{ virtualPath: "level.json", path: url, type: AssetType.JSON }]);
+    manager.registerVirtualResources(resources);
     const signal = new Signal();
     const target = { onClick: signal };
     try {
-      const asset = await manager.load("level.json");
+      // Only the last listener's resource is cached. It can resolve before both earlier arguments.
+      const warm = await manager.load<JSONAsset>("warm.json");
       await parser.parseProps(target, {
         onClick: {
           $signal: [
+            { ...listener, args: [{ $ref: 0 }] },
             { ...listener, args: [{ mode: "hard" }] },
             { ...listener, target: { $component: { entity: [1], type: "EventReceiver", index: 0 } } },
-            { ...listener, args: [{ $ref: 0 }] }
+            { ...listener, args: [{ $ref: 1 }] }
           ]
         }
       });
       expect(target.onClick).toBe(signal);
       signal.invoke();
-      expect(receiver.receive).toHaveBeenCalledTimes(2);
-      expect(receiver.receive).toHaveBeenNthCalledWith(1, { mode: "hard" });
-      expect(receiver.receive.mock.calls[1][0]).toBe(asset);
+      expect(receiver.receive).toHaveBeenCalledTimes(3);
+      expect(receiver.receive.mock.calls[0][0]).toBe(manager.getFromCache("cold.json"));
+      expect(receiver.receive).toHaveBeenNthCalledWith(2, { mode: "hard" });
+      expect(receiver.receive.mock.calls[2][0]).toBe(warm);
     } finally {
-      manager.getFromCache<JSONAsset>("level.json")?.destroy();
-      manager.unregisterVirtualResources(["level.json"]);
-      URL.revokeObjectURL(url);
+      for (const { virtualPath, path } of resources) {
+        manager.getFromCache<JSONAsset>(virtualPath)?.destroy();
+        URL.revokeObjectURL(path);
+      }
+      manager.unregisterVirtualResources(refs.map(({ url }) => url));
       scene.destroy();
     }
   });

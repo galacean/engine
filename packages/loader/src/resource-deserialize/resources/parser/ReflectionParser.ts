@@ -22,145 +22,20 @@ import { resolveRefItem } from "../../../schema/refs";
 import type { CallSpec, MutationBlock, RefItem, SignalListener } from "../../../schema/CommonSchema";
 import { ParserContext } from "./ParserContext";
 
-type ClassProto = { readonly prototype: object };
-
-const hasOwn = Object.prototype.hasOwnProperty;
-const componentBuffer: Component[] = [];
-const RESERVED_KEYS = new Set(["constructor", "prototype", "__proto__"]);
-const valueClasses = new Set<unknown>([
-  PhysicsMaterial,
-  Color,
-  Matrix,
-  Matrix3x3,
-  Quaternion,
-  Rect,
-  Vector2,
-  Vector3,
-  Vector4
-]);
-
-// Only initialization operations are part of the file format. A name alone does not identify a method.
-function isInitializationCall(target: object, name: string): boolean {
-  switch (name) {
-    case "setMaterial":
-    case "setMaterials":
-      return target instanceof Renderer;
-    case "addShape":
-      return target instanceof Collider;
-    case "addEffect":
-      return target instanceof PostProcess;
-    case "clearBurst":
-    case "addBurst":
-      return target instanceof EmissionModule;
-    case "clear":
-    case "addSubEmitter":
-      return target instanceof SubEmittersModule;
-    case "addCurve":
-    case "addGradient":
-      return target instanceof CustomDataModule;
-    case "addTransition": {
-      const Button = Loader.getClass("Button");
-      return !!Button && target instanceof Button;
-    }
-    default:
-      return false;
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object";
-}
-
-function isReservedMember(key: string): boolean {
-  return RESERVED_KEYS.has(key) || hasOwn.call(Object.prototype, key);
-}
-
-function isAssignableClass(ctor: unknown, base: ClassProto): boolean {
-  return (
-    typeof ctor === "function" &&
-    (ctor === base || (ctor.prototype != null && Object.prototype.isPrototypeOf.call(base.prototype, ctor.prototype)))
-  );
-}
-
-function assertIndex(index: unknown): asserts index is number {
-  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
-    throw new Error("Serialized index must be a non-negative integer");
-  }
-}
-
-function assertSafeTarget(value: unknown, message: string): asserts value is Record<string, unknown> {
-  if (!isRecord(value) || value instanceof Entity || ResourceManager._isProtectedTarget(value)) {
-    throw new Error(message);
-  }
-}
-
-// Component references can be assigned and passed as arguments, never implicitly reconfigured.
-function assertNestedTarget(value: unknown): void {
-  if (value instanceof Component) throw new Error("A component must be configured through its own mutation block");
-}
-
-function getRegisteredClass(name: unknown, field: string): new (...args: unknown[]) => unknown {
-  if (typeof name !== "string" || !name) throw new Error(`${field} must be a non-empty registered class name string`);
-  const Class = Loader.getClass(name);
-  if (typeof Class !== "function") throw new Error(`Loader.getClass: class "${name}" is not registered`);
-  return Class;
-}
-
-function requireSubclass<T extends new (...args: never[]) => unknown>(value: unknown, baseClass: T, name: string): T {
-  if (!isAssignableClass(value, baseClass)) {
-    throw new Error(`Serialized class "${name}" is not assignable to ${baseClass.name}`);
-  }
-  return value as T;
-}
-
-function getValueClass(name: unknown, field: "$type" | "$class"): new (...args: unknown[]) => unknown {
-  // Class references may name components, but only the hierarchy can create them.
-  const Class = getRegisteredClass(name, field);
-  if (
-    !isAssignableClass(Class, DataObject) &&
-    !valueClasses.has(Class) &&
-    !(field === "$class" && isAssignableClass(Class, Component))
-  ) {
-    throw new Error(`Serialized class is not allowed for ${field}: "${name}"`);
-  }
-  return Class;
-}
-
-// A cloned Prefab may already hold a constructor assigned by an earlier $class value.
-function isClassField(target: object, key: string, value: object): boolean {
-  const name = Loader.getClassName(value);
-  return (
-    !!name && Object.getOwnPropertyDescriptor(target, key)?.value === value && getValueClass(name, "$class") === value
-  );
-}
-
-export function resolveClass<T extends new (...args: never[]) => unknown>(className: string, baseClass: T): T {
-  return requireSubclass(getRegisteredClass(className, "Serialized class name"), baseClass, className);
-}
-
-export function findComponent(entity: Entity | null, selector: { type?: unknown; index?: unknown }): Component | null {
-  const { type, index } = selector;
-  assertIndex(index);
-  if (typeof type !== "string" || !type) throw new Error("Serialized component type must be a non-empty string");
-  const Class = Loader.getClass(type);
-  if (!entity || !Class) return null;
-
-  entity.getComponents(requireSubclass(Class, Component, type), componentBuffer);
-  const component = index < componentBuffer.length ? componentBuffer[index] : null;
-  componentBuffer.length = 0;
-  return component;
-}
-
-export function getEntityAt(entities: readonly Entity[], index: unknown): Entity | null {
-  assertIndex(index);
-  return index < entities.length ? entities[index] : null;
-}
-
 export class ReflectionParser {
   constructor(
     private readonly _context: ParserContext,
     private readonly _refs: RefItem[]
   ) {}
+
+  /**
+   * Apply props before executing calls from the same mutation block.
+   */
+  async parseMutationBlock<T = unknown>(target: T, block?: MutationBlock): Promise<T> {
+    if (!block) return target;
+    await this.parseProps(target, block.props);
+    return this.parseCalls(target, block.calls);
+  }
 
   /**
    * Apply v2 props to a component/object instance.
@@ -215,15 +90,6 @@ export class ReflectionParser {
     return instance;
   }
 
-  /**
-   * Apply props before executing calls from the same mutation block.
-   */
-  async parseMutationBlock<T = unknown>(target: T, block?: MutationBlock): Promise<T> {
-    if (!block) return target;
-    await this.parseProps(target, block.props);
-    return this.parseCalls(target, block.calls);
-  }
-
   private async _invokeCall(instance: Record<string, unknown>, call: CallSpec): Promise<unknown> {
     const { method: name, target: path } = call;
     if (typeof name !== "string" || !name) throw new Error("Serialized method must be a non-empty string");
@@ -235,7 +101,10 @@ export class ReflectionParser {
       }
       for (let i = 0, n = path.length; i < n; i++) {
         const key = path[i];
-        if (isReservedMember(key)) throw new Error("Reserved serialized property: " + key);
+        // Call paths must also exclude inherited Object members.
+        if (RESERVED_KEYS.has(key) || hasOwn.call(Object.prototype, key)) {
+          throw new Error("Reserved serialized property: " + key);
+        }
         const next = target[key];
         assertSafeTarget(next, "Serialized call target is not a safe object instance");
         assertNestedTarget(next);
@@ -245,10 +114,14 @@ export class ReflectionParser {
     if (!isInitializationCall(target, name)) throw new Error("Disallowed serialized method: " + name);
     const method = target[name];
     if (typeof method !== "function") throw new Error("Missing initialization method: " + name);
-    const args = await Promise.all((call.args ?? []).map((arg) => this._resolveValue(arg)));
+    const args = await this._resolveValues(call.args ?? []);
     this._context._assertActive();
     if (name === "addEffect") requireSubclass(args[0], PostProcessEffect, "addEffect argument");
     return Reflect.apply(method, target, args);
+  }
+
+  private _resolveValues(values: unknown[]): Promise<unknown[]> {
+    return Promise.all(values.map((value) => this._resolveValue(value)));
   }
 
   private _resolveValue(value: unknown, originValue?: unknown): Promise<unknown> {
@@ -256,7 +129,7 @@ export class ReflectionParser {
   }
 
   private async _resolveObject(value: Record<string, unknown>, originValue?: unknown): Promise<unknown> {
-    if (Array.isArray(value)) return Promise.all(value.map((v) => this._resolveValue(v)));
+    if (Array.isArray(value)) return this._resolveValues(value);
     if (hasOwn.call(value, "$args") && !hasOwn.call(value, "$type")) {
       throw new Error("$args requires $type");
     }
@@ -279,7 +152,7 @@ export class ReflectionParser {
       const { $type, $args = [], ...rest } = value;
       if (!Array.isArray($args)) throw new Error("$args must be an array when used with $type");
       const Class = getValueClass($type, "$type");
-      const args = await Promise.all($args.map((arg) => this._resolveValue(arg)));
+      const args = await this._resolveValues($args);
       this._context._assertActive();
       const instance = new Class(...args);
       if (instance instanceof ColliderShape) (this._context._createdShapes ??= []).push(instance);
@@ -309,7 +182,7 @@ export class ReflectionParser {
         }
         const target = this._resolveComponent(listener.target?.$component);
         if (!target) return;
-        const args = await Promise.all((listener.args ?? []).map((arg) => this._resolveValue(arg)));
+        const args = await this._resolveValues(listener.args ?? []);
         return { target, name, args };
       })
     );
@@ -339,3 +212,140 @@ export class ReflectionParser {
     return entity;
   }
 }
+
+export function resolveClass<T extends new (...args: never[]) => unknown>(className: string, baseClass: T): T {
+  return requireSubclass(getRegisteredClass(className, "Serialized class name"), baseClass, className);
+}
+
+export function findComponent(entity: Entity | null, selector: { type?: unknown; index?: unknown }): Component | null {
+  const { type, index } = selector;
+  assertIndex(index);
+  if (typeof type !== "string" || !type) throw new Error("Serialized component type must be a non-empty string");
+  const Class = Loader.getClass(type);
+  if (!entity || !Class) return null;
+
+  entity.getComponents(requireSubclass(Class, Component, type), componentBuffer);
+  const component = index < componentBuffer.length ? componentBuffer[index] : null;
+  componentBuffer.length = 0;
+  return component;
+}
+
+export function getEntityAt(entities: readonly Entity[], index: unknown): Entity | null {
+  assertIndex(index);
+  return index < entities.length ? entities[index] : null;
+}
+
+function assertIndex(index: unknown): asserts index is number {
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+    throw new Error("Serialized index must be a non-negative integer");
+  }
+}
+
+function assertSafeTarget(value: unknown, message: string): asserts value is Record<string, unknown> {
+  if (!isRecord(value) || value instanceof Entity || ResourceManager._isProtectedTarget(value)) {
+    throw new Error(message);
+  }
+}
+
+// Component references can be assigned and passed as arguments, never implicitly reconfigured.
+function assertNestedTarget(value: unknown): void {
+  if (value instanceof Component) throw new Error("A component must be configured through its own mutation block");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object";
+}
+
+// Only initialization operations are part of the file format. A name alone does not identify a method.
+function isInitializationCall(target: object, name: string): boolean {
+  switch (name) {
+    case "setMaterial":
+    case "setMaterials":
+      return target instanceof Renderer;
+    case "addShape":
+      return target instanceof Collider;
+    case "addEffect":
+      return target instanceof PostProcess;
+    case "clearBurst":
+    case "addBurst":
+      return target instanceof EmissionModule;
+    case "clear":
+    case "addSubEmitter":
+      return target instanceof SubEmittersModule;
+    case "addCurve":
+    case "addGradient":
+      return target instanceof CustomDataModule;
+    case "addTransition": {
+      const Button = Loader.getClass("Button");
+      return !!Button && target instanceof Button;
+    }
+    default:
+      return false;
+  }
+}
+
+function getRegisteredClass(name: unknown, field: string): new (...args: unknown[]) => unknown {
+  if (typeof name !== "string" || !name) throw new Error(`${field} must be a non-empty registered class name string`);
+  const Class = Loader.getClass(name);
+  if (typeof Class !== "function") throw new Error(`Loader.getClass: class "${name}" is not registered`);
+  return Class;
+}
+
+function requireSubclass<T extends new (...args: never[]) => unknown>(value: unknown, baseClass: T, name: string): T {
+  if (!isAssignableClass(value, baseClass)) {
+    throw new Error(`Serialized class "${name}" is not assignable to ${baseClass.name}`);
+  }
+  return value as T;
+}
+
+function getValueClass(name: unknown, field: "$type" | "$class"): new (...args: unknown[]) => unknown {
+  const Class = getRegisteredClass(name, field);
+  if (!isAllowedValueClass(Class, field)) {
+    throw new Error(`Serialized class is not allowed for ${field}: "${name}"`);
+  }
+  return Class;
+}
+
+// A cloned Prefab may already hold a constructor assigned by an earlier $class value.
+function isClassField(target: object, key: string, value: object): boolean {
+  const name = Loader.getClassName(value);
+  return (
+    !!name &&
+    Loader.getClass(name) === value &&
+    Object.getOwnPropertyDescriptor(target, key)?.value === value &&
+    isAllowedValueClass(value, "$class")
+  );
+}
+
+function isAllowedValueClass(ctor: unknown, field: "$type" | "$class"): boolean {
+  // Class references may name components, but only the hierarchy can create them.
+  return (
+    valueClasses.has(ctor) ||
+    isAssignableClass(ctor, DataObject) ||
+    (field === "$class" && isAssignableClass(ctor, Component))
+  );
+}
+
+function isAssignableClass(ctor: unknown, base: ClassProto): boolean {
+  return (
+    typeof ctor === "function" &&
+    (ctor === base || (ctor.prototype != null && Object.prototype.isPrototypeOf.call(base.prototype, ctor.prototype)))
+  );
+}
+
+type ClassProto = { readonly prototype: object };
+
+const hasOwn = Object.prototype.hasOwnProperty;
+const componentBuffer: Component[] = [];
+const RESERVED_KEYS = new Set(["constructor", "prototype", "__proto__"]);
+const valueClasses = new Set<unknown>([
+  PhysicsMaterial,
+  Color,
+  Matrix,
+  Matrix3x3,
+  Quaternion,
+  Rect,
+  Vector2,
+  Vector3,
+  Vector4
+]);
