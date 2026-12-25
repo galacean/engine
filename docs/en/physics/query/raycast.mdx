@@ -119,7 +119,7 @@ class RayProbe extends Script {
 ```
 
 - If a query finds 10 hits and the next finds 2, `results.length` stays at 10. Only the first 2 entries are valid. The remaining entries have their `entity` and `collider` references cleared. To release spare objects, set `results.length = 0` after consuming the results.
-- Start with separate empty arrays to keep multiple sets of hits. Both `slice()` and `fill(new HitResult())` can make entries share an object and overwrite each other.
+- Start with a separate empty array for each set of hits. `results.slice()` copies the array but shares its hit objects with the original. `fill(new HitResult())` gives every slot the same object, so each hit overwrites the previous one.
 - Copy any values you need before reusing the array. For example, to save the first hit point, check `count > 0` before calling `results[0].point.clone()`.
 - If your project enables `experimentalDecorators`, you can mark the `results` field with [`@ignoreClone`](/en/docs/core/clone) so cloned scripts start with an empty array and skip copying previous hits.
 
