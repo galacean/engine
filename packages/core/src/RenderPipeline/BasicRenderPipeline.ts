@@ -50,6 +50,7 @@ export class BasicRenderPipeline {
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
   private _saoPass: ScalableAmbientObscurancePass | null = null;
+  private _hasAOTexture = false;
   private _warnedMissingAODepth = false;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
@@ -80,12 +81,12 @@ export class BasicRenderPipeline {
     const shaderData = this._camera.shaderData;
     shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    this._releaseFrameTargets();
     this._depthOnlyPass.release();
     this._saoPass?.destroy();
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
 
-    this._releaseFrameTargets();
     this._camera = null!;
   }
 
@@ -97,6 +98,8 @@ export class BasicRenderPipeline {
    * @param ignoreClear - Ignore clear flag
    */
   render(context: RenderContext, cubeFace?: TextureCubeFace, mipLevel?: number, ignoreClear?: CameraClearFlags) {
+    // A previous draw may have been interrupted before it returned its frame targets.
+    this._releaseFrameTargets();
     this._cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.All);
 
     const camera = this._camera;
@@ -122,9 +125,9 @@ export class BasicRenderPipeline {
       (msaaSamples !== 1 || isSRGBBackground);
 
     // Camera rebuilds this collection per render, before renderers merge their own macros.
-    const useAO = enableAmbientOcclusion && depthPassEnabled;
     let renderSAO = false;
-    if (useAO) {
+    if (enableAmbientOcclusion && depthPassEnabled) {
+      this._hasAOTexture = true;
       camera._globalShaderMacro.enable(BasicRenderPipeline._enableAmbientOcclusionMacro);
       const intensity = scene.ambientOcclusion.intensity;
       renderSAO = cubeFace === undefined && (mipLevel ?? 0) === 0 && Number.isFinite(intensity) && intensity > 0;
@@ -213,14 +216,15 @@ export class BasicRenderPipeline {
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
-    this._releaseFrameTargets(useAO);
+    this._releaseFrameTargets();
   }
 
-  private _releaseFrameTargets(hasAOTexture = false): void {
-    if (hasAOTexture) {
+  private _releaseFrameTargets(): void {
+    if (this._hasAOTexture) {
       this._camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
-      this._saoPass?.release();
+      this._hasAOTexture = false;
     }
+    this._saoPass?.release();
     const pool = this._camera.engine._renderTargetPool;
     pool.freeRenderTarget(this._internalColorTarget);
     pool.freeTexture(this._copyBackgroundTexture);

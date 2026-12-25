@@ -148,15 +148,19 @@ describe("Built-in shader identity", () => {
 
   it("keeps the lazy ambient occlusion pass bound to the built-in shader", () => {
     const builtin = Engine._builtinShaders.scalableAmbientOcclusion;
+    const entity = engine.sceneManager.activeScene!.createRootEntity();
     const custom = createNamesake(builtin.name);
-    const camera = engine.sceneManager.activeScene!.createRootEntity().addComponent(Camera);
-    camera.depthTextureMode = DepthTextureMode.PrePass;
-    camera.enableAmbientOcclusion = true;
-    camera.render();
-    expect(Shader.find(builtin.name)).toBe(custom);
-    expect(camera._renderPipeline["_saoPass"]!["_material"].shader).toBe(builtin);
-    camera.entity.destroy();
-    custom.destroy(true);
+    try {
+      const camera = entity.addComponent(Camera);
+      camera.depthTextureMode = DepthTextureMode.PrePass;
+      camera.enableAmbientOcclusion = true;
+      camera.render();
+      expect(Shader.find(builtin.name)).toBe(custom);
+      expect(camera._renderPipeline["_saoPass"]!["_material"].shader).toBe(builtin);
+    } finally {
+      entity.destroy();
+      custom.destroy(true);
+    }
   });
 
   it("uses shared material and render-pass shader references independently of their names", async () => {

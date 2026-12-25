@@ -150,16 +150,15 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
   }
 
   release(): void {
-    if (this._saoRenderTarget) {
-      this.engine._renderTargetPool.freeRenderTarget(this._saoRenderTarget);
-      this._saoRenderTarget = null;
-    }
+    const pool = this.engine._renderTargetPool;
+    pool.freeRenderTarget(this._blurRenderTarget);
+    pool.freeRenderTarget(this._saoRenderTarget);
+    this._blurRenderTarget = null;
+    this._saoRenderTarget = null;
   }
 
   destroy(): void {
     this.release();
-    this.engine._renderTargetPool.freeRenderTarget(this._blurRenderTarget);
-    this._blurRenderTarget = null;
     this._material.destroy(true);
   }
 

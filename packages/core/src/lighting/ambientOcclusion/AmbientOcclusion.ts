@@ -105,4 +105,7 @@ export class AmbientOcclusion {
   set minHorizonAngle(value: number) {
     this._minHorizonAngle = Math.max(0.0, Math.min(Math.PI / 4, value));
   }
+
+  /** @internal */
+  constructor() {}
 }

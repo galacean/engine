@@ -17,6 +17,7 @@ import {
   PostProcess,
   PrefabResource,
   PrimitiveMesh,
+  RenderTarget,
   Scene,
   Script,
   ShadowResolution,
@@ -721,14 +722,19 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     camera.enableAmbientOcclusion = true;
     camera.opaqueTextureEnabled = true;
     camera.antiAliasing = AntiAliasing.FXAA;
+    let aoTarget: RenderTarget;
+    let aoBlurTarget: RenderTarget;
     const blits = vi.spyOn(Blitter, "_blitTexture");
-    engine.update();
+    try {
+      engine.update();
+      [aoTarget, aoBlurTarget] = blits.mock.calls
+        .filter((args) => args[5] === pipeline._saoPass._material)
+        .map((args) => args[2]!);
+    } finally {
+      blits.mockRestore();
+    }
 
     const opaqueTarget = pipeline._opaqueTexturePass._renderTarget;
-    const [aoTarget, aoBlurTarget] = blits.mock.calls
-      .filter((args) => args[5] === pipeline._saoPass._material)
-      .map((args) => args[2]!);
-    blits.mockRestore();
     const fxaaTarget = pipeline._finalPass._srgbRenderTarget;
     const shadowTarget = pipeline._cascadedShadowCasterPass._renderTarget;
 
