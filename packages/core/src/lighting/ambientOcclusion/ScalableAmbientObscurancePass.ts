@@ -9,14 +9,8 @@ import { PipelineUtils } from "../../RenderPipeline/PipelineUtils";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
 import { RenderBufferLoadAction } from "../../renderingHardwareInterface";
 import { Shader, ShaderData, ShaderMacro, ShaderProperty } from "../../shader";
-import {
-  RenderTarget,
-  Texture2D,
-  TextureCubeFace,
-  TextureFilterMode,
-  TextureFormat,
-  TextureWrapMode
-} from "../../texture";
+import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../../texture";
+import { TextureCubeFace } from "../../texture/enums/TextureCubeFace";
 import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
 
 /**
@@ -60,15 +54,14 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
 
   prepare(camera: Camera, depthPassEnabled: boolean): void {
     if (depthPassEnabled) {
-      this._warnedMissingDepth = false;
       camera.shaderData.enableMacro(ScalableAmbientObscurancePass._enableMacro);
     } else {
       camera.shaderData.disableMacro(ScalableAmbientObscurancePass._enableMacro);
       if (!this._warnedMissingDepth) {
-        this._warnedMissingDepth = true;
         Logger.warn("Camera.enableAmbientOcclusion requires DepthTextureMode.PrePass. Skipping ambient occlusion.");
       }
     }
+    this._warnedMissingDepth = !depthPassEnabled;
   }
 
   override onRender(
