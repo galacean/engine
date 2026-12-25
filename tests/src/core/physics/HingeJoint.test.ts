@@ -1,4 +1,5 @@
 import { createPhysics, expectRejectedValues } from "../../utils/physics";
+import { dynamicActorOptions } from "./fixtures/dynamicActorOptions";
 import {
   AnimationClip,
   AnimationVector3Curve,
@@ -13,10 +14,11 @@ import {
   Engine
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { MathUtil, Ray, Vector3 } from "@galacean/engine-math";
+import { MathUtil, Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { describe, beforeAll, afterAll, beforeEach, expect, it, vi } from "vitest";
 
 describe("HingeJoint", function () {
+  const backend = createPhysics();
   let rootEntity: Entity;
   let engine: Engine;
 
@@ -39,7 +41,7 @@ describe("HingeJoint", function () {
   }
 
   beforeAll(async function () {
-    engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: createPhysics() });
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: backend });
 
     rootEntity = engine.sceneManager.activeScene.createRootEntity("root");
   });
@@ -100,6 +102,32 @@ describe("HingeJoint", function () {
     expect(joint.connectedAnchor.x).toBeCloseTo(1, 5);
     expect(joint.connectedAnchor.y).toBeCloseTo(6, 5);
     expect(joint.connectedAnchor.z).toBeCloseTo(0, 5);
+  });
+
+  it("keeps both anchors when the caller reuses one vector to change the hinge axis", ({ onTestFinished }) => {
+    const scene = backend.createPhysicsScene();
+    scene.setGravity(new Vector3());
+    const position = new Vector3();
+    const rotation = new Quaternion();
+    const actor = backend.createDynamicActor(dynamicActorOptions(position, rotation));
+    scene.addActor(actor);
+    const joint = scene.createHingeJoint(actor, null);
+    onTestFinished(() => {
+      joint.destroy();
+      scene.removeActor(actor);
+      actor.destroy();
+      scene.destroy();
+    });
+
+    const temp = new Vector3();
+    joint.setAnchor(temp.set(1, 0, 0));
+    joint.setConnectedAnchor(temp.set(2, 0, 0));
+    joint.setAxis(temp.set(0, 1, 0));
+
+    for (let i = 0; i < 60; i++) scene.update(1 / 60);
+    actor.getWorldTransform(position, rotation);
+    // The local anchor at x = 1 must meet the world anchor at x = 2.
+    expect(position.x).toBeCloseTo(1);
   });
 
   it("uses the sampled hinge axis between connected bodies", function () {

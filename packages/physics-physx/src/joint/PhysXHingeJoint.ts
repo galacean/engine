@@ -14,8 +14,8 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
     return MathUtil.degreeToRadian(MathUtil.clamp(degrees, -177, 177));
   }
 
-  private _anchor = Vector3._zero;
-  private _connectedAnchor = Vector3._zero;
+  private readonly _anchor = new Vector3();
+  private readonly _connectedAnchor = new Vector3();
   private readonly _axisRotationQuaternion = new Quaternion();
   private readonly _connectedAxisRotationQuaternion = new Quaternion();
 
@@ -44,17 +44,17 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
   }
 
   override setAnchor(value: Vector3): void {
-    this._setLocalPose(0, value, this._axisRotationQuaternion);
-    this._anchor = value;
+    this._anchor.copyFrom(value);
+    this._setLocalPose(0, this._anchor, this._axisRotationQuaternion);
   }
 
   override setConnectedAnchor(value: Vector3, rotation?: Quaternion): void {
+    this._connectedAnchor.copyFrom(value);
     if (rotation) {
       this._connectedRotation.copyFrom(rotation);
       this._updateConnectedRotation();
     }
-    this._setLocalPose(1, value, this._connectedAxisRotationQuaternion);
-    this._connectedAnchor = value;
+    this._setLocalPose(1, this._connectedAnchor, this._connectedAxisRotationQuaternion);
   }
 
   getAngle(): number {
