@@ -80,7 +80,7 @@ Soft limits allow the hinge to move past the specified angles. At high speeds or
 
 | Property            | Description                                                                 |
 | --------------- | -------------------------------------------------------------------- |
-| **targetVelocity** | Target angular velocity (radians/second). Use `Infinity` or `-Infinity` for continuous drive in the chosen direction, subject to the force limit. |
+| **targetVelocity** | Target angular velocity (degrees/second). Use `Infinity` or `-Infinity` for continuous drive in the chosen direction, subject to the force limit. |
 | **forceLimit**  | Maximum torque (default `Infinity`)                                                        |
 | **freeSpin**    | When `true`, the motor only accelerates toward `targetVelocity` and never brakes to slow down |
 | **gearRatio**   | Gear ratio, default `1`. It must round to a positive normal Float32. The effective drive speed is `targetVelocity / gearRatio`. |
@@ -105,7 +105,7 @@ Soft limits allow the hinge to move past the specified angles. At high speeds or
   Read-only current angle in **degrees** relative to the joint's rest position.
 
 - [**velocity**](/apis/core/#HingeJoint-velocity)\
-  Signed relative angular velocity along the hinge axis in **radians per second**. Positive velocity increases `angle`. Both readouts return 0 when the joint is inactive.
+  Signed relative angular velocity along the hinge axis in **degrees per second**. Positive velocity increases `angle`. Both readouts return 0 when the joint is inactive.
 
 ## Script Usage
 
@@ -148,7 +148,7 @@ import { JointMotor } from "@galacean/engine";
 // Enable motor
 hingeJoint.useMotor = true;
 hingeJoint.motor = new JointMotor();
-hingeJoint.motor.targetVelocity = Math.PI; // Half a revolution per second.
+hingeJoint.motor.targetVelocity = 180; // Half a revolution per second.
 hingeJoint.motor.forceLimit = 500;      // Maximum torque
 hingeJoint.motor.freeSpin = false;      // Free spin
 hingeJoint.motor.gearRatio = 1;         // Gear ratio
@@ -160,6 +160,6 @@ hingeJoint.motor.gearRatio = 1;         // Gear ratio
 // Get current angle (degrees)
 const currentAngle = hingeJoint.angle;
 
-// Get current angular velocity (radians/second)
+// Get current angular velocity (degrees/second)
 const angularVelocity = hingeJoint.velocity;
 ```

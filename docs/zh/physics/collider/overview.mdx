@@ -256,7 +256,11 @@ box.material = customMaterial;
 
 `PhysicsScene.capsuleCast` 和 `overlapCapsuleAll` 使用世界空间尺寸，迁移时将旧查询高度加上两倍查询半径。默认胶囊长轴由局部 X 轴变为 Y 轴，需要相应调整查询旋转以保持原方向。
 
-刚体角速度和最大角速度请乘以 `Math.PI / 180` 换算为弧度/秒。负世界缩放现在会镜像 `Collider.center` 的偏移。`SphereCollider` 和 `CapsuleCollider` 的默认 `radius` 由 `1` 改为 `0.5`，`Rigidbody.maxDepenetrationVelocity` 默认值由近无限大改为 `10`，`CharacterController` 现仅支持内置胶囊体（不再支持盒形）。
+`Rigidbody.angularVelocity` 和 `Rigidbody.maxAngularVelocity` 现在使用弧度/秒。旧值若以度/秒配置，请乘以 `Math.PI / 180`。
+
+`JointMotor.targetVelocity` 和 `HingeJoint.velocity` 现在使用度/秒。如果之前按弧度/秒调过马达，请将脚本、场景和预制体中的目标速度乘以 `180 / Math.PI`（例如每秒半圈由 `Math.PI` 改为 `180`）。仍需弧度/秒的计算请使用 `MathUtil.degreeToRadian(hingeJoint.velocity)`。
+
+负世界缩放现在会镜像 `Collider.center` 的偏移。`SphereCollider` 和 `CapsuleCollider` 的默认 `radius` 由 `1` 改为 `0.5`，`Rigidbody.maxDepenetrationVelocity` 默认值由近无限大改为 `10`，`CharacterController` 现仅支持内置胶囊体（不再支持盒形）。
 
 ## 更多信息
 

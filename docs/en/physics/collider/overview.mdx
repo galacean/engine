@@ -256,7 +256,11 @@ Capsule heights now include both caps. To preserve the old shape of a collider o
 
 `PhysicsScene.capsuleCast` and `overlapCapsuleAll` take world-space dimensions. Add twice the query radius to the old height. Their default capsule axis changed from local X to Y, so adjust the query orientation to preserve its direction.
 
-Multiply authored angular velocities and angular velocity limits by `Math.PI / 180` to convert them to radians per second. Negative world scale now mirrors `Collider.center` offsets. Default `radius` on `SphereCollider` and `CapsuleCollider` changed from `1` to `0.5`, `Rigidbody.maxDepenetrationVelocity` now defaults to `10`, and `CharacterController` is now capsule-only (no longer supports box shapes).
+`Rigidbody.angularVelocity` and `Rigidbody.maxAngularVelocity` now use radians per second. Multiply values authored in degrees per second by `Math.PI / 180`.
+
+`JointMotor.targetVelocity` and `HingeJoint.velocity` now use degrees per second. If you tuned a motor in radians per second, multiply its target speed in scripts, scenes and prefabs by `180 / Math.PI`. For example, change `Math.PI` to `180` for half a turn per second. Use `MathUtil.degreeToRadian(hingeJoint.velocity)` in calculations that still expect radians per second.
+
+Negative world scale now mirrors `Collider.center` offsets. Default `radius` on `SphereCollider` and `CapsuleCollider` changed from `1` to `0.5`, `Rigidbody.maxDepenetrationVelocity` now defaults to `10`, and `CharacterController` is now capsule-only (no longer supports box shapes).
 
 ## More Information
 

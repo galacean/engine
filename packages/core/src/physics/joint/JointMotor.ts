@@ -16,7 +16,7 @@ export class JointMotor extends DataObject {
   private _freeSpin = false;
 
   /**
-   * The target angular velocity in radians per second that the motor tries to achieve.
+   * The target angular velocity in degrees per second.
    * @remarks Supports `Infinity` and `-Infinity` to drive continuously up to {@link forceLimit}.
    * Assigning NaN logs an error and leaves the target velocity unchanged.
    */

@@ -128,7 +128,7 @@ describe("HingeJoint", function () {
 
     collider2.applyTorque(new Vector3(0, 1000, 0));
     engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(formatValue(joint.velocity)).eq(6.89082);
+    expect(joint.velocity).toBeCloseTo(MathUtil.radianToDegree(6.89082), 3);
     expect(formatValue(joint.angle)).eq(6.58019);
     const angularVelocity = collider2.angularVelocity;
     expect(angularVelocity.y / angularVelocity.length()).toBeCloseTo(1, 4);
@@ -258,10 +258,10 @@ describe("HingeJoint", function () {
   });
 
   it.each([
-    { min: -360, max: 360, velocity: -2, expected: -177, useSpring: false },
-    { min: -360, max: 360, velocity: -2, expected: -177, useSpring: true },
-    { min: 0, max: 270, velocity: 2, expected: 177, useSpring: false },
-    { min: 0, max: 270, velocity: 2, expected: 177, useSpring: true }
+    { min: -360, max: 360, velocity: -120, expected: -177, useSpring: false },
+    { min: -360, max: 360, velocity: -120, expected: -177, useSpring: true },
+    { min: 0, max: 270, velocity: 120, expected: 177, useSpring: false },
+    { min: 0, max: 270, velocity: 120, expected: 177, useSpring: true }
   ])("applies [$min, $max] within ±177° (spring=$useSpring)", ({ min, max, velocity, expected, useSpring }) => {
     const joint = rootEntity.createChild().addComponent(HingeJoint);
     const limits = (joint.limits = new JointLimits());
@@ -294,7 +294,7 @@ describe("HingeJoint", function () {
     const joint = box.addComponent(HingeJoint);
     const motor = (joint.motor = new JointMotor());
     motor.forceLimit = 1;
-    motor.targetVelocity = -1;
+    motor.targetVelocity = -60;
     joint.useMotor = true;
     const physics = engine.sceneManager.activeScene.physics;
     physics._update(physics.fixedTimeStep);
@@ -306,7 +306,7 @@ describe("HingeJoint", function () {
     expect(motor.targetVelocity).toBe(Infinity);
   });
 
-  it("motor", function () {
+  it("turns 90 degrees in one second at 90 degrees per second", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0.5, 5, 0));
     const collider = boxEntity.getComponent(Rigidbody);
@@ -317,21 +317,21 @@ describe("HingeJoint", function () {
     joint.axis = new Vector3(0, 1, 0);
     joint.useMotor = true;
     const motor = new JointMotor();
-    motor.targetVelocity = 30;
+    motor.targetVelocity = 90;
     joint.motor = motor;
 
     expect(formatValue(joint.velocity)).eq(0);
 
     engine.sceneManager.activeScene.physics._update(1);
-    expect(formatValue(joint.velocity)).eq(30);
-    expect(formatValue(joint.angle)).eq(278.87335);
+    expect(joint.velocity).toBeCloseTo(90, 3);
+    expect(joint.angle).toBeCloseTo(90, 2);
   });
 
   it.each([
-    { connected: false, target: -4 },
-    { connected: false, target: 4 },
-    { connected: true, target: -4 },
-    { connected: true, target: 4 }
+    { connected: false, target: -90 },
+    { connected: false, target: 90 },
+    { connected: true, target: -90 },
+    { connected: true, target: 90 }
   ])("reports signed axial velocity with connected=$connected and target=$target", ({ connected, target }) => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
@@ -361,7 +361,7 @@ describe("HingeJoint", function () {
     const angle = joint.angle;
     physics._update(physics.fixedTimeStep);
     expect(joint.velocity).toBeCloseTo(target, 3);
-    expect(MathUtil.degreeToRadian(joint.angle - angle) / physics.fixedTimeStep).toBeCloseTo(target, 2);
+    expect(joint.angle - angle).toBeCloseTo(target * physics.fixedTimeStep, 3);
   });
 
   it("forceLimit", function () {
@@ -380,17 +380,17 @@ describe("HingeJoint", function () {
     joint.axis = new Vector3(0, 1, 0);
     joint.useMotor = true;
     const motor = new JointMotor();
-    motor.targetVelocity = 30;
+    motor.targetVelocity = 360;
     motor.forceLimit = 0.01;
     joint.motor = motor;
 
     expect(formatValue(joint.velocity)).eq(0);
 
     engine.sceneManager.activeScene.physics._update(1);
-    expect(formatValue(joint.velocity)).eq(3.51291);
+    expect(joint.velocity).toBeCloseTo(MathUtil.radianToDegree(3.51291), 3);
 
     engine.sceneManager.activeScene.physics._update(10);
-    expect(formatValue(joint.velocity)).eq(30);
+    expect(joint.velocity).toBeCloseTo(360, 3);
   });
 
   it("preserves the smallest normal gear ratio and an unlimited reverse drive after invalid edits", () => {
@@ -419,14 +419,14 @@ describe("HingeJoint", function () {
     joint.axis = new Vector3(0, 1, 0);
     joint.useMotor = true;
     const motor = new JointMotor();
-    motor.targetVelocity = 30;
+    motor.targetVelocity = 180;
     motor.gearRatio = 2;
     joint.motor = motor;
 
     expect(formatValue(joint.velocity)).eq(0);
 
     engine.sceneManager.activeScene.physics._update(1);
-    expect(formatValue(joint.velocity)).eq(15);
+    expect(joint.velocity).toBeCloseTo(90, 3);
   });
 
   it("freeSpin", function () {
@@ -445,7 +445,7 @@ describe("HingeJoint", function () {
     joint.axis = new Vector3(0, 1, 0);
     joint.useMotor = true;
     const motor = new JointMotor();
-    motor.targetVelocity = 30;
+    motor.targetVelocity = MathUtil.radianToDegree(30);
     motor.freeSpin = false;
     joint.motor = motor;
 
@@ -454,7 +454,6 @@ describe("HingeJoint", function () {
     engine.sceneManager.activeScene.physics._update(1);
     expect(collider2.angularVelocity.y).toBeCloseTo(30, 5);
 
-    motor.targetVelocity = 30;
     motor.freeSpin = true;
     engine.sceneManager.activeScene.physics._update(1);
     expect(collider2.angularVelocity.y).toBeCloseTo(30, 5);
@@ -497,7 +496,7 @@ describe("HingeJoint", function () {
 
     collider2.applyTorque(new Vector3(0, 1000, 0));
     engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(formatValue(newJoint.velocity)).eq(6.89082);
+    expect(newJoint.velocity).toBeCloseTo(MathUtil.radianToDegree(6.89082), 3);
     expect(formatValue(newJoint.angle)).eq(6.58019);
   });
 
@@ -505,7 +504,7 @@ describe("HingeJoint", function () {
     const entity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = entity.addComponent(HingeJoint);
     joint.motor = new JointMotor();
-    joint.motor.targetVelocity = 2;
+    joint.motor.targetVelocity = 90;
     joint.useMotor = true;
     const clone = entity.clone();
     clone.transform.setPosition(3, 5, 0);
@@ -513,12 +512,12 @@ describe("HingeJoint", function () {
     const cloneJoint = clone.getComponent(HingeJoint);
     const physics = engine.sceneManager.activeScene.physics;
     physics._update(1);
-    expect(Math.abs(cloneJoint.velocity)).toBeCloseTo(2, 4);
+    expect(Math.abs(cloneJoint.velocity)).toBeCloseTo(90, 4);
 
-    cloneJoint.motor.targetVelocity = 5;
+    cloneJoint.motor.targetVelocity = 180;
     physics._update(1);
-    expect(Math.abs(cloneJoint.velocity)).toBeCloseTo(5, 4);
-    expect(Math.abs(joint.velocity)).toBeCloseTo(2, 4);
+    expect(Math.abs(cloneJoint.velocity)).toBeCloseTo(180, 4);
+    expect(Math.abs(joint.velocity)).toBeCloseTo(90, 4);
   });
 
   it("applies inherited and edited rotation limits on a cloned hinge", () => {
@@ -580,14 +579,14 @@ describe("HingeJoint", function () {
     const posJoint = posBox.addComponent(HingeJoint);
     posJoint.axis = new Vector3(1, 0, 0);
     posJoint.motor = new JointMotor();
-    posJoint.motor.targetVelocity = 4;
+    posJoint.motor.targetVelocity = 180;
     posJoint.useMotor = true;
 
     const negBox = addBox(new Vector3(1, 1, 1), new Vector3(3, 5, 0));
     const negJoint = negBox.addComponent(HingeJoint);
     negJoint.axis = new Vector3(-1, 0, 0);
     negJoint.motor = new JointMotor();
-    negJoint.motor.targetVelocity = 4;
+    negJoint.motor.targetVelocity = 180;
     negJoint.useMotor = true;
 
     engine.sceneManager.activeScene.physics._update(1 / 60);
@@ -609,7 +608,7 @@ describe("HingeJoint", function () {
     const joint = box.addComponent(HingeJoint);
     joint.axis = new Vector3(axisX, 0.001, 0);
     const motor = new JointMotor();
-    motor.targetVelocity = 4;
+    motor.targetVelocity = 180;
     joint.motor = motor;
     joint.useMotor = true;
 
@@ -617,7 +616,7 @@ describe("HingeJoint", function () {
     physics._update(physics.fixedTimeStep);
 
     const { x, y } = body.angularVelocity;
-    expect(Math.abs(x)).toBeCloseTo(4, 3);
+    expect(Math.abs(x)).toBeCloseTo(Math.PI, 3);
     expect(y / x).toBeCloseTo(axisX * 0.001, 4);
   });
 
@@ -1049,7 +1048,7 @@ describe("HingeJoint", function () {
     const joint = box.addComponent(HingeJoint);
     const body = box.getComponent(Rigidbody)!;
     const motor = new JointMotor();
-    motor.targetVelocity = 5;
+    motor.targetVelocity = 180;
     motor.forceLimit = 500;
     joint.motor = motor;
     joint.useMotor = true;
@@ -1114,7 +1113,7 @@ describe("HingeJoint", function () {
     expect(Vector3.distance(box.transform.rotation, Vector3._zero)).toBeLessThan(0.01);
 
     const motor = new JointMotor();
-    motor.targetVelocity = 5;
+    motor.targetVelocity = 180;
     motor.forceLimit = 500;
     joint.motor = motor;
     joint.useMotor = true;

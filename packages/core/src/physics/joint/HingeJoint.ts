@@ -49,7 +49,7 @@ export class HingeJoint extends Joint {
   }
 
   /**
-   * The signed relative angular velocity along the hinge axis in radians per second. Returns zero while inactive.
+   * The signed relative angular velocity along the hinge axis in degrees per second. Returns zero while inactive.
    */
   get velocity(): number {
     return this._nativeJoint?.getVelocity() ?? 0;

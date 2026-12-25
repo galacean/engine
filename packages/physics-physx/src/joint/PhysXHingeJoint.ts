@@ -62,7 +62,7 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
   }
 
   getVelocity(): number {
-    return this._physX._pxHingeGetVelocity(this._pxJoint);
+    return MathUtil.radianToDegree(this._physX._pxHingeGetVelocity(this._pxJoint));
   }
 
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void {
@@ -87,7 +87,7 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
   setDriveVelocity(velocity: number): void {
     this._physX._pxHingeSetDriveVelocity(
       this._pxJoint,
-      MathUtil.clamp(velocity, -PhysXJoint._maxFloat32, PhysXJoint._maxFloat32)
+      MathUtil.clamp(MathUtil.degreeToRadian(velocity), -PhysXJoint._maxFloat32, PhysXJoint._maxFloat32)
     );
   }
 

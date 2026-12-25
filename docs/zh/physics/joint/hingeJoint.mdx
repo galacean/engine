@@ -80,7 +80,7 @@ PhysX 将每个限位角限制在 −177° 到 177° 之间，为 ±180° 处的
 
 | 属性            | 描述                                                                 |
 | --------------- | -------------------------------------------------------------------- |
-| **targetVelocity** | 目标角速度（弧度/秒）。设为 `Infinity` 或 `-Infinity` 可在扭矩限制内持续向对应方向驱动。 |
+| **targetVelocity** | 目标角速度（度/秒）。设为 `Infinity` 或 `-Infinity` 可在扭矩限制内持续向对应方向驱动。 |
 | **forceLimit**  | 最大扭矩，默认 `Infinity`                                                        |
 | **freeSpin**    | 为 `true` 时马达只向目标角速度加速，不会施加反向制动力矩使其减速           |
 | **gearRatio**   | 齿轮比，默认 `1`。转为 Float32 后须为正的正规数。实际目标速度为 `targetVelocity / gearRatio`。 |
@@ -105,7 +105,7 @@ PhysX 将每个限位角限制在 −177° 到 177° 之间，为 ±180° 处的
   只读属性，当前关节相对于初始位置的旋转角度（**度**）。
 
 - [**velocity**](/apis/core/#HingeJoint-velocity)\
-  沿铰链轴的有符号相对角速度（**弧度/秒**）。正值表示 `angle` 增大。关节停用时，两个读数均为 0。
+  沿铰链轴的有符号相对角速度（**度/秒**）。正值表示 `angle` 增大。关节停用时，两个读数均为 0。
 
 ## 脚本使用
 
@@ -148,7 +148,7 @@ import { JointMotor } from "@galacean/engine";
 // 启用马达
 hingeJoint.useMotor = true;
 hingeJoint.motor = new JointMotor();
-hingeJoint.motor.targetVelocity = Math.PI; // 每秒半圈。
+hingeJoint.motor.targetVelocity = 180; // 每秒半圈。
 hingeJoint.motor.forceLimit = 500;      // 最大扭矩
 hingeJoint.motor.freeSpin = false;      // 自由旋转
 hingeJoint.motor.gearRatio = 1;         // 齿轮比
@@ -160,6 +160,6 @@ hingeJoint.motor.gearRatio = 1;         // 齿轮比
 // 获取当前角度（度）
 const currentAngle = hingeJoint.angle;
 
-// 获取当前角速度（弧度/秒）
+// 获取当前角速度（度/秒）
 const angularVelocity = hingeJoint.velocity;
 ```
