@@ -45,7 +45,7 @@ export class BasicRenderPipeline {
   private _internalColorTarget: RenderTarget | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
-  private _saoPass: ScalableAmbientObscurancePass;
+  private _saoPass: ScalableAmbientObscurancePass | null = null;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
@@ -62,7 +62,6 @@ export class BasicRenderPipeline {
     this._cullingResults = new CullingResults();
     this._cascadedShadowCasterPass = new CascadedShadowCasterPass(camera);
     this._depthOnlyPass = new DepthOnlyPass(engine);
-    this._saoPass = new ScalableAmbientObscurancePass(engine, shaders.scalableAmbientOcclusion);
     this._opaqueTexturePass = new OpaqueTexturePass(engine);
     this._finalPass = new FinalPass(engine, shaders.finalSRGB, shaders.finalAntiAliasing);
   }
@@ -76,13 +75,28 @@ export class BasicRenderPipeline {
     const shaderData = this._camera.shaderData;
     shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    this._releaseFrameTargets();
     this._depthOnlyPass.release();
-    this._saoPass.destroy(this._camera);
+    this._saoPass?.destroy(this._camera);
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
 
-    this._releaseFrameTargets();
     this._camera = null!;
+  }
+
+  /** @internal */
+  _prepareShaderData(): void {
+    const camera = this._camera;
+    if (camera.enableAmbientOcclusion) {
+      this._saoPass ??= new ScalableAmbientObscurancePass(
+        camera.engine,
+        Engine._builtinShaders.scalableAmbientOcclusion
+      );
+      this._saoPass.prepare(camera, camera.depthTextureMode === DepthTextureMode.PrePass);
+    } else {
+      // A cloned camera can inherit the macro without owning a pass.
+      camera.shaderData.disableMacro(ScalableAmbientObscurancePass._enableMacro);
+    }
   }
 
   /**
@@ -93,6 +107,8 @@ export class BasicRenderPipeline {
    * @param ignoreClear - Ignore clear flag
    */
   render(context: RenderContext, cubeFace?: TextureCubeFace, mipLevel?: number, ignoreClear?: CameraClearFlags) {
+    // A previous draw may have been interrupted before it returned its frame targets.
+    this._releaseFrameTargets();
     this._cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.All);
 
     const camera = this._camera;
@@ -103,10 +119,7 @@ export class BasicRenderPipeline {
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
-    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
-
-    // Ambient occlusion enable will force enable depth prepass
-    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
+    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
@@ -188,14 +201,7 @@ export class BasicRenderPipeline {
       }
     }
 
-    // Scalable ambient obscurance pass
-    // Before opaque pass so materials can sample ambient occlusion in BRDF
-    const saoPass = this._saoPass;
-    if (ambientOcclusionEnabled) {
-      saoPass.onRender(context, depthOnlyPass.renderTarget!);
-    } else {
-      saoPass.release(camera);
-    }
+    this._saoPass?.onRender(context, depthOnlyPass.renderTarget, cubeFace, mipLevel);
 
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
 
@@ -204,11 +210,15 @@ export class BasicRenderPipeline {
   }
 
   private _releaseFrameTargets(): void {
-    const pool = this._camera.engine._renderTargetPool;
-    pool.freeRenderTarget(this._internalColorTarget);
-    pool.freeTexture(this._copyBackgroundTexture);
-    this._internalColorTarget = null;
-    this._copyBackgroundTexture = null;
+    this._saoPass?.release(this._camera);
+    if (this._internalColorTarget) {
+      this._camera.engine._renderTargetPool.freeRenderTarget(this._internalColorTarget);
+      this._internalColorTarget = null;
+    }
+    if (this._copyBackgroundTexture) {
+      this._camera.engine._renderTargetPool.freeTexture(this._copyBackgroundTexture);
+      this._copyBackgroundTexture = null;
+    }
   }
 
   private _drawRenderPass(

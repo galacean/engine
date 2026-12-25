@@ -4,6 +4,7 @@ import {
   AudioSource,
   BloomEffect,
   Camera,
+  DepthTextureMode,
   DirectLight,
   Engine,
   Entity,
@@ -15,6 +16,7 @@ import {
   PostProcess,
   PrefabResource,
   PrimitiveMesh,
+  RenderTarget,
   Scene,
   Script,
   ShadowResolution,
@@ -715,19 +717,18 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
 
     light.shadowType = ShadowType.Hard;
     scene.shadowResolution = ShadowResolution.Low;
-    scene.ambientOcclusion.enabled = true;
+    camera.depthTextureMode = DepthTextureMode.PrePass;
+    camera.enableAmbientOcclusion = true;
     camera.opaqueTextureEnabled = true;
     camera.antiAliasing = AntiAliasing.FXAA;
     engine.update();
 
-    const opaqueTarget = pipeline._opaqueTexturePass._renderTarget;
-    const aoTarget = pipeline._saoPass._saoRenderTarget;
-    const aoBlurTarget = pipeline._saoPass._blurRenderTarget;
-    const fxaaTarget = pipeline._finalPass._srgbRenderTarget;
+    const firstFrame = engine.resourceManager.findResourcesByType(RenderTarget);
+    const depthTarget = pipeline._depthOnlyPass.renderTarget;
     const shadowTarget = pipeline._cascadedShadowCasterPass._renderTarget;
 
     scene.shadowResolution = ShadowResolution.Medium;
-    scene.ambientOcclusion.enabled = false;
+    camera.enableAmbientOcclusion = false;
     camera.opaqueTextureEnabled = false;
     camera.antiAliasing = AntiAliasing.None;
     engine.update();
@@ -736,9 +737,8 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     expect(resizedShadowTarget).not.toBe(shadowTarget);
     expect(camera.shaderData.getTexture((Camera as any)._cameraAOTextureProperty)).toBeNull();
     engine.resourceManager.gc();
-    expect([opaqueTarget, aoTarget, aoBlurTarget, fxaaTarget, shadowTarget].every((target) => target.destroyed)).toBe(
-      true
-    );
+    // Only the explicitly enabled depth prepass still uses a target from the first frame.
+    expect(firstFrame.filter((target) => !target.destroyed)).toEqual([depthTarget]);
     expect(resizedShadowTarget.destroyed).toBe(false);
 
     light.shadowType = ShadowType.None;
@@ -804,7 +804,18 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     const pipeline = (camera as any)._renderPipeline;
     const finalSRGBMat = pipeline._finalPass._sRGBmaterial;
     const finalAAMat = pipeline._finalPass._antiAliasingMaterial;
+    expect(shaders.scalableAmbientOcclusion._getReferCount()).toBe(baseSAORef);
+    camera.depthTextureMode = DepthTextureMode.PrePass;
+    camera.enableAmbientOcclusion = true;
+    camera.render();
     const saoMat = pipeline._saoPass._material;
+    camera.enableAmbientOcclusion = false;
+    camera.render();
+    engine.resourceManager.gc();
+    expect(saoMat.destroyed).toBe(false);
+    camera.enableAmbientOcclusion = true;
+    camera.render();
+    expect(pipeline._saoPass._material).toBe(saoMat);
 
     expect(shaders.finalSRGB._getReferCount()).toBe(baseFinalSRGBRef + 1);
     expect(shaders.finalAntiAliasing._getReferCount()).toBe(baseFinalAARef + 1);

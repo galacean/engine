@@ -82,6 +82,14 @@ export class Camera extends Component {
   depthTextureMode: DepthTextureMode = DepthTextureMode.None;
 
   /**
+   * Whether to use the scene's screen-space ambient occlusion settings on this camera.
+   * @remarks Requires {@link depthTextureMode} to be `DepthTextureMode.PrePass`.
+   * Cube faces and nonzero mip levels skip ambient occlusion.
+   * @defaultValue `false`
+   */
+  enableAmbientOcclusion: boolean = false;
+
+  /**
    * Opacity texture down sampling.
    *
    * @defaultValue `Downsampling.TwoX`
@@ -638,6 +646,7 @@ export class Camera extends Component {
     }
 
     this._updateShaderData();
+    this._renderPipeline._prepareShaderData();
 
     // union scene and camera macro.
     ShaderMacroCollection.unionCollection(

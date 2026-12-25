@@ -2,6 +2,7 @@ import {
   AssetType,
   BlinnPhongMaterial,
   Camera,
+  DepthTextureMode,
   Engine,
   GLTFResource,
   Material,
@@ -145,6 +146,23 @@ describe("Built-in shader identity", () => {
     }
   );
 
+  it("keeps the lazy ambient occlusion pass bound to the built-in shader", () => {
+    const builtin = Engine._builtinShaders.scalableAmbientOcclusion;
+    const entity = engine.sceneManager.activeScene!.createRootEntity();
+    const custom = createNamesake(builtin.name);
+    try {
+      const camera = entity.addComponent(Camera);
+      camera.depthTextureMode = DepthTextureMode.PrePass;
+      camera.enableAmbientOcclusion = true;
+      camera.render();
+      expect(Shader.find(builtin.name)).toBe(custom);
+      expect(camera._renderPipeline["_saoPass"]!["_material"]!.shader).toBe(builtin);
+    } finally {
+      entity.destroy();
+      custom.destroy(true);
+    }
+  });
+
   it("uses shared material and render-pass shader references independently of their names", async () => {
     const shaders = Engine._builtinShaders;
     const shader = createNamesake("Injected/UnrelatedName");
@@ -160,7 +178,6 @@ describe("Built-in shader identity", () => {
         bloom: shader,
         finalSRGB: shader,
         finalAntiAliasing: shader,
-        scalableAmbientOcclusion: shader,
         ui: shader,
         spine: shader
       };
@@ -176,7 +193,6 @@ describe("Built-in shader identity", () => {
       expect(anotherEngine._basicResources.particleMagentaMaterial.shader).toBe(shader);
       const camera = anotherEngine.sceneManager.activeScene!.createRootEntity().addComponent(Camera);
       const pipeline = camera._renderPipeline;
-      expect(pipeline["_saoPass"]["_material"].shader).toBe(shader);
       expect(pipeline["_finalPass"]["_sRGBmaterial"].shader).toBe(shader);
       expect(pipeline["_finalPass"]["_antiAliasingMaterial"].shader).toBe(shader);
       const uberPass = anotherEngine.postProcessPasses[0];
