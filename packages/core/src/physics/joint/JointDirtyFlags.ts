@@ -15,10 +15,9 @@ export const enum JointDirtyFlags {
   Limits = 1 << 8,
   LimitsEnabled = 1 << 9,
 
-  MinDistance = 1 << 10,
-  MaxDistance = 1 << 11,
-  Tolerance = 1 << 12,
-  Stiffness = 1 << 13,
-  Damping = 1 << 14,
-  Spring = MinDistance | MaxDistance | Tolerance | Stiffness | Damping
+  Distance = 1 << 10,
+  Tolerance = 1 << 11,
+  Stiffness = 1 << 12,
+  Damping = 1 << 13,
+  Spring = Distance | Tolerance | Stiffness | Damping
 }

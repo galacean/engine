@@ -45,13 +45,13 @@ label: Physics
 
 ### 距离约束
 - [**minDistance**](/apis/core/#SpringJoint-minDistance)  
-  允许的最小距离，默认 0。当物体间距离小于此值时，关节会施加推开力。
+  允许的最小距离，默认 0。
 
 - [**maxDistance**](/apis/core/#SpringJoint-maxDistance)  
-  允许的最大距离，默认 0。当物体间距离大于此值时，关节会施加拉近力。设为 `Infinity` 可以解除距离上限。
+  允许的最大距离，默认 0。设为 `Infinity` 可解除上限。当 `maxDistance` 小于 `minDistance` 时，求解器将上下限都按 `minDistance` 处理，两个属性保留原值。例如，只设置 `minDistance = 5` 时，弹簧的目标距离为 5，读取 `maxDistance` 仍会得到 0。
 
 - [**tolerance**](/apis/core/#SpringJoint-tolerance)  
-  超出允许范围后的静区（死区）缓冲阈值，默认 0.25。只有当距离低于 `minDistance - tolerance` 或高于 `maxDistance + tolerance` 时，关节才开始施加推力或拉力（例如 `maxDistance = 10`、`tolerance = 0.25` 时，距离超过 `10.25` 才开始拉近）。需要调节弹簧软硬时请调整 `stiffness` 和 `damping`。
+  距离超出实际范围后允许的偏差，默认 0.25。例如，实际上下限都为 5 时，距离小于 4.75 才会推开，大于 5.25 才会拉近。
 
 ### 弹簧特性
 - [**stiffness**](/apis/core/#SpringJoint-stiffness)  

@@ -45,13 +45,13 @@ The connection target must be a [Rigidbody](/en/docs/physics/collider/rigidbody)
 
 ### Distance Constraints
 - [**minDistance**](/apis/core/#SpringJoint-minDistance)  
-  The minimum allowed distance, defaulting to `0`. When the distance between objects is less than this value, the joint applies a pushing force.
+  The minimum allowed distance. Defaults to `0`.
 
 - [**maxDistance**](/apis/core/#SpringJoint-maxDistance)  
-  The maximum allowed distance, defaulting to `0`. When the distance between objects exceeds this value, the joint applies a pulling force. Set it to `Infinity` to remove the upper distance bound.
+  The maximum allowed distance. Defaults to `0`. Set it to `Infinity` to remove the upper limit. If `maxDistance` is below `minDistance`, the solver uses `minDistance` for both limits without changing either property. For example, setting only `minDistance = 5` gives the spring a target distance of 5 while `maxDistance` still reads 0.
 
 - [**tolerance**](/apis/core/#SpringJoint-tolerance)  
-  Symmetric deadband beyond `[minDistance, maxDistance]`, defaulting to `0.25`. The joint starts applying constraint forces only when the distance drops below `minDistance - tolerance` or exceeds `maxDistance + tolerance` (for example, if `maxDistance = 10` and `tolerance = 0.25`, pulling starts above `10.25`). Adjust `stiffness` and `damping` to tune how soft or rigid the spring feels.
+  The allowed deviation beyond either effective limit. Defaults to `0.25`. For example, if both limits are 5, the joint pushes the objects apart below 4.75 and pulls them together above 5.25.
 
 ### Spring Characteristics
 - [**stiffness**](/apis/core/#SpringJoint-stiffness)  

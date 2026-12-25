@@ -26,12 +26,13 @@ export class SpringJoint extends Joint {
     if (!PhysicsUtils.validateNonNegativeFloat32(value, "SpringJoint minDistance")) return;
     if (this._minDistance !== value) {
       this._minDistance = value;
-      this._markDirty(JointDirtyFlags.MinDistance);
+      this._markDirty(JointDirtyFlags.Distance);
     }
   }
 
   /**
    * The maximum distance. Set to Infinity to remove the upper limit.
+   * @remarks If this value is below minDistance, the solver uses minDistance for both limits without changing either property.
    */
   get maxDistance(): number {
     return this._maxDistance;
@@ -41,7 +42,7 @@ export class SpringJoint extends Joint {
     if (!PhysicsUtils.validateLimit(value, "SpringJoint maxDistance")) return;
     if (this._maxDistance !== value) {
       this._maxDistance = value;
-      this._markDirty(JointDirtyFlags.MaxDistance);
+      this._markDirty(JointDirtyFlags.Distance);
     }
   }
 
@@ -108,8 +109,11 @@ export class SpringJoint extends Joint {
   protected override _applyParameters(flags: number): void {
     super._applyParameters(flags);
     const nativeJoint = this._nativeJoint!;
-    if (flags & JointDirtyFlags.MinDistance) nativeJoint.setMinDistance(this._minDistance);
-    if (flags & JointDirtyFlags.MaxDistance) nativeJoint.setMaxDistance(this._maxDistance);
+    if (flags & JointDirtyFlags.Distance) {
+      const min = this._minDistance;
+      nativeJoint.setMinDistance(min);
+      nativeJoint.setMaxDistance(Math.max(min, this._maxDistance));
+    }
     if (flags & JointDirtyFlags.Tolerance) nativeJoint.setTolerance(this._tolerance);
     if (flags & JointDirtyFlags.Stiffness) nativeJoint.setStiffness(this._stiffness);
     if (flags & JointDirtyFlags.Damping) nativeJoint.setDamping(this._damping);
