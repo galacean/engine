@@ -86,29 +86,46 @@ function hasLineOfSight(scene: Scene, from: Vector3, to: Vector3): boolean {
 
 ## 获取全部命中与复用结果
 
-[`raycastAll`](/apis/core/#PhysicsScene-raycastAll) 返回所有命中的 `HitResult`，顺序不固定。未命中时返回空数组。
+不传输出数组时，[`raycastAll`](/apis/core/#PhysicsScene-raycastAll) 返回一个新数组，包含所有命中的 `HitResult`，顺序不固定。未命中时返回空数组。
 
 ```typescript
 const hits = scene.physics.raycastAll(ray);
+// 可选：按距离从近到远排序。
+hits.sort((a, b) => a.distance - b.distance);
 for (let i = 0, n = hits.length; i < n; i++) {
   console.log(hits[i].entity, hits[i].distance);
 }
 ```
 
-**从布尔返回值迁移时**，将 `if (physics.raycastAll(ray, hits))` 改为查询后判断 `hits.length > 0`。空数组在条件判断中也为真。只关心是否命中时，直接用 `physics.raycast(ray)`。
-
-每帧查询时，在循环外创建一次数组并传给 `raycastAll`。查询会返回同一个数组，复用已有对象并把数组长度调整为本次命中数，无需提前清空。
+每帧查询时，可以传入数组复用已有对象。**此时返回值是本次命中数**，未命中时返回 `0`。数组只扩不缩，只有前 `count` 项有效。需要排序时用上面的写法，直接对复用数组调用 `sort()` 会把旧数据混进本次结果。
 
 ```typescript
-import { HitResult } from "@galacean/engine";
+import { HitResult, Ray, Script } from "@galacean/engine";
 
-const results: HitResult[] = [];
+class RayProbe extends Script {
+  private results: HitResult[] = [];
 
-// 每帧查询 5 个世界单位内的所有命中。
-scene.physics.raycastAll(ray, 5, results);
+  query(ray: Ray) {
+    const scene = this.scene;
+    if (!scene) return;
+
+    const results = this.results;
+    const count = scene.physics.raycastAll(ray, 5, results);
+    for (let i = 0; i < count; i++) {
+      console.log(results[i].entity, results[i].distance);
+    }
+  }
+}
 ```
 
-- **需要多份结果时，分别创建空数组**。不要用 `results.slice()` 创建另一个输出数组，也不要用 `fill(new HitResult())` 填充数组。这两种写法都会让多个位置共享同一个命中对象。
-- **要保留数据，请在复用数组前复制所需的值**，例如 `results[0]?.point.clone()`。查询会覆盖已有对象，并回收多余的对象，包括你预先放入的对象。
+- 例如上次命中 10 个物体，这次只命中 2 个，`results.length` 仍为 10，只有前 2 项有效。其余项的 `entity` 和 `collider` 会被清空。若不再需要这些备用对象，可在使用完结果后设置 `results.length = 0`。
+- 需要多组结果时，分别创建空数组。`slice()` 和 `fill(new HitResult())` 会让多个位置共享同一个对象，写入时会互相覆盖。
+- 下次复用数组前，先复制需要保留的值。例如，要保存第一项的命中点，先确认 `count > 0`，再调用 `results[0].point.clone()`。
+- 如果项目已启用 `experimentalDecorators`，可以给 `results` 字段加上 [`@ignoreClone`](/docs/core/clone)，让克隆出的脚本从空数组开始，省去复制上次查询结果的开销。
+
+**从布尔返回值迁移**
+
+- 传入 `results` 时，用 `count > 0` 判断是否命中。原来用 `i < results.length` 或 `for...of` 遍历的地方，改用上例的 `i < count`，避免读到上次的结果。
+- 不传数组时，用 `hits.length > 0` 判断是否命中。空数组在条件判断中也为真。如果只关心是否命中，直接用 `physics.raycast(ray)`。
 
 要检测有体积的物体沿途会撞到什么，使用[形状投射](/docs/physics/query/sweep)。要检查当前位置是否已被占用，使用[重叠检测](/docs/physics/query/overlap)。

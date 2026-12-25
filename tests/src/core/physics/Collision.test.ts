@@ -58,6 +58,44 @@ describe("Collision", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -9.81, 0);
   });
 
+  it("clones script hit and contact data without sharing mutable results", () => {
+    class Probe extends Script {
+      hit = new HitResult();
+      hits: HitResult[] = [];
+      contacts: ContactPoint[] = [];
+
+      override onCollisionEnter(collision: Collision): void {
+        collision.getContacts(this.contacts);
+      }
+    }
+
+    const physics = rootEntity.scene!.physics;
+    const body = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3());
+    const wall = addBox(new Vector3(1, 1, 1), null, new Vector3(0.3, 0, 0));
+    const source = body.addComponent(Probe);
+    const ray = new Ray(new Vector3(-3, 0, 0), new Vector3(1, 0, 0));
+    physics.raycast(ray, source.hit);
+    physics.raycastAll(ray, source.hits);
+    physics._update(physics.fixedTimeStep);
+
+    const clone = body.clone();
+    const copy = clone.getComponent(Probe)!;
+    expect(copy.hit.point).not.toBe(source.hit.point);
+    expect(copy.hit.entity).toBe(clone);
+    expect(copy.hit.collider).toBe(clone.getComponent(BoxCollider));
+    expect(copy.hits.map((hit) => hit.entity)).to.have.members([clone, wall]);
+    expect(copy.contacts[0].separation).toBe(source.contacts[0].separation);
+    expect(copy.contacts[0].normal).not.toBe(source.contacts[0].normal);
+
+    physics.raycast(ray, 0, copy.hit);
+    physics.raycastAll(ray, 0, copy.hits);
+    copy.contacts[0].normal.set(0, 0, 0);
+    expect(source.hit.entity).toBe(body);
+    expect(source.hits.map((hit) => hit.entity)).to.have.members([body, wall]);
+    expect(source.contacts[0].normal.length()).toBeCloseTo(1);
+    clone.destroy();
+  });
+
   it.each([false, true])(
     "keeps borrowed contacts intact across other scenes and heap growth (contacts: %s)",
     (hasContacts) => {

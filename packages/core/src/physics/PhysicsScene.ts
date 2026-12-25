@@ -233,45 +233,51 @@ export class PhysicsScene implements IShapeOwner {
     return this._finishCast(hits, hitResult);
   }
 
-  /**
-   * Returns all ray hits in the supplied array, in unspecified order.
-   * @param ray - World-space ray.
-   * @param outHitResults - Reusable output array. Start with an empty array.
-   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
-   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
-   */
-  raycastAll(ray: Ray, outHitResults: HitResult[]): HitResult[];
-
-  /**
-   * Returns all ray hits within the given distance in the supplied array, in unspecified order.
-   * @param ray - World-space ray.
-   * @param distance - Maximum distance in world units.
-   * @param outHitResults - Reusable output array. Start with an empty array.
-   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
-   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
-   */
-  raycastAll(ray: Ray, distance: number, outHitResults: HitResult[]): HitResult[];
-
+  // Without strictNullChecks, an explicit undefined output would otherwise match the overload returning a count.
   /**
    * Finds all positive-distance hits along a world-space ray in unspecified order.
    * @param ray - World-space ray. The direction is normalized internally.
    * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
    * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
-   * @param outHitResults - Reusable output array. Start with an empty array or omit to allocate a new one.
-   * @returns The supplied or newly allocated array, empty on a miss, invalid direction or non-positive distance.
-   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
-   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
-   * Use {@link raycast} to test for a hit only.
+   * @returns A new array of hits, empty on a miss, invalid direction or non-positive distance.
    */
-  raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: HitResult[]): HitResult[];
+  raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: undefined): HitResult[];
+
+  /**
+   * Writes all ray hits in unspecified order.
+   * @param ray - World-space ray.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
+   */
+  raycastAll(ray: Ray, outHitResults: HitResult[]): number;
+
+  /**
+   * Writes all ray hits within the given distance in unspecified order.
+   * @param ray - World-space ray.
+   * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
+   */
+  raycastAll(ray: Ray, distance: number | undefined, outHitResults: HitResult[]): number;
+
+  /**
+   * Writes all matching ray hits in unspecified order.
+   * @param ray - World-space ray. The direction is normalized internally.
+   * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
+   * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
+   * @remarks Reusing the array overwrites its hits and clears entity and collider references in unused entries.
+   */
+  raycastAll(ray: Ray, distance: number | undefined, layerMask: Layer | undefined, outHitResults: HitResult[]): number;
 
   raycastAll(
     ray: Ray,
     distanceOrResults?: number | HitResult[],
     layerMaskOrResults?: Layer | HitResult[],
     outResults?: HitResult[]
-  ): HitResult[] {
-    const results = PhysicsScene._parseCastArgs(distanceOrResults, layerMaskOrResults, outResults) ?? [];
+  ): HitResult[] | number {
+    const out = PhysicsScene._parseCastArgs(distanceOrResults, layerMaskOrResults, outResults);
     const distance = PhysicsScene._castDistance;
     const layerMask = PhysicsScene._castLayerMask;
 
@@ -282,32 +288,27 @@ export class PhysicsScene implements IShapeOwner {
       hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
     }
 
-    const pool = this._scene.engine._raycastHitPool;
-    let hitCount = 0;
-    if (hits) {
-      const { values, offset, length } = hits;
-      hitCount = length / 8;
-      for (let i = 0, src = offset; i < hitCount; i++, src += 8) {
-        let hit = results[i];
-        if (!hit) {
-          hit = pool.pop() ?? new HitResult();
-          results[i] = hit;
-        }
-        this._writeHitResult(values, src, hit);
+    const results = out ?? [];
+    const hitStride = 8;
+    const hitCount = hits ? hits.length / hitStride : 0;
+
+    // Clear spare slots first so a shared HitResult can't erase a new hit.
+    for (let i = hitCount, n = results.length; i < n; i++) {
+      const hit = results[i];
+      if (hit) {
+        hit.entity = null;
+        hit.collider = null;
       }
     }
 
-    if (hitCount < results.length) {
-      for (let i = hitCount, n = results.length; i < n; i++) {
-        const hit = results[i];
-        if (hit) {
-          PhysicsScene._clearHitResult(hit);
-          pool.push(hit);
-        }
+    if (hits) {
+      const { values, offset } = hits;
+      for (let i = 0, src = offset; i < hitCount; i++, src += hitStride) {
+        const hit = (results[i] ||= new HitResult());
+        this._writeHitResult(values, src, hit);
       }
-      results.length = hitCount;
     }
-    return results;
+    return out ? hitCount : results;
   }
 
   /**
