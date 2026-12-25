@@ -1,4 +1,5 @@
 import { createPhysics, expectRejectedValues } from "../../utils/physics";
+import { dynamicActorOptions } from "./fixtures/dynamicActorOptions";
 import {
   BoxCollider,
   CapsuleCollider,
@@ -3171,6 +3172,88 @@ describe("Physics Test", () => {
       }
     });
 
+    it("retires trigger pairs when colliding shape IDs wrap past the last slot", () => {
+      const scene = physicsBackend.createPhysicsScene();
+      const material = physicsBackend.createPhysicsMaterial({
+        staticFriction: 0,
+        dynamicFriction: 0,
+        bounciness: 0,
+        frictionCombine: 0,
+        bounceCombine: 0
+      });
+      const position = new Vector3();
+      const rotation = new Quaternion();
+      const zone = physicsBackend.createStaticActor(position, rotation);
+      const body = physicsBackend.createDynamicActor({ ...dynamicActorOptions(position, rotation), isKinematic: true });
+      const size = new Vector3(1, 1, 1);
+      const trigger = physicsBackend.createBoxShape(0xffffffff, size, material);
+      // IDs 15 and 32 both start at slot 15 in a 16-slot table. ID 32 wraps to slot 0.
+      const shapes = [15, 32, 0].map((id) => physicsBackend.createBoxShape(id, size, material));
+      try {
+        trigger.setIsTrigger(true);
+        zone.addShape(trigger);
+        scene.addActor(zone);
+        scene.addActor(body);
+        for (let i = 0; i < shapes.length; i++) {
+          body.addShape(shapes[i]);
+          expect(scene.update(1 / 60).triggerEvents).toHaveLength(i + 1);
+        }
+        body.removeShape(shapes[0]);
+        body.removeShape(shapes[1]);
+        expect(scene.update(1 / 60).triggerEvents).toMatchObject([{ shape0Id: 0, shape1Id: 0xffffffff }]);
+        body.removeShape(shapes[2]);
+        expect(scene.update(1 / 60).triggerEvents).toHaveLength(0);
+      } finally {
+        scene.removeActor(body);
+        scene.removeActor(zone);
+        body.destroy();
+        zone.destroy();
+        for (let i = 0; i < shapes.length; i++) shapes[i].destroy();
+        trigger.destroy();
+        material.destroy();
+        scene.destroy();
+      }
+    });
+
+    it("keeps surviving trigger pairs through gc after a crowd leaves", () => {
+      const root = enginePhysX.sceneManager.activeScene.createRootEntity("crowd");
+      root.transform.position.y = 1850;
+      const zone = root.createChild("zone");
+      zone.addComponent(Rigidbody).isKinematic = true;
+      zone.addComponent(BoxCollider).isTrigger = true;
+      const stays: Collider[] = [];
+      const exits: Collider[] = [];
+      zone.addComponent(
+        class extends Script {
+          override onTriggerStay(other: Collider): void {
+            stays.push(other);
+          }
+          override onTriggerExit(other: Collider): void {
+            exits.push(other);
+          }
+        }
+      );
+      try {
+        const crowd = Array.from({ length: 65 }, () => root.createChild().addComponent(BoxCollider));
+        physicsScene._update(physicsScene.fixedTimeStep);
+        const survivors = crowd.slice(-5);
+        for (let i = 0; i < crowd.length - survivors.length; i++) crowd[i].enabled = false;
+        enginePhysX.resourceManager.gc();
+        // Removing one more collider needs the rebuilt counts. Moving the zone needs the rebuilt pairs.
+        survivors.pop()!.enabled = false;
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(stays).toHaveLength(survivors.length);
+        expect(new Set(stays)).toEqual(new Set(survivors));
+
+        zone.transform.position.x = 10;
+        physicsScene._update(physicsScene.fixedTimeStep);
+        expect(exits).toHaveLength(survivors.length);
+        expect(new Set(exits)).toEqual(new Set(survivors));
+      } finally {
+        root.destroy();
+      }
+    });
+
     it("retires trigger pairs on unregister, restarts them on re-enable and trims pools on gc", () => {
       enginePhysX.resourceManager.gc();
       const root = enginePhysX.sceneManager.activeScene.createRootEntity("trigger-prune-and-pool");
@@ -3205,7 +3288,6 @@ describe("Physics Test", () => {
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(enters).toHaveLength(2);
       const native = physicsScene._nativePhysicsScene as unknown as {
-        _activeTriggers: ITriggerEvent[];
         _triggerEventPool: ITriggerEvent[];
       };
       const triggerPool = native._triggerEventPool;
@@ -3238,18 +3320,19 @@ describe("Physics Test", () => {
       expect(dispatchPool).toHaveLength(0);
       expect(triggerPool).toHaveLength(0);
 
+      enters.length = 0;
       transient.enabled = true;
       physicsScene._update(physicsScene.fixedTimeStep);
-      expect(native._activeTriggers).toHaveLength(1);
+      expect(enters).toEqual([transient]);
       enters.length = 0;
       transient.enabled = false;
-      expect(native._activeTriggers).toHaveLength(0);
+      expect(triggerPool).toHaveLength(1);
       transient.enabled = true;
       physicsScene._update(physicsScene.fixedTimeStep);
       expect(enters).toEqual([transient]);
       expect(exits).toHaveLength(0);
       transient.destroy();
-      expect(native._activeTriggers).toHaveLength(0);
+      expect(triggerPool).toHaveLength(1);
     });
 
     it("dispatches all trigger events before collision events within a step even with silent trigger stays", () => {
