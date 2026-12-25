@@ -48,10 +48,8 @@ export class Renderer extends Component implements ICloneHook<Renderer> {
   /** @internal */
   @ignoreClone
   _renderFrameCount: number;
-  /** @internal Identifies the mask handler used by this renderer. */
-  get _maskType(): MaskType {
-    return MaskType.None;
-  }
+  /** @internal The type of mask that affects this renderer. */
+  _maskType: MaskType = MaskType.None;
   @ignoreClone
   protected _overrideUpdate: boolean = false;
   @ignoreClone

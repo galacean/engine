@@ -45,11 +45,6 @@ export class UIRenderer extends Renderer implements IGraphics {
   @ignoreClone
   readonly _projectedBounds = new Vector4();
 
-  /** @internal */
-  override get _maskType(): MaskType {
-    return this._maskChain.depth ? MaskType.UI : MaskType.None;
-  }
-
   /** @internal World bounds of the geometry submitted for this view. */
   _getRenderBounds(_out: BoundingBox): BoundingBox | null {
     return this.bounds;
@@ -172,6 +167,18 @@ export class UIRenderer extends Renderer implements IGraphics {
     );
   }
 
+  /** @internal */
+  _setMaskChain(chain: UIMaskChain): void {
+    this._maskChain = chain;
+    this._maskType = chain.depth ? MaskType.UI : MaskType.None;
+  }
+
+  /** @internal */
+  override _onClone(target: UIRenderer): void {
+    super._onClone(target);
+    target._setMaskChain(UIMaskChain.empty);
+  }
+
   /**
    * @internal
    */
@@ -188,7 +195,7 @@ export class UIRenderer extends Renderer implements IGraphics {
   override _onDisableInScene(): void {
     this._overrideUpdate && this.scene!._componentsManager.removeOnUpdateRenderers(this);
     this.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
-    this._maskChain = UIMaskChain.empty;
+    this._setMaskChain(UIMaskChain.empty);
     this._rootCanvas?.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
     Utils.cleanRootCanvas(this);
     Utils.cleanGroup(this);
@@ -375,7 +382,7 @@ export class UIRenderer extends Renderer implements IGraphics {
     //@ts-ignore
     this._color._onValueChanged = null;
     this._color = null!;
-    this._maskChain = UIMaskChain.empty;
+    this._setMaskChain(UIMaskChain.empty);
   }
 }
 

@@ -252,6 +252,7 @@ describe("UIMask core", () => {
 
     render(f);
     const clip = image._maskChain;
+    expect(image._maskType).toBe(MaskType.UI);
     expect(clip.shaderData?.getTexture("renderElement_UIMaskTexture")).toBe(sprite.texture);
 
     // Switch back to Rect -> stale texture reference cleared on both plane and shaderData,
@@ -276,6 +277,7 @@ describe("UIMask core", () => {
     expect(insideGreen).toBeGreaterThan(0);
     expect(outsideGreen).toBe(0);
     text.enabled = false;
+    expect(text._maskType).toBe(MaskType.None);
     expectVisible(f, image, 74, 64, true);
 
     // Switch to empty Sprite -> degenerate Inside mask culls subtree.
@@ -288,9 +290,11 @@ describe("UIMask core", () => {
     setSpriteMask(mask, sprite);
     const cloned = mask.entity.clone().getComponent(UIMask)!;
     expect(cloned.sprite).toBe(sprite);
+    expect(cloned.entity.findByName("image")!.getComponent(Image)!._maskType).toBe(MaskType.None);
     cloned.entity.destroy();
     image.entity.parent = f.ui;
     expectVisible(f, image, 10, 64, true);
+    expect(image._maskType).toBe(MaskType.None);
   });
 
   it.each([0, 90, 180, 45])("partitions a shared edge rotated by %i degrees identically in Shader and Stencil", async (angle) => {

@@ -255,6 +255,7 @@ export class TextRenderer extends Renderer implements ITextRenderer {
   set maskInteraction(value: SpriteMaskInteraction) {
     if (this._maskInteraction !== value) {
       this._maskInteraction = value;
+      this._maskType = value === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
     }
   }
 
@@ -357,11 +358,6 @@ export class TextRenderer extends Renderer implements ITextRenderer {
   override _updateTransformShaderData(context: RenderContext, onlyMVP: boolean): void {
     //@todo: Always update world positions to buffer, should opt
     this._updateWorldSpaceTransformShaderData(context, onlyMVP);
-  }
-
-  /** @internal */
-  override get _maskType(): MaskType {
-    return this._maskInteraction === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
   }
 
   /**

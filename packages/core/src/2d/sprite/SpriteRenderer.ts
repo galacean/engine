@@ -256,6 +256,7 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
   set maskInteraction(value: SpriteMaskInteraction) {
     if (this._maskInteraction !== value) {
       this._maskInteraction = value;
+      this._maskType = value === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
     }
   }
 
@@ -288,11 +289,6 @@ export class SpriteRenderer extends Renderer implements ISpriteRenderer {
     super._onClone(target);
     target.sprite = this._sprite;
     target.drawMode = this._drawMode;
-  }
-
-  /** @internal */
-  override get _maskType(): MaskType {
-    return this._maskInteraction === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
   }
 
   /**

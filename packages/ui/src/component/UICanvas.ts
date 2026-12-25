@@ -760,7 +760,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         if (component._isGroupDirty) {
           tempGroupAbleList[groupAbleCount++] = component;
         }
-        component._maskChain = maskChain;
+        component._setMaskChain(maskChain);
       } else if (component instanceof UIInteractive) {
         component._isRootCanvasDirty && Utils.setRootCanvas(component, this);
         if (component._isGroupDirty) {
