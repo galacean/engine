@@ -86,7 +86,9 @@ camera.enableAmbientOcclusion = true;
 scene.ambientOcclusion.intensity = 1;
 ```
 
-Without a depth prepass, the camera skips AO and logs a warning once. Setting intensity to `0` skips the AO and blur draws while preserving the depth prepass and the current shader variant. Rendering a cubemap face or a nonzero mip level also skips AO.
+When AO is enabled without a depth prepass, the camera skips AO and logs a single warning across consecutive frames. If you restore the depth prepass and then disable it again, the camera warns again.
+
+Setting intensity to `0` skips the AO and blur draws while preserving the depth prepass and the current shader variant. Rendering a cubemap face or a nonzero mip level also skips AO.
 
 In custom shaders, replace `SCENE_ENABLE_AMBIENT_OCCLUSION` with `CAMERA_ENABLE_AMBIENT_OCCLUSION`. Wrap the declaration of `camera_AOTexture` and any code that samples it in `#ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION` and `#endif`. When the macro is undefined, use `1.0` for full visibility.
 

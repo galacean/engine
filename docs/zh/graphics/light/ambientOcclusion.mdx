@@ -71,7 +71,9 @@ camera.enableAmbientOcclusion = true;
 scene.ambientOcclusion.intensity = 1;
 ```
 
-如果未开启深度预通道，相机会跳过 AO 并提示一次。将强度设为 `0` 会跳过 AO 和模糊绘制，保留已开启的深度预通道和当前着色器变体。渲染立方体贴图的各个面或非零 mip 层级时也会跳过 AO。
+开启 AO 但未开启深度预通道时，相机会跳过 AO，连续渲染只提示一次。恢复深度预通道后，如果再次关闭它，相机会重新提示。
+
+将强度设为 `0` 会跳过 AO 和模糊绘制，保留已开启的深度预通道和当前着色器变体。渲染立方体贴图的各个面或非零 mip 层级时也会跳过 AO。
 
 自定义着色器中的 AO 宏已从 `SCENE_ENABLE_AMBIENT_OCCLUSION` 更名为 `CAMERA_ENABLE_AMBIENT_OCCLUSION`。请用 `#ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION` 和 `#endif` 包裹 `camera_AOTexture` 的声明和采样代码。未定义该宏时，使用 `1.0` 表示完全可见。
 

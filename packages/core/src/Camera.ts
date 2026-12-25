@@ -646,6 +646,7 @@ export class Camera extends Component {
     }
 
     this._updateShaderData();
+    this._renderPipeline._prepareShaderData();
 
     // union scene and camera macro.
     ShaderMacroCollection.unionCollection(

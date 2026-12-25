@@ -2,7 +2,6 @@ import { Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
-import { Logger } from "../base";
 import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
@@ -12,7 +11,6 @@ import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/Scal
 import { FinalPass } from "../postProcess";
 import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
 import { Shader } from "../shader/Shader";
-import { ShaderMacro } from "../shader/ShaderMacro";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { SubShader } from "../shader/SubShader";
 import { RenderQueueType } from "../shader/enums/RenderQueueType";
@@ -38,8 +36,6 @@ import { PipelineStage } from "./enums/PipelineStage";
  * Basic render pipeline.
  */
 export class BasicRenderPipeline {
-  private static _enableAmbientOcclusionMacro = ShaderMacro.getByName("CAMERA_ENABLE_AMBIENT_OCCLUSION");
-
   /** @internal */
   _cullingResults: CullingResults;
 
@@ -50,8 +46,6 @@ export class BasicRenderPipeline {
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
   private _saoPass: ScalableAmbientObscurancePass | null = null;
-  private _hasAOTexture = false;
-  private _warnedMissingAODepth = false;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
@@ -83,11 +77,26 @@ export class BasicRenderPipeline {
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
     this._releaseFrameTargets();
     this._depthOnlyPass.release();
-    this._saoPass?.destroy();
+    this._saoPass?.destroy(this._camera);
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
 
     this._camera = null!;
+  }
+
+  /** @internal */
+  _prepareShaderData(): void {
+    const camera = this._camera;
+    if (camera.enableAmbientOcclusion) {
+      this._saoPass ??= new ScalableAmbientObscurancePass(
+        camera.engine,
+        Engine._builtinShaders.scalableAmbientOcclusion
+      );
+      this._saoPass.prepare(camera, camera.depthTextureMode === DepthTextureMode.PrePass);
+    } else {
+      // A cloned camera can inherit the macro without owning a pass.
+      camera.shaderData.disableMacro(ScalableAmbientObscurancePass._enableMacro);
+    }
   }
 
   /**
@@ -103,7 +112,7 @@ export class BasicRenderPipeline {
     this._cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.All);
 
     const camera = this._camera;
-    const { engine, renderTarget, enableAmbientOcclusion } = camera;
+    const { engine, renderTarget } = camera;
     const scene = camera.scene!;
     const independentCanvasEnabled = camera._isIndependentCanvasEnabled();
     const rhi = engine._hardwareRenderer;
@@ -123,22 +132,6 @@ export class BasicRenderPipeline {
       independentCanvasEnabled &&
       !(finalClearFlags & CameraClearFlags.Color) &&
       (msaaSamples !== 1 || isSRGBBackground);
-
-    // Camera rebuilds this collection per render, before renderers merge their own macros.
-    let renderSAO = false;
-    if (enableAmbientOcclusion && depthPassEnabled) {
-      this._hasAOTexture = true;
-      camera._globalShaderMacro.enable(BasicRenderPipeline._enableAmbientOcclusionMacro);
-      const intensity = scene.ambientOcclusion.intensity;
-      renderSAO = cubeFace === undefined && (mipLevel ?? 0) === 0 && Number.isFinite(intensity) && intensity > 0;
-      if (!renderSAO) {
-        // Keep the Forward variant stable for captures and zero intensity.
-        camera.shaderData.setTexture(Camera._cameraAOTextureProperty, engine._basicResources.whiteTexture2D);
-      }
-    } else if (enableAmbientOcclusion && !this._warnedMissingAODepth) {
-      this._warnedMissingAODepth = true;
-      Logger.warn("Camera.enableAmbientOcclusion requires DepthTextureMode.PrePass. Skipping ambient occlusion.");
-    }
 
     if (scene.castShadows && sunlight && sunlight.shadowType !== ShadowType.None) {
       this._cascadedShadowCasterPass.onRender(context);
@@ -208,10 +201,7 @@ export class BasicRenderPipeline {
       }
     }
 
-    if (renderSAO) {
-      this._saoPass ??= new ScalableAmbientObscurancePass(engine, Engine._builtinShaders.scalableAmbientOcclusion);
-      this._saoPass.onRender(context, depthOnlyPass.renderTarget!);
-    }
+    this._saoPass?.onRender(context, depthOnlyPass.renderTarget, cubeFace, mipLevel);
 
     this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
 
@@ -220,16 +210,15 @@ export class BasicRenderPipeline {
   }
 
   private _releaseFrameTargets(): void {
-    if (this._hasAOTexture) {
-      this._camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
-      this._hasAOTexture = false;
+    this._saoPass?.release(this._camera);
+    if (this._internalColorTarget) {
+      this._camera.engine._renderTargetPool.freeRenderTarget(this._internalColorTarget);
+      this._internalColorTarget = null;
     }
-    this._saoPass?.release();
-    const pool = this._camera.engine._renderTargetPool;
-    pool.freeRenderTarget(this._internalColorTarget);
-    pool.freeTexture(this._copyBackgroundTexture);
-    this._internalColorTarget = null;
-    this._copyBackgroundTexture = null;
+    if (this._copyBackgroundTexture) {
+      this._camera.engine._renderTargetPool.freeTexture(this._copyBackgroundTexture);
+      this._copyBackgroundTexture = null;
+    }
   }
 
   private _drawRenderPass(

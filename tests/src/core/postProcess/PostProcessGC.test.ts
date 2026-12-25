@@ -2,7 +2,6 @@ import {
   AntiAliasing,
   AudioClip,
   AudioSource,
-  Blitter,
   BloomEffect,
   Camera,
   DepthTextureMode,
@@ -722,20 +721,10 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     camera.enableAmbientOcclusion = true;
     camera.opaqueTextureEnabled = true;
     camera.antiAliasing = AntiAliasing.FXAA;
-    let aoTarget: RenderTarget;
-    let aoBlurTarget: RenderTarget;
-    const blits = vi.spyOn(Blitter, "_blitTexture");
-    try {
-      engine.update();
-      [aoTarget, aoBlurTarget] = blits.mock.calls
-        .filter((args) => args[5] === pipeline._saoPass._material)
-        .map((args) => args[2]!);
-    } finally {
-      blits.mockRestore();
-    }
+    engine.update();
 
-    const opaqueTarget = pipeline._opaqueTexturePass._renderTarget;
-    const fxaaTarget = pipeline._finalPass._srgbRenderTarget;
+    const firstFrame = engine.resourceManager.findResourcesByType(RenderTarget);
+    const depthTarget = pipeline._depthOnlyPass.renderTarget;
     const shadowTarget = pipeline._cascadedShadowCasterPass._renderTarget;
 
     scene.shadowResolution = ShadowResolution.Medium;
@@ -748,9 +737,8 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     expect(resizedShadowTarget).not.toBe(shadowTarget);
     expect(camera.shaderData.getTexture((Camera as any)._cameraAOTextureProperty)).toBeNull();
     engine.resourceManager.gc();
-    expect([opaqueTarget, aoTarget, aoBlurTarget, fxaaTarget, shadowTarget].every((target) => target.destroyed)).toBe(
-      true
-    );
+    // Only the explicitly enabled depth prepass still uses a target from the first frame.
+    expect(firstFrame.filter((target) => !target.destroyed)).toEqual([depthTarget]);
     expect(resizedShadowTarget.destroyed).toBe(false);
 
     light.shadowType = ShadowType.None;

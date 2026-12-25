@@ -1,21 +1,32 @@
 import { Vector2, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../../Camera";
 import { Engine } from "../../Engine";
+import { Logger } from "../../base";
 import { Material } from "../../material";
 import { Blitter } from "../../RenderPipeline/Blitter";
 import { PipelinePass } from "../../RenderPipeline/PipelinePass";
 import { PipelineUtils } from "../../RenderPipeline/PipelineUtils";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
 import { RenderBufferLoadAction } from "../../renderingHardwareInterface";
-import { Shader, ShaderData, ShaderProperty } from "../../shader";
-import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../../texture";
+import { Shader, ShaderData, ShaderMacro, ShaderProperty } from "../../shader";
+import {
+  RenderTarget,
+  Texture2D,
+  TextureCubeFace,
+  TextureFilterMode,
+  TextureFormat,
+  TextureWrapMode
+} from "../../texture";
 import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
 
 /**
  * @internal
  * Scalable Ambient Obscurance render pass.
  */
-export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
+export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | null> {
+  /** @internal */
+  static readonly _enableMacro = ShaderMacro.getByName("CAMERA_ENABLE_AMBIENT_OCCLUSION");
+
   private static _invRadiusSquaredProp = ShaderProperty.getByName("material_invRadiusSquared");
   private static _intensityProp = ShaderProperty.getByName("material_intensity");
   private static _projectionScaleRadiusProp = ShaderProperty.getByName("material_projectionScaleRadius");
@@ -29,10 +40,12 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
   private static _farPlaneOverEdgeDistanceProp = ShaderProperty.getByName("material_farPlaneOverEdgeDistance");
   private static _kernelProp = ShaderProperty.getByName("material_kernel");
 
-  private readonly _material: Material;
-
+  private readonly _shader: Shader;
+  private _material: Material | null = null;
   private _saoRenderTarget: RenderTarget | null = null;
   private _blurRenderTarget: RenderTarget | null = null;
+  private _hasAOTexture = false;
+  private _warnedMissingDepth = false;
 
   private _aoSpiralSampleCount: number;
   private _blurStepPixels: number;
@@ -43,20 +56,51 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
 
   constructor(engine: Engine, shader: Shader) {
     super(engine);
-
-    const material = new Material(engine, shader);
-    material._addReferCount(1);
-    this._material = material;
+    this._shader = shader;
   }
 
-  override onRender(context: RenderContext, depthRenderTarget: RenderTarget): void {
-    const { engine } = this;
+  prepare(camera: Camera, depthPassEnabled: boolean): void {
+    if (depthPassEnabled) {
+      this._warnedMissingDepth = false;
+      camera.shaderData.enableMacro(ScalableAmbientObscurancePass._enableMacro);
+    } else {
+      camera.shaderData.disableMacro(ScalableAmbientObscurancePass._enableMacro);
+      if (!this._warnedMissingDepth) {
+        this._warnedMissingDepth = true;
+        Logger.warn("Camera.enableAmbientOcclusion requires DepthTextureMode.PrePass. Skipping ambient occlusion.");
+      }
+    }
+  }
+
+  override onRender(
+    context: RenderContext,
+    depthRenderTarget: RenderTarget | null,
+    cubeFace?: TextureCubeFace,
+    mipLevel = 0
+  ): void {
     const { camera } = context;
+    if (!camera.enableAmbientOcclusion || !depthRenderTarget) return;
+
+    const { engine } = this;
+    const { ambientOcclusion } = camera.scene!;
+    const { intensity, quality, radius } = ambientOcclusion;
+    // Clear the binding on recovery even if a blur draw fails before the final texture is bound.
+    this._hasAOTexture = true;
+    if (cubeFace !== undefined || mipLevel !== 0 || !Number.isFinite(intensity) || intensity <= 0) {
+      // Keep the Forward variant stable without drawing AO for this view.
+      camera.shaderData.setTexture(Camera._cameraAOTextureProperty, engine._basicResources.whiteTexture2D);
+      return;
+    }
+
+    if (!this._material) {
+      this._material = new Material(engine, this._shader);
+      this._material._addReferCount(1);
+    }
+
+    const material = this._material;
+    const { shaderData } = material;
     const { pixelViewport } = camera;
     const { width, height } = pixelViewport;
-    const scene = camera.scene!;
-    const { ambientOcclusion } = scene;
-    const { shaderData } = this._material;
     const { projectionMatrix } = context;
     const projectionScaleX = projectionMatrix.elements[0];
     const projectionScaleY = context.flipProjection ? -projectionMatrix.elements[5] : projectionMatrix.elements[5];
@@ -71,14 +115,13 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
     const invProjScaleXY = this._invProjScaleXY.set(invProjectionScaleX * 2.0, invProjectionScaleY * 2.0);
     shaderData.setVector2(ScalableAmbientObscurancePass._invProjScaleXYProp, invProjScaleXY);
 
-    const { quality, radius } = ambientOcclusion;
     this._updateBlurKernel(shaderData, quality);
     shaderData.enableMacro("SSAO_QUALITY", quality.toString());
 
     const peak = 0.1 * radius;
-    const intensity = (2 * Math.PI * peak * ambientOcclusion.intensity) / this._aoSpiralSampleCount;
+    const scaledIntensity = (2 * Math.PI * peak * intensity) / this._aoSpiralSampleCount;
     shaderData.setFloat(ScalableAmbientObscurancePass._invRadiusSquaredProp, 1.0 / (radius * radius));
-    shaderData.setFloat(ScalableAmbientObscurancePass._intensityProp, intensity);
+    shaderData.setFloat(ScalableAmbientObscurancePass._intensityProp, scaledIntensity);
     shaderData.setFloat(ScalableAmbientObscurancePass._powerProp, ambientOcclusion.power * 2.0);
     shaderData.setFloat(ScalableAmbientObscurancePass._biasProp, ambientOcclusion.bias);
     shaderData.setFloat(ScalableAmbientObscurancePass._peak2Prop, peak * peak);
@@ -95,7 +138,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
     shaderData.setFloat(ScalableAmbientObscurancePass._projectionScaleRadiusProp, radius * projectionScale);
     shaderData.setFloat(ScalableAmbientObscurancePass._farPlaneOverEdgeDistanceProp, farPlaneOverEdgeDistance);
 
-    const { _material: material } = this;
     const saoTarget = (this._saoRenderTarget = this._allocateTarget(width, height));
 
     // Draw ambient occlusion texture
@@ -149,17 +191,25 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
     camera.shaderData.setTexture(Camera._cameraAOTextureProperty, saoTexture);
   }
 
-  release(): void {
-    const pool = this.engine._renderTargetPool;
-    pool.freeRenderTarget(this._blurRenderTarget);
-    pool.freeRenderTarget(this._saoRenderTarget);
-    this._blurRenderTarget = null;
-    this._saoRenderTarget = null;
+  release(camera: Camera): void {
+    if (!this._hasAOTexture) return;
+
+    camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
+    if (this._blurRenderTarget) {
+      this.engine._renderTargetPool.freeRenderTarget(this._blurRenderTarget);
+      this._blurRenderTarget = null;
+    }
+    if (this._saoRenderTarget) {
+      this.engine._renderTargetPool.freeRenderTarget(this._saoRenderTarget);
+      this._saoRenderTarget = null;
+    }
+    this._hasAOTexture = false;
   }
 
-  destroy(): void {
-    this.release();
-    this._material.destroy(true);
+  destroy(camera: Camera): void {
+    this.release(camera);
+    this._material?.destroy(true);
+    this._material = null;
   }
 
   private _allocateTarget(width: number, height: number): RenderTarget {

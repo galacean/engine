@@ -156,7 +156,7 @@ describe("Built-in shader identity", () => {
       camera.enableAmbientOcclusion = true;
       camera.render();
       expect(Shader.find(builtin.name)).toBe(custom);
-      expect(camera._renderPipeline["_saoPass"]!["_material"].shader).toBe(builtin);
+      expect(camera._renderPipeline["_saoPass"]!["_material"]!.shader).toBe(builtin);
     } finally {
       entity.destroy();
       custom.destroy(true);

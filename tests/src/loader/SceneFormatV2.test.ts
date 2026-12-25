@@ -667,19 +667,10 @@ describe("SceneParser v2 entity tree", () => {
   });
 
   it("should add components and apply props (Stage 3-4)", async () => {
+    const ao = { enableAmbientOcclusion: true, depthTextureMode: DepthTextureMode.PrePass };
     const data = createSceneData(
       [{ name: "CamEntity", components: [0] }],
-      [
-        {
-          type: "Camera",
-          props: {
-            nearClipPlane: 0.5,
-            farClipPlane: 500,
-            enableAmbientOcclusion: true,
-            depthTextureMode: DepthTextureMode.PrePass
-          }
-        }
-      ],
+      [{ type: "Camera", props: { nearClipPlane: 0.5, farClipPlane: 500, ...ao } }],
       [0]
     );
 
@@ -694,8 +685,7 @@ describe("SceneParser v2 entity tree", () => {
     expect(camera).to.not.be.null;
     expect(camera.nearClipPlane).to.equal(0.5);
     expect(camera.farClipPlane).to.equal(500);
-    expect(camera.enableAmbientOcclusion).to.equal(true);
-    expect(camera.depthTextureMode).to.equal(DepthTextureMode.PrePass);
+    expect(camera).toMatchObject(ao);
   });
 
   it("should apply component props and calls from the same schema", async () => {
