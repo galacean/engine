@@ -311,9 +311,6 @@ export class ReflectionParser {
         }
         const target = this._resolveComponent(listener.target?.$component);
         if (target) {
-          if (typeof Reflect.get(target, name) !== "function") {
-            throw new Error("Missing serialized signal handler: " + name);
-          }
           const args = await Promise.all((listener.args ?? []).map((arg) => this._resolveValue(arg)));
           this._context._assertActive();
           signal.on(target, name, ...args);

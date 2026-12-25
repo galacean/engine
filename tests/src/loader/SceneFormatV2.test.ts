@@ -37,6 +37,7 @@ import { WebGLEngine } from "@galacean/engine";
 import { Button, ScaleTransition, registerGUI } from "@galacean/engine-ui";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+registerGUI();
 Loader.registerClass("Transform", Transform);
 Loader.registerClass("Camera", Camera);
 Loader.registerClass("PostProcess", PostProcess);
@@ -342,7 +343,6 @@ describe("ReflectionParser calls resolution", () => {
   });
 
   it("initializes a Button transition through the registered UI component", async () => {
-    registerGUI();
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
     const parser = new ReflectionParser(context, []);
@@ -696,6 +696,40 @@ describe("SceneParser v2 entity tree", () => {
     expect(effect.intensity.value).to.equal(1.25);
   });
 
+  it("binds a button to a handler initialized during onAwake", async () => {
+    class AwakeReceiver extends Script {
+      receive!: (event: PointerEventData) => void;
+
+      override onAwake(): void {
+        this.receive = vi.fn();
+      }
+    }
+    Loader.registerClass("AwakeReceiver", AwakeReceiver);
+    const listener = {
+      target: { $component: { entity: [1], type: "AwakeReceiver", index: 0 } },
+      methodName: "receive"
+    };
+    const data = createSceneData(
+      [{ components: [0] }, { components: [1] }],
+      [{ type: "Button", props: { onClick: { $signal: [listener] } } }, { type: "AwakeReceiver" }],
+      [0, 1]
+    );
+    const scene = new Scene(engine);
+    try {
+      const parser = new SceneParser(data, new ParserContext(engine, ParserType.Scene, scene), scene);
+      parser.start();
+      await parser.promise;
+      const receiver = scene.rootEntities[1].getComponent(AwakeReceiver)!;
+      expect(receiver.receive).toBeUndefined();
+      engine.sceneManager.addScene(scene);
+      const event = new PointerEventData();
+      scene.rootEntities[0].getComponent(Button)!.onClick.invoke(event);
+      expect(receiver.receive).toHaveBeenCalledExactlyOnceWith(event);
+    } finally {
+      scene.destroy();
+    }
+  });
+
   it("should throw a clear error when component type is not registered", async () => {
     const data = createSceneData([{ name: "Entity", components: [0] }], [{ type: "UnregisteredComponent999" }], [0]);
 
@@ -759,7 +793,7 @@ describe("SceneParser v2 entity tree", () => {
 // ---------------------------------------------------------------------------
 
 describe("ReflectionParser $signal resolution", () => {
-  it("binds a script signal with resolved arguments and rejects invalid handlers", async () => {
+  it("binds a script signal with resolved arguments and rejects invalid handler names", async () => {
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
     const entity = scene.createRootEntity();
@@ -774,7 +808,7 @@ describe("ReflectionParser $signal resolution", () => {
     const asset = { name: "asset" };
     const load = vi.spyOn(engine.resourceManager, "getResourceByRef").mockResolvedValue(asset as any);
     try {
-      for (const methodName of ["", "onUpdate", "missing"]) {
+      for (const methodName of ["", "onUpdate", "_private"]) {
         await expect(
           parser.parseProps(target, { onClick: { $signal: [{ ...listener, methodName }] } })
         ).rejects.toThrow(/signal|handler/);
