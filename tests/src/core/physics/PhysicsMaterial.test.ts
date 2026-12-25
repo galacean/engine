@@ -1,5 +1,7 @@
 import { createPhysics } from "../../utils/physics";
 import {
+  AssetPromise,
+  AssetType,
   DynamicCollider,
   PhysicsMaterial,
   PhysicsMaterialCombineMode,
@@ -359,6 +361,51 @@ describe.each(runtimeModes)("PhysicsMaterial (%s)", (runtimeMode) => {
       entity.destroy();
       material?.destroy();
       mesh.destroy();
+    }
+  });
+
+  it.each(["cancel", "reject"])("releases a prefab shape awaiting its material on %s", async (operation) => {
+    const manager = engine.resourceManager;
+    const data = {
+      version: "2.0",
+      root: 0,
+      refs: [{ url: "slow.physMat" }],
+      entities: [{ components: [0] }],
+      components: [
+        {
+          type: "StaticCollider",
+          calls: [{ method: "addShape", args: [{ $type: "BoxColliderShape", material: { $ref: 0 } }] }]
+        }
+      ]
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+    let resolveMaterial!: () => void;
+    let rejectMaterial!: (error: Error) => void;
+    const material = new AssetPromise<null>((resolve, reject) => {
+      resolveMaterial = () => resolve(null);
+      rejectMaterial = reject;
+    });
+    const load = vi.spyOn(manager, "getResourceByRef").mockReturnValue(material);
+    const existing = new Set(Object.values(Engine._physicalObjectsMap));
+    try {
+      const loading = manager.load({ url, type: AssetType.Prefab });
+      await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
+      const shape = Object.values(Engine._physicalObjectsMap).find((shape) => !existing.has(shape))!;
+      expect(shape).toBeInstanceOf(BoxColliderShape);
+      const destroy = vi.spyOn(shape._nativeShape!, "destroy");
+      if (operation === "cancel") {
+        loading.cancel();
+        await expect(loading).rejects.toBe("canceled");
+      } else {
+        rejectMaterial(new Error("material failed"));
+        await expect(loading).rejects.toThrow("material failed");
+      }
+      expect(destroy).toHaveBeenCalledOnce();
+      expect(Engine._physicalObjectsMap[shape.id]).toBeUndefined();
+    } finally {
+      resolveMaterial();
+      load.mockRestore();
+      URL.revokeObjectURL(url);
     }
   });
 

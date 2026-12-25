@@ -1,4 +1,13 @@
-import { AssetPromise, Component, Engine, Entity, ReferResource, ResourceManager, Scene } from "@galacean/engine-core";
+import type {
+  AssetPromise,
+  ColliderShape,
+  Component,
+  Engine,
+  Entity,
+  ReferResource,
+  ResourceManager,
+  Scene
+} from "@galacean/engine-core";
 import type { ComponentSchema } from "../../../schema/HierarchySchema";
 
 export enum ParserType {
@@ -14,6 +23,9 @@ export class ParserContext {
   entityInstances: Entity[] = [];
   /** Components waiting for props/calls application (Stage 4). */
   pendingComponents: Array<{ instance: Component; config: ComponentSchema }> = [];
+
+  /** @internal Shapes created during parsing may still be waiting for their material or mesh. */
+  _createdShapes?: ColliderShape[];
 
   readonly resourceManager: ResourceManager;
 
@@ -35,6 +47,7 @@ export class ParserContext {
   clear() {
     this.entityInstances.length = 0;
     this.pendingComponents.length = 0;
+    this._createdShapes = undefined;
   }
 
   /**
@@ -50,6 +63,14 @@ export class ParserContext {
   _abort(): void {
     if (this._aborted) return;
     this._aborted = true;
+    // Check ownership before destroying the hierarchy, which detaches and releases its own shapes.
+    const shapes = this._createdShapes;
+    if (shapes) {
+      for (let i = 0, n = shapes.length; i < n; i++) {
+        const shape = shapes[i];
+        if (!shape.collider) shape._destroy();
+      }
+    }
     this.resource.destroy();
     // The root does not own detached instances or pending additions yet.
     const entities = this.entityInstances;

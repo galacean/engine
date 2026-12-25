@@ -1,5 +1,6 @@
 import {
   Collider,
+  ColliderShape,
   Component,
   CustomDataModule,
   DataObject,
@@ -286,6 +287,7 @@ export class ReflectionParser {
       const args = await Promise.all($args.map((arg) => this._resolveValue(arg)));
       this._context._assertActive();
       const instance = new Class(...args);
+      if (instance instanceof ColliderShape) (this._context._createdShapes ??= []).push(instance);
       return Object.keys(rest).length ? this.parseProps(instance, rest) : instance;
     }
     if (hasOwn.call(value, "$class")) return getValueClass(value.$class, "$class");
