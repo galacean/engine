@@ -8,9 +8,7 @@ import { BasicRenderPipeline } from "./RenderPipeline/BasicRenderPipeline";
 import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { VirtualCamera } from "./VirtualCamera";
-import { Logger } from "./base";
 import { ignoreClone } from "./clone/CloneDecorators";
-import type { ICloneHook } from "./clone/ICloneHook";
 import { AntiAliasing } from "./enums/AntiAliasing";
 import { CameraClearFlags } from "./enums/CameraClearFlags";
 import { CameraModifyFlags } from "./enums/CameraModifyFlags";
@@ -21,7 +19,6 @@ import { MSAASamples } from "./enums/MSAASamples";
 import { ReplacementFailureStrategy } from "./enums/ReplacementFailureStrategy";
 import { Shader } from "./shader/Shader";
 import { ShaderData } from "./shader/ShaderData";
-import { ShaderMacro } from "./shader/ShaderMacro";
 import { ShaderMacroCollection } from "./shader/ShaderMacroCollection";
 import { ShaderProperty } from "./shader/ShaderProperty";
 import { ShaderTagKey } from "./shader/ShaderTagKey";
@@ -41,7 +38,7 @@ class MathTemp {
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
  */
 @dependentComponents(Transform, DependentMode.CheckOnly)
-export class Camera extends Component implements ICloneHook<Camera> {
+export class Camera extends Component {
   /** @internal */
   static _cameraDepthTextureProperty = ShaderProperty.getByName("camera_DepthTexture");
   /** @internal */
@@ -49,7 +46,6 @@ export class Camera extends Component implements ICloneHook<Camera> {
   /** @internal */
   static _cameraAOTextureProperty = ShaderProperty.getByName("camera_AOTexture");
 
-  private static _enableAmbientOcclusionMacro = ShaderMacro.getByName("CAMERA_ENABLE_AMBIENT_OCCLUSION");
   private static _inverseViewMatrixProperty = ShaderProperty.getByName("camera_ViewInvMat");
   private static _cameraPositionProperty = ShaderProperty.getByName("camera_Position");
   private static _cameraForwardProperty = ShaderProperty.getByName("camera_Forward");
@@ -76,6 +72,22 @@ export class Camera extends Component implements ICloneHook<Camera> {
    * Determines which PostProcess to use.
    */
   postProcessMask: Layer = Layer.Everything;
+
+  /**
+   * Depth texture mode.
+   * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
+   *
+   * @defaultValue `DepthTextureMode.None`
+   */
+  depthTextureMode: DepthTextureMode = DepthTextureMode.None;
+
+  /**
+   * Whether to use the scene's screen-space ambient occlusion settings on this camera.
+   * @remarks Requires {@link depthTextureMode} to be `DepthTextureMode.PrePass`.
+   * Cube faces and nonzero mip levels skip ambient occlusion.
+   * @defaultValue `false`
+   */
+  enableAmbientOcclusion: boolean = false;
 
   /**
    * Opacity texture down sampling.
@@ -138,8 +150,6 @@ export class Camera extends Component implements ICloneHook<Camera> {
   private _opaqueTextureEnabled: boolean = false;
   private _enableHDR = false;
   private _enablePostProcess = false;
-  private _depthTextureMode = DepthTextureMode.None;
-  private _enableAmbientOcclusion = false;
   private _msaaSamples = MSAASamples.FourX;
 
   private _renderTarget: RenderTarget | null = null;
@@ -393,38 +403,6 @@ export class Camera extends Component implements ICloneHook<Camera> {
   }
 
   /**
-   * Depth texture mode. Use `DepthTextureMode.PrePass` to provide `camera_DepthTexture` before forward rendering.
-   * @defaultValue `DepthTextureMode.None`
-   */
-  get depthTextureMode(): DepthTextureMode {
-    return this._depthTextureMode;
-  }
-
-  set depthTextureMode(value: DepthTextureMode) {
-    if (this._depthTextureMode !== value) {
-      this._depthTextureMode = value;
-      if (this._enableAmbientOcclusion) this._setAmbientOcclusionActive(this._isDepthPrePassEnabled());
-    }
-  }
-
-  /**
-   * Whether to use the scene's screen-space ambient occlusion settings on this camera.
-   * @remarks Requires {@link depthTextureMode} to be `DepthTextureMode.PrePass`.
-   * Cube faces and nonzero mip levels skip ambient occlusion.
-   * @defaultValue `false`
-   */
-  get enableAmbientOcclusion(): boolean {
-    return this._enableAmbientOcclusion;
-  }
-
-  set enableAmbientOcclusion(value: boolean) {
-    if (this._enableAmbientOcclusion !== value) {
-      this._enableAmbientOcclusion = value;
-      if (this._isDepthPrePassEnabled()) this._setAmbientOcclusionActive(value);
-    }
-  }
-
-  /**
    * RenderTarget. After setting, it will be rendered to the renderTarget. If it is empty, it will be rendered to the main canvas.
    */
   get renderTarget(): RenderTarget | null {
@@ -642,11 +620,6 @@ export class Camera extends Component implements ICloneHook<Camera> {
   render(cubeFace?: TextureCubeFace, mipLevel: number = 0): void {
     const engine = this._engine;
     if (!engine._hardwareRenderer.supportsRendering) return;
-    const { width, height } = this._pixelViewport;
-    if (width < 1 || height < 1) {
-      Logger.warn("Camera pixelViewport must be at least one pixel wide and high.");
-      return;
-    }
     const scene = this.scene!;
     scene.postProcessManager._update(this);
 
@@ -869,27 +842,6 @@ export class Camera extends Component implements ICloneHook<Camera> {
     this._viewport = null!;
     this._inverseProjectionMatrix = null!;
     this._invViewProjMat = null!;
-  }
-
-  /** @internal */
-  _onClone(target: Camera): void {
-    // The clone owns a new pipeline and must not keep the source camera's pooled texture alive.
-    if (this._enableAmbientOcclusion) target.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
-  }
-
-  /** @internal */
-  _isDepthPrePassEnabled(): boolean {
-    return this._depthTextureMode === DepthTextureMode.PrePass;
-  }
-
-  private _setAmbientOcclusionActive(active: boolean): void {
-    const macro = Camera._enableAmbientOcclusionMacro;
-    if (active) {
-      this._shaderData.enableMacro(macro);
-    } else {
-      this._shaderData.disableMacro(macro);
-      this._renderPipeline._releaseAmbientOcclusion();
-    }
   }
 
   private _updatePixelViewport(): void {

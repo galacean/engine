@@ -88,6 +88,8 @@ scene.ambientOcclusion.intensity = 1;
 
 Without a depth prepass, the camera skips AO and logs a warning once. Setting intensity to `0` skips the AO and blur draws while preserving the depth prepass and the current shader variant. Rendering a cubemap face or a nonzero mip level also skips AO.
 
+Custom shaders can sample `camera_AOTexture` during forward rendering. When the camera finishes rendering, the engine unbinds the texture and returns the render target to the pool for other cameras to reuse. Do not cache this texture across frames.
+
 When upgrading older scenes, move the scene-level AO switch to the cameras that need the effect and enable their depth prepass.
 
 - **Effect Comparison**

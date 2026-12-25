@@ -2,6 +2,7 @@ import {
   AntiAliasing,
   AudioClip,
   AudioSource,
+  Blitter,
   BloomEffect,
   Camera,
   DepthTextureMode,
@@ -720,11 +721,14 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     camera.enableAmbientOcclusion = true;
     camera.opaqueTextureEnabled = true;
     camera.antiAliasing = AntiAliasing.FXAA;
+    const blits = vi.spyOn(Blitter, "blitTexture");
     engine.update();
 
     const opaqueTarget = pipeline._opaqueTexturePass._renderTarget;
-    const aoTarget = pipeline._saoPass._saoRenderTarget;
-    const aoBlurTarget = pipeline._saoPass._blurRenderTarget;
+    const [aoTarget, aoBlurTarget] = blits.mock.calls
+      .filter((args) => args[5] === pipeline._saoPass._material)
+      .map((args) => args[2]!);
+    blits.mockRestore();
     const fxaaTarget = pipeline._finalPass._srgbRenderTarget;
     const shadowTarget = pipeline._cascadedShadowCasterPass._renderTarget;
 
@@ -811,6 +815,13 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     camera.enableAmbientOcclusion = true;
     camera.render();
     const saoMat = pipeline._saoPass._material;
+    camera.enableAmbientOcclusion = false;
+    camera.render();
+    engine.resourceManager.gc();
+    expect(saoMat.destroyed).toBe(false);
+    camera.enableAmbientOcclusion = true;
+    camera.render();
+    expect(pipeline._saoPass._material).toBe(saoMat);
 
     expect(shaders.finalSRGB._getReferCount()).toBe(baseFinalSRGBRef + 1);
     expect(shaders.finalAntiAliasing._getReferCount()).toBe(baseFinalAARef + 1);
