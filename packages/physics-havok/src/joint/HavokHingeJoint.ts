@@ -116,7 +116,7 @@ export class HavokHingeJoint extends HavokJoint implements IHingeJoint {
       rz += w1[2];
     }
     const vel = rx * axisW.x + ry * axisW.y + rz * axisW.z;
-    return vel === 0 ? 0 : vel;
+    return vel === 0 ? 0 : MathUtil.radianToDegree(vel);
   }
 
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist?: number): void;
@@ -280,7 +280,7 @@ export class HavokHingeJoint extends HavokJoint implements IHingeJoint {
       hk.HP_Constraint_SetAxisMotorVelocityTarget(
         this._hkConstraint,
         axisX,
-        this._driveVelocity / this._driveGearRatio
+        MathUtil.degreeToRadian(this._driveVelocity / this._driveGearRatio)
       );
       hk.HP_Constraint_SetAxisMotorMaxForce(this._hkConstraint, axisX, this._computeMotorMaxTorque(effectiveDt));
     }

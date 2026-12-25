@@ -1179,19 +1179,20 @@ describe("HavokPhysics simulation, queries, character controller, events & joint
       const posJoint = posBox.addComponent(HingeJoint);
       posJoint.axis = new Vector3(1, 0, 0);
       posJoint.motor = new JointMotor();
-      posJoint.motor.targetVelocity = 4;
+      posJoint.motor.targetVelocity = 180;
       posJoint.useMotor = true;
 
       const negBox = addBox(new Vector3(1, 1, 1), new Vector3(3, 5, 0), true, false);
       const negJoint = negBox.addComponent(HingeJoint);
       negJoint.axis = new Vector3(-1, 0, 0);
       negJoint.motor = new JointMotor();
-      negJoint.motor.targetVelocity = 4;
+      negJoint.motor.targetVelocity = 180;
       negJoint.useMotor = true;
 
       step();
       const posVelX = posBox.getComponent(Rigidbody).angularVelocity.x;
       const negVelX = negBox.getComponent(Rigidbody).angularVelocity.x;
+      expect(posJoint.angle).toBeCloseTo(180 * physics.fixedTimeStep, 1);
       expect(posVelX * negVelX).toBeLessThan(0);
       expect(Math.abs(negVelX)).toBeCloseTo(Math.abs(posVelX), 3);
 
@@ -1271,7 +1272,7 @@ describe("HavokPhysics simulation, queries, character controller, events & joint
       motorJoint.axis = new Vector3(0, 1, 0);
       motorJoint.useMotor = true;
       const motor = new JointMotor();
-      motor.targetVelocity = 20;
+      motor.targetVelocity = 360;
       motor.gearRatio = 2;
       motor.forceLimit = 0.05;
       motorJoint.motor = motor;
@@ -1279,21 +1280,21 @@ describe("HavokPhysics simulation, queries, character controller, events & joint
       step(5);
       const limitedVel = motorJoint.velocity;
       expect(limitedVel).toBeGreaterThan(0);
-      expect(limitedVel).toBeLessThan(10);
+      expect(limitedVel).toBeLessThan(180);
 
       motor.forceLimit = Infinity;
       step(30);
-      expect(motorJoint.velocity).toBeCloseTo(10, 1);
+      expect(motorJoint.velocity).toBeCloseTo(180, 0);
 
-      // freeSpin avoids braking when already spinning faster than effective target velocity (10 rad/s; angularVelocity is deg/s)
+      // Lowering the target with freeSpin enabled must not brake the arm.
       motor.freeSpin = true;
-      motorArmBody.angularVelocity = new Vector3(0, 1200, 0);
+      motor.targetVelocity = 180;
       step(5);
-      expect(motorJoint.velocity).toBeGreaterThan(15);
+      expect(motorJoint.velocity).toBeGreaterThan(150);
 
       motor.freeSpin = false;
       step(10);
-      expect(motorJoint.velocity).toBeCloseTo(10, 1);
+      expect(motorJoint.velocity).toBeCloseTo(90, 0);
 
       // Disabling useMotor after it was active must stop driving the body
       motorJoint.useMotor = false;
