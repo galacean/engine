@@ -150,6 +150,159 @@ describe("Transform test", function () {
     parent.destroy();
   });
 
+  it("keeps cached scales during a rigid turn and refreshes them on a rotation below non-uniform scale", () => {
+    const root = scene.createRootEntity();
+    const child = root.createChild();
+    const leaf = child.createChild();
+    root.transform.setScale(2, 3, 2);
+    leaf.transform.setRotation(0, 0, 90);
+    const childScale = child.transform.lossyWorldScale.clone();
+    const leafScale = leaf.transform.lossyWorldScale.clone();
+    const project = vi.spyOn(Matrix3x3, "multiply");
+    try {
+      for (let i = 1; i <= 10; i++) {
+        root.transform.setRotation(0, i * 3.7, 0);
+        void leaf.transform.worldMatrix;
+        expect(child.transform.lossyWorldScale).toEqual(childScale);
+        expect(leaf.transform.lossyWorldScale).toEqual(leafScale);
+      }
+      expect(project).not.toHaveBeenCalled();
+
+      child.transform.setRotation(0, 0, 90);
+      expect(child.transform.lossyWorldScale.x).toBeCloseTo(3);
+      expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(2);
+    } finally {
+      project.mockRestore();
+      root.destroy();
+    }
+  });
+
+  it.each([2, 1.001])("keeps projected scale consistent after assigning a world matrix under scale %s", (stretch) => {
+    const root = scene.createRootEntity();
+    const source = root.createChild();
+    const parent = root.createChild();
+    const target = parent.createChild();
+    const child = target.createChild();
+    parent.transform.setScale(stretch, 1, 1);
+    source.transform.setRotation(0, 0, 45);
+    target.transform.worldMatrix = source.transform.worldMatrix;
+    parent.transform.setScale(1, 1, 1);
+
+    const scale = child.transform.lossyWorldScale.y;
+    child.transform.rotation.z = 1e-6;
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(scale, 6);
+    child.transform.rotation.z = 0;
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(scale, 6);
+
+    // A fresh sibling provides the projection without relying on the cached value.
+    root.transform.rotation.z = 30;
+    const fresh = target.createChild();
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(fresh.transform.lossyWorldScale.y, 6);
+
+    // A small stretch can leave a nearly unit quaternion even though recomposition drops shear.
+    child.transform.rotation.z = 45;
+    void child.transform.lossyWorldScale;
+    target.transform.rotation.z = 0;
+    fresh.transform.rotation.z = 45;
+    expect(child.transform.lossyWorldScale.x).toBeCloseTo(fresh.transform.lossyWorldScale.x, 6);
+    root.destroy();
+  });
+
+  it("refreshes descendant scale when rotating under equal-length, non-orthogonal axes", () => {
+    const root = scene.createRootEntity();
+    const source = root.createChild();
+    root.transform.setScale(7, 1, 5);
+    root.transform.setRotation(90, 135, 0);
+    source.transform.rotation.z = -45;
+
+    // The three columns all have length 5 and the decomposed quaternion has unit length.
+    const target = scene.createRootEntity();
+    target.transform.worldMatrix = source.transform.worldMatrix;
+    const child = target.createChild();
+    const leaf = child.createChild();
+    child.transform.setScale(2, 1, 1);
+    child.transform.rotation.y = 45;
+    leaf.transform.rotation.z = 45;
+    void leaf.transform.lossyWorldScale;
+    child.transform.rotation.y = 90;
+    const fresh = child.createChild();
+    fresh.transform.rotation.z = 45;
+    expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(fresh.transform.lossyWorldScale.x, 5);
+    target.destroy();
+    root.destroy();
+  });
+
+  it("refreshes scale only on the first translation that drops shear", () => {
+    const root = scene.createRootEntity();
+    const cached = root.createChild();
+    const fresh = root.createChild();
+    root.transform.localMatrix = new Matrix(5, 0, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    void cached.transform.lossyWorldScale;
+    let changes = 0;
+    cached._updateFlagManager.addListener((flags = 0) => {
+      if (flags & TransformModifyFlags.WorldScale) changes++;
+    });
+    root.transform.position.x = 1;
+    expect(cached.transform.lossyWorldScale.x).toBeCloseTo(fresh.transform.lossyWorldScale.x, 6);
+    root.transform.position.x = 2;
+    expect(changes).toBe(1);
+    root.destroy();
+  });
+
+  it("refreshes a cloned subtree when a unit rotation replaces its decomposed quaternion", () => {
+    const root = scene.createRootEntity();
+    root.createChild();
+    root.transform.localMatrix = new Matrix(1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    const clone = root.clone();
+    const child = clone.children[0];
+    void child.transform.lossyWorldScale;
+    clone.transform.setRotation(0, 0, 0);
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(Math.SQRT2, 6);
+    clone.destroy();
+    root.destroy();
+  });
+
+  it("refreshes scale under equal-length sheared axes and after restoring a rigid rotation", () => {
+    const root = scene.createRootEntity();
+    const child = root.createChild();
+    root.transform.localMatrix = new Matrix(5, 0, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    const initial = child.transform.lossyWorldScale.x;
+    child.transform.rotation.z = 90;
+    expect(child.transform.lossyWorldScale.x).not.toBeCloseTo(initial);
+    root.transform.setRotation(0, 0, 0);
+    expect(child.transform.lossyWorldScale.x).toBe(5);
+
+    let scaleChanged = false;
+    child._updateFlagManager.addListener((flags = 0) => {
+      if (flags & TransformModifyFlags.WorldScale) scaleChanged = true;
+    });
+    root.transform.rotation.z = 30;
+    expect(scaleChanged).toBe(false);
+    root.destroy();
+  });
+
+  it("refreshes the cached scale when a non-finite rotation is corrected", () => {
+    const root = scene.createRootEntity();
+    const child = root.createChild();
+    root.transform.setScale(2, 2, 2);
+    expect(child.transform.lossyWorldScale.x).toBe(2);
+    root.transform.rotation.z = NaN;
+    expect(child.transform.lossyWorldScale.x).toBeNaN();
+    root.transform.rotation.z = 0;
+    expect(child.transform.lossyWorldScale.x).toBe(2);
+    root.destroy();
+  });
+
+  it("refreshes descendant scale when a local rotation replaces a singular matrix", () => {
+    const parent = scene.createRootEntity();
+    const child = parent.createChild();
+    parent.transform.localMatrix = new Matrix(0, 0, 0, 0, -2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1);
+    expect(child.transform.lossyWorldScale.y).toBe(0);
+    parent.transform.setRotation(0, 0, 90);
+    expect(child.transform.lossyWorldScale.y).toBeCloseTo(2);
+    parent.destroy();
+  });
+
   it("Parent Dirty", () => {
     const root1 = scene.createRootEntity();
     const root2 = scene.createRootEntity();
