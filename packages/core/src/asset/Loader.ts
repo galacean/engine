@@ -12,7 +12,7 @@ export abstract class Loader<T> {
    * @param obj - class object
    */
   public static registerClass(className: string, classDefine: { new (...args: any): any }) {
-    this._engineObjects[className] = classDefine;
+    this._engineObjects.set(className, classDefine);
     this._classNameMap.set(classDefine, className);
   }
 
@@ -22,7 +22,7 @@ export abstract class Loader<T> {
    * @returns class object
    */
   public static getClass(className: string): { new (...args: any): any } {
-    return this._engineObjects[className];
+    return this._engineObjects.get(className);
   }
 
   /**
@@ -34,7 +34,7 @@ export abstract class Loader<T> {
     return this._classNameMap.get(obj);
   }
 
-  private static _engineObjects: { [key: string]: any } = {};
+  private static readonly _engineObjects = new Map<string, any>();
   private static _classNameMap: Map<object, string> = new Map();
 
   constructor(public readonly useCache: boolean) {}

@@ -1,4 +1,11 @@
-import { AnimationClip, AnimatorController, AssetPromise, AssetType, WebGLEngine } from "@galacean/engine";
+import {
+  AnimationClip,
+  AnimatorConditionMode,
+  AnimatorController,
+  AssetPromise,
+  AssetType,
+  WebGLEngine
+} from "@galacean/engine";
 import "@galacean/engine-loader";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -12,7 +19,83 @@ afterAll(() => {
   engine.destroy();
 });
 
+function jsonURL(value: unknown): string {
+  return URL.createObjectURL(new Blob([JSON.stringify(value)], { type: "application/json" }));
+}
+
 describe("AnimatorControllerLoader", () => {
+  it("resolves forward state references and follows each state's transition order for equal exit times", async () => {
+    const condition = { parameterName: "speed", mode: AnimatorConditionMode.Greater, threshold: 2 };
+    const transition = { hasExitTime: true, exitTime: 1, conditions: [] };
+    const stateMachine = {
+      states: [
+        { id: "a", name: "idle", scripts: [], transitions: ["run", "walk"] },
+        { id: "b", name: "walk", scripts: [], transitions: [] },
+        { id: "c", name: "run", scripts: [], transitions: [] }
+      ],
+      transitions: [
+        { ...transition, id: "walk", destinationStateId: "b" },
+        { ...transition, id: "run", destinationStateId: "c", conditions: [condition] }
+      ],
+      entryTransitions: [{ ...transition, destinationStateId: "a" }],
+      anyTransitions: [{ ...transition, destinationStateId: "b" }]
+    };
+    const url = jsonURL({
+      parameters: [{ name: "speed", defaultValue: 0 }],
+      layers: [{ name: "base", stateMachine }]
+    });
+    try {
+      const controller = await engine.resourceManager.load<AnimatorController>({
+        type: AssetType.AnimatorController,
+        url
+      });
+      const machine = controller.layers[0].stateMachine;
+      const [idle, walk, run] = machine.states;
+      expect(machine.entryTransitions[0].destinationState).toBe(idle);
+      expect(machine.anyStateTransitions[0].destinationState).toBe(walk);
+      expect(idle.transitions[0].destinationState).toBe(run);
+      expect(idle.transitions[0].conditions[0]).toMatchObject(condition);
+      expect(idle.transitions[1].destinationState).toBe(walk);
+      controller.destroy();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  });
+
+  it("rejects the controller load when a referenced clip is missing from its asset", async () => {
+    const manager = engine.resourceManager;
+    const clipPath = "controller-clips.json";
+    const clipURL = jsonURL({});
+    const url = jsonURL({
+      parameters: [],
+      layers: [
+        {
+          name: "base",
+          stateMachine: {
+            states: [
+              { id: "idle", name: "idle", scripts: [], transitions: [], clip: { url: clipPath, key: "missingClip" } }
+            ],
+            transitions: [],
+            entryTransitions: [],
+            anyTransitions: []
+          }
+        }
+      ]
+    });
+    try {
+      manager.registerVirtualResources([{ virtualPath: clipPath, path: clipURL, type: AssetType.JSON }]);
+      const before = manager.findResourcesByType(AnimatorController).length;
+      await expect(manager.load({ type: AssetType.AnimatorController, url })).rejects.toThrow(
+        "Sub-asset path does not exist"
+      );
+      expect(manager.findResourcesByType(AnimatorController)).toHaveLength(before);
+    } finally {
+      manager.unregisterVirtualResources([clipPath]);
+      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(clipURL);
+    }
+  });
+
   it("constructs AnimatorController atomically after clips load and skips instantiation on cancel", async () => {
     const resourceManager = engine.resourceManager;
     const ctrlUrl = "mock/anim/hero.animCtrl";

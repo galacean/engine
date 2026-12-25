@@ -1,22 +1,29 @@
 import "@galacean/engine-loader";
 import {
   AssetPromise,
+  AssetType,
+  AudioSource,
   BackgroundTextureFillMode,
   BackgroundMode,
-  Camera,
   BloomEffect,
+  Camera,
+  DataObject,
   DiffuseMode,
   Entity,
   FogMode,
+  JSONAsset,
   Loader,
+  MeshRenderer,
   ParticleCurve,
   ParticleCurveMode,
   ParticleRenderer,
+  PointerEventData,
   PostProcess,
   Scene,
   Script,
   ShadowCascadesMode,
   ShadowResolution,
+  Signal,
   Transform
 } from "@galacean/engine-core";
 import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
@@ -29,71 +36,37 @@ import {
 import { ReflectionParser } from "../../../packages/loader/src/resource-deserialize/resources/parser/ReflectionParser";
 import { SceneParser } from "../../../packages/loader/src/resource-deserialize/resources/scene/SceneParser";
 import { WebGLEngine } from "@galacean/engine";
+import { Button, ScaleTransition, registerGUI } from "@galacean/engine-ui";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+registerGUI();
 Loader.registerClass("Transform", Transform);
 Loader.registerClass("Camera", Camera);
 Loader.registerClass("PostProcess", PostProcess);
 Loader.registerClass("BloomEffect", BloomEffect);
 
-class TestValueType {
+class TestValueType extends DataObject {
   x = 0;
   y = 0;
 }
 Loader.registerClass("TestValueType", TestValueType);
 
-class ConstructorValueType {
+class ConstructorValueType extends DataObject {
   label = "";
 
   constructor(
     readonly seed: unknown,
     readonly child: TestValueType
-  ) {}
+  ) {
+    super();
+  }
 }
 Loader.registerClass("ConstructorValueType", ConstructorValueType);
 
-class CallOrderComponent extends Script {
-  value = "";
-  receivedArgs: any[] = [];
-  lastResult: any = null;
-  nested = {
-    value: "",
-    setValue(value: string) {
-      this.value = value;
-    }
-  };
-
-  appendSuffix(suffix: string): void {
-    this.value += suffix;
-  }
-
-  captureResolvedArgs(...args: any[]): void {
-    this.receivedArgs = args;
-  }
-
-  captureCurrentValue(): void {
-    this.receivedArgs = [this.value];
-  }
-
-  setBaseDelayed(base: string): Promise<void> {
-    return Promise.resolve().then(() => {
-      this.value = base;
-    });
-  }
-
-  createResult(seed: number) {
-    const result = {
-      x: seed,
-      y: 0,
-      setY(next: number) {
-        this.y = next;
-      }
-    };
-    this.lastResult = result;
-    return result;
-  }
+class EventReceiver extends Script {
+  receive = vi.fn();
 }
-Loader.registerClass("CallOrderComponent", CallOrderComponent);
+Loader.registerClass("EventReceiver", EventReceiver);
 
 let engine: WebGLEngine;
 
@@ -126,6 +99,36 @@ describe("ReflectionParser v2 props resolution", () => {
     expect(target.name).to.equal("test");
     expect(target.value).to.equal(42);
     expect(target.flag).to.equal(true);
+  });
+
+  it("rejects a protected property before applying sibling assignments", async () => {
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, new Scene(engine)), []);
+    const target = { enabled: true, update() {} };
+    await expect(parser.parseProps(target, { enabled: false, update: 1 })).rejects.toThrow(
+      "Protected serialized property"
+    );
+    expect(target.enabled).toBe(true);
+    await expect(parser.parseProps(target, { update: { $class: "Camera" } })).rejects.toThrow(
+      "Protected serialized property"
+    );
+  });
+
+  it("only overwrites class fields that still refer to an allowed registered class", async () => {
+    class Original extends Script {}
+    class Replacement extends Script {}
+    Loader.registerClass("ReplacedScript", Original);
+    Loader.registerClass("ReplacedScript", Replacement);
+    const scene = new Scene(engine);
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), []);
+    try {
+      for (const type of [Original, Loader.getClass("Engine")]) {
+        await expect(parser.parseProps({ type }, { type: null })).rejects.toThrow(
+          "Protected serialized property: type"
+        );
+      }
+    } finally {
+      scene.destroy();
+    }
   });
 
   it("should resolve nested plain objects recursively", async () => {
@@ -290,102 +293,106 @@ describe("ReflectionParser calls resolution", () => {
     expect(effect.intensity.value).to.equal(1.5);
   });
 
-  it("should resolve special call args through v2 value rules", async () => {
+  it("applies deferred props before ordered renderer calls", async () => {
     const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const entity = new Entity(engine, "target");
-    context.entityInstances[1] = entity;
-
-    const asset = { name: "call-asset" };
-    const getResourceByRef = vi
-      .spyOn(engine.resourceManager as any, "getResourceByRef")
-      .mockResolvedValue(asset as any);
-    const refs = [{ url: "call-asset" }];
-    const parser = new ReflectionParser(context, refs);
-    const target = new CallOrderComponent(new Entity(engine, "host"));
-
-    try {
-      await parser.parseCalls(target, [
-        {
-          method: "captureResolvedArgs",
-          args: [
-            { $ref: 0 },
-            { $type: "TestValueType", x: 3, y: 4 },
-            { $entity: [1] },
-            { $component: { entity: [1], type: "Transform", index: 0 } }
-          ]
-        }
-      ]);
-    } finally {
-      getResourceByRef.mockRestore();
-    }
-
-    expect(target.receivedArgs[0]).to.equal(asset);
-    expect(target.receivedArgs[1]).to.be.instanceOf(TestValueType);
-    expect(target.receivedArgs[1].x).to.equal(3);
-    expect(target.receivedArgs[1].y).to.equal(4);
-    expect(target.receivedArgs[2]).to.equal(entity);
-    expect(target.receivedArgs[3]).to.equal(entity.transform);
-  });
-
-  it("should apply result props and nested calls", async () => {
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const parser = new ReflectionParser(context, []);
-    const target = new CallOrderComponent(new Entity(engine, "host"));
-
-    await parser.parseCalls(target, [
-      {
-        method: "createResult",
-        args: [0],
-        result: {
-          props: { x: 1 },
-          calls: [{ method: "setY", args: [2] }]
-        }
-      }
-    ]);
-
-    expect(target.lastResult.x).to.equal(1);
-    expect(target.lastResult.y).to.equal(2);
-  });
-
-  it("should invoke methods on a nested target path", async () => {
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const parser = new ReflectionParser(context, []);
-    const target = new CallOrderComponent(new Entity(engine, "host"));
-
-    await parser.parseCalls(target, [{ target: ["nested"], method: "setValue", args: ["ready"] }]);
-
-    expect(target.nested.value).to.equal("ready");
-  });
-
-  it("should finish resolving props before executing calls", async () => {
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    let resolveValue: (value: string) => void;
-    const valuePromise = new Promise<string>((resolve) => {
-      resolveValue = resolve;
+    const renderer = scene.createRootEntity().addComponent(MeshRenderer);
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), [{ url: "enabled" }]);
+    let finish!: (value: boolean) => void;
+    const delayed = new Promise<boolean>((resolve) => (finish = resolve));
+    const load = vi.spyOn(engine.resourceManager, "getResourceByRef").mockReturnValue(delayed as any);
+    const order: string[] = [];
+    const set = vi.spyOn(renderer, "setMaterial").mockImplementation(async () => {
+      order.push(renderer.enabled ? "enabled" : "disabled");
+      await Promise.resolve();
+      order.push("first done");
     });
-    const getResourceByRef = vi
-      .spyOn(engine.resourceManager as any, "getResourceByRef")
-      .mockReturnValue(valuePromise as any);
-    const parser = new ReflectionParser(context, [{ url: "delayed-value" }]);
-    const target = new CallOrderComponent(new Entity(engine, "host"));
-
+    vi.spyOn(renderer, "setMaterials").mockImplementation(() => {
+      order.push("second");
+    });
     try {
-      const parsing = parser.parseMutationBlock(target, {
-        props: { value: { $ref: 0 } },
-        calls: [{ method: "captureCurrentValue" }]
+      const parsing = parser.parseMutationBlock(renderer, {
+        props: { enabled: { $ref: 0 } },
+        calls: [
+          { method: "setMaterial", args: [null] },
+          { method: "setMaterials", args: [[]] }
+        ]
       });
       await Promise.resolve();
-      resolveValue!("ready");
+      expect(set).not.toHaveBeenCalled();
+      finish(false);
       await parsing;
+      expect(order).toEqual(["disabled", "first done", "second"]);
     } finally {
-      getResourceByRef.mockRestore();
+      load.mockRestore();
+      scene.destroy();
     }
+  });
 
-    expect(target.receivedArgs).to.deep.equal(["ready"]);
+  it("keeps component references assignable without making them nested mutation targets", async () => {
+    const scene = new Scene(engine);
+    const context = new ParserContext(engine, ParserType.Scene, scene);
+    const entity = scene.createRootEntity();
+    const renderer = entity.addComponent(MeshRenderer);
+    context.entityInstances.push(entity);
+    const parser = new ReflectionParser(context, []);
+    const target = { renderer: null as MeshRenderer | null };
+    await parser.parseProps(target, { renderer: { $component: { entity: [0], type: "MeshRenderer", index: 0 } } });
+    expect(target.renderer).toBe(renderer);
+    await expect(parser.parseProps(target, { renderer: { enabled: false } })).rejects.toThrow("own mutation block");
+    await expect(
+      parser.parseCalls(target, [{ target: ["renderer"], method: "setMaterial", args: [null] }])
+    ).rejects.toThrow("own mutation block");
+    expect(renderer.enabled).toBe(true);
+    await parser.parseProps(target, { renderer: null });
+    expect(target.renderer).toBeNull();
+    scene.destroy();
+  });
+
+  it("distinguishes constructors, component references and configuration calls", async () => {
+    const scene = new Scene(engine);
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), []);
+    const entity = scene.createRootEntity();
+    const script = entity.addComponent(EventReceiver);
+    await expect(parser.parseProps(script, { value: { $type: "Camera" } })).rejects.toThrow("$type");
+    await expect(parser.parseCalls(script, [{ method: "receive" }])).rejects.toThrow("Disallowed");
+    await expect(
+      parser.parseCalls(entity.addComponent(PostProcess), [{ method: "addEffect", args: [{ $class: "Camera" }] }])
+    ).rejects.toThrow("PostProcessEffect");
+    expect(script.receive).not.toHaveBeenCalled();
+    scene.destroy();
+  });
+
+  it("initializes a Button transition through the registered UI component", async () => {
+    const scene = new Scene(engine);
+    const context = new ParserContext(engine, ParserType.Scene, scene);
+    const parser = new ReflectionParser(context, []);
+    const button = scene.createRootEntity().addComponent(Button);
+    await parser.parseCalls(button, [{ method: "addTransition", args: [{ $type: "ScaleTransition" }] }]);
+    expect(button.transitions[0]).toBeInstanceOf(ScaleTransition);
+    scene.destroy();
+  });
+
+  it("passes a component reference to a sub-emitter and configures the returned slot", async () => {
+    const scene = new Scene(engine);
+    const context = new ParserContext(engine, ParserType.Scene, scene);
+    const parser = new ReflectionParser(context, []);
+    const renderer = scene.createRootEntity().addComponent(ParticleRenderer);
+    const child = scene.createRootEntity().addComponent(ParticleRenderer);
+    context.entityInstances.push(child.entity);
+    const target = ["generator", "subEmitters"];
+    await parser.parseCalls(renderer, [
+      { target, method: "clear" },
+      {
+        target,
+        method: "addSubEmitter",
+        args: [{ $component: { entity: [0], type: "ParticleRenderer", index: 0 } }, 0],
+        result: { props: { emitProbability: 0.5 } }
+      }
+    ]);
+    const slot = renderer.generator.subEmitters.subEmitters[0];
+    expect(slot.emitter).toBe(child);
+    expect(slot.emitProbability).toBe(0.5);
+    scene.destroy();
   });
 
   it("should restore particle curves and bursts through existing public APIs", async () => {
@@ -438,29 +445,6 @@ describe("ReflectionParser calls resolution", () => {
     expect(renderer.generator.emission.bursts[0].count.constant).to.equal(8);
     expect(renderer.generator.emission.bursts[0].cycles).to.equal(Infinity);
     entity.destroy();
-  });
-
-  it("should await each call before executing the next one", async () => {
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const parser = new ReflectionParser(context, []);
-    const target = new CallOrderComponent(new Entity(engine, "host"));
-
-    await parser.parseCalls(target, [
-      { method: "setBaseDelayed", args: ["base"] },
-      { method: "appendSuffix", args: ["-after"] }
-    ]);
-
-    expect(target.value).to.equal("base-after");
-  });
-
-  it("should throw a clear error when the target method is missing", async () => {
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const parser = new ReflectionParser(context, []);
-    const target: any = {};
-
-    await expect(parser.parseCalls(target, [{ method: "missingMethod" }])).rejects.toThrow("missingMethod");
   });
 });
 
@@ -685,31 +669,6 @@ describe("SceneParser v2 entity tree", () => {
     expect(camera.farClipPlane).to.equal(500);
   });
 
-  it("should apply component props and calls from the same schema", async () => {
-    const data = createSceneData(
-      [{ name: "CallEntity", components: [0] }],
-      [
-        {
-          type: "CallOrderComponent",
-          props: { value: "base" },
-          calls: [{ method: "captureResolvedArgs", args: ["after"] }]
-        } as any
-      ],
-      [0]
-    );
-
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const parser = new SceneParser(data, context, scene);
-    parser.start();
-    await parser.promise;
-
-    const component = scene.rootEntities[0].getComponent(CallOrderComponent);
-    expect(component).to.not.be.null;
-    expect(component.value).to.equal("base");
-    expect(component.receivedArgs).to.deep.equal(["after"]);
-  });
-
   it("should apply component calls with $class args through scene parsing", async () => {
     const data = createSceneData(
       [{ name: "PostProcessEntity", components: [0] }],
@@ -748,6 +707,40 @@ describe("SceneParser v2 entity tree", () => {
     expect(effect.intensity.value).to.equal(1.25);
   });
 
+  it("binds a button to a handler initialized during onAwake", async () => {
+    class AwakeReceiver extends Script {
+      receive!: (event: PointerEventData) => void;
+
+      override onAwake(): void {
+        this.receive = vi.fn();
+      }
+    }
+    Loader.registerClass("AwakeReceiver", AwakeReceiver);
+    const listener = {
+      target: { $component: { entity: [1], type: "AwakeReceiver", index: 0 } },
+      methodName: "receive"
+    };
+    const data = createSceneData(
+      [{ components: [0] }, { components: [1] }],
+      [{ type: "Button", props: { onClick: { $signal: [listener] } } }, { type: "AwakeReceiver" }],
+      [0, 1]
+    );
+    const scene = new Scene(engine);
+    try {
+      const parser = new SceneParser(data, new ParserContext(engine, ParserType.Scene, scene), scene);
+      parser.start();
+      await parser.promise;
+      const receiver = scene.rootEntities[1].getComponent(AwakeReceiver)!;
+      expect(receiver.receive).toBeUndefined();
+      engine.sceneManager.addScene(scene);
+      const event = new PointerEventData();
+      scene.rootEntities[0].getComponent(Button)!.onClick.invoke(event);
+      expect(receiver.receive).toHaveBeenCalledExactlyOnceWith(event);
+    } finally {
+      scene.destroy();
+    }
+  });
+
   it("should throw a clear error when component type is not registered", async () => {
     const data = createSceneData([{ name: "Entity", components: [0] }], [{ type: "UnregisteredComponent999" }], [0]);
 
@@ -768,7 +761,7 @@ describe("SceneParser v2 entity tree", () => {
         { url: "texture.png", key: "mipmap" }
       ],
       entities: [{ name: "Root", components: [0] }],
-      components: [{ type: "CallOrderComponent" }],
+      components: [{ type: "Camera" }],
       scene: {
         rootEntities: [0],
         background: { mode: BackgroundMode.SolidColor, color: [0, 0, 0, 1] },
@@ -811,85 +804,132 @@ describe("SceneParser v2 entity tree", () => {
 // ---------------------------------------------------------------------------
 
 describe("ReflectionParser $signal resolution", () => {
-  it("should bind listeners to target component method", async () => {
+  it("binds a script signal with resolved arguments and rejects invalid handler names", async () => {
     const scene = new Scene(engine);
     const context = new ParserContext(engine, ParserType.Scene, scene);
-    const entity0 = new Entity(engine, "source");
-    const entity1 = new Entity(engine, "target");
-    context.entityInstances[0] = entity0;
-    context.entityInstances[1] = entity1;
-
-    const parser = new ReflectionParser(context, []);
-
-    const bound: Array<{ target: any; method: string; args: any[] }> = [];
-    const mockSignal = {
-      on(target: any, method: string, ...args: any[]) {
-        bound.push({ target, method, args });
-      }
+    const entity = scene.createRootEntity();
+    const receiver = entity.addComponent(EventReceiver);
+    context.entityInstances.push(entity);
+    const parser = new ReflectionParser(context, [{ url: "item" }]);
+    const target = { onClick: new Signal() };
+    const listener = {
+      target: { $component: { entity: [0], type: "EventReceiver", index: 0 } },
+      methodName: "receive"
     };
-
-    const target: any = { onClick: mockSignal };
-    await parser.parseProps(target, {
-      onClick: {
-        $signal: [{ target: { $component: { entity: [1], type: "Transform", index: 0 } }, methodName: "reset" }]
+    const asset = { name: "asset" };
+    const load = vi.spyOn(engine.resourceManager, "getResourceByRef").mockResolvedValue(asset as any);
+    try {
+      for (const methodName of ["", "onUpdate", "_private"]) {
+        await expect(
+          parser.parseProps(target, { onClick: { $signal: [{ ...listener, methodName }] } })
+        ).rejects.toThrow(/signal|handler/);
       }
-    });
-
-    // Signal object should be preserved (not replaced)
-    expect(target.onClick).to.equal(mockSignal);
-    // Listener should be bound to entity1's Transform
-    expect(bound.length).to.equal(1);
-    expect(bound[0].target).to.equal(entity1.transform);
-    expect(bound[0].method).to.equal("reset");
-  });
-
-  it("should skip binding when target component is missing", async () => {
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const entity0 = new Entity(engine, "source");
-    context.entityInstances[0] = entity0;
-    // entity 1 does NOT exist in entityMap
-
-    const parser = new ReflectionParser(context, []);
-
-    const bound: any[] = [];
-    const mockSignal = {
-      on(target: any, method: string, ...args: any[]) {
-        bound.push({ target, method, args });
-      }
-    };
-
-    const target: any = { onClick: mockSignal };
-    await parser.parseProps(target, {
-      onClick: {
-        $signal: [{ target: { $component: { entity: [1], type: "Transform", index: 0 } }, methodName: "reset" }]
-      }
-    });
-
-    // Signal preserved, but no listener bound (entity missing)
-    expect(target.onClick).to.equal(mockSignal);
-    expect(bound.length).to.equal(0);
-  });
-
-  it("should throw a clear error when $signal target property is not initialized", async () => {
-    const scene = new Scene(engine);
-    const context = new ParserContext(engine, ParserType.Scene, scene);
-    const entity0 = new Entity(engine, "source");
-    const entity1 = new Entity(engine, "target");
-    context.entityInstances[0] = entity0;
-    context.entityInstances[1] = entity1;
-
-    const parser = new ReflectionParser(context, []);
-
-    // onClick is undefined — not initialized as a Signal
-    const target: any = { onClick: undefined };
-    await expect(
-      parser.parseProps(target, {
+      await parser.parseProps(target, {
         onClick: {
-          $signal: [{ target: { $component: { entity: [1], type: "Transform", index: 0 } }, methodName: "reset" }]
+          $signal: [
+            {
+              ...listener,
+              args: [
+                { $ref: 0 },
+                { $type: "TestValueType", x: 3, y: 4 },
+                { $entity: [0] },
+                { $component: { entity: [0], type: "Transform", index: 0 } }
+              ]
+            }
+          ]
         }
-      })
-    ).rejects.toThrow("$signal");
+      });
+      target.onClick.invoke();
+      expect(receiver.receive).toHaveBeenCalledOnce();
+      const [resource, value, owner, transform] = receiver.receive.mock.calls[0];
+      expect(resource).toBe(asset);
+      expect(value).toBeInstanceOf(TestValueType);
+      expect(value).toMatchObject({ x: 3, y: 4 });
+      expect(owner).toBe(entity);
+      expect(transform).toBe(entity.transform);
+    } finally {
+      load.mockRestore();
+      scene.destroy();
+    }
+  });
+
+  it("invokes a built-in component handler only when the button is clicked", async () => {
+    const scene = new Scene(engine);
+    const context = new ParserContext(engine, ParserType.Scene, scene);
+    const entity = scene.createRootEntity();
+    const audio = entity.addComponent(AudioSource);
+    const button = scene.createRootEntity().addComponent(Button);
+    context.entityInstances.push(entity);
+    const play = vi.spyOn(audio, "play").mockImplementation(() => {});
+    const parser = new ReflectionParser(context, []);
+    await parser.parseProps(button, {
+      onClick: {
+        $signal: [{ target: { $component: { entity: [0], type: "AudioSource", index: 0 } }, methodName: "play" }]
+      }
+    });
+    expect(play).not.toHaveBeenCalled();
+    button.onClick.invoke(new PointerEventData());
+    expect(play).toHaveBeenCalledOnce();
+    scene.destroy();
+  });
+
+  it("binds an uncached asset, nested props and a cached asset in declaration order", async () => {
+    const scene = new Scene(engine);
+    const context = new ParserContext(engine, ParserType.Scene, scene);
+    const entity = scene.createRootEntity();
+    const receiver = entity.addComponent(EventReceiver);
+    context.entityInstances.push(entity);
+    const refs = [{ url: "cold.json" }, { url: "warm.json" }];
+    const parser = new ReflectionParser(context, refs);
+    const listener = {
+      target: { $component: { entity: [0], type: "EventReceiver", index: 0 } },
+      methodName: "receive"
+    };
+    const resources = refs.map(({ url }) => ({
+      virtualPath: url,
+      path: URL.createObjectURL(new Blob(["{}"], { type: "application/json" })),
+      type: AssetType.JSON
+    }));
+    const manager = engine.resourceManager;
+    manager.registerVirtualResources(resources);
+    const signal = new Signal();
+    const target = { onClick: signal };
+    try {
+      // Only the last listener's resource is cached. It can resolve before both earlier arguments.
+      const warm = await manager.load<JSONAsset>("warm.json");
+      await parser.parseProps(target, {
+        onClick: {
+          $signal: [
+            { ...listener, args: [{ $ref: 0 }] },
+            { ...listener, args: [{ mode: "hard" }] },
+            { ...listener, target: { $component: { entity: [1], type: "EventReceiver", index: 0 } } },
+            { ...listener, args: [{ $ref: 1 }] }
+          ]
+        }
+      });
+      expect(target.onClick).toBe(signal);
+      signal.invoke();
+      expect(receiver.receive).toHaveBeenCalledTimes(3);
+      expect(receiver.receive.mock.calls[0][0]).toBe(manager.getFromCache("cold.json"));
+      expect(receiver.receive).toHaveBeenNthCalledWith(2, { mode: "hard" });
+      expect(receiver.receive.mock.calls[2][0]).toBe(warm);
+    } finally {
+      for (const { virtualPath, path } of resources) {
+        manager.getFromCache<JSONAsset>(virtualPath)?.destroy();
+        URL.revokeObjectURL(path);
+      }
+      manager.unregisterVirtualResources(refs.map(({ url }) => url));
+      scene.destroy();
+    }
+  });
+
+  it("requires an initialized Signal even if the property has an on method", async () => {
+    const scene = new Scene(engine);
+    const parser = new ReflectionParser(new ParserContext(engine, ParserType.Scene, scene), []);
+    for (const onClick of [undefined, { on: vi.fn() }]) {
+      await expect(parser.parseProps({ onClick }, { onClick: { $signal: [] } })).rejects.toThrow("$signal");
+    }
+    scene.destroy();
   });
 
   it("should return null when $component references an unregistered type", async () => {

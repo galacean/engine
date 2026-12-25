@@ -254,6 +254,180 @@ describe("@galacean/engine-rhi-null in Node without browser globals", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["scene", "prefab"])(
+    "cancels a %s while leaving the nested Prefab available to other consumers",
+    async (kind) => {
+      const { resourceManager: manager } = await createEngine();
+      const child = { version: "2.0", root: 0, refs: [], entities: [{}], components: [] };
+      const parent = {
+        ...child,
+        ...(kind === "scene" ? { scene: { rootEntities: [0], background: { mode: 0, color: [0, 0, 0, 1] } } } : {}),
+        refs: [{ url: "child.prefab" }],
+        entities: [{ instance: { asset: 0 } }]
+      };
+      let finish!: () => void;
+      const delayed = new Promise<void>((resolve) => (finish = resolve));
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        if (url !== "child.prefab") return Response.json(parent);
+        await delayed;
+        return Response.json(child);
+      });
+      manager.registerVirtualResources([{ virtualPath: "child.prefab", path: "child.prefab", type: AssetType.Prefab }]);
+      const loading = manager.load("parent." + kind);
+      await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledWith("child.prefab", expect.anything()));
+      const shared = manager.load("child.prefab");
+      loading.cancel();
+      await expect(loading).rejects.toBe("canceled");
+      finish();
+      const resource = await shared;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(resource.refCount).toBe(0);
+      expect(resource.destroyed).toBe(false);
+      expect(manager.findResourcesByType(enginePackage.PrefabResource)).toEqual([resource]);
+    }
+  );
+
+  it.each(["before", "after"] as const)(
+    "releases a nested Prefab resolved %s a sibling request fails",
+    async (order) => {
+      const { resourceManager: manager } = await createEngine();
+      const refs = [{ url: "good.prefab" }, { url: "missing.prefab" }];
+      const scene = {
+        version: "2.0",
+        refs,
+        scene: { rootEntities: [0, 1], background: { mode: 0, color: [0, 0, 0, 1] } },
+        entities: refs.map((_, asset) => ({ instance: { asset } })),
+        components: []
+      };
+      const prefab = { version: "2.0", root: 0, refs: [], entities: [{}], components: [] };
+      let finish!: () => void;
+      const delayed = new Promise<void>((resolve) => (finish = resolve));
+      const delayedUrl = order === "after" ? "good.prefab" : "missing.prefab";
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        if (url === "test.scene") return Response.json(scene);
+        if (url === delayedUrl) await delayed;
+        return url === "good.prefab" ? Response.json(prefab) : new Response(null, { status: 503 });
+      });
+      manager.registerVirtualResources(
+        refs.map(({ url }) => ({ virtualPath: url, path: url, type: AssetType.Prefab }))
+      );
+      const loading = manager.load("test.scene");
+      const failed = expect(loading).rejects.toThrow("503");
+      const shared = manager.load("good.prefab");
+      if (order === "before") {
+        await shared;
+        await new Promise((resolve) => setImmediate(resolve));
+      } else {
+        await failed;
+      }
+      finish();
+      await failed;
+      const resource = await shared;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(resource.refCount).toBe(0);
+      manager.gc();
+      expect(resource.destroyed).toBe(true);
+    }
+  );
+
+  describe("late mesh references after a failed load", () => {
+    const meshComponents = [
+      { type: "MeshRenderer", props: { mesh: { $ref: 0 } } },
+      { type: "MeshReceiver", props: { meshes: [{ $ref: 0 }] } }
+    ];
+
+    async function setupMesh(cached: boolean) {
+      const { resourceManager: manager } = await createEngine();
+      const onMesh = vi.fn();
+      class MeshReceiver extends Script {
+        set meshes(value: ModelMesh[]) {
+          onMesh(value);
+        }
+      }
+      Loader.registerClass("MeshReceiver", MeshReceiver);
+      const documents = new Map<string, unknown>();
+      let finishMesh!: () => void;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        if (url === "slow.mesh") {
+          if (!cached) await new Promise<void>((resolve) => (finishMesh = resolve));
+          return Response.json({ type: "cuboid", cuboidWidth: 1, cuboidHeight: 1, cuboidDepth: 1 });
+        }
+        if (url === "missing.anim") return new Response(null, { status: 404 });
+        return Response.json(documents.get(String(url)));
+      });
+      manager.registerVirtualResources([
+        { virtualPath: "slow.mesh", path: "slow.mesh", type: AssetType.PrimitiveMesh }
+      ]);
+      if (cached) await manager.load("slow.mesh");
+      const getRef = vi.spyOn(manager, "getResourceByRef");
+
+      async function expectMeshReleased(expectedLookups: number) {
+        const meshLookups = getRef.mock.calls.filter(([ref]) => ref.url === "slow.mesh");
+        expect(meshLookups).toHaveLength(expectedLookups);
+        if (!cached) finishMesh();
+        const mesh = await manager.load("slow.mesh");
+        // Let both pending consumers resume before checking for stale side effects.
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(onMesh).not.toHaveBeenCalled();
+        expect(mesh.refCount).toBe(0);
+        manager.gc();
+        expect(mesh.destroyed).toBe(true);
+      }
+      return { manager, documents, expectMeshReleased };
+    }
+
+    it("discards pending mesh assignments when a Scene animation clip fails", async () => {
+      const { manager, documents, expectMeshReleased } = await setupMesh(false);
+      documents.set("hero.scene", {
+        version: "2.0",
+        refs: [{ url: "slow.mesh" }, { url: "hero.animCtrl" }],
+        entities: [{ components: [0, 1, 2] }],
+        components: [...meshComponents, { type: "Animator", props: { animatorController: { $ref: 1 } } }],
+        scene: { rootEntities: [0], background: { mode: 0, color: [0, 0, 0, 1] } }
+      });
+      const stateMachine = {
+        states: [{ name: "idle", scripts: [], transitions: [], clip: { url: "missing.anim" } }],
+        transitions: [],
+        entryTransitions: [],
+        anyTransitions: []
+      };
+      documents.set("hero.animCtrl", { parameters: [], layers: [{ name: "base", stateMachine }] });
+      manager.registerVirtualResources([
+        { virtualPath: "hero.animCtrl", path: "hero.animCtrl", type: AssetType.AnimatorController },
+        { virtualPath: "missing.anim", path: "missing.anim", type: AssetType.AnimationClip }
+      ]);
+      await expect(manager.load("hero.scene")).rejects.toThrow("404");
+      // The Scene preloads each ref once before the two components resolve their properties.
+      await expectMeshReleased(1 + meshComponents.length);
+    });
+
+    it.each([false, true])("discards earlier Prefab overrides when a selector fails (cached = %s)", async (cached) => {
+      const { manager, documents, expectMeshReleased } = await setupMesh(cached);
+      documents.set("base.prefab", {
+        version: "2.0",
+        root: 0,
+        refs: [],
+        entities: [{ components: [0, 1] }],
+        components: meshComponents.map(({ type }) => ({ type }))
+      });
+      const componentProps = [
+        ...meshComponents.map(({ type, props }) => ({ path: [], selector: { type, index: 0 }, props })),
+        // The base has only one renderer. This lookup fails after both assignments have started.
+        { path: [], selector: { type: "MeshRenderer", index: 1 } }
+      ];
+      documents.set("hero.prefab", {
+        version: "2.0",
+        root: 0,
+        refs: [{ url: "slow.mesh" }, { url: "base.prefab" }],
+        components: [],
+        entities: [{ instance: { asset: 1, overrides: { componentProps } } }]
+      });
+      manager.registerVirtualResources([{ virtualPath: "base.prefab", path: "base.prefab", type: AssetType.Prefab }]);
+      await expect(manager.load("hero.prefab")).rejects.toThrow("override target component not found");
+      await expectMeshReleased(meshComponents.length);
+    });
+  });
+
   it("rejects unavailable image decoding and preserves HTTP failures", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("", { status: 503 }))

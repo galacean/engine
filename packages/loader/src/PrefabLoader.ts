@@ -6,17 +6,23 @@ import type { PrefabFile } from "./schema/PrefabSchema";
 @resourceLoader(AssetType.Prefab, ["prefab"])
 export class PrefabLoader extends Loader<PrefabResource> {
   override load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<PrefabResource> {
-    const engine = resourceManager.engine;
-
-    return new AssetPromise((resolve, reject) => {
-      resourceManager
-        ._request<PrefabFile>(item.url!, {
-          ...item,
-          type: "json"
-        })
+    return new AssetPromise((resolve, reject, _, __, onCancel) => {
+      let canceled = false;
+      let parser: PrefabParser | undefined;
+      const request = resourceManager._request<PrefabFile>(item.url!, { ...item, type: "json" });
+      onCancel(() => {
+        canceled = true;
+        if (parser) parser.context._abort();
+        else request.cancel();
+      });
+      request
         .then((data) => {
-          PrefabParser.parse(engine, item.url!, data).then(resolve).catch(reject);
-        }, reject);
+          if (canceled) return;
+          parser = new PrefabParser(resourceManager.engine, item.url!, data);
+          parser.start();
+          parser.promise.then(resolve, reject);
+        })
+        .catch(reject);
     });
   }
 }
