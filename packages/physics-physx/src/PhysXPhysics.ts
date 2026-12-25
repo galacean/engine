@@ -52,12 +52,20 @@ export class PhysXPhysics implements IPhysics {
 
   /**
    * Loads the selected PhysX runtime and initializes the backend.
+   * @returns A shared promise that rejects if the backend is destroyed during initialization.
    */
   initialize(): Promise<void> {
-    return (this._initializePromise ??= this._initialize().catch((error) => {
-      this._initializePromise = null;
-      throw error;
-    }));
+    if (this._initializePromise) return this._initializePromise;
+
+    // Cache the promise before loading starts so a restart can invalidate this attempt.
+    const attempt: Promise<void> = Promise.resolve()
+      .then(() => this._initialize(attempt))
+      .catch((error) => {
+        if (this._initializePromise === attempt) this._initializePromise = null;
+        throw error;
+      });
+    this._initializePromise = attempt;
+    return attempt;
   }
 
   /**
@@ -186,7 +194,8 @@ export class PhysXPhysics implements IPhysics {
     return PhysXMeshShape._create(this._physX, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
   }
 
-  private async _initialize(): Promise<void> {
+  private async _initialize(attempt: Promise<void>): Promise<void> {
+    this._assertCurrentInitialization(attempt);
     const mode = this._runtimeMode;
     const simd =
       mode === PhysXRuntimeMode.WebAssemblySIMD ||
@@ -207,13 +216,21 @@ export class PhysXPhysics implements IPhysics {
       };
       document.head.appendChild(script);
     });
+
+    this._assertCurrentInitialization(attempt);
     if (typeof create !== "function") throw new Error(`No PhysX factory was exported by ${scriptUrl}.`);
     const physX = await create();
+
+    this._assertCurrentInitialization(attempt);
     if (typeof physX?._pxInitV1 !== "function") throw new Error("Incompatible PhysX runtime.");
     const result = physX._pxInitV1();
     if (!result) throw new Error("Failed to initialize the PhysX runtime.");
     if (result !== 0x50580001) throw new Error("Incompatible PhysX runtime.");
     this._physX = physX;
+  }
+
+  private _assertCurrentInitialization(attempt: Promise<void>): void {
+    if (this._initializePromise !== attempt) throw new Error("PhysXPhysics was destroyed during initialization.");
   }
 }
 
