@@ -4,7 +4,9 @@ import { Engine } from "../../Engine";
 import { Material } from "../../material";
 import { Blitter } from "../../RenderPipeline/Blitter";
 import { PipelinePass } from "../../RenderPipeline/PipelinePass";
+import { PipelineUtils } from "../../RenderPipeline/PipelineUtils";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
+import { RenderBufferLoadAction } from "../../renderingHardwareInterface";
 import { Shader, ShaderData, ShaderProperty } from "../../shader";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../../texture";
 import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
@@ -98,18 +100,48 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget> {
 
     // Draw ambient occlusion texture
     const sourceTexture = <Texture2D>depthRenderTarget.depthTexture;
-    Blitter.blitTexture(engine, sourceTexture, saoTarget, 0, undefined, material, 0);
+    Blitter._blitTexture(
+      engine,
+      sourceTexture,
+      saoTarget,
+      0,
+      PipelineUtils.defaultViewport,
+      material,
+      0,
+      undefined,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Horizontal blur, saoRenderTarget -> blurRenderTarget
     const blurTarget = (this._blurRenderTarget = this._allocateTarget(width, height));
     const saoTexture = <Texture2D>saoTarget.getColorTexture();
     const offsetX = this._offsetX.set(1, 1, this._blurStepPixels / saoTexture.width, 0);
-    Blitter.blitTexture(engine, saoTexture, blurTarget, 0, undefined, material, 1, offsetX);
+    Blitter._blitTexture(
+      engine,
+      saoTexture,
+      blurTarget,
+      0,
+      PipelineUtils.defaultViewport,
+      material,
+      1,
+      offsetX,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Vertical blur, blurRenderTarget -> saoRenderTarget
     const horizontalBlur = <Texture2D>blurTarget.getColorTexture();
     const offsetY = this._offsetY.set(1, 1, 0, this._blurStepPixels / saoTexture.height);
-    Blitter.blitTexture(engine, horizontalBlur, saoTarget, 0, undefined, material, 1, offsetY);
+    Blitter._blitTexture(
+      engine,
+      horizontalBlur,
+      saoTarget,
+      0,
+      PipelineUtils.defaultViewport,
+      material,
+      1,
+      offsetY,
+      RenderBufferLoadAction.DontCare
+    );
 
     // Only the final AO texture is needed by the Forward draws.
     engine._renderTargetPool.freeRenderTarget(blurTarget);

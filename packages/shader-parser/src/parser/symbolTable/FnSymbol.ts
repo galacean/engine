@@ -14,12 +14,9 @@ export class FnSymbol extends SymbolInfo {
     localVariables: readonly VarSymbol[] = [],
     calledFunctions: readonly FnSymbol[] = []
   ) {
-    const type = new SymbolDataType(
-      astNode.protoType.returnType.type,
-      astNode.protoType.returnType.typeSpecifier.lexeme,
-      undefined,
-      astNode.protoType.returnType.typeSpecifier.structDeclarations
-    );
+    const returnType = astNode.protoType.returnType;
+    const { lexeme: typeName, arraySpecifier, structDeclarations } = returnType.typeSpecifier;
+    const type = new SymbolDataType(returnType.type, typeName, arraySpecifier, structDeclarations);
     super(lexeme, ESymbolType.FN, astNode, type);
     this.localVariables = localVariables.slice();
     this.calledFunctions = calledFunctions.slice();

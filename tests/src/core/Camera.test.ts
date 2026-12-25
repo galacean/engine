@@ -11,6 +11,7 @@ import {
   PBRMaterial,
   PipelineStage,
   PrimitiveMesh,
+  RenderBufferLoadAction,
   RenderTarget,
   ReplacementFailureStrategy,
   Shader,
@@ -202,7 +203,7 @@ describe("camera test", function () {
 
     it("returns blur before Forward and shares both targets between sequential cameras", () => {
       const free = vi.spyOn(engine._renderTargetPool, "freeRenderTarget");
-      const blit = vi.spyOn(Blitter, "blitTexture");
+      const blit = vi.spyOn(Blitter, "_blitTexture");
       const render = (camera: Camera) => {
         camera.depthTextureMode = DepthTextureMode.PrePass;
         camera.enableAmbientOcclusion = true;
@@ -217,6 +218,7 @@ describe("camera test", function () {
         const pass = pipeline["_saoPass"]!;
         const draws = blit.mock.calls.flatMap((args, index) => (args[5] === pass["_material"] ? [index] : []));
         expect(draws).toHaveLength(3);
+        for (const index of draws) expect(blit.mock.calls[index][8]).toBe(RenderBufferLoadAction.DontCare);
         const [output, blur, result] = draws.map((index) => blit.mock.calls[index][2]!);
         expect(result).toBe(output);
         expect(output).not.toBe(blur);

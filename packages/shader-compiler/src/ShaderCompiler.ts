@@ -9,7 +9,9 @@ import {
   parseRuntimeShaderPass,
   type IncludeMap,
   type ChunkOutputCache,
-  ShaderSourceParser
+  ShaderCoreInfo,
+  ShaderSourceParser,
+  validateInvariantTargets
 } from "@galacean/engine-shader-parser/internal";
 import type { ParsedShaderPass } from "@galacean/engine-shader-parser/shared";
 import { generateParsedShaderPassData, requireValidShaderSource } from "./ShaderCompilation";
@@ -78,7 +80,11 @@ export class ShaderCompiler {
       this._runtimeParser,
       sourceScopeStarts
     );
-    return generateParsedShaderPassData(parsed, vertexEntry, fragmentEntry, backend);
+    const coreInfo =
+      parsed.ir && !parsed.blockingErrors.length
+        ? ShaderCoreInfo.create(parsed.ir, vertexEntry, fragmentEntry)
+        : undefined;
+    return generateParsedShaderPassData(validateInvariantTargets(parsed, coreInfo), coreInfo, backend);
   }
 
   /**
@@ -89,7 +95,7 @@ export class ShaderCompiler {
    * @throws TypeError when `pass` was not created by the compatible shader-parser package instance.
    */
   generate(pass: ParsedShaderPass, backend: ShaderLanguage): IShaderProgramSource | undefined {
-    const { data, vertexEntry, fragmentEntry, coreInfo } = getParsedShaderPassPayload(pass);
-    return generateParsedShaderPassData(data, vertexEntry, fragmentEntry, backend, coreInfo);
+    const { data, coreInfo } = getParsedShaderPassPayload(pass);
+    return generateParsedShaderPassData(data, coreInfo, backend);
   }
 }

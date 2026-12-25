@@ -6,6 +6,7 @@ import { Blitter } from "../RenderPipeline/Blitter";
 import { PipelinePass } from "../RenderPipeline/PipelinePass";
 import { PipelineUtils } from "../RenderPipeline/PipelineUtils";
 import { RenderContext } from "../RenderPipeline/RenderContext";
+import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Shader } from "../shader";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../texture";
 
@@ -59,11 +60,34 @@ export class FinalPass extends PipelinePass {
 
     // Should convert to sRGB when FXAA is enabled or camera's render target is not set
     const sourceTexture = <Texture2D>this._inputRenderTarget!.getColorTexture();
+    const cameraTargetLoadAction = PipelineUtils.isDefaultViewport(viewport)
+      ? RenderBufferLoadAction.DontCare
+      : RenderBufferLoadAction.Load;
     const sRGBTarget = enableFXAA ? this._srgbRenderTarget : renderTarget;
-    Blitter.blitTexture(engine, sourceTexture, sRGBTarget, 0, enableFXAA ? undefined : viewport, this._sRGBmaterial);
+    Blitter._blitTexture(
+      engine,
+      sourceTexture,
+      sRGBTarget,
+      0,
+      enableFXAA ? PipelineUtils.defaultViewport : viewport,
+      this._sRGBmaterial,
+      0,
+      undefined,
+      enableFXAA ? RenderBufferLoadAction.DontCare : cameraTargetLoadAction
+    );
     if (enableFXAA) {
       const sRGBTexture = <Texture2D>sRGBTarget!.getColorTexture();
-      Blitter.blitTexture(engine, sRGBTexture, renderTarget, 0, viewport, this._antiAliasingMaterial);
+      Blitter._blitTexture(
+        engine,
+        sRGBTexture,
+        renderTarget,
+        0,
+        viewport,
+        this._antiAliasingMaterial,
+        0,
+        undefined,
+        cameraTargetLoadAction
+      );
     }
   }
 

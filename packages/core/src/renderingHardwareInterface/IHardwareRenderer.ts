@@ -15,6 +15,8 @@ import type { IPlatformTexture2DArray } from "./IPlatformTexture2DArray";
 import type { IPlatformTextureCube } from "./IPlatformTextureCube";
 import type { IPlatformTransformFeedback } from "./IPlatformTransformFeedback";
 import type { IPlatformTransformFeedbackPrimitive } from "./IPlatformTransformFeedbackPrimitive";
+import type { RenderBufferLoadAction } from "./RenderBufferLoadAction";
+import type { RenderBufferStoreAction } from "./RenderBufferStoreAction";
 
 /** Graphics resource and command boundary used by the engine. */
 export interface IHardwareRenderer {
@@ -64,7 +66,16 @@ export interface IHardwareRenderer {
     viewport: Vector4,
     isFlipProjection: boolean | null,
     mipLevel?: number,
-    faceIndex?: TextureCubeFace
+    faceIndex?: TextureCubeFace,
+    colorLoadAction?: RenderBufferLoadAction
+  ): void;
+  /**
+   * @internal
+   */
+  finishRenderTarget(
+    target: RenderTarget | null,
+    colorStoreAction: RenderBufferStoreAction,
+    depthStoreAction?: RenderBufferStoreAction
   ): void;
   clearRenderTarget(engine: Engine, flags: CameraClearFlags, color?: Color | null): void;
   drawPrimitive(primitive: Primitive, subPrimitive: SubPrimitive | null, program: IPlatformShaderProgram): void;

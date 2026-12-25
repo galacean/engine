@@ -143,12 +143,12 @@ export class ShaderValidator {
         this._checkStructSpecifier(node);
       } else if (node instanceof ASTNode.TypeSpecifier && !(node.parent instanceof ASTNode.FunctionIdentifier)) {
         this._checkCustomTypeReference(node);
-      } else if (node instanceof ASTNode.SingleDeclaration || node instanceof ASTNode.VariableDeclaration) {
+      } else if (node instanceof ASTNode.SingleDeclaration) {
         this._checkVariableDeclarator(node.declarator);
+      } else if (node instanceof ASTNode.VariableDeclarationList) {
+        this._checkVariableDeclarator(node.declaration.declarator);
       } else if (node instanceof ASTNode.InitDeclaratorList && node.declarator) {
         this._checkVariableDeclarator(node.declarator);
-      } else if (node instanceof ASTNode.ArraySpecifier) {
-        this._checkArraySpecifier(node);
       }
       for (let index = node.children.length - 1; index >= 0; index--) {
         const child = node.children[index];
@@ -240,17 +240,6 @@ export class ShaderValidator {
         DiagnosticType.NonConstInitializer
       );
     }
-  }
-
-  private _checkArraySpecifier(node: ASTNode.ArraySpecifier): void {
-    if (typeof node.size !== "number" || node.size > 0) return;
-    const expression = node.children[1];
-    if (!(expression instanceof TreeNode)) return;
-    this._push(
-      `Array size ${node.size} must be greater than zero.`,
-      expression.location,
-      DiagnosticType.InvalidArraySize
-    );
   }
 
   /**

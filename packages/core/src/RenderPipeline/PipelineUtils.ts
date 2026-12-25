@@ -8,6 +8,10 @@ import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapM
 export class PipelineUtils {
   static readonly defaultViewport = new Vector4(0, 0, 1, 1);
 
+  static isDefaultViewport(viewport: Vector4): boolean {
+    return viewport.x === 0 && viewport.y === 0 && viewport.z === 1 && viewport.w === 1;
+  }
+
   static recreateTextureIfNeeded(
     engine: Engine,
     currentTexture: Texture2D | null,

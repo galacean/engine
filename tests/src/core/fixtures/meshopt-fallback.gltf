@@ -1,0 +1,27 @@
+{
+  "asset": { "version": "2.0" },
+  "extensionsUsed": ["KHR_mesh_quantization", "EXT_meshopt_compression", "TEST_use_fallback"],
+  "extensionsRequired": ["KHR_mesh_quantization"],
+  "buffers": [
+    { "byteLength": 48, "uri": "data:application/octet-stream;base64,AYABgAAAAAD/fwGAAAAAAAAA/38AAAAA/38BgAAAAAABgAGAAAAAAAAA/38AAAAA" },
+    { "byteLength": 60, "uri": "data:application/octet-stream;base64,oAE4AAAAAwEcAAAA/QEMAAAAAwEEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAAYAAAAAA" }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 24,
+      "byteStride": 8,
+      "target": 34962,
+      "extensions": {
+        "EXT_meshopt_compression": { "buffer": 1, "byteLength": 60, "mode": "ATTRIBUTES", "byteStride": 8, "count": 3 },
+        "TEST_use_fallback": { "buffer": 0, "byteOffset": 24, "byteLength": 24 }
+      }
+    }
+  ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5122, "type": "VEC3", "normalized": true, "count": 3, "min": [-32767, -32767, 0], "max": [32767, 32767, 0] }
+  ],
+  "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+  "nodes": [{ "mesh": 0 }],
+  "scenes": [{ "nodes": [0] }]
+}

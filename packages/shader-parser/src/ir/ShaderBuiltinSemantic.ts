@@ -6,6 +6,7 @@
  * @internal
  */
 export enum ShaderBuiltinSemantic {
+  VertexPointSize = "vertex-point-size",
   VertexPosition = "vertex-position",
   FragmentOutput0 = "fragment-output-0",
   FragmentOutputArray = "fragment-output-array",

@@ -721,7 +721,7 @@ describe("Internal ReferResource ResourceManager.gc() ownership regression", () 
     camera.enableAmbientOcclusion = true;
     camera.opaqueTextureEnabled = true;
     camera.antiAliasing = AntiAliasing.FXAA;
-    const blits = vi.spyOn(Blitter, "blitTexture");
+    const blits = vi.spyOn(Blitter, "_blitTexture");
     engine.update();
 
     const opaqueTarget = pipeline._opaqueTexturePass._renderTarget;
