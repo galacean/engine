@@ -44,7 +44,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
   private _material: Material | null = null;
   private _saoRenderTarget: RenderTarget | null = null;
   private _blurRenderTarget: RenderTarget | null = null;
-  private _hasAOTexture = false;
   private _warnedMissingDepth = false;
 
   private _aoSpiralSampleCount: number;
@@ -84,8 +83,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
     const { engine } = this;
     const { ambientOcclusion } = camera.scene!;
     const { intensity, quality, radius } = ambientOcclusion;
-    // Clear the binding on recovery even if a blur draw fails before the final texture is bound.
-    this._hasAOTexture = true;
     if (cubeFace !== undefined || mipLevel !== 0 || !Number.isFinite(intensity) || intensity <= 0) {
       // Keep the Forward variant stable without drawing AO for this view.
       camera.shaderData.setTexture(Camera._cameraAOTextureProperty, engine._basicResources.whiteTexture2D);
@@ -192,9 +189,11 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
   }
 
   release(camera: Camera): void {
-    if (!this._hasAOTexture) return;
+    const { shaderData } = camera;
+    const property = Camera._cameraAOTextureProperty;
+    if (!this._saoRenderTarget && !this._blurRenderTarget && !shaderData.getTexture(property)) return;
 
-    camera.shaderData.setTexture(Camera._cameraAOTextureProperty, null);
+    shaderData.setTexture(property, null);
     if (this._blurRenderTarget) {
       this.engine._renderTargetPool.freeRenderTarget(this._blurRenderTarget);
       this._blurRenderTarget = null;
@@ -203,7 +202,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
       this.engine._renderTargetPool.freeRenderTarget(this._saoRenderTarget);
       this._saoRenderTarget = null;
     }
-    this._hasAOTexture = false;
   }
 
   destroy(camera: Camera): void {
