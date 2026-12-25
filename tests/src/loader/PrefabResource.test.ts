@@ -26,18 +26,8 @@ class DiceScript extends Script {
   numMesh: MeshRenderer = null;
 }
 
-class OverrideCallScript extends Script {
+class ClassReferenceScript extends Script {
   targetType: typeof Camera | typeof MeshRenderer | null = null;
-  value = "";
-  receivedArgs: string[] = [];
-
-  appendSuffix(suffix: string): void {
-    this.value += suffix;
-  }
-
-  captureResolvedArgs(...args: string[]): void {
-    this.receivedArgs = args;
-  }
 }
 
 class ReferenceScript extends Script {
@@ -46,7 +36,7 @@ class ReferenceScript extends Script {
 
 Loader.registerClass("MeshRenderer", MeshRenderer);
 Loader.registerClass("DiceScript", DiceScript);
-Loader.registerClass("OverrideCallScript", OverrideCallScript);
+Loader.registerClass("ClassReferenceScript", ClassReferenceScript);
 Loader.registerClass("ReferenceScript", ReferenceScript);
 
 beforeAll(async () => {
@@ -388,7 +378,7 @@ describe("Prefab instance overrides", () => {
     delete engine.resourceManager._objectPool["nested.prefab"];
   });
 
-  it("applies nested overrides and restricts entity calls to a sibling component lookup", async () => {
+  it("configures sibling components by selector and rejects entity calls", async () => {
     const toURL = (data: unknown) =>
       URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
     const nestedPath = "nested-cp.prefab";
@@ -406,7 +396,7 @@ describe("Prefab instance overrides", () => {
       result: { props: { fieldOfView: 42 } }
     };
     const manager = engine.resourceManager;
-    async function loadOverride(index: number | string, call: CallSpec) {
+    async function loadOverride(index: number | string, call?: CallSpec) {
       const url = toURL({
         version: "2.0",
         refs: [{ url: nestedPath }],
@@ -418,7 +408,13 @@ describe("Prefab instance overrides", () => {
               asset: 0,
               overrides: {
                 componentProps: [
-                  { path: [], selector: { type: "MeshRenderer", index }, props: { enabled: false }, calls: [call] }
+                  {
+                    path: [],
+                    selector: { type: "MeshRenderer", index },
+                    props: { enabled: false },
+                    calls: call ? [call] : [{ method: "setMaterial", args: [2, null] }]
+                  },
+                  { path: [], selector: { type: "Camera", index: 0 }, props: { fieldOfView: 42 } }
                 ]
               }
             }
@@ -437,11 +433,9 @@ describe("Prefab instance overrides", () => {
       await expect(loadOverride(0, { target: ["entity"], method: "getChild", args: [0] })).rejects.toThrow(
         "safe object instance"
       );
-      await expect(loadOverride(0, { ...lookup, args: [{ $class: "Material" }] })).rejects.toThrow(
-        "not assignable to Component"
-      );
-      await expect(loadOverride(0, { ...lookup, args: [{ $class: "Animator" }] })).rejects.toThrow("unsafe value");
-      const root = (await loadOverride(0, lookup)).instantiate();
+      await expect(loadOverride(0, lookup)).rejects.toThrow("safe object instance");
+      const root = (await loadOverride(0)).instantiate();
+      expect(root.getComponent(MeshRenderer)!.materialCount).toBe(3);
       expect(root.getComponent(MeshRenderer)!.enabled).toBe(false);
       expect(root.getComponent(Camera)!.fieldOfView).toBe(42);
       root.destroy();
@@ -451,12 +445,12 @@ describe("Prefab instance overrides", () => {
     }
   });
 
-  it("should apply component override props and calls from the same schema", async () => {
+  it("overrides an existing class reference on a nested script field", async () => {
     const nestedPrefabData: PrefabFile = {
       version: "2.0",
       refs: [],
       entities: [{ name: "root", components: [0] }],
-      components: [{ type: "OverrideCallScript", props: { targetType: { $class: "Camera" } } }],
+      components: [{ type: "ClassReferenceScript", props: { targetType: { $class: "Camera" } } }],
       root: 0
     };
     const nestedPrefab = await PrefabParser.parse(engine, "nested-calls.prefab", nestedPrefabData);
@@ -475,9 +469,8 @@ describe("Prefab instance overrides", () => {
               componentProps: [
                 {
                   path: [],
-                  selector: { type: "OverrideCallScript", index: 0 },
-                  props: { value: "base", targetType: { $class: "MeshRenderer" } },
-                  calls: [{ method: "captureResolvedArgs", args: ["override"] }]
+                  selector: { type: "ClassReferenceScript", index: 0 },
+                  props: { targetType: { $class: "MeshRenderer" } }
                 }
               ]
             }
@@ -492,10 +485,8 @@ describe("Prefab instance overrides", () => {
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
-    const overrideScript = instanceEntity.getComponent(OverrideCallScript);
+    const overrideScript = instanceEntity.getComponent(ClassReferenceScript);
     expect(overrideScript.targetType).toBe(MeshRenderer);
-    expect(overrideScript.value).toBe("base");
-    expect(overrideScript.receivedArgs).toEqual(["override"]);
 
     root.destroy();
     // @ts-ignore
@@ -530,9 +521,9 @@ describe("Prefab instance overrides", () => {
       ],
       components: [
         {
-          type: "OverrideCallScript",
-          props: { value: "base" },
-          calls: [{ method: "captureResolvedArgs", args: ["added"] }]
+          type: "MeshRenderer",
+          props: { enabled: false },
+          calls: [{ method: "setMaterial", args: [2, null] }]
         }
       ],
       root: 0
@@ -542,10 +533,9 @@ describe("Prefab instance overrides", () => {
     const root = outerPrefab.instantiate();
 
     const instanceEntity = root.children[0];
-    const overrideScript = instanceEntity.getComponent(OverrideCallScript);
-    expect(overrideScript).not.toBeNull();
-    expect(overrideScript.value).toBe("base");
-    expect(overrideScript.receivedArgs).toEqual(["added"]);
+    const renderer = instanceEntity.getComponent(MeshRenderer)!;
+    expect(renderer.enabled).toBe(false);
+    expect(renderer.materialCount).toBe(3);
 
     root.destroy();
     // @ts-ignore
@@ -607,6 +597,43 @@ describe("Prefab instance overrides", () => {
     }
   );
 
+  it("destroys detached additions if a later component cannot be created", async () => {
+    const destroyed = vi.fn();
+    class AddedScript extends Script {
+      override onDestroy() {
+        destroyed();
+      }
+    }
+    Loader.registerClass("AddedScript", AddedScript);
+    const nested = await PrefabParser.parse(engine, "host.prefab", {
+      version: "2.0",
+      root: 0,
+      refs: [],
+      entities: [{}],
+      components: []
+    });
+    const load = vi.spyOn(engine.resourceManager, "getResourceByRef").mockReturnValueOnce(AssetPromise.resolve(nested));
+    try {
+      await expect(
+        PrefabParser.parse(engine, "failed.prefab", {
+          version: "2.0",
+          root: 0,
+          refs: [{ url: "host.prefab" }],
+          entities: [
+            { instance: { asset: 0, overrides: { addedEntities: [{ parent: [], entity: 1 }] } } },
+            { components: [0, 1] }
+          ],
+          components: [{ type: "AddedScript" }, { type: "UnavailableScript" }]
+        })
+      ).rejects.toThrow("UnavailableScript");
+      expect(destroyed).toHaveBeenCalledOnce();
+      expect(nested.destroyed).toBe(false);
+    } finally {
+      load.mockRestore();
+      nested.destroy();
+    }
+  });
+
   it("should add entities via addedEntities", async () => {
     const nestedPrefabData: PrefabFile = {
       version: "2.0",
@@ -640,9 +667,9 @@ describe("Prefab instance overrides", () => {
       ],
       components: [
         {
-          type: "OverrideCallScript",
-          props: { value: "base" },
-          calls: [{ method: "captureResolvedArgs", args: ["inline"] }]
+          type: "MeshRenderer",
+          props: { enabled: false },
+          calls: [{ method: "setMaterial", args: [2, null] }]
         }
       ],
       root: 0
@@ -658,9 +685,9 @@ describe("Prefab instance overrides", () => {
     expect(addedChild.transform.position.x).toBe(1);
     expect(addedChild.transform.position.y).toBe(2);
     expect(addedChild.transform.position.z).toBe(3);
-    const overrideScript = addedChild.getComponent(OverrideCallScript);
-    expect(overrideScript.value).toBe("base");
-    expect(overrideScript.receivedArgs).toEqual(["inline"]);
+    const renderer = addedChild.getComponent(MeshRenderer)!;
+    expect(renderer.enabled).toBe(false);
+    expect(renderer.materialCount).toBe(3);
 
     root.destroy();
     // @ts-ignore
@@ -983,7 +1010,6 @@ describe("Cross-prefab $component ref", () => {
     engine.resourceManager._objectPool["deep-entity-nested.prefab"] = nestedPrefab;
 
     // outer prefab: DiceScript.skinMesh is Entity (we reuse skinMesh field as any Entity holder via getComponent)
-    // We need a script holding an Entity ref — reuse OverrideCallScript? It doesn't have an Entity field.
     // Use DiceScript but expose a targetEntity through a separate Script below.
     class EntityRefScript extends Script {
       target: Entity = null;

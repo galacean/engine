@@ -7,17 +7,21 @@ import { ParserContext, ParserType } from "../resource-deserialize/resources/par
 import { PrefabResource } from "./PrefabResource";
 
 export class PrefabParser extends HierarchyParser<PrefabResource, ParserContext> {
-  static parse(engine: Engine, url: string, data: PrefabFile): Promise<PrefabResource> {
+  static parse(
+    engine: Engine,
+    url: string,
+    data: PrefabFile,
+    onCancel?: (callback: () => void) => void
+  ): Promise<PrefabResource> {
     HierarchyParser._validateVersion(data, ParserType.Prefab);
     const prefabResource = new PrefabResource(engine, url);
     prefabResource._isLoading = true;
     const context = new ParserContext(engine, ParserType.Prefab, prefabResource);
     const parser = new PrefabParser(data, context, prefabResource);
+    // Once the request has finished, cancellation belongs to the parser.
+    onCancel?.(() => context._abort());
     parser.start();
-    return parser.promise.catch((e) => {
-      prefabResource.destroy();
-      throw e;
-    });
+    return parser.promise;
   }
 
   constructor(

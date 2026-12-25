@@ -1,5 +1,5 @@
 import { IClone } from "@galacean/engine-design";
-import { ContentRestorer, Engine, EngineObject, Logger, Utils } from "..";
+import { Canvas, ContentRestorer, Engine, EngineObject, Logger, Scene, SceneManager, Utils } from "..";
 import type { Shader } from "../shader/Shader";
 import { AssetPromise } from "./AssetPromise";
 import { GraphicsResource } from "./GraphicsResource";
@@ -26,6 +26,23 @@ export class ResourceManager {
     for (let i = 0, len = extNames.length; i < len; i++) {
       this._extTypeMapping[extNames[i].toLowerCase()] = type;
     }
+  }
+
+  /**
+   * @internal
+   */
+  static _isProtectedTarget(value: unknown): boolean {
+    if (value === null || typeof value !== "object") return false;
+    return (
+      value === Object.prototype ||
+      (hostGlobal !== undefined && value === hostGlobal) ||
+      value instanceof Engine ||
+      value instanceof Scene ||
+      value instanceof SceneManager ||
+      value instanceof ResourceManager ||
+      value instanceof Canvas ||
+      protectedPrototypes.some((proto) => Object.prototype.isPrototypeOf.call(proto, value))
+    );
   }
 
   private static _getTypeByUrl(url: string): string {
@@ -346,8 +363,8 @@ export class ResourceManager {
     item.url = item.url ?? item.urls.join(",");
     // Parse url
     const { assetBaseURL, queryPath } = this._parseURL(item.url);
-    const paths = queryPath ? this._parseQueryPath(queryPath) : [];
-    const reserved = paths.find((key) => RESERVED_SUB_ASSET_KEYS.has(key));
+    const paths = queryPath ? this._parseQueryPath(queryPath) : undefined;
+    const reserved = paths?.find((key) => RESERVED_SUB_ASSET_KEYS.has(key));
     if (reserved)
       return new AssetPromise((_, reject) => reject(new Error("Reserved sub-asset path member: " + reserved)));
 
@@ -369,11 +386,14 @@ export class ResourceManager {
         reject(new Error(`Sub-asset query is not supported for uncached asset type: ${item.type}`));
       });
     }
-    const remoteAssetURL = this._getRemoteAssetURL(remoteAssetBaseURL, paths);
+    const remoteAssetURL = paths ? this._getRemoteAssetURL(remoteAssetBaseURL, paths) : remoteAssetBaseURL;
     let mainPromise: AssetPromise<T> | undefined;
     if (useCache) {
       const cachedAsset = this._assetUrlPool[remoteAssetBaseURL];
-      if (cachedAsset) return new AssetPromise((resolve) => resolve(this._getResolveResource(cachedAsset, paths)));
+      if (cachedAsset) {
+        if (!paths) return AssetPromise.resolve(cachedAsset as T);
+        return new AssetPromise((resolve) => resolve(this._getResolveResource(cachedAsset, paths)));
+      }
 
       const loadingPromise = this._getLoadingPromise<T>(remoteAssetURL);
       if (loadingPromise) {
@@ -394,7 +414,7 @@ export class ResourceManager {
         this._addAsset(remoteAssetBaseURL, asset as EngineObject, useCache);
       });
     }
-    if (!queryPath) return mainPromise;
+    if (!queryPath || !paths) return mainPromise;
 
     const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= Object.create(null));
     const subAssetCallback = callbacks[queryPath];
@@ -520,13 +540,7 @@ export class ResourceManager {
     let subResource: unknown = resource;
     for (let i = 0, n = paths.length; i < n; i++) {
       subResource = subResource != null ? (subResource as Record<string, unknown>)[paths[i]] : undefined;
-      if (
-        typeof subResource === "function" ||
-        subResource instanceof Engine ||
-        (hostGlobal !== undefined && subResource === hostGlobal) ||
-        subResource === Object.prototype ||
-        (typeof EventTarget !== "undefined" && subResource instanceof EventTarget)
-      ) {
+      if (typeof subResource === "function" || ResourceManager._isProtectedTarget(subResource)) {
         throw new Error("Disallowed sub-asset path target");
       }
       if (subResource === undefined) {
@@ -671,14 +685,24 @@ export function resourceLoader(assetType: string, extNames: string[], useCache: 
 
 const charCodeOfDot = ".".charCodeAt(0);
 const RESERVED_SUB_ASSET_KEYS = new Set(["constructor", "prototype", "__proto__"]);
-const hostGlobal: unknown =
+const hostGlobal: Record<string, unknown> | undefined =
   typeof globalThis !== "undefined"
-    ? globalThis
+    ? (globalThis as Record<string, unknown>)
     : typeof window !== "undefined"
-      ? window
+      ? (window as unknown as Record<string, unknown>)
       : typeof self !== "undefined"
-        ? self
+        ? (self as unknown as Record<string, unknown>)
         : undefined;
+const protectedPrototypes = (
+  hostGlobal
+    ? ["EventTarget", "Location", "Storage", "WebGLRenderingContext", "WebGL2RenderingContext"].map(
+        (name) => hostGlobal[name]
+      )
+    : []
+)
+  .filter((ctor): ctor is { prototype: object } => typeof ctor === "function" && ctor.prototype != null)
+  .map((ctor) => ctor.prototype);
+
 const reEscapeChar = /\\(\\)?/g;
 const rePropName = RegExp(
   // Match anything that isn't a dot or bracket.

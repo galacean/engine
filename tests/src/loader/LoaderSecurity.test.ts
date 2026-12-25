@@ -1,4 +1,4 @@
-import { AssetType, Loader, PrefabResource, Script, WebGLEngine, request } from "@galacean/engine";
+import { AssetType, Loader, PrefabResource, WebGLEngine, request } from "@galacean/engine";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -35,17 +35,7 @@ describe("v2 resource deserialization & prototype security", () => {
     }
   }
 
-  it("rejects protected properties, methods, targets and results in Prefabs", async () => {
-    class UnsafeResultScript extends Script {
-      getFn() {
-        return Function;
-      }
-      getEntity() {
-        return this.entity;
-      }
-    }
-    Loader.registerClass("UnsafeResultScript_Test", UnsafeResultScript);
-
+  it("rejects protected properties, methods and targets in Prefabs", async () => {
     const cases = [
       [{ type: "MeshRenderer", props: { ["constructor"]: { value: 1 } } }, "Reserved serialized property"],
       [
@@ -76,20 +66,6 @@ describe("v2 resource deserialization & prototype security", () => {
       [
         { type: "MeshRenderer", calls: [{ method: "__defineGetter__", args: ["evil", "x"] }] },
         "Reserved serialized method"
-      ],
-      [
-        {
-          type: "UnsafeResultScript_Test",
-          calls: [{ method: "getFn", args: [], result: { props: { pollutedFn: 1 } } }]
-        },
-        "unsafe value"
-      ],
-      [
-        {
-          type: "UnsafeResultScript_Test",
-          calls: [{ method: "getEntity", args: [], result: { props: { name: "pwned" } } }]
-        },
-        "unsafe value"
       ],
       [
         { type: "MeshRenderer", props: { target: { $component: { entity: [0], type: "Engine", index: 0 } } } },

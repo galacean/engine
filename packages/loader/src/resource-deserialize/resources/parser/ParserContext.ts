@@ -17,6 +17,10 @@ export class ParserContext {
 
   readonly resourceManager: ResourceManager;
 
+  /** @internal */
+  _setTaskCompleteProgress: (loaded: number, total: number) => void;
+
+  private _aborted = false;
   private _loaded: number = 0;
   private _total: number = 0;
 
@@ -33,10 +37,32 @@ export class ParserContext {
     this.pendingComponents.length = 0;
   }
 
-  /** @internal */
-  _setTaskCompleteProgress: (loaded: number, total: number) => void;
+  /**
+   * @internal
+   */
+  _assertActive(): void {
+    if (this._aborted || this.resource.destroyed) throw new Error("Hierarchy parsing was aborted");
+  }
 
-  /** @internal */
+  /**
+   * @internal
+   */
+  _abort(): void {
+    if (this._aborted) return;
+    this._aborted = true;
+    this.resource.destroy();
+    // The root does not own detached instances or pending additions yet.
+    const entities = this.entityInstances;
+    for (let i = 0, n = entities.length; i < n; i++) {
+      const entity = entities[i];
+      if (entity && !entity.destroyed && !entity.parent) entity.destroy();
+    }
+    this.clear();
+  }
+
+  /**
+   * @internal
+   */
   _addDependentAsset(promise: AssetPromise<any>): void {
     ++this._total;
     const onSettled = () => {

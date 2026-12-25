@@ -254,6 +254,81 @@ describe("@galacean/engine-rhi-null in Node without browser globals", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["scene", "prefab"])(
+    "cancels a %s while leaving the nested Prefab available to other consumers",
+    async (kind) => {
+      const { resourceManager: manager } = await createEngine();
+      const child = { version: "2.0", root: 0, refs: [], entities: [{}], components: [] };
+      const parent = {
+        ...child,
+        ...(kind === "scene" ? { scene: { rootEntities: [0], background: { mode: 0, color: [0, 0, 0, 1] } } } : {}),
+        refs: [{ url: "child.prefab" }],
+        entities: [{ instance: { asset: 0 } }]
+      };
+      let finish!: () => void;
+      const delayed = new Promise<void>((resolve) => (finish = resolve));
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        if (url !== "child.prefab") return Response.json(parent);
+        await delayed;
+        return Response.json(child);
+      });
+      manager.registerVirtualResources([{ virtualPath: "child.prefab", path: "child.prefab", type: AssetType.Prefab }]);
+      const loading = manager.load("parent." + kind);
+      await new Promise((resolve) => setImmediate(resolve));
+      const shared = manager.load("child.prefab");
+      loading.cancel();
+      await expect(loading).rejects.toBe("canceled");
+      finish();
+      const resource = await shared;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(resource.refCount).toBe(0);
+      expect(resource.destroyed).toBe(false);
+      expect(manager.findResourcesByType(enginePackage.PrefabResource)).toEqual([resource]);
+    }
+  );
+
+  it.each(["before", "after"] as const)(
+    "releases a nested Prefab resolved %s a sibling request fails",
+    async (order) => {
+      const { resourceManager: manager } = await createEngine();
+      const refs = [{ url: "good.prefab" }, { url: "missing.prefab" }];
+      const scene = {
+        version: "2.0",
+        refs,
+        scene: { rootEntities: [0, 1], background: { mode: 0, color: [0, 0, 0, 1] } },
+        entities: refs.map((_, asset) => ({ instance: { asset } })),
+        components: []
+      };
+      const prefab = { version: "2.0", root: 0, refs: [], entities: [{}], components: [] };
+      let finish!: () => void;
+      const delayed = new Promise<void>((resolve) => (finish = resolve));
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        if (url === "test.scene") return Response.json(scene);
+        if ((url === "good.prefab") === (order === "after")) await delayed;
+        return url === "good.prefab" ? Response.json(prefab) : new Response(null, { status: 503 });
+      });
+      manager.registerVirtualResources(
+        refs.map(({ url }) => ({ virtualPath: url, path: url, type: AssetType.Prefab }))
+      );
+      const loading = manager.load("test.scene");
+      const failed = expect(loading).rejects.toThrow("503");
+      const shared = manager.load("good.prefab");
+      if (order === "before") {
+        await shared;
+        await new Promise((resolve) => setImmediate(resolve));
+      } else {
+        await failed;
+      }
+      finish();
+      await failed;
+      const resource = await shared;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(resource.refCount).toBe(0);
+      manager.gc();
+      expect(resource.destroyed).toBe(true);
+    }
+  );
+
   it.each([
     ["scene", false],
     ["prefab", false],
@@ -262,14 +337,16 @@ describe("@galacean/engine-rhi-null in Node without browser globals", () => {
     const { resourceManager: manager } = await createEngine();
     const onMesh = vi.fn();
     class MeshReceiver extends Script {
-      receive = onMesh;
+      set meshes(value: ModelMesh[]) {
+        onMesh(value);
+      }
     }
     Loader.registerClass("MeshReceiver", MeshReceiver);
     const entities = [{ components: [0, 1, 2] }];
     const refs = [{ url: "slow.mesh" }, { url: "hero.animCtrl" }];
     const components = [
       { type: "MeshRenderer", props: { mesh: { $ref: 0 } } },
-      { type: "MeshReceiver", calls: [{ method: "receive", args: [[{ $ref: 0 }]] }] },
+      { type: "MeshReceiver", props: { meshes: [{ $ref: 0 }] } },
       { type: "Animator", props: { animatorController: { $ref: 1 } } }
     ];
     const scene = {

@@ -20,7 +20,7 @@ export interface ClassRef {
   $class: string;
 }
 
-/** Registered runtime value with optional recursively-resolved constructor arguments. */
+/** Registered DataObject, physics material or supported math value with recursively resolved constructor arguments. */
 export interface TypeValue {
   $type: string;
   $args?: unknown[];
@@ -34,13 +34,15 @@ export interface SpecialNumberValue {
 
 export interface SignalListener {
   target: { $component: ComponentRef };
+  /** Public component handler invoked when the signal fires. */
   methodName: string;
   args?: unknown[];
 }
 
 export interface CallSpec {
-  /** Optional property path from the mutation root to the method owner. */
+  /** Path to a nested configuration object within the mutation target. */
   target?: string[];
+  /** Initialization method supported by the receiver, such as PostProcess.addEffect. */
   method: string;
   args?: unknown[];
   result?: MutationBlock;

@@ -49,20 +49,13 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   }
 
   public start() {
-    this._parseEntities()
-      .then(() => this._organizeEntities())
-      .then(() => this._parseComponents())
-      .then(() => this._parseComponentsPropsAndCalls())
-      .then(() => this._parsePrefabOverrides())
-      .then(() => this._clearAndResolve())
-      .then(this._resolve)
-      .catch(this._reject);
+    this._parse().then(this._resolve, this._reject);
   }
 
   /** Root entity indices for this hierarchy (scene.rootEntities or [prefab.root]). */
   protected abstract _getRootIndices(): number[];
   protected abstract _handleRootEntity(index: number): void;
-  protected abstract _clearAndResolve(): Scene | PrefabResource;
+  protected abstract _clearAndResolve(): T;
 
   protected _onEntityCreated(_entity: Entity): void {}
 
@@ -70,6 +63,24 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
     const entity = resource instanceof PrefabResource ? resource.instantiate() : resource.instantiateSceneRoot();
     this._onEntityCreated(entity);
     return entity;
+  }
+
+  private async _parse(): Promise<T> {
+    const context = this.context;
+    try {
+      await this._parseEntities();
+      context._assertActive();
+      this._organizeEntities();
+      this._parseComponents();
+      await this._parseComponentsPropsAndCalls();
+      context._assertActive();
+      await this._parsePrefabOverrides();
+      context._assertActive();
+      return this._clearAndResolve();
+    } catch (error) {
+      context._abort();
+      throw error;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -86,16 +97,12 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
       const entityConfig = entities[i];
 
       if (HierarchyParser._isPrefabInstanceEntity(entityConfig)) {
-        promises.push(
-          this._loadPrefabInstance(entityConfig, engine).then((entity) => {
-            entityInstances[i] = entity;
-          })
-        );
+        promises.push(this._loadPrefabInstance(entityConfig, i));
       } else {
         const entity = new Entity(engine, entityConfig.name);
+        entityInstances[i] = entity;
         HierarchyParser._applyEntityProps(entity, entityConfig);
         this._onEntityCreated(entity);
-        entityInstances[i] = entity;
       }
     }
 
@@ -273,18 +280,13 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   // Prefab instance loading
   // ---------------------------------------------------------------------------
 
-  private _loadPrefabInstance(entityConfig: PrefabInstanceEntitySchema, engine: Engine): Promise<Entity> {
-    const instance = entityConfig.instance;
-    let refItem: RefItem;
-    try {
-      refItem = resolveRefItem(this.data.refs, instance.asset, "HierarchyParser", "instance.asset");
-    } catch (error) {
-      return Promise.reject(error);
-    }
-
-    return engine.resourceManager
-      .getResourceByRef<PrefabResource | GLTFResource>(refItem)
-      .then<Entity>((resource) => this._instantiateNestedResource(resource!));
+  private async _loadPrefabInstance(entityConfig: PrefabInstanceEntitySchema, index: number): Promise<void> {
+    const ref = resolveRefItem(this.data.refs, entityConfig.instance.asset, "HierarchyParser", "instance.asset");
+    const resource = await this.context.resourceManager.getResourceByRef<PrefabResource | GLTFResource>(ref);
+    // A sibling may have failed while the shared request was in flight.
+    this.context._assertActive();
+    if (!resource) throw new Error("HierarchyParser: missing instance asset " + ref.url);
+    this.context.entityInstances[index] = this._instantiateNestedResource(resource);
   }
 
   // ---------------------------------------------------------------------------
