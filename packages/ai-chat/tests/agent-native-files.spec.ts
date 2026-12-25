@@ -98,10 +98,27 @@ it("distinguishes prepare rejection, uncertain publication and post-commit activ
   });
   expect(await rejected.call("write", { file_path: "new.md", content: "new" })).toMatchObject({
     result: { ok: false },
-    receipt: { status: "aborted" }
+    receipt: { status: "aborted", draftRolledBack: true }
   });
   expect(rejected.data["new.md"]).toBeUndefined();
   expect(rejected.discard).toHaveBeenCalledOnce();
+  let dirty = false;
+  const unreadFailure = fixture("before", {
+    hasChanges: () => dirty,
+    documents: {
+      read: async (path: string) => (path === "notes.md" ? "before" : undefined),
+      write: async () => {
+        dirty = true;
+      },
+      delete: async () => {
+        dirty = true;
+      }
+    }
+  });
+  expect(await unreadFailure.call("edit", { file_path: "notes.md", old_string: "before", new_string: "after" })).toMatchObject({
+    result: { ok: false },
+    receipt: { status: "aborted", draftRolledBack: false }
+  });
   const uncertain = fixture("before", {
     commit() {
       throw new Error("publication interrupted");

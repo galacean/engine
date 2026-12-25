@@ -104,10 +104,21 @@ describe("execute preflight and draft lifecycle", () => {
           failedToolMayHaveExecuted: false
         }
       },
-      receipt: { status: "aborted" }
+      receipt: { status: "aborted", draftRolledBack: true }
     });
     expect(test.state.names).toEqual([]);
     expect(test.transaction.discard).toHaveBeenCalledOnce();
+  });
+
+  it("marks aborted executions without draft mutations as draftRolledBack: false", async () => {
+    const readFailed = harness('await tools.list();\nthrow new Error("read failed");');
+    const outcome = await readFailed.run();
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: { execution: { status: "tool_calls_completed_before_failure" } },
+      receipt: { status: "aborted", draftRolledBack: false }
+    });
+    expect(readFailed.transaction.discard).toHaveBeenCalledOnce();
   });
 
   it.each(["return await tools.list();", "return 42;"])("does not publish or activate an unchanged draft: %s", async body => {

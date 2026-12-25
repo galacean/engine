@@ -871,6 +871,10 @@ export class SeedWorldAgentApplication {
         const prepared = this._preparedAssetEdit;
         this._preparedAssetEdit = undefined;
         if (prepared) {
+          if (!hasCachedInitialPlanning && prepared.edit.beforePlanningDocument !== undefined) {
+            cachedInitialPlanning = prepared.edit.beforePlanningDocument;
+            hasCachedInitialPlanning = true;
+          }
           const v = prepared.verification;
           const editorVerifiedO1 = v !== undefined && editorContent === v.editorContent;
           const editorMatches =

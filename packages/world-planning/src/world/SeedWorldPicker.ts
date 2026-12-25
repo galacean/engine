@@ -429,7 +429,7 @@ export class SeedWorldPicker {
     return this.frameCapture.request(
       (image) => ({
         image,
-        metadata: this.captureViewMetadata(),
+        metadata: this.captureViewMetadata(image.width, image.height),
         width: image.width,
         height: image.height
       }),
@@ -449,13 +449,34 @@ export class SeedWorldPicker {
   }
 
   /** Called synchronously in the captured color frame, before asynchronous image encoding or world unfreeze. */
-  private captureViewMetadata(): ViewCaptureMetadata {
+  private captureViewMetadata(width?: number, height?: number): ViewCaptureMetadata {
     const { worldPosition: p, worldForward: f } = this.camera.entity.transform;
+    const rawVFov = !this.camera.isOrthographic ? this.camera.fieldOfView : undefined;
+    let fov: { verticalFovDegrees: number; horizontalFovDegrees?: number } | undefined;
+    if (typeof rawVFov === "number" && Number.isFinite(rawVFov) && rawVFov > 0 && rawVFov < 180) {
+      const verticalFovDegrees = Math.round(rawVFov * 100) / 100;
+      const camAspect = this.camera.aspectRatio;
+      const aspect =
+        typeof camAspect === "number" && Number.isFinite(camAspect) && camAspect > 0
+          ? camAspect
+          : width && height
+            ? width / height
+            : undefined;
+      const horizontalFovDegrees =
+        aspect && Number.isFinite(aspect) && aspect > 0
+          ? Math.round(((2 * Math.atan(Math.tan((rawVFov * Math.PI) / 360) * aspect) * 180) / Math.PI) * 100) / 100
+          : undefined;
+      fov = {
+        verticalFovDegrees,
+        ...(horizontalFovDegrees !== undefined ? { horizontalFovDegrees } : {})
+      };
+    }
     return {
       capturedAt: new Date().toISOString(),
       viewer: {
         position: [p.x, p.y, p.z],
-        forward: [f.x, f.y, f.z]
+        forward: [f.x, f.y, f.z],
+        ...fov
       }
     };
   }
@@ -506,7 +527,7 @@ export class SeedWorldPicker {
     budget?: ImageResourceBudget
   ): ViewFrame {
     const { width, height } = image;
-    const metadata = this.captureViewMetadata();
+    const metadata = this.captureViewMetadata(width, height);
     const captureCamera = this.ensureIdentityCamera();
     const surfaceProjectionMatrix = captureCamera.projectionMatrix;
     const surfaceViewport = this.camera.viewport;

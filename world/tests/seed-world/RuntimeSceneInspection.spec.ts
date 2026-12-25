@@ -225,3 +225,22 @@ it("uses registered component types and does not evaluate nested getters", () =>
     nested: { type: "Object", value: 3 }
   });
 });
+
+it("preserves canonical registered class names for terrain and building decoration renderers even under minification", async () => {
+  const { TerrainRenderer } = await import("../../../packages/terrain/src/terrain/TerrainRenderer");
+  const { TerrainMapComponent } = await import("../../../packages/terrain/src/terrain/TerrainMapComponent");
+  const { MountedDecorationRenderer } = await import(
+    "../../../packages/building/src/building/runtime/MountedDecorationRenderer"
+  );
+  const { RigidDecorationRenderer } = await import(
+    "../../../packages/building/src/building/runtime/RigidDecorationRenderer"
+  );
+  for (const [name, Class] of [
+    ["TerrainRenderer", TerrainRenderer],
+    ["TerrainMapComponent", TerrainMapComponent],
+    ["MountedDecorationRenderer", MountedDecorationRenderer],
+    ["RigidDecorationRenderer", RigidDecorationRenderer]
+  ] as const) {
+    expect(Loader.getClassName(Class)).toBe(name);
+  }
+});

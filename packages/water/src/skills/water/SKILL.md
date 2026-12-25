@@ -11,6 +11,8 @@ description: 挖河、创建或编辑湖泊与河流，以及查询海洋、水�
 
 编辑已有水体组件和手动配置水体直接走公共 `editor.entity`、`editor.component` 和 `editor.asset`（不要去找不存在的 `water.create`/`update`/`delete`）。先读[原生编辑 API](declare/editor/native/api.d.ts)，查询 `WaterBodyComponent` 并读取 `props.authoring`。资产 Ref 和运行时 `waterId` 都不是 Source 组件身份。读写湖泊/河流规划参数可用 `tools.water.config.get/update/reset`。
 
+若任务不编辑水体本身，仅需查找被水覆盖或陆地/岸边的世界坐标用于其他对象的放置、导航或条件检查，直接使用 [spatial](skills/spatial/SKILL.md) 的 `tools.spatial.search` 或 `tools.spatial.check`（`constraints: { water: true | false }` 直接采样包含所有原生 `WaterBodyComponent` 湖泊、河流与海洋在内的运行时真实水面，无需查询水体组件手算岸线坐标）。
+
 ## 创建与修改
 
 - 在玩家前方新建湖泊/池塘优先用 `tools.water.digLake`。若需在指定世界坐标或自定义多边形岸线新建湖泊，用 `editor.entity.create` 后 `editor.component.add({scene,entityId,type:"WaterBodyComponent",props:{authoring}})`：宿主地形模式（`terrain: { mode: "host" }`）下，在 `shape` 中配置 `basin: { depthM, bankWidthM, carve: true }` 并确保 `referenceLevel` 低于岸线最低地面高程约 `0.1` 米，宿主准备阶段会自动雕刻可逆湖盆；**不要**先调 `terrain.patch({ operation: "lower" })` 再叠加不雕刻的 `WaterBodyComponent`（那样既难对齐岸线，又无法在删除水体时自动复原地面）。

@@ -921,4 +921,73 @@ describe("SeedWorldAgentApplication & SeedWorldProjectEdit commit boundary optim
       disconnect();
     }
   });
+
+  it("restores pre-edit initial planning document on history.undo when initial project had no serialized planning file", async () => {
+    const base = await setup();
+    stubScriptComponentsManager(base.native.scene);
+
+    const initialDoc = createSeedPlanningDocument(42);
+    let currentDoc = structuredClone(initialDoc);
+    const fakePlanning = {
+      document: vi.fn(() => structuredClone(currentDoc)),
+      beginEdit: vi.fn(() => {
+        const before = structuredClone(currentDoc);
+        let nextDoc = structuredClone(currentDoc);
+        return {
+          before,
+          session: {
+            get document() {
+              return nextDoc;
+            },
+            result: undefined,
+            load: vi.fn(async (doc: typeof currentDoc) => {
+              nextDoc = structuredClone(doc);
+              return { status: "accepted" as const, revision: nextDoc.revision, changedIds: [], diagnostics: [] };
+            })
+          },
+          hasEdits: () => JSON.stringify(before) !== JSON.stringify(nextDoc),
+          invalidateResources: () => {},
+          document: () => structuredClone(nextDoc),
+          prepare: vi.fn(async () => {}),
+          commit: vi.fn(() => {
+            currentDoc = structuredClone(nextDoc);
+          }),
+          activate: vi.fn(async () => {}),
+          discard: vi.fn()
+        };
+      })
+    } as unknown as SeedWorldPlanningService;
+
+    const app = new SeedWorldAgentApplication(base.port, fakePlanning);
+    const disconnect = app.connectProject(base.native.project);
+    try {
+      const signal = new AbortController().signal;
+      const tx = beginSeedWorldProjectEdit(app, base.native.editor, "first-planning-edit", signal);
+      await tx.runPlanning(async (session) => {
+        session.document.revision += 1;
+        session.document.authoredResources = [
+          {
+            resourceId: "veg-1",
+            resourceType: "vegetation-brush",
+            contentHash: "0".repeat(64),
+            properties: { x: 10, z: 10 }
+          }
+        ];
+      });
+      await tx.prepare(signal);
+      await tx.commit();
+      await tx.activate(signal);
+      expect(currentDoc.authoredResources).toHaveLength(1);
+
+      const undoTx = beginSeedWorldProjectEdit(app, base.native.editor, "undo-first-planning-edit", signal);
+      const undoTool = undoTx.tools.find((tool) => tool.name === "history.undo")!;
+      await undoTool.execute(undoTool.parseInput({ transactionIds: ["first-planning-edit"] }), { signal });
+      await undoTx.prepare(signal);
+      await undoTx.commit();
+      await undoTx.activate(signal);
+      expect(currentDoc.authoredResources ?? []).toEqual([]);
+    } finally {
+      disconnect();
+    }
+  });
 });

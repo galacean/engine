@@ -132,7 +132,7 @@ export function buildAgentToolDefinitions(definition: AgentApplicationDefinition
       function: {
         name: "snapshot",
         description:
-          "需要观察当前画面时，调用 snapshot。返回图片、.ai/snapshots/ 路径、拍摄时间、相机位姿和场景版本。用户拍照使用同一服务。图片直接进入模型上下文。read 用于再次查看同一图片，pick 用于查询图中的对象和表面位置。快照固定拍摄帧，之后移动相机不会改变旧图或其拾取数据。图片只能证明拍摄时可见的内容，不能证明视野外或被遮挡对象的状态。snapshot 开销较高；当工具已返回成功结果与 committed 回执且无运行告警，同时用户指令不涉及画面观察、视觉选点或美学布局确认时，不需要为了“再看一眼”调用 snapshot。",
+          "需要观察当前画面时，调用 snapshot。返回图片、.ai/snapshots/ 路径、拍摄时间、相机位姿和场景版本。用户拍照使用同一服务。图片直接进入模型上下文。read 用于再次查看同一图片，pick 用于查询图中的对象和表面位置。快照固定拍摄帧，之后移动相机不会改变旧图或其拾取数据。图片只能证明拍摄时可见的内容，不能证明视野外或被遮挡对象的状态。snapshot 开销较高；当编辑已返回成功结果与 committed 回执且无运行告警，同时用户未要求观察画面或确认回执无法体现的视觉布局时（仅凭附图标记选点落位不属于此类），不需要为了“再看一眼”调用 snapshot。",
         parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
         strict: true
       }
@@ -146,7 +146,7 @@ export function buildAgentToolDefinitions(definition: AgentApplicationDefinition
         name: "pick",
         description: [
           "查询快照像素，使用 .ai/snapshots/ 路径与图片实际像素，左上为原点。points 与 region 二选一，另一项传 null。",
-          "points 返回 estimatedPosition。region 返回可见对象的像素数和屏幕范围，支持 offset/limit 分页。",
+          "points 支持一次批量查询多点并返回 estimatedPosition。region 返回可见对象的像素数、屏幕范围与代表点 estimatedPosition，支持 offset/limit 分页。",
           "修改前核对 authoring 与组件契约。前景遮挡时用 region。未命中只说明当前取样。查询不移动相机。"
         ].join("\n"),
         parameters,

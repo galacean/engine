@@ -296,6 +296,12 @@ export async function executeAgentEdit(
     controller.abort();
   }
   const hadDraftChanges = result.receipt?.status === "aborted" && Boolean(transaction?.hasChanges());
+  if (!result.ok && result.receipt?.status === "aborted") {
+    result = {
+      ...result,
+      receipt: { ...result.receipt, draftRolledBack: hadDraftChanges }
+    };
+  }
   if (result.receipt?.status !== "committed" && transaction) {
     try {
       await transaction.discard();
