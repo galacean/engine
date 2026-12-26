@@ -259,6 +259,7 @@ describe("glTF embedded texture ownership", () => {
     const texture = await waitForTexture();
     const url = "model.gltf?q=textures[0]";
     const query = kind === "batch" ? manager.load<Texture2D[]>([url]) : manager.load<Texture2D>(url);
+    expect(texture.refCount).toBe(0);
     if (kind === "error callback") model.catch(() => manager.gc());
     model.cancel();
     if (kind !== "error callback") manager.gc();
@@ -282,6 +283,30 @@ describe("glTF embedded texture ownership", () => {
     await expect(model).rejects.toThrow(positions);
     expect(texture.destroyed).toBe(true);
   });
+
+  it.each(["early", "late", "deferred"])(
+    "keeps a shared %s query live until both awaiting callers resume",
+    async (timing) => {
+      const { manager, model, waitForTexture } = await loadModel();
+      if (timing === "late") await waitForTexture();
+      if (timing === "deferred") model.catch(() => manager.gc());
+      const url = "model.gltf?q=textures[0]";
+      const preview = async () => {
+        const texture = await manager.load<Texture2D>(url);
+        model.cancel();
+        if (timing !== "deferred") manager.gc();
+        return texture;
+      };
+      const first = preview();
+      if (timing === "deferred") await Promise.resolve();
+      const second = await manager.load<Texture2D>(url);
+      expectPixel(second);
+      expect(await first).toBe(second);
+      await expect(model).rejects.toBe("canceled");
+      manager.gc();
+      expect(second.destroyed).toBe(true);
+    }
+  );
 
   async function expectSceneAfterRetry(manager: ResourceManager, cached: Material) {
     const retry = await manager.load<GLTFResource>("model.gltf");
@@ -359,6 +384,7 @@ describe("glTF embedded texture ownership", () => {
     const cleanup = model.catch(() => manager.gc());
     const preview = manager.load<Texture2D>(url).then((texture) => {
       model.cancel();
+      expect(texture.refCount).toBe(0);
       return texture;
     });
     const loading =
