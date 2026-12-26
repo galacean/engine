@@ -73,18 +73,11 @@ export class MeshRenderer extends Renderer {
    */
   _setRenderOverride(primitive: Primitive | null, worldBounds: BoundingBox | null, invertFrontFace = false): void {
     if (primitive !== this._overridePrimitive) this._dirtyUpdateFlag |= MeshRendererUpdateFlags.All;
-    else if (worldBounds !== this._overrideWorldBounds || invertFrontFace !== this._overrideInvertFrontFace)
-      this._markOverrideBoundsDirty();
+    // Callers may have updated the same bounding box in place.
+    else if (primitive) this._dirtyUpdateFlag |= RendererUpdateFlags.WorldVolume;
     this._overridePrimitive = primitive;
     this._overrideWorldBounds = worldBounds;
     this._overrideInvertFrontFace = invertFrontFace;
-  }
-
-  /**
-   * @internal
-   */
-  _markOverrideBoundsDirty(): void {
-    this._dirtyUpdateFlag |= RendererUpdateFlags.WorldVolume;
   }
 
   /**

@@ -1,5 +1,5 @@
 import { Matrix } from "@galacean/engine";
-import type { ClothTopology } from "./TopologyBaker";
+import type { ClothSurface, ClothTopology } from "./TopologyBaker";
 
 /** Multi-source Dijkstra over world rest edge lengths. Disconnected islands stay unanchored. */
 export function bakeTethers(
@@ -26,7 +26,8 @@ export function bakeTethers(
   const heapN: number[] = [];
   const heapD: number[] = [];
   lengths.fill(Infinity);
-  for (const p of sources) {
+  for (let i = 0; i < sources.length; i++) {
+    const p = sources[i];
     anchors[p] = p;
     lengths[p] = 0;
     heapN.push(p);
@@ -108,7 +109,7 @@ function transformPts(src: number[], e: Float32Array): Float64Array {
 
 /** Choose the closest closed triangle, then encode the projection on its unbounded plane. */
 export function bindProxy(
-  render: ClothTopology,
+  render: ClothSurface,
   sim: ClothTopology,
   world: Matrix,
   winding: number,

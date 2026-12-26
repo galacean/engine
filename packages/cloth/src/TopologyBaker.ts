@@ -1,16 +1,12 @@
 import { Buffer, MeshTopology, ModelMesh, Vector3, VertexAttribute } from "@galacean/engine";
 
-export interface ClothTopology {
+export interface ClothSurface {
   localPositions: number[];
   renderMap: Uint32Array;
   normalGroups: Uint32Array;
   triangles: number[];
   activeTriangleStart: number;
   activeTriangleEnd: number;
-  stretch: number[];
-  shearStart: number;
-  bend: number[];
-  inactiveParticles: Uint32Array | null;
   uv: Float32Array | null;
   tangents: Float32Array | null;
   red: Float32Array | null;
@@ -19,16 +15,27 @@ export interface ClothTopology {
   normals: Float32Array | null;
 }
 
-const [_v0, _v1, _v2, _v3, _n1, _n2] = Array.from({ length: 6 }, () => new Vector3());
-const loadV = (p: number[], i: number, out: Vector3) => out.set(p[3 * i], p[3 * i + 1], p[3 * i + 2]);
+export interface ClothTopology extends ClothSurface {
+  stretch: number[];
+  shearStart: number;
+  bend: number[];
+  activeMask: Uint8Array | null;
+}
+
+const [_v1, _v2, _v3, _n1, _n2] = Array.from({ length: 5 }, () => new Vector3());
+function edge(p: number[], from: number, to: number, out: Vector3): void {
+  const a = 3 * from,
+    b = 3 * to;
+  out.set(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]);
+}
 const pairKey = (a: number, b: number, n: number): number => Math.min(a, b) * n + Math.max(a, b);
 
-function readBufferBytes(buf: Buffer, cache?: Map<Buffer, Uint8Array>): Uint8Array {
-  let bytes = cache?.get(buf);
+function readBufferBytes(buf: Buffer, cache: Map<Buffer, Uint8Array>): Uint8Array {
+  let bytes = cache.get(buf);
   if (!bytes) {
     bytes = buf.readable && buf.data ? buf.data : new Uint8Array(buf.byteLength);
     if (!(buf.readable && buf.data)) buf.getData(bytes);
-    cache?.set(buf, bytes);
+    cache.set(buf, bytes);
   }
   return bytes;
 }
@@ -70,15 +77,73 @@ function readMeshIndices(
   return new T(bytes.buffer, bytes.byteOffset, bytes.byteLength / T.BYTES_PER_ELEMENT);
 }
 
-function eachSubMeshTri(
+/** Read the uploaded layout, including meshes whose CPU vertex arrays were released. */
+export function bakeSurface(
   mesh: ModelMesh,
-  cb: (sub: number, a: number, b: number, c: number) => void,
-  idx?: Uint8Array | Uint16Array | Uint32Array,
-  count = 0
-): void {
+  weld: boolean,
+  skinned = false,
+  backstop = false,
+  subMeshIndex = -1
+): ClothSurface {
+  if (subMeshIndex >= mesh.subMeshes.length || subMeshIndex < -1)
+    throw new RangeError(`Cloth subMeshIndex ${subMeshIndex} is out of bounds.`);
+  const count = mesh.vertexCount;
+  const cache = new Map<Buffer, Uint8Array>();
+  const attr = (n: VertexAttribute, c: number) => readMeshAttribute(mesh, n, c, cache);
+  const pos = attr(VertexAttribute.Position, 3);
+  if (!pos) throw new Error("Cloth requires an uploaded ModelMesh with POSITION vertices.");
+  const normals = backstop ? attr(VertexAttribute.Normal, 3) : null;
+  const joints = skinned ? attr(VertexAttribute.BoneIndex, 4) : null;
+  const weights = skinned ? attr(VertexAttribute.BoneWeight, 4) : null;
+  const localPositions: number[] = [];
+  const renderMap = new Uint32Array(count);
+  const particles = new Map<string, number>();
+  for (let i = 0; i < count; i++) {
+    const j = 3 * i;
+    let key = weld ? `${pos[j]},${pos[j + 1]},${pos[j + 2]}` : "";
+    if (weld && weights && joints) {
+      const inf: string[] = [];
+      for (let k = i * 4; k < i * 4 + 4; k++) if (weights[k]) inf.push(`${joints[k]}:${weights[k]}`);
+      key += "|" + inf.sort().join(",");
+    }
+    if (weld && normals) key += `|${normals[j]},${normals[j + 1]},${normals[j + 2]}`;
+    let p = weld ? particles.get(key) : undefined;
+    if (p === undefined) {
+      p = localPositions.length / 3;
+      localPositions.push(pos[j], pos[j + 1], pos[j + 2]);
+      if (weld) particles.set(key, p);
+    }
+    renderMap[i] = p;
+  }
+
+  // A separate normal group is only possible at a welded seam.
+  let normalGroups = renderMap;
+  const seamNormals = weld && !backstop && particles.size < count ? attr(VertexAttribute.Normal, 3) : null;
+  if (seamNormals) {
+    const groups = new Map<string, number>();
+    normalGroups = new Uint32Array(count);
+    for (let i = 0, j = 0; i < count; i++, j += 3) {
+      const key = `${renderMap[i]}:${seamNormals[j]},${seamNormals[j + 1]},${seamNormals[j + 2]}`;
+      let group = groups.get(key);
+      if (group === undefined) {
+        group = groups.size;
+        groups.set(key, group);
+      }
+      normalGroups[i] = group;
+    }
+  }
+
+  const idx = readMeshIndices(mesh, cache);
+  const tangents = attr(VertexAttribute.Tangent, 4);
+  const uv = tangents ? attr(VertexAttribute.UV, 2) : null;
+  const red = attr(VertexAttribute.Color, 1);
+  const triangles: number[] = [];
+  let activeTriangleStart = 0,
+    activeTriangleEnd = 0;
   const restart = idx ? 2 ** (8 * idx.BYTES_PER_ELEMENT) - 1 : -1;
   for (let i = 0, n = mesh.subMeshes.length; i < n; i++) {
     const { start, count: len, topology: top } = mesh.subMeshes[i];
+    const begin = triangles.length;
     if (top !== MeshTopology.Triangles && top !== MeshTopology.TriangleStrip && top !== MeshTopology.TriangleFan) {
       throw new Error("Cloth requires triangle, triangle strip or triangle fan submeshes.");
     }
@@ -92,8 +157,13 @@ function eachSubMeshTri(
       if (run === 0) first = v;
       else if (run === 1) second = v;
       else {
-        const flip = top === MeshTopology.TriangleStrip && run % 2 === 1;
-        cb(i, flip ? second : first, flip ? first : second, v);
+        const a = renderMap[first],
+          b = renderMap[second],
+          c = renderMap[v];
+        if (a !== b && b !== c && a !== c) {
+          if (top === MeshTopology.TriangleStrip && run % 2 === 1) triangles.push(second, first, v);
+          else triangles.push(first, second, v);
+        }
         if (top === MeshTopology.Triangles) {
           run = 0;
           continue;
@@ -103,10 +173,27 @@ function eachSubMeshTri(
       }
       run++;
     }
+    if (i === subMeshIndex && triangles.length !== begin) {
+      activeTriangleStart = begin / 3;
+      activeTriangleEnd = triangles.length / 3;
+    }
   }
+  return {
+    localPositions,
+    renderMap,
+    normalGroups,
+    triangles,
+    activeTriangleStart,
+    activeTriangleEnd: subMeshIndex < 0 ? triangles.length / 3 : activeTriangleEnd,
+    uv,
+    tangents,
+    joints,
+    weights,
+    normals,
+    red
+  };
 }
 
-/** Read the uploaded layout, including meshes whose CPU vertex arrays were released. */
 export function bakeTopology(
   mesh: ModelMesh,
   weld: boolean,
@@ -114,99 +201,51 @@ export function bakeTopology(
   backstop = false,
   subMeshIndex = -1
 ): ClothTopology {
-  if (subMeshIndex >= mesh.subMeshes.length || subMeshIndex < -1)
-    throw new RangeError(`Cloth subMeshIndex ${subMeshIndex} is out of bounds.`);
-  const count = mesh.vertexCount;
-  const cache = new Map<Buffer, Uint8Array>();
-  const attr = (n: VertexAttribute, c: number) => readMeshAttribute(mesh, n, c, cache);
-  const pos = attr(VertexAttribute.Position, 3);
-  if (!pos || !count) throw new Error("Cloth requires an uploaded ModelMesh with POSITION vertices.");
-  const normals = attr(VertexAttribute.Normal, 3);
-  const joints = skinned ? attr(VertexAttribute.BoneIndex, 4) : null;
-  const weights = skinned ? attr(VertexAttribute.BoneWeight, 4) : null;
-  const localPositions: number[] = [];
-  const renderMap = new Uint32Array(count);
-  const normalGroups = new Uint32Array(count);
-  const particles = new Map<string, number>();
-  const groups = new Map<string, number>();
-  for (let i = 0; i < count; i++) {
-    const j = 3 * i;
-    let key = weld ? `${pos[j]},${pos[j + 1]},${pos[j + 2]}` : "";
-    if (weld && weights && joints) {
-      const inf: string[] = [];
-      for (let k = i * 4; k < i * 4 + 4; k++) if (weights[k]) inf.push(`${joints[k]}:${weights[k]}`);
-      key += "|" + inf.sort().join(",");
-    }
-    if (weld && backstop && normals) key += `|${normals[j]},${normals[j + 1]},${normals[j + 2]}`;
-    let p = weld ? particles.get(key) : undefined;
-    if (p === undefined) {
-      p = localPositions.length / 3;
-      localPositions.push(pos[j], pos[j + 1], pos[j + 2]);
-      if (weld) particles.set(key, p);
-    }
-    renderMap[i] = p;
-    const gk = normals && weld ? `${p}:${normals[j]},${normals[j + 1]},${normals[j + 2]}` : "";
-    normalGroups[i] = gk ? (groups.get(gk) ?? groups.set(gk, groups.size).get(gk)!) : p;
-  }
-
+  const surface = bakeSurface(mesh, weld, skinned, backstop, subMeshIndex);
+  const { localPositions, renderMap, triangles, activeTriangleStart, activeTriangleEnd } = surface;
   const pCount = localPositions.length / 3;
-  const triangles: number[] = [];
-  let activeIndexStart = 0;
-  let activeIndexEnd = 0;
   const stretch: number[] = [];
   const bend: number[] = [];
-  const opposites = new Map<number, number>();
-  const stretchPairs = new Set<number>();
+  // Each mesh edge stores its first opposite vertex until classified as shear.
+  // Reuse the pair index for bend constraints once only membership matters.
+  const edges = new Map<number, number | null>();
   const edgeOpposites: number[] = [];
   const activeMask = subMeshIndex >= 0 ? new Uint8Array(pCount) : null;
   const addEdge = (a: number, b: number, opp: number) => {
     const key = pairKey(a, b, pCount);
-    const other = opposites.get(key);
-    if (other === undefined) {
-      opposites.set(key, opp);
+    const other = edges.get(key);
+    if (other == null) {
+      edges.set(key, opp);
       stretch.push(a, b);
-      stretchPairs.add(key);
     } else if (other !== opp) edgeOpposites.push(a, b, other, opp);
   };
-  eachSubMeshTri(
-    mesh,
-    (sub, a, b, c) => {
-      const pa = renderMap[a];
-      const pb = renderMap[b];
-      const pc = renderMap[c];
-      if (pa === pb || pb === pc || pc === pa) return;
-      triangles.push(a, b, c);
-      if (subMeshIndex < 0 || sub === subMeshIndex) {
-        if (activeIndexEnd === 0) activeIndexStart = triangles.length - 3;
-        activeIndexEnd = triangles.length;
-        if (activeMask) activeMask[pa] = activeMask[pb] = activeMask[pc] = 1;
-        addEdge(pa, pb, pc);
-        addEdge(pb, pc, pa);
-        addEdge(pc, pa, pb);
-      }
-    },
-    readMeshIndices(mesh, cache),
-    count
-  );
+  for (let i = activeTriangleStart * 3; i < activeTriangleEnd * 3; i += 3) {
+    const a = renderMap[triangles[i]],
+      b = renderMap[triangles[i + 1]],
+      c = renderMap[triangles[i + 2]];
+    if (activeMask) activeMask[a] = activeMask[b] = activeMask[c] = 1;
+    addEdge(a, b, c);
+    addEdge(b, c, a);
+    addEdge(c, a, b);
+  }
 
   const cornerWide = (p: number, a: number, b: number) => {
-    loadV(localPositions, p, _v0);
-    Vector3.subtract(loadV(localPositions, a, _v1), _v0, _v1);
-    Vector3.subtract(loadV(localPositions, b, _v2), _v0, _v2);
+    edge(localPositions, p, a, _v1);
+    edge(localPositions, p, b, _v2);
     return Vector3.dot(_v1, _v2) > 0.25 * Math.sqrt(_v1.lengthSquared() * _v2.lengthSquared());
   };
-  const shearKeys = new Set<number>();
+  const shear: number[] = [];
+
   for (let i = 0; i < edgeOpposites.length; i += 4) {
     const a = edgeOpposites[i];
     const b = edgeOpposites[i + 1];
     const c = edgeOpposites[i + 2];
     const d = edgeOpposites[i + 3];
     const pair = pairKey(c, d, pCount);
-    if (stretchPairs.has(pair)) continue;
-    loadV(localPositions, a, _v0);
-    Vector3.subtract(loadV(localPositions, b, _v1), _v0, _v1);
-    Vector3.subtract(loadV(localPositions, c, _v2), _v0, _v2);
-    Vector3.subtract(loadV(localPositions, d, _v3), _v0, _v3);
+    if (edges.has(pair)) continue;
+    edge(localPositions, a, b, _v1);
+    edge(localPositions, a, c, _v2);
+    edge(localPositions, a, d, _v3);
     Vector3.cross(_v1, _v2, _n1);
     Vector3.cross(_v3, _v1, _n2);
     const nDot = Vector3.dot(_n1, _n2);
@@ -218,55 +257,55 @@ export function bakeTopology(
       cornerWide(d, a, b)
     )
       continue;
-    stretchPairs.add(pair);
-    shearKeys.add(pairKey(a, b, pCount));
-    shearKeys.add(pair);
+    edges.set(pairKey(a, b, pCount), null);
+    edges.set(pair, null);
     stretch.push(c, d);
   }
-  let shearStart = stretch.length / 2;
-  if (shearKeys.size > 0) {
-    const primary: number[] = [];
-    const shear: number[] = [];
-    for (let i = 0; i < stretch.length; i += 2)
-      (shearKeys.has(pairKey(stretch[i], stretch[i + 1], pCount)) ? shear : primary).push(stretch[i], stretch[i + 1]);
-    shearStart = primary.length / 2;
-    stretch.length = 0;
-    for (const v of primary) stretch.push(v);
-    for (const v of shear) stretch.push(v);
+  let end = 0;
+  for (let i = 0; i < stretch.length; i += 2) {
+    const a = stretch[i],
+      b = stretch[i + 1];
+    if (edges.get(pairKey(a, b, pCount)) === null) shear.push(a, b);
+    else {
+      stretch[end++] = a;
+      stretch[end++] = b;
+    }
   }
-  let inactiveParticles: Uint32Array | null = null;
-  if (activeMask) {
-    const inactive: number[] = [];
-    for (let i = 0; i < pCount; i++) if (!activeMask[i]) inactive.push(i);
-    if (inactive.length) inactiveParticles = new Uint32Array(inactive);
-  }
+  const shearStart = end / 2;
+  for (let i = 0; i < shear.length; i++) stretch[end++] = shear[i];
   const adj: number[][] = Array.from({ length: pCount }, () => []);
   for (let i = 0; i < stretch.length; i += 2) {
     adj[stretch[i]].push(stretch[i + 1]);
     adj[stretch[i + 1]].push(stretch[i]);
   }
-  const bendPairs = new Set<number>();
-  const bendDegree = new Int32Array(pCount);
+  const hasBend = new Uint8Array(pCount);
   for (let v = 0; v < pCount; v++) {
     const nbrs = adj[v];
-    loadV(localPositions, v, _v0);
+    // Test near-collinearity at v without writing temporary vectors for each neighbor pair.
+    const x = localPositions[3 * v],
+      y = localPositions[3 * v + 1],
+      z = localPositions[3 * v + 2];
     for (let i = 0, n = nbrs.length; i < n; i++) {
       const a = nbrs[i];
-      Vector3.subtract(_v0, loadV(localPositions, a, _v1), _v1);
-      const uSq = _v1.lengthSquared();
+      const ax = x - localPositions[3 * a],
+        ay = y - localPositions[3 * a + 1],
+        az = z - localPositions[3 * a + 2];
+      const uSq = ax * ax + ay * ay + az * az;
       for (let j = i + 1; j < n; j++) {
         const b = nbrs[j];
-        Vector3.subtract(loadV(localPositions, b, _v2), _v0, _v2);
-        if (Vector3.dot(_v1, _v2) <= 0) continue;
-        Vector3.cross(_v1, _v2, _n1);
-        if (_n1.lengthSquared() >= 0.0256 * uSq * _v2.lengthSquared()) continue;
+        const bx = localPositions[3 * b] - x,
+          by = localPositions[3 * b + 1] - y,
+          bz = localPositions[3 * b + 2] - z;
+        if (ax * bx + ay * by + az * bz <= 0) continue;
+        const cx = ay * bz - az * by,
+          cy = az * bx - ax * bz,
+          cz = ax * by - ay * bx;
+        if (cx * cx + cy * cy + cz * cz >= 0.0256 * uSq * (bx * bx + by * by + bz * bz)) continue;
         const pair = pairKey(a, b, pCount);
-        if (stretchPairs.has(pair) || bendPairs.has(pair)) continue;
-        bendPairs.add(pair);
+        if (edges.has(pair)) continue;
+        edges.set(pair, null);
         bend.push(a, b);
-        bendDegree[a]++;
-        bendDegree[b]++;
-        bendDegree[v]++;
+        hasBend[a] = hasBend[b] = hasBend[v] = 1;
       }
     }
   }
@@ -274,27 +313,10 @@ export function bakeTopology(
     const c = edgeOpposites[i + 2];
     const d = edgeOpposites[i + 3];
     const pair = pairKey(c, d, pCount);
-    if (!stretchPairs.has(pair) && !bendPairs.has(pair) && (bendDegree[c] === 0 || bendDegree[d] === 0)) {
-      bendPairs.add(pair);
+    if ((!hasBend[c] || !hasBend[d]) && !edges.has(pair)) {
+      edges.set(pair, null);
       bend.push(c, d);
     }
   }
-  return {
-    localPositions,
-    renderMap,
-    normalGroups,
-    triangles,
-    activeTriangleStart: activeIndexStart / 3,
-    activeTriangleEnd: activeIndexEnd / 3,
-    stretch,
-    shearStart,
-    bend,
-    inactiveParticles,
-    uv: attr(VertexAttribute.UV, 2),
-    tangents: attr(VertexAttribute.Tangent, 4),
-    joints,
-    weights,
-    normals: backstop ? normals : null,
-    red: attr(VertexAttribute.Color, 1)
-  };
+  return { ...surface, stretch, shearStart, bend, activeMask: activeMask?.indexOf(0) === -1 ? null : activeMask };
 }

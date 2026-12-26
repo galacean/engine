@@ -24,7 +24,9 @@ abstract class BaseClothCollider extends Component {
   set offset(value: Vector3) {
     if (this._offset !== value) this._offset.copyFrom(value);
   }
-  /** @internal */
+  /**
+   * @internal
+   */
   _writePose(
     data: Float32Array,
     offset: number,
@@ -38,7 +40,9 @@ abstract class BaseClothCollider extends Component {
     data.fill(0, offset + 7, offset + 10);
     this._writeDimensions(t, t.worldMatrix.elements, data, offset + 7);
   }
-  /** @internal */
+  /**
+   * @internal
+   */
   _getSourceEntity(): Entity | null {
     return null;
   }
@@ -68,11 +72,15 @@ export class ClothCapsuleCollider extends BaseClothCollider {
   set endOffset(value: Vector3) {
     if (this._endOffset !== value) this._endOffset.copyFrom(value);
   }
-  /** @internal */
+  /**
+   * @internal
+   */
   override _getSourceEntity(): Entity | null {
     return this.endEntity;
   }
-  /** @internal */
+  /**
+   * @internal
+   */
   override _writePose(
     data: Float32Array,
     offset: number,

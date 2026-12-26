@@ -24,7 +24,13 @@ import {
   Vector4,
   WebGLEngine
 } from "@galacean/engine";
-import { Cloth, ClothBoxCollider, ClothCapsuleCollider, ClothRuntime } from "@galacean/engine-cloth";
+import {
+  Cloth,
+  ClothBoxCollider,
+  ClothCapsuleCollider,
+  ClothRuntime,
+  ClothSimulationSpace
+} from "@galacean/engine-cloth";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createPhysics } from "../utils/physics";
 
@@ -771,6 +777,16 @@ it("clamps a moving weighted bone target and excludes its backstop in world spac
   step();
   near(positions(r)[0], [0, 0, 0]);
 });
+it("keeps different welds of the same uploaded mesh separate", () => {
+  const m = mesh([...xyz, [0, 0, 0], [0, -1, 0], [-1, 0, 0]], [0, 0, 0, 1, 0, 0]);
+  const plain = fabric(root.createChild().addComponent(MeshRenderer), m);
+  const skinned = fabric(root.createChild().addComponent(SkinnedMeshRenderer), m);
+  step();
+  expect(plain.particleCount).toBe(5);
+  expect(skinned.particleCount).toBe(6);
+  expect(skinned.setVertexPosition(5, new Vector3(-2, 0, 0))).toBe(true);
+});
+
 it("uses rigid skinned targets as tether sources and gives explicit pins precedence", () => {
   const r = root.addComponent(SkinnedMeshRenderer),
     c = fabric(r, mesh(xyz, [0, 0, 0]));
@@ -1016,6 +1032,66 @@ it("does not freeze soft-pinned vertices when blendWeight < 1 and keeps pin prec
   expect(positions(r)[1].x).toBeLessThan(1.1);
 });
 
+it("keeps the last valid constraints when a rejected edit is followed by blend expansion", () => {
+  const r = root.addComponent(SkinnedMeshRenderer);
+  const c = fabric(r, mesh(xyz, [0, 0, 0]));
+  const skin = new Skin("constraints");
+  const bone = root.createChild();
+  skin.bones = [bone];
+  skin.inverseBindMatrices = [new Matrix()];
+  r.skin = skin;
+  c.setSkinnedConstraints({ maxDistances: [0, Infinity, Infinity] });
+  step();
+  expect(() => c.setSkinnedConstraints({ maxDistances: [-1, Infinity, Infinity] })).toThrow(/Invalid cloth constraint/);
+  bone.transform.position.x = 0.25;
+  c.blendWeight = 0.5;
+  step();
+  near(positions(r)[0], [0.25, 0, 0]);
+});
+
+it.each([
+  [false, false, false],
+  [false, true, false],
+  [true, false, true],
+  [true, true, false]
+])(
+  "keeps Local anchors aligned on partial blend expansion (follow %s, constrained %s, late pin %s)",
+  (follow, constrained, latePin) => {
+    const reference = root.createChild();
+    const r = root.addComponent(SkinnedMeshRenderer);
+    const c = fabric(r, mesh(xyz, [0, 0, 0]));
+    const skin = new Skin("local");
+    const bone = (follow ? reference : root).createChild();
+    skin.bones = [bone];
+    skin.inverseBindMatrices = [new Matrix()];
+    r.skin = skin;
+    c.simulationSpace = ClothSimulationSpace.Local;
+    c.inertiaReference = reference;
+    const pins = [{ vertex: 1, target: bone, localPosition: new Vector3(1, 0, 0) }];
+    if (!latePin) c.setPins(pins);
+    if (constrained) c.setSkinnedConstraints({ maxDistances: [0, Infinity, Infinity] });
+    step();
+    reference.transform.position.x = 0.06;
+    step(0.005);
+    reference.transform.position.x = 0.12;
+    if (latePin) c.setPins(pins);
+    const animation = constrained ? 0.03 : 0;
+    bone.transform.position.x = animation;
+    c.blendWeight = 0;
+    step(0.01);
+    const check = (x: number) => {
+      const [rigid, pin, added] = positions(r);
+      near(rigid, [x, 0, 0]);
+      near(pin, [1 + x, 0, 0]);
+      near(added, [x, 1, 0]);
+    };
+    check(animation + (follow ? 0.08 : 0));
+    c.setPins(pins);
+    step();
+    check(animation + (follow ? 0.12 * (1 - 1 / 9) : 0));
+  }
+);
+
 it("snaps all targets uniformly when switching blendWeight from 1 to < 1 on a partial frame", () => {
   const r = root.addComponent(SkinnedMeshRenderer),
     c = fabric(r, mesh(xyz, [0, 0, 0]));
@@ -1046,6 +1122,31 @@ it("snaps all targets uniformly when switching blendWeight from 1 to < 1 on a pa
   expect(p2[0].x).toBeLessThan(1.59);
   expect(Math.abs(p2[0].x - p2[2].x)).toBeLessThan(1e-4);
   expect(Math.abs(p2[1].x - 1 - p2[0].x)).toBeLessThan(1e-4);
+});
+
+it.each([false, true])("uses cooked rest area for total mass until reset (skinned %s)", (skinned) => {
+  const r = skinned ? root.addComponent(SkinnedMeshRenderer) : root.addComponent(MeshRenderer);
+  const c = fabric(r, mesh(xyz, skinned ? [0, 0, 0] : undefined));
+  const rest = skinned ? root.createChild() : root;
+  if (r instanceof SkinnedMeshRenderer) {
+    const skin = new Skin("mass");
+    skin.bones = [rest];
+    skin.inverseBindMatrices = [new Matrix()];
+    r.skin = skin;
+  }
+  c.damping = 0;
+  rest.transform.setScale(2, 2, 2);
+  c.setTotalMass(3);
+  expect(c.surfaceDensity).toBeCloseTo(1.5);
+  step();
+  rest.transform.setScale(1, 1, 1);
+  c.setTotalMass(3);
+  c.addImpulse(new Vector3(0, 0, 1));
+  step();
+  expect(positions(r)[0].z).toBeCloseTo(0.01, 5);
+  c.reset();
+  c.setTotalMass(3);
+  expect(c.surfaceDensity).toBeCloseTo(6);
 });
 
 it("syncs same-frame setTotalMass and solverFrequency before addImpulse", () => {

@@ -134,20 +134,29 @@ it("welds UV seams, preserves hard normal groups and rejects competing welded an
   expect([...v.slice(3, 6)]).toEqual([...v.slice(21, 24)]);
   expect([...v.slice(9, 12)]).toEqual([0, 0, 1]);
   expect([...v.slice(33, 36)]).toEqual([0, 1, 0]);
+  const rejected = entity();
   expect(() =>
     component.setPins([
       { vertex: 0, target: anchor },
-      { vertex: 3, target: entity() }
+      { vertex: 3, target: rejected }
     ])
   ).toThrow(/welded/);
+  rejected.transform.position.x = 2;
   anchor.transform.position.x = 0.5;
   tick();
   v = vertices(renderer);
   expect(v[0]).toBeCloseTo(0.5, 5);
   expect([...v.slice(0, 3)]).toEqual([...v.slice(18, 21)]);
+  component.enabled = false;
+  component.enabled = true;
+  tick();
+  expect(vertices(renderer)[0]).toBeCloseTo(0.5, 5);
   component.weldVertices = false;
   tick();
-  expect(vertices(renderer)[21 + 2]).not.toBeCloseTo(vertices(renderer)[3 + 2], 2);
+  v = vertices(renderer);
+  expect(v[23]).not.toBeCloseTo(v[5], 2);
+  expect(v[0]).toBeCloseTo(0.5, 5);
+  expect(v[18]).toBeCloseTo(0, 5);
 });
 
 it("sets total mass from welded, non-indexed simulation triangles", () => {
@@ -286,7 +295,7 @@ it("reads each released buffer once, keeps static streams and survives shared WA
 
 it.each([false, true])("reads the published render stream after reset and teleport, proxy tangents %s", (proxy) => {
   const render = proxy
-    ? PrimitiveMesh.createPlane(engine, 2, 2, 2, 2)
+    ? PrimitiveMesh.createPlane(engine, 2, 2, { widthSegments: 2 })
     : mesh([
         [0, 0, 0],
         [1, 0.25, 0],
@@ -426,6 +435,47 @@ it.each([
   for (let i = 0; i < 4; i++) expect([...output.slice(i * 6 + 3, i * 6 + 6)]).toEqual([0, 0, 1]);
 });
 
+it("uses the current layout and GPU data when the same buffer backs multiple live cloths", () => {
+  const m = new ModelMesh(engine);
+  const data = new Float32Array([0, 0, 0, 10, 0, 0, 1, 0, 0, 11, 0, 0, 0, 1, 0, 10, 1, 0]);
+  const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data);
+  m.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+  m.addSubMesh(0, 3);
+  const bind = (stride: number) => {
+    m.setVertexBufferBinding(buffer, stride);
+    const { component } = cloth(m);
+    component.addImpulse(new Vector3());
+    const positions = new Float32Array(m.vertexCount * 3);
+    expect(component.readVertices(positions)).toBe(m.vertexCount);
+    return positions;
+  };
+  expect(bind(24)).toEqual(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  expect(bind(12)).toEqual(data);
+  for (let i = 0; i < data.length; i += 3) data[i] += 20;
+  const source = new Buffer(engine, BufferBindFlag.VertexBuffer, data);
+  buffer.copyFromBuffer(source, 0, 0, data.byteLength);
+  source.destroy();
+  expect(bind(12)).toEqual(data);
+});
+
+it("resolves new pins against the rebuilt weld map after a mesh upload", () => {
+  const m = new ModelMesh(engine);
+  const points = [0, 1, 2, 3, 4, 5].map((x) => new Vector3(x, x % 3 === 2 ? 1 : 0, 0));
+  m.setPositions(points);
+  m.addSubMesh(0, 6);
+  m.uploadData(false);
+  const { component } = cloth(m);
+  component.addImpulse(new Vector3());
+  points[3].copyFrom(points[1]);
+  m.setPositions(points);
+  m.uploadData(false);
+  component.setPins([{ vertex: 5 }]);
+  expect(component.particleCount).toBe(5);
+  const pos = new Vector3();
+  expect(component.readVertex(5, pos)).toBe(true);
+  expect(pos.x).toBe(5);
+});
+
 it("decodes signed-normalized positions, non-indexed triangles and separate colorRed soft weights", () => {
   const m = new ModelMesh(engine);
   m.setVertexElements([
@@ -550,6 +600,63 @@ it("releases only exclusive resources on disable, mesh reassignment and destruct
   const [p3, b3] = stream();
   component.destroy();
   expect([p3.destroyed, b3.destroyed, renderer.mesh]).toEqual([true, true, next]);
+});
+
+it("queries and drives the replacement mesh before the next frame", () => {
+  const { component, renderer } = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
+  tick();
+  renderer.mesh = PrimitiveMesh.createPlane(engine, 4, 4, { widthSegments: 2 });
+  expect(component.particleCount).toBe(9);
+  component.setTotalMass(16);
+  expect(component.surfaceDensity).toBeCloseTo(1);
+  expect(component.setVertexPosition(8, new Vector3(2, 0, 2))).toBe(true);
+  tick();
+  renderer.mesh = PrimitiveMesh.createPlane(engine, 2, 2);
+  component.addImpulse(new Vector3(0, 1, 0));
+  tick();
+  expect(vertices(renderer)[1]).toBeGreaterThan(0);
+});
+
+it.each([false, true])("rebinds resized simulation meshes before reading stale vertices (proxy %s)", (proxy) => {
+  const m = new ModelMesh(engine);
+  const points = [new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)];
+  m.setPositions(points);
+  m.addSubMesh(0, 3);
+  m.uploadData(false);
+  const { component } = cloth(proxy ? mesh(points.map(({ x, y, z }) => [x, y, z])) : m);
+  if (proxy) component.proxyMesh = m;
+  tick();
+  m.setPositions([...points, new Vector3(0, 0, 1), new Vector3(1, 0, 1), new Vector3(0, 1, 1)]);
+  m.addSubMesh(3, 3);
+  m.uploadData(false);
+  const positions = new Float32Array(18);
+  expect(component.readVertices(positions)).toBe(0);
+  expect(component.readVertex(0, new Vector3())).toBe(false);
+  tick();
+  expect(component.particleCount).toBe(6);
+  expect(component.readVertices(positions)).toBe(proxy ? 3 : 6);
+  if (proxy) expect(component.setVertexPosition(5, points[0])).toBe(true);
+  else expect(positions[17]).toBe(1);
+});
+
+it.each([false, true])("keeps instant commands inactive until the cloth returns (detached %s)", (detached) => {
+  const { component, renderer, root } = cloth(PrimitiveMesh.createPlane(engine, 2, 2));
+  const scene = root.scene!;
+  tick();
+  if (detached) scene.removeRootEntity(root);
+  else component.enabled = false;
+  component.setPins([{ vertex: 0 }]);
+  component.addImpulse(new Vector3(0, 1, 0));
+  expect(component.setVertexPosition(0, new Vector3())).toBe(false);
+  component.reset();
+  root.transform.position.x = 10;
+  expect(renderer.bounds.min.x).toBe(9);
+  expect(component.readVertex(0, new Vector3())).toBe(false);
+  if (detached) scene.addRootEntity(root);
+  else component.enabled = true;
+  tick();
+  expect(component.setVertexPosition(1, new Vector3())).toBe(true);
+  expect(vertices(renderer)[0]).toBeCloseTo(9, 5);
 });
 
 it("samples only enabled colliders in the active scene and reinitializes their previous pose on re-entry", () => {

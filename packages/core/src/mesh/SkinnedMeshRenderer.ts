@@ -155,7 +155,9 @@ export class SkinnedMeshRenderer extends MeshRenderer {
     }
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   override _setRenderOverride(
     primitive: Primitive | null,
     worldBounds: BoundingBox | null,

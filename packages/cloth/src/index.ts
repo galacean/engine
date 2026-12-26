@@ -45,11 +45,8 @@ export type {
   SceneCollider
 };
 
-const CLASSES = {
-  Cloth,
-  ClothSphereCollider,
-  ClothCapsuleCollider,
-  ClothBoxCollider,
-  ClothPlaneCollider
-};
-for (const [name, cls] of Object.entries(CLASSES)) Loader.registerClass(name, cls);
+Loader.registerClass("Cloth", Cloth);
+Loader.registerClass("ClothSphereCollider", ClothSphereCollider);
+Loader.registerClass("ClothCapsuleCollider", ClothCapsuleCollider);
+Loader.registerClass("ClothBoxCollider", ClothBoxCollider);
+Loader.registerClass("ClothPlaneCollider", ClothPlaneCollider);

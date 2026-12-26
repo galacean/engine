@@ -4,7 +4,7 @@ import * as AbiLayout from "./ClothAbiLayout";
 import type { ClothStepViews, ClothTopologyBuffers } from "./ClothBackend";
 import { bindProxy } from "./ClothBaking";
 import { ClothSimFrame, lerpSimFrame, mulAdj3, skinBoneToSimMatrix, writeDir, writeEntityPoint } from "./ClothFrame";
-import type { ClothTopology } from "./TopologyBaker";
+import type { ClothSurface, ClothTopology } from "./TopologyBaker";
 
 export type BoundPin = {
   particle: number;
@@ -58,7 +58,7 @@ export function writeSimFrame(views: ClothStepViews, frame: ClothSimFrame, prev:
 export function writeTopologyBuffers(
   topo: ClothTopologyBuffers,
   topology: ClothTopology,
-  render: ClothTopology,
+  render: ClothSurface,
   isProxy: boolean
 ): void {
   if (isProxy) {
@@ -75,19 +75,30 @@ export function writeTopologyBuffers(
   topo.triangles.set(render.triangles);
   topo.stretchEdges.set(topology.stretch);
   topo.bendEdges.set(topology.bend);
-  if (render.uv && render.tangents) topo.uv.set(render.uv);
+  if (render.uv) topo.uv.set(render.uv);
+}
+
+// Newly bound anchors have no previous sample. Hold descendants in reference space
+// and independent entities in world space when seeding the consumed pose.
+type MovingReference = { entity: Entity; current: ClothSimFrame };
+function anchorFrame(entity: Entity | null, frame: ClothSimFrame | null, reference?: MovingReference) {
+  if (reference) {
+    for (let node = entity; node; node = node.parent) if (node === reference.entity) return reference.current;
+  }
+  return frame;
 }
 
 function updateSkinMatrices(
   mats: Matrix[],
   skin: NonNullable<SkinnedMeshRenderer["skin"]>,
-  f: ClothSimFrame | null = null
+  f: ClothSimFrame | null,
+  reference?: MovingReference
 ): Matrix[] {
   for (let j = 0, n = skin.bones.length; j < n; j++) {
     const bone = skin.bones[j];
     const bind = skin.inverseBindMatrices[j];
     const out = (mats[j] ||= new Matrix());
-    if (f) skinBoneToSimMatrix(bone, bind, f, out);
+    if (f) skinBoneToSimMatrix(bone, bind, anchorFrame(bone, f, reference)!, out);
     else if (bone) Matrix.multiply(bone.transform.worldMatrix, bind, out);
     else out.copyFrom(bind);
   }
@@ -111,10 +122,33 @@ function resolveSkinMatrix(mats: Matrix[], joints: Float32Array, weights: Float3
   return weighted ? _blend : null;
 }
 
+export function writeRestPositions(
+  restOut: Float32Array,
+  topology: ClothTopology,
+  skin: SkinnedMeshRenderer["skin"],
+  skinMats: Matrix[],
+  restWorld: Matrix,
+  frame: ClothSimFrame | null
+): void {
+  const { localPositions, renderMap, joints, weights } = topology;
+  const count = localPositions.length / 3;
+  const mats = skin && joints && weights ? updateSkinMatrices(skinMats, skin, frame) : null;
+  // Baking numbers particles by first occurrence. Each welded particle uses the first vertex's skin.
+  for (let v = 0, p = 0, n = mats ? renderMap.length : count; v < n; v++) {
+    if (mats && renderMap[v] !== p) continue;
+    _point.copyFromArray(localPositions, p * 3);
+    const m = mats ? resolveSkinMatrix(mats, joints!, weights!, v) : null;
+    if (m) Vector3.transformToVec3(_point, m, _point);
+    else Vector3.transformCoordinate(_point, restWorld, _point);
+    _point.copyToArray(restOut, p * 3);
+    p++;
+  }
+}
+
 export function writeRestPose(
   topo: ClothTopologyBuffers,
   topology: ClothTopology,
-  render: ClothTopology,
+  render: ClothSurface,
   skin: NonNullable<SkinnedMeshRenderer["skin"]> | null,
   skinMats: Matrix[],
   restWorld: Matrix,
@@ -123,24 +157,7 @@ export function writeRestPose(
   frame: ClothSimFrame | null = null
 ): void {
   if (isProxy) bindProxy(render, topology, restWorld, winding, topo.renderMap, topo.renderMapF32);
-  const { localPositions, renderMap, joints, weights } = topology;
-  const restOut = topo.rest;
-  const count = localPositions.length / 3;
-  let mats: Matrix[] | null = null;
-  let first: Int32Array | null = null;
-  if (skin && joints && weights) {
-    mats = updateSkinMatrices(skinMats, skin, frame);
-    first = new Int32Array(count).fill(-1);
-    for (let v = 0, n = renderMap.length; v < n; v++) if (first[renderMap[v]] === -1) first[renderMap[v]] = v;
-  }
-  for (let p = 0; p < count; p++) {
-    _point.copyFromArray(localPositions, p * 3);
-    const v = first ? first[p] : -1;
-    const m = v !== -1 ? resolveSkinMatrix(mats!, joints!, weights!, v) : null;
-    if (m) Vector3.transformToVec3(_point, m, _point);
-    else Vector3.transformCoordinate(_point, restWorld, _point);
-    _point.copyToArray(restOut, p * 3);
-  }
+  writeRestPositions(topo.rest, topology, skin, skinMats, restWorld, frame);
   const localTan = render.tangents;
   if (localTan) {
     const tanOut = topo.restTangents;
@@ -155,18 +172,17 @@ export function writeRestPose(
 export function writeTargetConfigs(
   views: ClothStepViews,
   targets: number[],
-  renderMap: Uint32Array,
+  { renderMap, activeMask }: ClothTopology,
   cfg: ClothTargetSamples | null,
-  inactive?: Set<number> | null,
-  start = 0,
-  constrainedCount = targets.length
+  start: number,
+  constrainedCount: number
 ): void {
   const { targets: floats, targetsU32: words } = views;
   for (let i = start, p = start * AbiLayout.STRIDE_TARGET; i < targets.length; i++, p += AbiLayout.STRIDE_TARGET) {
     const v = targets[i];
     const id = renderMap[v];
     const free = i >= constrainedCount;
-    const locked = !free && inactive?.has(id);
+    const locked = !free && activeMask?.[id] === 0;
     words[p + AbiLayout.TARGET_PARTICLE] = id;
     floats[p + AbiLayout.TARGET_MAX_DISTANCE] = free ? Infinity : locked ? 0 : (cfg?.maxDistances?.[v] ?? Infinity);
     floats[p + AbiLayout.TARGET_BACKSTOP_DISTANCE] = free || locked ? 0 : (cfg?.backstopDistances?.[v] ?? 0);
@@ -180,23 +196,23 @@ export function samplePins(
   snap: boolean,
   frame: ClothSimFrame | null,
   ownerEntity: Entity,
-  localPos: number[]
+  localPos: number[],
+  reference?: MovingReference
 ): boolean {
   const { pins: floats, pinsU32: words } = views;
   let moved = false;
   for (let i = 0, n = pins.length, off = 0; i < n; i++, off += AbiLayout.STRIDE_PIN) {
     const pin = pins[i];
-    words[off + AbiLayout.PIN_PARTICLE] = pin.particle;
-    if (snap) floats[off + AbiLayout.PIN_WEIGHT] = pin.weight;
-    if (!pin.target.destroyed) writeEntityPoint(pin.target, pin.local, frame, floats, off + AbiLayout.PIN_CURRENT);
-    else if (snap)
-      writeEntityPoint(
-        ownerEntity,
-        _point.copyFromArray(localPos, pin.particle * 3),
-        frame,
-        floats,
-        off + AbiLayout.PIN_CURRENT
-      );
+    if (snap) {
+      words[off + AbiLayout.PIN_PARTICLE] = pin.particle;
+      floats[off + AbiLayout.PIN_WEIGHT] = pin.weight;
+    }
+    const missing = pin.target.destroyed;
+    if (!missing || snap) {
+      const target = missing ? ownerEntity : pin.target;
+      const local = missing ? _point.copyFromArray(localPos, pin.particle * 3) : pin.local;
+      writeEntityPoint(target, local, anchorFrame(target, frame, reference), floats, off + AbiLayout.PIN_CURRENT);
+    }
     if (syncFloats(floats, off + AbiLayout.PIN_PREVIOUS, off + AbiLayout.PIN_CURRENT, 3, snap)) moved = true;
   }
   return moved;
@@ -209,9 +225,10 @@ export function sampleTargets(
   skin: NonNullable<SkinnedMeshRenderer["skin"]>,
   skinMats: Matrix[],
   snap: boolean,
-  f: ClothSimFrame | null = null
+  frame: ClothSimFrame | null,
+  reference?: MovingReference
 ): boolean {
-  const mats = updateSkinMatrices(skinMats, skin, f);
+  const mats = updateSkinMatrices(skinMats, skin, frame, reference);
   const floats = views.targets;
   let moved = false;
   for (let i = 0, p = 0; i < targets.length; i++, p += AbiLayout.STRIDE_TARGET) {
@@ -305,9 +322,10 @@ export function writeParams(
   floats[AbiLayout.PARAM_CONSTRAINT_ITERATIONS] = params.constraintIterations;
 }
 
-function stepVec(floats: Float32Array, dst: number, curOff: number, n: number, t: number): void {
-  if (t === 1) floats.copyWithin(dst, dst + curOff, dst + curOff + n);
-  else for (let j = 0; j < n; j++) floats[dst + j] += (floats[dst + curOff + j] - floats[dst + j]) * t;
+function stepVec(floats: Float32Array, dst: number, curOff: number, t: number): void {
+  if (t === 1) {
+    for (let j = 0; j < 3; j++) floats[dst + j] = floats[dst + curOff + j];
+  } else for (let j = 0; j < 3; j++) floats[dst + j] += (floats[dst + curOff + j] - floats[dst + j]) * t;
 }
 
 function stepQuat(floats: Float32Array, dst: number, curOff: number, t: number): void {
@@ -332,18 +350,18 @@ export function advanceHistory(
     const p = AbiLayout.PARAM_PREVIOUS_PIVOT;
     const pivotDelta = AbiLayout.PARAM_CURRENT_PIVOT - AbiLayout.PARAM_PREVIOUS_PIVOT;
     const pivotRotOff = AbiLayout.PARAM_PREVIOUS_ROTATION - AbiLayout.PARAM_PREVIOUS_PIVOT;
-    stepVec(views.params, p, pivotDelta, 3, t);
+    stepVec(views.params, p, pivotDelta, t);
     stepQuat(views.params, p + pivotRotOff, pivotDelta, t);
   }
   const pinDelta = AbiLayout.PIN_CURRENT - AbiLayout.PIN_PREVIOUS;
   for (let i = 0, p = AbiLayout.PIN_PREVIOUS; i < pinCount; i++, p += AbiLayout.STRIDE_PIN)
-    stepVec(views.pins, p, pinDelta, 3, t);
+    stepVec(views.pins, p, pinDelta, t);
   const targetDelta = AbiLayout.TARGET_CURRENT - AbiLayout.TARGET_PREVIOUS;
   const normalOff = AbiLayout.TARGET_PREVIOUS_NORMAL - AbiLayout.TARGET_PREVIOUS;
   const normalDelta = AbiLayout.TARGET_CURRENT_NORMAL - AbiLayout.TARGET_PREVIOUS_NORMAL;
   for (let i = 0, p = AbiLayout.TARGET_PREVIOUS; i < targetCount; i++, p += AbiLayout.STRIDE_TARGET) {
-    stepVec(views.targets, p, targetDelta, 3, t);
-    stepVec(views.targets, p + normalOff, normalDelta, 3, t);
+    stepVec(views.targets, p, targetDelta, t);
+    stepVec(views.targets, p + normalOff, normalDelta, t);
   }
   const rotateColliders =
     colliderCount > 0 &&
@@ -379,9 +397,9 @@ export function advanceHistory(
       Quaternion.slerp(_q0, _q1, t, _q0);
       _q0.copyToArray(data, p + colRotOff);
     } else {
-      stepVec(data, p, colDelta, 3, t);
+      stepVec(data, p, colDelta, t);
       stepQuat(data, p + colRotOff, colDelta, t);
     }
-    stepVec(data, p + colDimsOff, colDelta, 3, t);
+    stepVec(data, p + colDimsOff, colDelta, t);
   }
 }

@@ -1,7 +1,10 @@
 import { SystemInfo } from "@galacean/engine";
 import * as AbiLayout from "./ClothAbiLayout";
 import type { IClothBackend } from "./ClothBackend";
+import type { ClothSession } from "./ClothSession";
 import { WasmClothBackend, WasmClothKernel } from "./WasmClothBackend";
+
+export const liveSessions = new Set<ClothSession>();
 
 export type ClothRuntimeOptions =
   | { wasmBinary: BufferSource; wasmUrl?: never; wasmSIMDUrl?: never }
@@ -14,93 +17,119 @@ const capturedUrls =
     ? [wasmUrl(false), wasmUrl(true)]
     : undefined;
 
-function loadWasmFromUrl(url: string): Promise<WebAssembly.WebAssemblyInstantiatedSource> {
+async function loadWasmFromUrl(url: string, active: () => boolean) {
   const getBuiltin = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process
     ?.getBuiltinModule;
+  let bytes: BufferSource;
   if (url.startsWith("file:") && getBuiltin) {
     const fs = getBuiltin("node:fs") as { promises: { readFile(p: string): Promise<Uint8Array> } };
     const nodeUrl = getBuiltin("node:url") as { fileURLToPath(u: string): string };
-    return fs.promises.readFile(nodeUrl.fileURLToPath(url)).then((b) => WebAssembly.instantiate(b));
-  }
-  return fetch(url).then((res) => {
+    bytes = await fs.promises.readFile(nodeUrl.fileURLToPath(url));
+  } else {
+    const res = await fetch(url);
+    if (!active()) return;
     if (!res.ok) throw new Error(`Failed to load cloth WASM (${res.status}): ${res.url || url}`);
     if (
       typeof WebAssembly.instantiateStreaming === "function" &&
       res.headers?.get("content-type")?.includes("application/wasm")
     )
       return WebAssembly.instantiateStreaming(res);
-    return res.arrayBuffer().then((b) => WebAssembly.instantiate(b));
-  });
+    bytes = await res.arrayBuffer();
+  }
+  if (active()) return WebAssembly.instantiate(bytes);
 }
 
 /** Shared cloth simulation backend lifecycle manager. */
 export class ClothRuntime {
-  private static _initialization: Promise<void> | null = null;
+  private static _initialization: { promise: Promise<void>; reject: (error: unknown) => void } | null = null;
   private static _backend: IClothBackend | null = null;
-  private static _generation = 0;
-  private static readonly _disposers: ((backend: IClothBackend) => void)[] = [];
 
   /** Currently active cloth backend, or `null` if not initialized. */
   static get backend(): IClothBackend | null {
     return this._backend;
   }
 
-  /** @internal */
+  /**
+   * @internal
+   */
   static get _requireBackend(): IClothBackend {
     if (!this._backend) throw new Error("Await ClothRuntime.initialize() or call ClothRuntime.setBackend() first.");
     return this._backend;
   }
 
-  /** @internal */
-  static _onDispose(disposer: (backend: IClothBackend) => void): void {
-    this._disposers.push(disposer);
-  }
-
-  /** Load the default WebAssembly backend once (SIMD when supported, scalar fallback otherwise). */
+  /**
+   * Load the default WebAssembly backend once, using SIMD when supported.
+   * The pending promise rejects if dispose() or setBackend() interrupts initialization.
+   */
   static initialize(options?: ClothRuntimeOptions): Promise<void> {
     if (this._backend) return Promise.resolve();
-    const gen = this._generation;
-    return (this._initialization ||= this._load(options, gen).catch((e) => {
-      if (this._generation === gen) this._initialization = null;
-      throw e;
-    }));
+    if (this._initialization) return this._initialization.promise;
+
+    let resolve!: () => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<void>((onReady, onError) => {
+      resolve = onReady;
+      reject = onError;
+    });
+    // Loader hooks may synchronously call initialize() or dispose().
+    const task = (this._initialization = { promise, reject });
+    this._load(options, () => this._initialization === task).then(
+      (kernel) => {
+        if (!kernel || this._initialization !== task) return;
+        this._initialization = null;
+        this._backend = new WasmClothBackend(kernel);
+        resolve();
+      },
+      (error) => {
+        if (this._initialization === task) this._initialization = null;
+        reject(error);
+      }
+    );
+    return promise;
   }
 
   /** Install a custom `IClothBackend`, tearing down any previously active backend and live cloth sessions. */
   static setBackend(backend: IClothBackend): void {
     if (this._backend === backend) return;
-    this.dispose();
-    this._backend = backend;
+    this._replaceBackend(backend);
   }
 
   /** Tear down the active backend and cached runtime resources so it can be re-initialized or swapped. */
   static dispose(): void {
+    this._replaceBackend(null);
+  }
+
+  private static _replaceBackend(next: IClothBackend | null): void {
     const backend = this._backend;
-    this._generation++;
-    this._initialization = this._backend = null;
+    this._initialization?.reject(new Error("Cloth runtime initialization cancelled."));
+    this._initialization = null;
+    this._backend = next;
     if (!backend) return;
-    for (let i = this._disposers.length - 1; i >= 0; i--) this._disposers[i](backend);
+    liveSessions.forEach((session) => {
+      if (session.backend === backend) session.owner._invalidateSession();
+    });
     backend.dispose();
   }
 
-  private static _load(opt: ClothRuntimeOptions | undefined, gen: number): Promise<void> {
+  private static async _load(opt: ClothRuntimeOptions | undefined, active: () => boolean) {
     const simd = SystemInfo._detectSIMDSupported();
-    const loader =
+    const source =
       opt?.wasmBinary !== undefined
-        ? WebAssembly.instantiate(opt.wasmBinary)
-        : loadWasmFromUrl(
-            opt ? (simd && opt.wasmSIMDUrl) || opt.wasmUrl! : (capturedUrls?.[simd ? 1 : 0] ?? wasmUrl(simd))
+        ? await WebAssembly.instantiate(opt.wasmBinary)
+        : await loadWasmFromUrl(
+            opt ? (simd && opt.wasmSIMDUrl) || opt.wasmUrl! : (capturedUrls?.[simd ? 1 : 0] ?? wasmUrl(simd)),
+            active
           );
-    return loader.then((source) => {
-      if (gen !== this._generation) return;
-      const exports = source.instance.exports;
-      if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("Expected cloth WASM memory.");
-      for (const name of AbiLayout.CLOTH_WASM_EXPORTS)
-        if (name !== "memory" && typeof exports[name] !== "function")
-          throw new Error(`Missing cloth WASM export: ${name}`);
-      const kernel = exports as unknown as Pick<WasmClothKernel, (typeof AbiLayout.CLOTH_WASM_EXPORTS)[number]>;
-      this._backend = new WasmClothBackend(kernel);
-    });
+    if (!source || !active()) return;
+    const exports = source.instance.exports;
+    if (!(exports.memory instanceof WebAssembly.Memory)) throw new Error("Expected cloth WASM memory.");
+    const names = AbiLayout.CLOTH_WASM_EXPORTS;
+    for (let i = 0, n = names.length; i < n; i++) {
+      const name = names[i];
+      if (name !== "memory" && typeof exports[name] !== "function")
+        throw new Error(`Missing cloth WASM export: ${name}`);
+    }
+    return exports as unknown as Pick<WasmClothKernel, (typeof names)[number]>;
   }
 
   private constructor() {}

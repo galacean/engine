@@ -327,13 +327,76 @@ it("immediately republishes world vertices after reset(), handles destroyed pin 
     ent2.addComponent(MeshRenderer).mesh = mesh;
     const cloth2 = ent2.addComponent(Cloth);
     cloth2.sleepWhenCulled = false;
-    clock += 1000 / 60;
-    engine.update();
-    expect(cloth2.readVertex(0, pos)).toBe(true);
-    expect(pos.x).toBeCloseTo(10, 4);
+    cloth2.setPins([{ vertex: 0 }]);
+    engine.update(); // Zero dt keeps pin 0 from dragging a stale fabric to the new position.
+    expect(cloth2.readVertex(1, pos)).toBe(true);
+    expect(pos.x).toBeCloseTo(10.4, 4);
   } finally {
     engine.destroy();
     timer.mockRestore();
+  }
+});
+
+it("binds updated render vertices while a shared proxy is still in use", async () => {
+  await ClothRuntime.initialize();
+  const engine = await HeadlessEngine.create();
+  try {
+    const proxy = patch(engine, 0);
+    const render = new ModelMesh(engine);
+    const first = new Vector3();
+    const points = [first, new Vector3(0, 0, 0.4), new Vector3(0.4, 0, 0)];
+    render.addSubMesh(0, 3);
+    const bind = () => {
+      render.setPositions(points);
+      render.uploadData(false);
+      const entity = engine.sceneManager.activeScene!.createRootEntity();
+      entity.addComponent(MeshRenderer).mesh = render;
+      const cloth = entity.addComponent(Cloth);
+      cloth.proxyMesh = proxy;
+      cloth.gravity.set(0, 0, 0);
+      engine.update();
+      const p = new Vector3();
+      expect(cloth.readVertex(0, p)).toBe(true);
+      return p.x;
+    };
+    expect(bind()).toBeCloseTo(0, 5);
+    first.x = 0.1;
+    expect(bind()).toBeCloseTo(0.1, 5);
+  } finally {
+    engine.destroy();
+  }
+});
+
+it("releases both leases when destroying one backend instance disables its sibling", async () => {
+  await ClothRuntime.initialize();
+  const engine = await HeadlessEngine.create();
+  const creates = vi.spyOn(ClothRuntime.backend!, "createInstanceFromFabric");
+  try {
+    const mesh = patch(engine, 0);
+    const bind = () => {
+      const entity = engine.sceneManager.activeScene!.createRootEntity();
+      entity.addComponent(MeshRenderer).mesh = mesh;
+      const c = entity.addComponent(Cloth);
+      c.addImpulse(new Vector3());
+      return c;
+    };
+    bind();
+    const other = bind();
+    const [first, second] = creates.mock.results.map((result) => result.value);
+    const destroy = first.destroy.bind(first);
+    vi.spyOn(first, "destroy").mockImplementation(() => {
+      other.enabled = false;
+      destroy();
+    });
+    const release = vi.spyOn(second, "destroy");
+    const fabric = vi.spyOn(creates.mock.calls[0][0], "destroy");
+    ClothRuntime.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(fabric).toHaveBeenCalledTimes(1);
+  } finally {
+    engine.destroy();
+    creates.mockRestore();
+    await ClothRuntime.initialize();
   }
 });
 
@@ -371,14 +434,39 @@ it("safely invalidates live sessions on ClothRuntime.dispose() across re-init an
     expect(Number.isFinite(p.y)).toBe(true);
     engine.destroy();
 
-    // Pending initialize() resolved after dispose() must not reactivate kernel.
     ClothRuntime.dispose();
     const pending = ClothRuntime.initialize();
     ClothRuntime.dispose();
-    await pending;
+    await expect(pending).rejects.toThrow(/cancelled/);
     expect(ClothRuntime.backend).toBeNull();
   } finally {
     await ClothRuntime.initialize();
     timer.mockRestore();
+  }
+});
+
+it("shares initialization during synchronous loader re-entry and isolates a subsequent retry", async () => {
+  ClothRuntime.dispose();
+  let reentered: Promise<void> | undefined;
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementationOnce(() => {
+    reentered = ClothRuntime.initialize();
+    return Promise.reject(new Error("load failed"));
+  });
+  try {
+    const pending = ClothRuntime.initialize();
+    await expect(pending).rejects.toThrow(/load failed/);
+    expect(reentered).toBe(pending);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const response = new Response();
+    const read = vi.spyOn(response, "arrayBuffer");
+    fetchSpy.mockResolvedValueOnce(response);
+    const retry = ClothRuntime.initialize();
+    ClothRuntime.dispose();
+    await expect(retry).rejects.toThrow(/cancelled/);
+    expect(read).not.toHaveBeenCalled();
+  } finally {
+    fetchSpy.mockRestore();
+    await ClothRuntime.initialize();
   }
 });

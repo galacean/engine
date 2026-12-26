@@ -182,10 +182,10 @@ describe("shipped XPBD kernels", () => {
       edges: [0, 1, 1, 2, 3, 4, 4, 5, 6, 7, 7, 8, 0, 3, 3, 6, 1, 4, 4, 7, 2, 5, 5, 8],
       bend: [0, 4, 1, 3, 1, 5, 2, 4, 3, 7, 4, 6, 4, 8, 5, 7]
     };
-    const run = (api: Kernel, hz: number) => {
+    const run = (api: Kernel, hz: number, turbulence = 2.5) => {
       let out: Float32Array;
       solve(api, grid, (c) => {
-        c.params.set([0, -9.81, 0, 1.5, 0, 0.8, 2.5, 0.4, 0.15, 0.05]);
+        c.params.set([0, -9.81, 0, 1.5, 0, 0.8, turbulence, 0.4, 0.15, 0.05]);
         for (let i = 0; i < hz; i++) {
           c.pin(0, 0, 1, [0, 0, 0], [0, 0, 0]);
           c.pin(1, 2, 1, [2, 0, 0], [2, 0, 0]);
@@ -196,8 +196,9 @@ describe("shipped XPBD kernels", () => {
       return out!;
     };
     const base = run(kernels[0], 60);
-    // Spatially non-uniform turbulence breaks left-right symmetry on bottom corners 6 and 8.
-    expect(Math.abs(base[6 * 6 + 2] - base[8 * 6 + 2])).toBeGreaterThan(1e-3);
+    // The base wind already breaks symmetry. Isolate the contribution of spatial noise.
+    const cornerDelta = (v: Float32Array) => v[6 * 6 + 2] - v[8 * 6 + 2];
+    expect(Math.abs(cornerDelta(base) - cornerDelta(run(kernels[0], 60, 0)))).toBeGreaterThan(1e-3);
     for (const api of kernels)
       for (const hz of [30, 60, 120]) {
         const current = run(api, hz);

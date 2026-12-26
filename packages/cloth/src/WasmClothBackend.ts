@@ -9,7 +9,9 @@ import type {
   IClothInstance
 } from "./ClothBackend";
 
-/** @internal 13-export WebAssembly C ABI contract matching `ClothAbiLayout.CLOTH_WASM_EXPORTS`. */
+/**
+ * @internal
+ */
 export interface WasmClothKernel {
   readonly memory: WebAssembly.Memory;
   cloth_create(
