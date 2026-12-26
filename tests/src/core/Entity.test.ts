@@ -1,6 +1,6 @@
 import { createPhysics } from "../utils/physics";
 import { Quaternion } from "@galacean/engine";
-import { DynamicCollider, Entity, EntityModifyFlags, Scene, Script } from "@galacean/engine-core";
+import { Entity, EntityModifyFlags, Scene, Script } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -257,6 +257,29 @@ describe("Entity", async () => {
       childAno.parent = parent;
       parent.addChild(0, childAno);
       expect(childAno.siblingIndex).eq(0);
+    });
+
+    it("uses the new parent's world transform in onAwake and onEnable", () => {
+      const parent = scene.createRootEntity();
+      parent.transform.position.x = 10;
+      const child = new Entity(engine);
+      child.transform.position.x = 2;
+      const positions: number[] = [];
+      child.addComponent(
+        class extends Script {
+          override onAwake(): void {
+            positions.push(this.entity.transform.worldPosition.x);
+          }
+
+          override onEnable(): void {
+            positions.push(this.entity.transform.worldPosition.x);
+          }
+        }
+      );
+
+      expect(child.transform.worldPosition.x).toBe(2);
+      parent.addChild(child);
+      expect(positions).toEqual([12, 12]);
     });
 
     it("removeChild", () => {
@@ -573,8 +596,15 @@ describe("Entity", async () => {
       const entityChild = entityParent.createChild("child");
       const entityGrandson = entityChild.createChild("grandson");
       entityGrandson.transform.rotation.set(90, 0, 0);
-      // DynamicCollider 组件在构造函数中会获取 worldRotationQuaternion
-      entityGrandson.addComponent(DynamicCollider);
+      // Verify cloning when a component constructor reads worldRotationQuaternion before clone.
+      entityGrandson.addComponent(
+        class extends Script {
+          constructor(entity: Entity) {
+            super(entity);
+            entity.transform.worldRotationQuaternion;
+          }
+        }
+      );
       const entityChildClone = entityParent.clone().children[0];
       const entityGrandsonClone = entityChildClone.children[0];
       // @ts-ignore

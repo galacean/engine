@@ -707,6 +707,24 @@ export class ModelMesh extends Mesh {
   /**
    * @internal
    */
+  _tryGetPositions(): Vector3[] | null {
+    const positions = this._getVertexElementData(
+      this._positions,
+      VertexAttribute.Position,
+      VertexElementIndex.Position,
+      this._readVector3VertexData,
+      false
+    );
+    if (positions === undefined) {
+      return null;
+    }
+    this._positions = positions;
+    return positions;
+  }
+
+  /**
+   * @internal
+   */
   protected override _onDestroy(): void {
     const bindings = this._primitive.vertexBufferBindings;
     for (let i = 0; i < bindings.length; i++) {
@@ -734,7 +752,21 @@ export class ModelMesh extends Mesh {
     vertexAttribute: VertexAttribute,
     elementIndex: VertexElementIndex,
     onVertexParse: (dataReader: TypedArray, offset: number) => T
-  ): T[] | null {
+  ): T[] | null;
+  private _getVertexElementData<T extends VertexType>(
+    vertices: T[] | null,
+    vertexAttribute: VertexAttribute,
+    elementIndex: VertexElementIndex,
+    onVertexParse: (dataReader: TypedArray, offset: number) => T,
+    throwOnUnreadable: false
+  ): T[] | null | undefined;
+  private _getVertexElementData<T extends VertexType>(
+    vertices: T[] | null,
+    vertexAttribute: VertexAttribute,
+    elementIndex: VertexElementIndex,
+    onVertexParse: (dataReader: TypedArray, offset: number) => T,
+    throwOnUnreadable: boolean = true
+  ): T[] | null | undefined {
     let element = this._getVertexElement(vertexAttribute);
     if (!element) return vertices;
 
@@ -747,6 +779,9 @@ export class ModelMesh extends Mesh {
       if (!element) return vertices;
     }
 
+    if (!throwOnUnreadable && this._primitive.vertexBufferBindings[element.bindingIndex]?.buffer.readable === false) {
+      return undefined;
+    }
     const data = this._readVertexData(element, onVertexParse);
     versions[elementIndex] = bufferDataVersion;
     return data;

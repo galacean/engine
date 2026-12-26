@@ -5,102 +5,266 @@ type: Physics
 label: Physics
 ---
 
-Collider ([Collider](/apis/core/#Collider)) is a component used to detect and respond to physical collisions. The engine provides the following types of colliders:
+A Collider ([Collider](/apis/core/#Collider)) is a component that gives an Entity a collision shape. Each shape type is its own component:
 
-| Type | Description | Applicable Scenarios |
-| --- | --- | --- |
-| [**StaticCollider**](/apis/core/#StaticCollider) | Static collider, does not move but can collide with other objects | Ground, walls, and other static objects |
-| [**DynamicCollider**](/apis/core/#DynamicCollider) | Dynamic collider, affected by the physics engine and can move freely | Movable objects, projectiles, etc. |
-| [**CharacterController**](/apis/core/#CharacterController) | Collider specifically for character control | Player characters, NPCs, etc. |
+| Component | Shape | Notes |
+| :-- | :-- | :-- |
+| [**BoxCollider**](/apis/core/#BoxCollider) | Box |  |
+| [**SphereCollider**](/apis/core/#SphereCollider) | Sphere |  |
+| [**CapsuleCollider**](/apis/core/#CapsuleCollider) | Capsule |  |
+| [**PlaneCollider**](/apis/core/#PlaneCollider) | Infinite plane facing the Entity's local +Y axis | Static or kinematic only |
+| [**MeshCollider**](/apis/core/#MeshCollider) | Convex hull or triangle mesh built from a mesh | Triangle mesh (`isConvex = false`) is static or kinematic only |
+| [**CharacterController**](/apis/core/#CharacterController) | Capsule with its own movement algorithm | See [Character Controller](/en/docs/physics/collider/characterController) |
 
-Collider components are used to define the physical properties and collision behavior of objects. The Galacean physics system provides three types of colliders:
+## Static or Simulated
 
-1. [Dynamic Collider](/en/docs/physics/collider/dynamicCollider)  
-   Dynamic colliders can move freely and are affected by physical forces, suitable for movable objects that require physical simulation, such as projectiles and pushable boxes.
+The hierarchy determines which RigidBody owns a Collider. A `CharacterController` moves independently, always has a null `attachedBody` and cannot be a trigger.
 
-2. [Static Collider](/en/docs/physics/collider/staticCollider)  
-   Static colliders are fixed in the scene and do not move, typically used to create fixed physical obstacles such as ground and walls.
+- **Static**: a Collider without a [RigidBody](/en/docs/physics/collider/rigidBody) on its Entity or any ancestor is static. It follows its own Entity; changing the Entity's transform moves (teleports) it.
+- **Owned by a RigidBody**: the nearest RigidBody on the Collider's Entity or its ancestors owns the Collider, and the Collider moves with that RigidBody.
 
-3. [Character Controller](/en/docs/physics/collider/characterController)  
-   Character controllers are colliders specifically designed for character movement, supporting features such as walking on slopes and climbing steps, suitable for character control in first-person or third-person games.
+To build a compound shape, add several Collider components to the same Entity, or put them on child Entities under one RigidBody. A nested RigidBody starts its own group: Colliders below it belong to it, not to the outer RigidBody.
 
-## Basic Concepts
+A [PlaneCollider](/apis/core/#PlaneCollider) or a [MeshCollider](/apis/core/#MeshCollider) with `isConvex = false` under a non-kinematic RigidBody logs an error and is excluded from simulation and queries. The engine checks again on the next sync if you make the RigidBody kinematic, remove it or make the mesh convex.
 
-All collider types have the following common features:
+### Disable vs. Remove
 
-1. **Shape Management**: Each collider can contain multiple [collision shapes](/en/docs/physics/collider/colliderShape) (character controllers can only add one). For detailed instructions on collision shapes, please refer to the [Collision Shape](/en/docs/physics/collider/colliderShape) documentation.
-
-Currently, the built-in PhysX backend supports the following `collision shapes`:
-
-| Name | Description |
+| Action | Result |
 | :-- | :-- |
-| [BoxColliderShape](/apis/core/#BoxColliderShape) | Box-shaped collision shape |
-| [SphereColliderShape](/apis/core/#SphereColliderShape) | Sphere-shaped collision shape |
-| [PlaneColliderShape](/apis/core/#PlaneColliderShape) | Infinite plane collision shape |
-| [CapsuleColliderShape](/apis/core/#CapsuleColliderShape) | Capsule-shaped collision shape |
+| Disable a Collider | The Collider leaves simulation and queries until it is enabled again |
+| Disable the owning RigidBody | The RigidBody and all the Colliders it owns leave simulation and queries; they do **not** become static. Their `enabled` values are unchanged |
+| Remove (destroy) the owning RigidBody | The Colliders it owned become static, or join the next RigidBody further up the hierarchy |
 
-2. **Transform Synchronization**:
+For an ordinary Collider, `attachedBody` returns the nearest RigidBody in the current hierarchy while the Collider is enabled on an active Entity in a Scene, or `null` when the Collider is disabled, its Entity is inactive, or no RigidBody exists. Disabling the owning RigidBody or using an incompatible shape does not clear `attachedBody`. Reading this property does not trigger physics synchronization.
 
-   - Colliders automatically synchronize the world transform of the entity, including position, rotation, and scale
-   - `Collision shapes` can be set with local offsets and rotations relative to the entity
+During activation, deactivation or reparenting, an `onEnable` or `onDisable` callback that runs before the Collider updates its own lifecycle state may still observe the previous attachment. Read `attachedBody` after `addChild()` returns or the `parent` assignment completes. If you add and disable a RigidBody on a child in `onDisable`, wait until deactivation finishes before moving the parent. Otherwise, the child's Collider may remain attached to the previous RigidBody.
 
-3. **Collision/Trigger Events**: Colliders can generate collision and trigger events when interacting with other colliders. For detailed information on these events and how to handle them, please refer to the [Collision Events](/en/docs/physics/collider/event) documentation.
+The next physics step or query applies pending ownership, geometry and pose changes together. Moving a Collider from RigidBody A to B and back to A before synchronization does not restart contact events if the Entity stays active in the same Scene and the Collider stays enabled. Moving it under an inactive parent removes it from simulation, so moving it back can trigger another Enter event.
 
-4. **Collision Layer**: Each collider can be assigned to a collision layer (Layer0 to Layer31), which is used to control collision relationships between different objects. By setting collision layers, you can flexibly control which objects can collide with each other and which cannot. For more information, please refer to the [Collision Layer](/en/docs/physics/collider/collisionLayer) documentation.
+## Shared Properties
 
-## Best Practices
+All Collider components share these properties:
 
-1. **Reasonable Use of Shapes**
+| Property | Description | Default |
+| :-- | :-- | :-- |
+| [**center**](/apis/core/#Collider-center) | Local offset from the Entity origin. Negative scale mirrors the offset | (0, 0, 0) |
+| [**isTrigger**](/apis/core/#Collider-isTrigger) | Whether the Collider is a trigger, which reports overlaps without a collision response. See [Collision Events](/en/docs/physics/collider/event) | false |
+| [**material**](/apis/core/#Collider-material) | The assigned [physics material](#physics-material), or `null` to use the shared default material | null |
+| [**collisionLayer**](/apis/core/#Collider-collisionLayer) | The collision layer of this Collider, a single layer only. See [Collision Layer](/en/docs/physics/collider/collisionLayer) | Layer.Layer0 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Values that do not round to a positive normal Float32 log an error and leave the offset unchanged. | 0.02 |
+| [**attachedBody**](/apis/core/#Collider-attachedBody) | Read-only. The RigidBody attached to this active Collider, or `null` when disabled, inactive, or static | - |
 
-- Minimize the number of collision shapes, adding additional shapes only when necessary to reduce performance overhead
-- Avoid using too many collision shapes
-- Use simplified collision shapes instead of precise meshes for complex models
-- Capsule shapes are recommended for character controllers as they handle steps and slopes better
+Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Center offsets use the signed scale of the owning RigidBody's Entity (or the Collider's own Entity when static). Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 
-2. **Performance Optimization**
+| Method | Description |
+| :-- | :-- |
+| [**getClosestPoint**](/apis/core/#Collider-getClosestPoint) | Returns the distance in world units. Read the closest point only when `distance >= 0`. A point inside or on the collider gives `0`. An invalid point or unavailable collider returns `-1` and leaves the output unchanged. Unsupported for PlaneCollider, CharacterController and non-convex MeshCollider |
 
-   - Set immovable objects as static colliders
-   - Merge adjacent static colliders
-   - Adjust the solverIterations of dynamic colliders appropriately to balance performance and accuracy
-   - Use CollisionDetectionMode wisely, enabling continuous collision detection only when necessary
+## Shape Properties
 
-3. **Dynamic Collider Settings**
+Sphere and capsule radii and capsule height must be finite and nonnegative. Invalid assignments log an error and leave the dimensions unchanged. Setting the radius to `0` explicitly excludes the collider from simulation and queries.
 
-   - Adjust linearDamping and angularDamping based on the object's mass to avoid unnatural movement
-   - Use constraints to restrict unnecessary degrees of freedom and improve stability
-   - Set sleepThreshold appropriately to let stationary objects enter sleep mode in time
+### BoxCollider
 
-4. **Character Controller Configuration**
+| Property                                 | Description                                 | Default   |
+| :--------------------------------------- | :------------------------------------------ | :-------- |
+| [**size**](/apis/core/#BoxCollider-size) | Size of the box in the Entity's local space | (1, 1, 1) |
 
-   - Set an appropriate stepOffset based on the game type to avoid getting stuck or crossing unreasonable steps
-   - Set an appropriate slopeLimit considering the slope angles in the game scene
-   - Choose a suitable nonWalkableMode considering whether sliding effects are needed
-   - Ensure the collision shape matches the character's visual model reasonably
+### SphereCollider
 
-5. **Usage Scenarios**
-   - Static Colliders: Scene boundaries, terrain, buildings, and other fixed objects
-   - Dynamic Colliders: Pushable objects, physical props, destructible objects, etc.
-   - Character Controllers: Player characters, NPCs, and other objects requiring special movement control
+| Property                                        | Description                                      | Default |
+| :---------------------------------------------- | :----------------------------------------------- | :------ |
+| [**radius**](/apis/core/#SphereCollider-radius) | Radius of the sphere in the Entity's local space | 0.5     |
+
+### CapsuleCollider
+
+| Property | Description | Default |
+| :-- | :-- | :-- |
+| [**radius**](/apis/core/#CapsuleCollider-radius) | Radius of the capsule in the Entity's local space | 0.5 |
+| [**height**](/apis/core/#CapsuleCollider-height) | Total height including both caps | 2 |
+| [**direction**](/apis/core/#CapsuleCollider-direction) | The local axis the capsule is aligned with. An invalid direction logs an error and keeps the previous axis. | CapsuleColliderDirection.Y |
+
+The absolute world scale along `direction` scales the total height, while the larger absolute scale across the other two axes scales the radius. If the scaled height is at or below `2 * radius`, the capsule degenerates to a sphere of the scaled radius.
+
+### PlaneCollider
+
+PlaneCollider has no shape properties. It is an infinite plane facing the Entity's local +Y axis; use the Entity's rotation to orient it. It can only be static or belong to a kinematic RigidBody, and does not support `getClosestPoint()` (returns `-1`) or local post-process volumes.
+
+### MeshCollider
+
+| Property | Description | Default |
+| :-- | :-- | :-- |
+| [**mesh**](/apis/core/#MeshCollider-mesh) | The [ModelMesh](/apis/core/#ModelMesh) used for collision. Cooking requires readable positions and, for triangle meshes, indices. After editing mesh data, set this property to `null` and reassign the mesh to refresh the collider. Missing or unreadable data logs an error during synchronization and excludes the collider from simulation and queries until corrected. | null |
+| [**isConvex**](/apis/core/#MeshCollider-isConvex) | Whether to use a convex hull generated from the mesh vertices. A non-convex mesh cannot be a trigger or belong to a non-kinematic RigidBody; invalid combinations are excluded until resolved | false |
+| [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | Triangle mesh preprocessing options (`MeshColliderCookingFlag`). `VertexWelding` takes effect when `Cleaning` is enabled. | Cleaning \| VertexWelding |
+
+`MeshCollider` requires each absolute world scale component to round in Float32 within `[1e-6, 1e6]`. While outside that range, the collider is excluded from simulation and queries and automatically resumes once the scale returns to range.
+
+Assigning a destroyed mesh throws. If you call `mesh.destroy(true)` in `onUpdate`, the engine destroys the mesh at the end of the frame. The cooked shape may remain active after that. The next time the engine needs to cook the destroyed mesh, it logs an error and excludes the shape from simulation and queries. To remove the shape explicitly, set `collider.mesh = null`.
+
+## Physics Material
+
+When [`collider.material`](/apis/core/#Collider-material) is `null`, the collider uses the engine's shared default material. Reading the property never creates a material. To change bounciness for just one collider, clone its assigned material or create one if it uses the default:
+
+```typescript
+import { PhysicsMaterial } from "@galacean/engine";
+
+const material = collider.material?.clone() ?? new PhysicsMaterial(collider.engine);
+material.bounciness = 0.8;
+collider.material = material;
+```
+
+[Initialize physics](/en/docs/physics/overall) before creating a [PhysicsMaterial](/apis/core/#PhysicsMaterial). The engine manages the material and any copies made with `clone()`. Assigning a destroyed material or one from another engine throws.
+
+If you call `material.destroy(true)` in `onUpdate`, the engine destroys the material at the end of the frame. When the engine creates or rebuilds the shape with a destroyed material, it logs an error and uses the default material. The `collider.material` property still refers to the destroyed material. Set it to `null` to clear the reference.
+
+**Sharing and cleanup**
+
+Cloning an entity gives its colliders references to the same materials. Editing a shared material affects every user. Replacing it, setting it to `null` or destroying the collider releases that reference. Once unreferenced, the material can be collected by the resource manager or explicitly released with `destroy()`. The shared default needs no cleanup.
+
+**Loading files**
+
+A `.physMat` file is a JSON object loaded via `engine.resourceManager.load<PhysicsMaterial>(".../bounce.physMat")`. All fields in the table below are optional and use their defaults when omitted. Use numeric `PhysicsMaterialCombineMode` values (`Average` = 0, `Minimum` = 1, `Multiply` = 2, `Maximum` = 3). The resource manager caches loaded materials by URL by default, and loading again after destruction creates a new material.
+
+| Property | Description | Default |
+| :-- | :-- | :-- |
+| [**staticFriction**](/apis/core/#PhysicsMaterial-staticFriction) | Friction when the object is stationary | 0.6 |
+| [**dynamicFriction**](/apis/core/#PhysicsMaterial-dynamicFriction) | Friction when the object is moving | 0.6 |
+| [**bounciness**](/apis/core/#PhysicsMaterial-bounciness) | Restitution, between 0 (no bounce) and 1 | 0 |
+| [**bounceCombine**](/apis/core/#PhysicsMaterial-bounceCombine) | How the bounciness of two objects is combined: Average, Minimum, Multiply or Maximum | Average |
+| [**frictionCombine**](/apis/core/#PhysicsMaterial-frictionCombine) | How the friction of two objects is combined: Average, Minimum, Multiply or Maximum | Average |
+
+Static and dynamic friction must be nonnegative and fit in a finite Float32. Invalid assignments log an error and leave the coefficient unchanged.
 
 ## Script Usage
 
-### Adding Colliders
+### Static Colliders
 
 ```typescript
-// Add a static collider
-const staticCollider = entity.addComponent(StaticCollider);
+import { BoxCollider, PlaneCollider, Vector3 } from "@galacean/engine";
 
-// Add a dynamic collider
-const dynamicCollider = entity.addComponent(DynamicCollider);
+// Without a RigidBody here or on an ancestor, the wall is static.
+const wall = rootEntity.createChild("wall");
+const wallCollider = wall.addComponent(BoxCollider);
+wallCollider.size = new Vector3(5, 3, 0.5);
 
-// Add a character controller
-const characterController = entity.addComponent(CharacterController);
+const ground = rootEntity.createChild("ground");
+ground.addComponent(PlaneCollider);
 ```
+
+### Simulated Colliders
+
+```typescript
+import { BoxCollider, RigidBody, SphereCollider, Vector3 } from "@galacean/engine";
+
+const box = rootEntity.createChild("box");
+box.transform.setPosition(0, 5, 0);
+box.addComponent(RigidBody);
+box.addComponent(BoxCollider);
+
+// The robot's RigidBody owns both the body and head colliders.
+const robot = rootEntity.createChild("robot");
+robot.addComponent(RigidBody);
+const body = robot.addComponent(BoxCollider);
+body.size = new Vector3(1, 2, 1);
+const head = robot.createChild("head");
+head.transform.setPosition(0, 1.5, 0);
+head.addComponent(SphereCollider).radius = 0.5;
+```
+
+### Triggers
+
+This zone is a static trigger. Move an object with a RigidBody and a collider into it to receive a callback during a physics step. Two static colliders do not generate events together.
+
+```typescript
+import { BoxCollider, Collider, Script, Vector3 } from "@galacean/engine";
+
+const zone = rootEntity.createChild("zone");
+const zoneCollider = zone.addComponent(BoxCollider);
+zoneCollider.size = new Vector3(4, 2, 4);
+zoneCollider.isTrigger = true;
+
+class ZoneScript extends Script {
+  onTriggerEnter(other: Collider, self: Collider) {
+    console.log(`${other.entity.name} entered ${self.entity.name}`);
+  }
+}
+zone.addComponent(ZoneScript);
+```
+
+### Sharing a Material Between Colliders
+
+```typescript
+import { BoxCollider, PhysicsMaterial, SphereCollider } from "@galacean/engine";
+
+const sharedMaterial = new PhysicsMaterial(engine);
+sharedMaterial.dynamicFriction = 0.4;
+
+const box = entity.addComponent(BoxCollider);
+const sphere = entity.addComponent(SphereCollider);
+box.material = sharedMaterial;
+sphere.material = sharedMaterial;
+
+// The box gets its own material so the sphere keeps using the shared settings.
+const customMaterial = sharedMaterial.clone();
+customMaterial.bounciness = 0.8;
+box.material = customMaterial;
+```
+
+## Best Practices
+
+- Prefer the simplest shape that fits: boxes, spheres and capsules are cheaper than mesh colliders.
+- Use a convex MeshCollider for moving objects; use a triangle mesh (`isConvex = false`) only for static or kinematic geometry.
+- Keep objects that never move free of a RigidBody so they stay static.
+- Use triggers instead of physical collisions when only overlap detection is needed.
+
+## Migrating from Shapes
+
+Earlier versions attached shape objects to a `StaticCollider` or `DynamicCollider` component. Shapes are now Collider components, and motion comes from a separate RigidBody. There is no compatibility layer.
+
+| Before | Now |
+| :-- | :-- |
+| `DynamicCollider` | [`RigidBody`](/en/docs/physics/collider/rigidBody) for rigid-body properties and motion |
+| `DynamicColliderConstraints` | `RigidBodyConstraints` |
+| `collisionDetectionMode` / `CollisionDetectionMode` | Toggle [`rigidBody.useCCD`](/apis/core/#RigidBody-useCCD). The backend chooses the algorithm based on body type. The old modes have no one-to-one mapping |
+| `StaticCollider` | Removed: a Collider without a RigidBody on its Entity or ancestors is static |
+| `new BoxColliderShape()` + `collider.addShape(shape)` | `entity.addComponent(BoxCollider)`; likewise `SphereCollider`, `CapsuleCollider`, `PlaneCollider`, `MeshCollider` |
+| Several shapes on one collider | Several Collider components on the same Entity, or on child Entities under the RigidBody |
+| `removeShape()` / `clearShapes()` | Removed: disable or destroy the Collider component |
+| `collider.shapes` | Use `entity.getComponents(Collider, [])` for this entity. Use `getComponentsIncludeChildren` to include descendants |
+| `shape.position` | `collider.center` |
+| `shape.collider` / `shape.id` | The collider is now the component. Use `collider.entity` for its entity, `collider.attachedBody` for its body and `collider.instanceId` for component identity |
+| `shape.contactOffset` | `collider.contactOffset` must round to a positive normal Float32. The old value `0` is no longer valid. |
+| `shape.rotation` | Use the Entity's or a child Entity's `Transform.rotation` |
+| `meshShape.isConvex` | `meshCollider.isConvex` |
+| `capsuleShape.upAxis` | `capsuleCollider.direction` |
+| `ColliderShapeUpAxis` | `CapsuleColliderDirection` |
+| `MeshColliderShapeCookingFlag` | `MeshColliderCookingFlag` |
+| `new PhysicsMaterial()` | `new PhysicsMaterial(engine)`. Inline `$type: "PhysicsMaterial"` receives no engine automatically. Use `$ref` to a material file in scenes and prefabs |
+| `shape.material` / `shape.getInstanceMaterial()` | `collider.material`. For a private copy, [clone or create and assign a material](#physics-material) |
+| `shape.isSceneQuery = false` | Removed. Exclude a [collision layer](/en/docs/physics/collider/collisionLayer) with each query's `layerMask`. There is no per-collider switch for all queries. Disabling the component also stops simulation |
+| `shape.isTrigger` | `collider.isTrigger` |
+| `joint.connectedCollider` | `joint.connectedBody` (a `RigidBody` or `null`) |
+| `joint.inertiaScale` / `joint.connectedInertiaScale` | [`massScale` and `connectedMassScale`](/en/docs/physics/joint/overview) scale mass and inertia together. There is no independent inertia scale |
+| `onTriggerEnter(other: ColliderShape)` (Stay/Exit likewise) | `onTriggerEnter(other: Collider, self: Collider)` |
+| `collision.shape` | `collision.otherCollider` (the other Collider) and `collision.selfCollider` |
+| `hitResult.shape` | `hitResult.collider` |
+| `overlap*All()` returning `ColliderShape[]` | `overlap*All()` returning `Collider[]` |
+| `characterController.addShape(capsule)` | `characterController.radius`, `height` and `center` |
+
+Capsule heights now include both caps. To preserve the old shape of a collider or a Y-axis character controller at a fixed, nonzero axial scale, set the local height to `oldHeight + 2 * radius * radialScale / axialScale`. Use the absolute scale on the capsule axis for `axialScale` and the larger absolute scale on the other two axes for `radialScale`. For a Y-axis capsule with radius 1, old height 2 and scale (2, 1, 2), the new local height is 6. With uniform scale, this reduces to `oldHeight + 2 * radius`.
+
+`PhysicsScene.capsuleCast` and `overlapCapsuleAll` take world-space dimensions. Add twice the query radius to the old height. Their default capsule axis changed from local X to Y, so adjust the query orientation to preserve its direction.
+
+`RigidBody.angularVelocity` and `RigidBody.maxAngularVelocity` now use radians per second. Multiply values authored in degrees per second by `Math.PI / 180`.
+
+`JointMotor.targetVelocity` and `HingeJoint.velocity` now use degrees per second. If you tuned a motor in radians per second, multiply its target speed in scripts, scenes and prefabs by `180 / Math.PI`. For example, change `Math.PI` to `180` for half a turn per second. Use `MathUtil.degreeToRadian(hingeJoint.velocity)` in calculations that still expect radians per second.
+
+Negative world scale now mirrors `Collider.center` offsets. Default `radius` on `SphereCollider` and `CapsuleCollider` changed from `1` to `0.5`, `RigidBody.maxDepenetrationVelocity` now defaults to `10`, and `CharacterController` is now capsule-only (no longer supports box shapes).
 
 ## More Information
 
-- [Dynamic Collider Documentation](/en/docs/physics/collider/dynamicCollider)
-- [Static Collider Documentation](/en/docs/physics/collider/staticCollider)
-- [Character Controller Documentation](/en/docs/physics/collider/characterController)
-- [Collision Events Documentation](/en/docs/physics/collider/event)
-- [Collision Layer Documentation](/en/docs/physics/collider/collisionLayer)
+- [RigidBody](/en/docs/physics/collider/rigidBody)
+- [Character Controller](/en/docs/physics/collider/characterController)
+- [Collision Events](/en/docs/physics/collider/event)
+- [Collision Layer](/en/docs/physics/collider/collisionLayer)

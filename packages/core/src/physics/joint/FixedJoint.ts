@@ -1,12 +1,15 @@
-import { Engine } from "../../Engine";
-import { DynamicCollider } from "../DynamicCollider";
+import { IDynamicActor, IJoint, IPhysicsScene } from "@galacean/engine-design";
 import { Joint } from "./Joint";
 
-/*
- * A fixed joint permits no relative movement between two colliders. ie the colliders are glued together.
+/**
+ * Locks the relative position and rotation of the connected bodies.
  */
 export class FixedJoint extends Joint {
-  protected _createJoint(collider: DynamicCollider): void {
-    this._nativeJoint = Engine._nativePhysics.createFixedJoint(collider._nativeCollider);
+  protected override _createJoint(
+    physicsScene: IPhysicsScene,
+    actor: IDynamicActor,
+    connectedActor: IDynamicActor | null
+  ): IJoint {
+    return physicsScene.createFixedJoint(actor, connectedActor);
   }
 }

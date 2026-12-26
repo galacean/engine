@@ -1,60 +1,49 @@
-import { IPhysicsMaterial, IPhysicsMaterialProperties } from "@galacean/engine-design";
-import { PhysXPhysics } from "./PhysXPhysics";
+import type { PhysXApi, PxMaterialHandle } from "./PhysXApi";
+import { IPhysicsMaterial, IPhysicsMaterialProperties, PhysicsMaterialCombineMode } from "@galacean/engine-design";
 
 /**
  * Physics material describes how to handle colliding objects (friction, bounciness).
  */
 export class PhysXPhysicsMaterial implements IPhysicsMaterial {
   /** @internal */
-  _pxMaterial: any;
+  readonly _pxMaterial: PxMaterialHandle;
+  private readonly _physX: PhysXApi;
 
-  constructor(physXPhysics: PhysXPhysics, properties: IPhysicsMaterialProperties) {
+  constructor(physX: PhysXApi, properties: IPhysicsMaterialProperties) {
     const { staticFriction, dynamicFriction, bounciness, frictionCombine, bounceCombine } = properties;
-    const pxMaterial = physXPhysics._pxPhysics.createMaterial(staticFriction, dynamicFriction, bounciness);
-    pxMaterial.setFrictionCombineMode(frictionCombine);
-    pxMaterial.setRestitutionCombineMode(bounceCombine);
-    this._pxMaterial = pxMaterial;
+    this._physX = physX;
+    const handle = this._physX._pxCreateMaterial(
+      staticFriction,
+      dynamicFriction,
+      bounciness,
+      frictionCombine,
+      bounceCombine
+    );
+    if (!handle) throw new Error("Failed to create PhysX material.");
+    this._pxMaterial = handle;
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setBounciness }
-   */
   setBounciness(value: number) {
-    this._pxMaterial.setRestitution(value);
+    this._physX._pxMaterialSetRestitution(this._pxMaterial, value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setDynamicFriction }
-   */
   setDynamicFriction(value: number) {
-    this._pxMaterial.setDynamicFriction(value);
+    this._physX._pxMaterialSetDynamicFriction(this._pxMaterial, value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setStaticFriction }
-   */
   setStaticFriction(value: number) {
-    this._pxMaterial.setStaticFriction(value);
+    this._physX._pxMaterialSetStaticFriction(this._pxMaterial, value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setBounceCombine }
-   */
-  setBounceCombine(value: number) {
-    this._pxMaterial.setRestitutionCombineMode(value);
+  setBounceCombine(value: PhysicsMaterialCombineMode) {
+    this._physX._pxMaterialSetRestitutionCombineMode(this._pxMaterial, value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.setFrictionCombine }
-   */
-  setFrictionCombine(value: number) {
-    this._pxMaterial.setFrictionCombineMode(value);
+  setFrictionCombine(value: PhysicsMaterialCombineMode) {
+    this._physX._pxMaterialSetFrictionCombineMode(this._pxMaterial, value);
   }
 
-  /**
-   * {@inheritDoc IPhysicsMaterial.destroy }
-   */
   destroy(): void {
-    this._pxMaterial.release();
+    this._physX._pxMaterialRelease(this._pxMaterial);
   }
 }

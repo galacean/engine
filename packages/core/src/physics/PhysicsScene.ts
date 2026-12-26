@@ -1,77 +1,165 @@
-import { ICharacterController, ICollider, IPhysicsScene, IPhysicsEvents } from "@galacean/engine-design";
-import { MathUtil, Ray, Vector3, Quaternion } from "@galacean/engine-math";
-import { Engine } from "../Engine";
+import {
+  IPhysicsEvents,
+  IPhysicsScene,
+  IPhysicsShape,
+  ITriggerEvent,
+  PhysicsEventState,
+  PhysicsQueryResult
+} from "@galacean/engine-design";
+import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
+import type { Entity } from "../Entity";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
-import { DisorderedArray } from "../utils/DisorderedArray";
-import { CharacterController } from "./CharacterController";
-import { Collider } from "./Collider";
+import type { DisorderedArray } from "../utils/DisorderedArray";
+import type { Collider } from "./collider/Collider";
 import { Collision } from "./Collision";
 import { HitResult } from "./HitResult";
-import { ColliderShape } from "./shape";
+import type { IShapeOwner } from "./interface/IShapeOwner";
+import type { Joint } from "./joint/Joint";
+import { PhysicsUtils } from "./PhysicsUtils";
+import { RigidBody } from "./RigidBody";
 
 /**
- * A physics scene is a collection of colliders and constraints which can interact.
+ * Simulates colliders, rigid bodies, and constraints in a scene.
+ * @remarks {@link Script.onPhysicsUpdate} runs before each fixed step. Collision and trigger callbacks observe the
+ * completed step, and {@link Script.onUpdate} runs after the frame's physics steps. Scene queries apply pending
+ * Transform edits before testing colliders.
+ * Casts normalize world-space directions internally and only report hits at positive distances.
+ * An invalid direction or a non-positive distance is a miss. Single-hit casts clear a supplied {@link HitResult}
+ * on a miss.
  */
-export class PhysicsScene {
-  private static _collision = new Collision();
-  private static _identityQuaternion = new Quaternion(0, 0, 0, 1);
-  private static _tempDirection = new Vector3();
-  private static _raycastHitPool: HitResult[] = [];
-  private static _raycastSeenHits = new Set<HitResult>();
-  private static _scriptIndexSetter = (element: Script, index: number) => {
+export class PhysicsScene implements IShapeOwner {
+  private static readonly _identityQuaternion = new Quaternion(0, 0, 0, 1);
+  private static readonly _defaultTriggerStay = Script.prototype.onTriggerStay;
+  private static readonly _tempDirection = new Vector3();
+  private static readonly _tempPosition = new Vector3();
+  private static readonly _tempRotation = new Quaternion();
+  private static _castDistance = Number.MAX_VALUE;
+  private static _castLayerMask = Layer.Everything;
+  private static readonly _scriptIndexSetter = (element: Script, index: number) => {
     element._entityScriptsIndex = index;
   };
+
+  /**
+   * @internal
+   */
+  static _releaseStaticActor(collider: Collider): void {
+    // The collider may already have left its scene.
+    const actor = collider._staticActor;
+    if (!actor) return;
+    actor.destroy();
+    collider._staticActor = undefined;
+  }
+
+  private static _findFirstTriggerStayScriptIndex(scripts: DisorderedArray<Script>): number {
+    const count = scripts.length;
+    const elements = scripts._elements;
+    let first = 0;
+    while (first < count) {
+      const script = elements[first];
+      if (script && script.onTriggerStay !== PhysicsScene._defaultTriggerStay) break;
+      first++;
+    }
+    return first;
+  }
+
+  private static _parseCastArgs<T extends HitResult | HitResult[]>(
+    distanceOrResult?: number | T,
+    layerMaskOrResult?: Layer | T,
+    outResult?: T
+  ): T | undefined {
+    // Keep the parsed arguments in static fields so each cast avoids a temporary object.
+    if (typeof layerMaskOrResult !== "number") {
+      outResult ??= layerMaskOrResult;
+      layerMaskOrResult = Layer.Everything;
+    }
+    if (typeof distanceOrResult !== "number") {
+      outResult ??= distanceOrResult;
+      distanceOrResult = Number.MAX_VALUE;
+    }
+    PhysicsScene._castDistance = distanceOrResult;
+    PhysicsScene._castLayerMask = layerMaskOrResult;
+    return outResult;
+  }
+
+  private static _clearHitResult(hitResult: HitResult): void {
+    hitResult.entity = null;
+    hitResult.collider = null;
+    hitResult.distance = 0;
+    hitResult.point.set(0, 0, 0);
+    hitResult.normal.set(0, 0, 0);
+  }
+
+  /** @internal */
+  _nativePhysicsScene: IPhysicsScene;
+  /** @internal */
+  _writingBackBody: RigidBody | null;
 
   private _scene: Scene;
   private _restTime: number = 0;
   private _fixedTimeStep: number = 1 / 60;
 
-  private _colliders: DisorderedArray<Collider> = new DisorderedArray();
+  private readonly _staticColliders: Collider[] = [];
+  private _bodies: RigidBody[] = [];
+  private _bodyOrderDirty = false;
+  private _dirtyBodies: RigidBody[] = [];
+  private _dirtyColliders: Collider[] = [];
+  private _dirtyJoints: Joint[] = [];
+  private _pendingMassUpdates: RigidBody[] = [];
+  private _collision: Collision;
+  private _dispatchReceivers: (RigidBody | Collider)[] = [];
 
-  private _gravity: Vector3 = new Vector3(0, -9.81, 0);
-  private _nativePhysicsScene: IPhysicsScene;
-
+  private readonly _gravity = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
 
   /**
-   * The gravity of physics scene.
+   * Scene gravity. Changes at Float32 precision immediately wake dynamic bodies that use gravity.
+   * Components must fit in a finite Float32. Invalid edits log an error and remain in the vector
+   * without changing the gravity used by the physics simulation.
    */
   get gravity(): Vector3 {
     return this._gravity;
   }
 
   set gravity(value: Vector3) {
-    const gravity = this._gravity;
-    if (gravity !== value) {
-      gravity.copyFrom(value);
-    }
+    if (this._gravity !== value) this._gravity.copyFrom(value);
   }
 
   /**
-   * The fixed time step in seconds at which physics are performed.
+   * The simulation step in seconds. Defaults to 1 / 60.
+   * Values that do not round to a positive normal Float32 log an error and are ignored.
    */
   get fixedTimeStep(): number {
     return this._fixedTimeStep;
   }
 
   set fixedTimeStep(value: number) {
-    this._fixedTimeStep = Math.max(value, MathUtil.zeroTolerance);
+    if (!PhysicsUtils.validatePositiveFloat32(value, "PhysicsScene fixedTimeStep")) return;
+    this._fixedTimeStep = value;
   }
 
+  /**
+   * @internal
+   */
   constructor(scene: Scene) {
     this._scene = scene;
-
-    this._setGravity = this._setGravity.bind(this);
-    //@ts-ignore
-    this._gravity._onValueChanged = this._setGravity;
-
-    const engine = scene.engine;
-    if (engine._physicsInitialized) {
-      this._nativePhysicsScene = Engine._nativePhysics.createPhysicsScene(engine._nativePhysicsManager);
+    const nativePhysics = scene.engine._nativePhysics;
+    if (nativePhysics) {
+      this._nativePhysicsScene = nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
+
+    const gravity = this._gravity;
+    const appliedGravity = nativePhysics ? gravity.clone() : null;
+    gravity._onValueChanged = () => {
+      if (!PhysicsUtils.validateFiniteVectorF32(gravity, "PhysicsScene gravity")) return;
+      if (!appliedGravity || !PhysicsUtils.differsF32(gravity, appliedGravity)) return;
+
+      this._nativePhysicsScene.setGravity(gravity);
+      appliedGravity.copyFrom(gravity);
+      this._wakeBodiesUsingGravity();
+    };
   }
 
   /**
@@ -79,83 +167,53 @@ export class PhysicsScene {
    * @param layer1 - The first collision layer
    * @param layer2 - The second collision layer
    * @returns Whether the colliders should collide
+   * @throws When either layer is not a single layer (`Layer.Layer0` to `Layer.Layer31`).
    */
   getColliderLayerCollision(layer1: Layer, layer2: Layer): boolean {
-    const index1 = Math.log2(layer1);
-    const index2 = Math.log2(layer2);
-    if (!Number.isInteger(index1) || !Number.isInteger(index1)) {
-      throw new Error("Collision layer must be a single layer (Layer.Layer0 to Layer.Layer31)");
-    }
-
-    return Engine._nativePhysics.getColliderLayerCollision(index1, index2);
+    return this._nativePhysicsScene.getColliderLayerCollision(
+      PhysicsUtils.getLayerIndex(layer1),
+      PhysicsUtils.getLayerIndex(layer2)
+    );
   }
 
   /**
    * Set whether two colliders can collide with each other.
    * @param layer1 - The first collision layer
    * @param layer2 - The second collision layer
-   * @param isCollide - Whether the colliders should collide
+   * @param enabled - Whether the colliders should collide
+   * @throws When either layer is not a single layer (`Layer.Layer0` to `Layer.Layer31`).
    */
-  setColliderLayerCollision(layer1: Layer, layer2: Layer, isCollide: boolean): void {
-    const index1 = Math.log2(layer1);
-    const index2 = Math.log2(layer2);
-    if (!Number.isInteger(index1) || !Number.isInteger(index1)) {
-      throw new Error("Collision layer must be a single layer (Layer.Layer0 to Layer.Layer31)");
-    }
-
-    Engine._nativePhysics.setColliderLayerCollision(index1, index2, isCollide);
+  setColliderLayerCollision(layer1: Layer, layer2: Layer, enabled: boolean): void {
+    this._nativePhysicsScene.setColliderLayerCollision(
+      PhysicsUtils.getLayerIndex(layer1),
+      PhysicsUtils.getLayerIndex(layer2),
+      enabled
+    );
   }
 
   /**
-   * Casts a ray through the Scene and returns the first hit.
-   * @param ray - The ray
-   * @returns Returns True if the ray intersects with a collider, otherwise false
+   * Tests whether a world-space ray hits a collider.
+   * @param ray - World-space ray. The direction is normalized internally.
+   * @param outHitResult - Receives the closest hit.
    */
-  raycast(ray: Ray): boolean;
+  raycast(ray: Ray, outHitResult?: HitResult): boolean;
 
   /**
-   * Casts a ray through the Scene and returns the first hit.
-   * @param ray - The ray
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns True if the ray intersects with a collider, otherwise false
+   * Tests whether a world-space ray hits a collider.
+   * @param ray - World-space ray. The direction is normalized internally.
+   * @param distance - Maximum distance in world units.
+   * @param outHitResult - Receives the closest hit.
    */
-  raycast(ray: Ray, outHitResult: HitResult): boolean;
+  raycast(ray: Ray, distance: number, outHitResult?: HitResult): boolean;
 
   /**
-   * Casts a ray through the Scene and returns the first hit.
-   * @param ray - The ray
-   * @param distance - The max distance the ray should check
-   * @returns Returns True if the ray intersects with a collider, otherwise false
+   * Tests whether a world-space ray hits a collider.
+   * @param ray - World-space ray. The direction is normalized internally.
+   * @param distance - Maximum distance in world units.
+   * @param layerMask - Collision layers to include.
+   * @param outHitResult - Receives the closest hit.
    */
-  raycast(ray: Ray, distance: number): boolean;
-
-  /**
-   * Casts a ray through the Scene and returns the first hit.
-   * @param ray - The ray
-   * @param distance - The max distance the ray should check
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns True if the ray intersects with a collider, otherwise false
-   */
-  raycast(ray: Ray, distance: number, outHitResult: HitResult): boolean;
-
-  /**
-   * Casts a ray through the Scene and returns the first hit.
-   * @param ray - The ray
-   * @param distance - The max distance the ray should check
-   * @param layerMask - Layer mask that is used to selectively ignore Colliders when casting
-   * @returns Returns True if the ray intersects with a collider, otherwise false
-   */
-  raycast(ray: Ray, distance: number, layerMask: Layer): boolean;
-
-  /**
-   * Casts a ray through the Scene and returns the first hit.
-   * @param ray - The ray
-   * @param distance - The max distance the ray should check
-   * @param layerMask - Layer mask that is used to selectively ignore Colliders when casting
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns True if the ray intersects with a collider, otherwise false.
-   */
-  raycast(ray: Ray, distance: number, layerMask: Layer, outHitResult: HitResult): boolean;
+  raycast(ray: Ray, distance: number, layerMask: Layer, outHitResult?: HitResult): boolean;
 
   raycast(
     ray: Ray,
@@ -163,198 +221,173 @@ export class PhysicsScene {
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    let hitResult: HitResult | undefined;
+    const hitResult = PhysicsScene._parseCastArgs(distanceOrResult, layerMaskOrResult, outHitResult);
+    const distance = PhysicsScene._castDistance;
+    const layerMask = PhysicsScene._castLayerMask;
 
-    let distance = Number.MAX_VALUE;
-    if (typeof distanceOrResult === "number") {
-      distance = distanceOrResult;
-    } else if (distanceOrResult != undefined) {
-      hitResult = distanceOrResult;
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (distance > 0 && Vector3.normalize(ray.direction, normalizedDirection)) {
+      this._syncBodiesAndColliders();
+      hits = this._nativePhysicsScene.raycast(ray.origin, normalizedDirection, distance, layerMask);
     }
-
-    let layerMask = Layer.Everything;
-    if (typeof layerMaskOrResult === "number") {
-      layerMask = layerMaskOrResult;
-    } else if (layerMaskOrResult != undefined) {
-      hitResult = layerMaskOrResult;
-    }
-
-    if (outHitResult) {
-      hitResult = outHitResult;
-    }
-
-    const normalizedDirection = PhysicsScene._normalizeDirection(ray.direction);
-
-    let result = false;
-    if (normalizedDirection) {
-      result = this._nativePhysicsScene.raycast(
-        ray.origin,
-        normalizedDirection,
-        distance,
-        layerMask,
-        hitResult ? this._createHitCallback(hitResult) : undefined
-      );
-    }
-
-    if (!result && hitResult) {
-      this._clearHitResult(hitResult);
-    }
-    return result;
+    return this._finishCast(hits, hitResult);
   }
 
+  // Without strictNullChecks, an explicit undefined output would otherwise match the overload returning a count.
   /**
-   * Casts a ray and writes all hits in unspecified order.
-   * @param ray - World-space ray; its direction is normalized internally
-   * @param outHitResults - Receives the hits, reusing existing objects; resized to the hit count
-   * @returns Whether any hit was found
-   *
-   * @remarks All result objects, including caller-supplied ones, are borrowed and overwritten on reuse.
-   * Copy values to retain them. Unused objects are cleared and recycled for other queries.
-   * Reuse the array without clearing it; manually removed objects are not pooled.
-   * Do not share objects across output arrays or resubmit recycled objects. Duplicate entries share the last write.
+   * Finds all positive-distance hits along a world-space ray in unspecified order.
+   * @param ray - World-space ray. The direction is normalized internally.
+   * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
+   * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
+   * @returns A new array of hits, empty on a miss, invalid direction or non-positive distance.
    */
-  raycastAll(ray: Ray, outHitResults: HitResult[]): boolean;
+  raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: undefined): HitResult[];
 
   /**
-   * Casts a ray and writes all hits in unspecified order.
-   * @param ray - World-space ray; its direction is normalized internally
-   * @param distance - Maximum query distance; non-positive values return no hits
-   * @param outHitResults - Receives the hits, reusing existing objects; resized to the hit count
-   * @returns Whether any hit was found
-   *
-   * @remarks All result objects, including caller-supplied ones, are borrowed and overwritten on reuse.
-   * Copy values to retain them. Unused objects are cleared and recycled for other queries.
-   * Reuse the array without clearing it; manually removed objects are not pooled.
-   * Do not share objects across output arrays or resubmit recycled objects. Duplicate entries share the last write.
+   * Writes all ray hits in unspecified order.
+   * @param ray - World-space ray.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
    */
-  raycastAll(ray: Ray, distance: number, outHitResults: HitResult[]): boolean;
+  raycastAll(ray: Ray, outHitResults: HitResult[]): number;
 
   /**
-   * Casts a ray and optionally writes all hits in unspecified order.
-   * @param ray - World-space ray; its direction is normalized internally
-   * @param distance - Maximum query distance; defaults to `Number.MAX_VALUE`
-   * @param layerMask - Collision layers to include; defaults to `Layer.Everything`
-   * @param outHitResults - Receives the hits; resized to the hit count. Omit to test for a hit only
-   * @returns Whether any hit was found
-   *
-   * @remarks All result objects, including caller-supplied ones, are borrowed and overwritten on reuse.
-   * Copy values to retain them. Unused objects are cleared and recycled for other queries.
-   * Reuse the array without clearing it; manually removed objects are not pooled.
-   * Do not share objects across output arrays or resubmit recycled objects. Duplicate entries share the last write.
-   * Non-positive distances or directions that cannot be normalized clear the output; hits at distance 0 are ignored.
+   * Writes all ray hits within the given distance in unspecified order.
+   * @param ray - World-space ray.
+   * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
    */
-  raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: HitResult[]): boolean;
+  raycastAll(ray: Ray, distance: number | undefined, outHitResults: HitResult[]): number;
+
+  /**
+   * Writes all matching ray hits in unspecified order.
+   * @param ray - World-space ray. The direction is normalized internally.
+   * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
+   * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
+   * @remarks Reusing the array overwrites its hits and clears entity and collider references in unused entries.
+   */
+  raycastAll(ray: Ray, distance: number | undefined, layerMask: Layer | undefined, outHitResults: HitResult[]): number;
 
   raycastAll(
     ray: Ray,
-    distance: number | HitResult[] = Number.MAX_VALUE,
-    layerMask: Layer | HitResult[] = Layer.Everything,
-    outHitResults?: HitResult[]
-  ): boolean {
-    if (typeof layerMask !== "number") {
-      outHitResults ||= layerMask;
-      layerMask = Layer.Everything;
-    }
-    if (typeof distance !== "number") {
-      outHitResults ||= distance;
-      distance = Number.MAX_VALUE;
-    }
-    if (!outHitResults) {
-      return this.raycast(ray, distance, layerMask);
+    distanceOrResults?: number | HitResult[],
+    layerMaskOrResults?: Layer | HitResult[],
+    outResults?: HitResult[]
+  ): HitResult[] | number {
+    const out = PhysicsScene._parseCastArgs(distanceOrResults, layerMaskOrResults, outResults);
+    const distance = PhysicsScene._castDistance;
+    const layerMask = PhysicsScene._castLayerMask;
+
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (distance > 0 && Vector3.normalize(ray.direction, normalizedDirection)) {
+      this._syncBodiesAndColliders();
+      hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
     }
 
-    const pool = PhysicsScene._raycastHitPool;
-    let hitCount = 0;
-    const normalizedDirection = PhysicsScene._normalizeDirection(ray.direction);
-    if (distance > 0 && normalizedDirection) {
-      this._nativePhysicsScene.raycastAll(
-        ray.origin,
-        normalizedDirection,
-        distance,
-        layerMask,
-        (shapeUniqueID: number, hitDistance: number, position: Vector3, normal: Vector3) => {
-          const hitResult = (outHitResults[hitCount++] ||= pool.pop() ?? new HitResult());
-          this._setHitResult(hitResult, shapeUniqueID, hitDistance, position, normal);
-        }
-      );
-    }
-    const length = outHitResults.length;
-    if (hitCount < length) {
-      // Preserve active aliases and recycle each unused object only once
-      const seenHits = PhysicsScene._raycastSeenHits;
-      for (let i = 0; i < hitCount; i++) {
-        seenHits.add(outHitResults[i]);
+    const results = out ?? [];
+    const hitStride = 8;
+    const hitCount = hits ? hits.length / hitStride : 0;
+
+    // Clear spare slots first so a shared HitResult can't erase a new hit.
+    for (let i = hitCount, n = results.length; i < n; i++) {
+      const hit = results[i];
+      if (hit) {
+        hit.entity = null;
+        hit.collider = null;
       }
-      for (let i = hitCount; i < length; i++) {
-        const hitResult = outHitResults[i];
-        if (hitResult && !seenHits.has(hitResult)) {
-          seenHits.add(hitResult);
-          this._clearHitResult(hitResult);
-          pool.push(hitResult);
-        }
-      }
-      seenHits.clear();
     }
-    outHitResults.length = hitCount;
-    return hitCount > 0;
+
+    if (hits) {
+      const { values, offset } = hits;
+      for (let i = 0, src = offset; i < hitCount; i++, src += hitStride) {
+        const hit = (results[i] ||= new HitResult());
+        this._writeHitResult(values, src, hit);
+      }
+    }
+    return out ? hitCount : results;
   }
 
   /**
-   * Casts a box through the Scene and returns true if there is any hit.
-   * @param center - The center of the box
-   * @param halfExtents - Half the size of the box in each dimension
-   * @param direction - The direction to sweep along
-   * @returns Returns true if the box intersects with any collider, otherwise false
+   * Tests whether sweeping a box hits a collider.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param outHitResult - Receives the closest hit.
    */
-  boxCast(center: Vector3, halfExtents: Vector3, direction: Vector3): boolean;
+  boxCast(center: Vector3, halfExtents: Vector3, direction: Vector3, outHitResult?: HitResult): boolean;
 
   /**
-   * Casts a box through the Scene and returns true if there is any hit.
-   * @param center - The center of the box
-   * @param halfExtents - Half the size of the box in each dimension
-   * @param direction - The direction to sweep along
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns true if the box intersects with any collider, otherwise false
-   */
-  boxCast(center: Vector3, halfExtents: Vector3, direction: Vector3, outHitResult: HitResult): boolean;
-
-  /**
-   * Casts a box through the Scene and returns true if there is any hit.
-   * @param center - The center of the box
-   * @param halfExtents - Half the size of the box in each dimension
-   * @param direction - The direction to sweep along
-   * @param distance - The max distance to sweep
-   * @returns Returns true if the box intersects with any collider, otherwise false
-   */
-  boxCast(center: Vector3, halfExtents: Vector3, direction: Vector3, distance: number): boolean;
-
-  /**
-   * Casts a box through the Scene and returns true if there is any hit.
-   * @param center - The center of the box
-   * @param halfExtents - Half the size of the box in each dimension
-   * @param direction - The direction to sweep along
-   * @param distance - The max distance to sweep
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns true if the box intersects with any collider, otherwise false
+   * Tests whether sweeping a box hits a collider.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param distance - Maximum distance in world units.
+   * @param outHitResult - Receives the closest hit.
    */
   boxCast(
     center: Vector3,
     halfExtents: Vector3,
     direction: Vector3,
     distance: number,
-    outHitResult: HitResult
+    outHitResult?: HitResult
   ): boolean;
 
   /**
-   * Casts a box through the Scene and returns true if there is any hit.
-   * @param center - The center of the box
-   * @param halfExtents - Half the size of the box in each dimension
-   * @param direction - The direction to sweep along
-   * @param orientation - The rotation of the box. @defaultValue `Quaternion(0, 0, 0, 1)`
-   * @param distance - The max distance to sweep. @defaultValue `Number.MAX_VALUE`
-   * @param layerMask - Layer mask that is used to selectively ignore Colliders when sweeping. @defaultValue `Layer.Everything`
-   * @param outHitResult - Optional HitResult object to store detailed hit information
-   * @returns Returns true if the box intersects with any collider, otherwise false
+   * Tests whether sweeping a box hits a collider.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param distance - Maximum distance in world units.
+   * @param layerMask - Collision layers to include.
+   * @param outHitResult - Receives the closest hit.
+   */
+  boxCast(
+    center: Vector3,
+    halfExtents: Vector3,
+    direction: Vector3,
+    distance: number,
+    layerMask: Layer,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a box hits a collider.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param orientation - Rotation of the box in world space.
+   * @param outHitResult - Receives the closest hit.
+   */
+  boxCast(
+    center: Vector3,
+    halfExtents: Vector3,
+    direction: Vector3,
+    orientation: Quaternion,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a box hits a collider.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param orientation - Rotation of the box in world space.
+   * @param distance - Maximum distance in world units.
+   * @param outHitResult - Receives the closest hit.
+   */
+  boxCast(
+    center: Vector3,
+    halfExtents: Vector3,
+    direction: Vector3,
+    orientation: Quaternion,
+    distance: number,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a box hits a collider.
+   * @param center - Initial center in world space.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param direction - Sweep direction in world space.
+   * @param orientation - Rotation of the box in world space.
+   * @param distance - Maximum distance in world units.
+   * @param layerMask - Collision layers to include.
+   * @param outHitResult - Receives the closest hit.
    */
   boxCast(
     center: Vector3,
@@ -370,108 +403,57 @@ export class PhysicsScene {
     center: Vector3,
     halfExtents: Vector3,
     direction: Vector3,
-    orientationOrDistanceOrResult?: Quaternion | number | HitResult,
-    distanceOrResult?: number | HitResult,
+    orientationOrDistanceOrResult: Quaternion | number | HitResult = PhysicsScene._identityQuaternion,
+    distanceOrLayerMaskOrResult?: number | Layer | HitResult,
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    let hitResult: HitResult | undefined;
-    let orientation = PhysicsScene._identityQuaternion;
-    let distance = Number.MAX_VALUE;
-    let layerMask = Layer.Everything;
+    const hasOrientation = orientationOrDistanceOrResult instanceof Quaternion;
+    const orientation = hasOrientation ? orientationOrDistanceOrResult : PhysicsScene._identityQuaternion;
+    const hitResult = hasOrientation
+      ? PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult)
+      : PhysicsScene._parseCastArgs<HitResult>(
+          orientationOrDistanceOrResult,
+          distanceOrLayerMaskOrResult,
+          layerMaskOrResult as HitResult | undefined
+        );
+    const distance = PhysicsScene._castDistance;
+    const mask = PhysicsScene._castLayerMask;
 
-    // Parse parameters based on new overload patterns
-    if (typeof orientationOrDistanceOrResult === "number") {
-      distance = orientationOrDistanceOrResult;
-      if (distanceOrResult?.constructor === HitResult) {
-        hitResult = distanceOrResult;
-      }
-    } else if (orientationOrDistanceOrResult?.constructor === HitResult) {
-      hitResult = orientationOrDistanceOrResult;
-    } else if (orientationOrDistanceOrResult?.constructor === Quaternion) {
-      orientation = orientationOrDistanceOrResult;
-      if (typeof distanceOrResult === "number") {
-        distance = distanceOrResult;
-        if (typeof layerMaskOrResult === "number") {
-          layerMask = layerMaskOrResult;
-        }
-      }
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (
+      distance > 0 &&
+      PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32) &&
+      Vector3.normalize(direction, normalizedDirection)
+    ) {
+      this._syncBodiesAndColliders();
+      hits = this._nativePhysicsScene.boxCast(center, halfExtents, orientation, normalizedDirection, distance, mask);
     }
-
-    if (outHitResult) {
-      hitResult = outHitResult;
-    }
-
-    const normalizedDirection = PhysicsScene._normalizeDirection(direction);
-
-    let result = false;
-    if (normalizedDirection) {
-      result = this._nativePhysicsScene.boxCast(
-        center,
-        orientation,
-        halfExtents,
-        normalizedDirection,
-        distance,
-        layerMask,
-        hitResult ? this._createHitCallback(hitResult) : undefined
-      );
-    }
-
-    if (!result && hitResult) {
-      this._clearHitResult(hitResult);
-    }
-    return result;
+    return this._finishCast(hits, hitResult);
   }
 
   /**
-   * Casts a sphere through the Scene and returns true if there is any hit.
-   * @param center - The center of the sphere
-   * @param radius - The radius of the sphere
-   * @param direction - The direction to sweep along
-   * @returns Returns true if the sphere intersects with any collider, otherwise false
+   * Tests whether sweeping a sphere hits a collider.
+   * @param outHitResult - Receives the closest hit.
    */
-  sphereCast(center: Vector3, radius: number, direction: Vector3): boolean;
+  sphereCast(center: Vector3, radius: number, direction: Vector3, outHitResult?: HitResult): boolean;
 
   /**
-   * Casts a sphere through the Scene and returns true if there is any hit.
-   * @param center - The center of the sphere
-   * @param radius - The radius of the sphere
-   * @param direction - The direction to sweep along
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns true if the sphere intersects with any collider, otherwise false
+   * Tests whether sweeping a sphere hits a collider.
+   * @param distance - Maximum distance in world units.
+   * @param outHitResult - Receives the closest hit.
    */
-  sphereCast(center: Vector3, radius: number, direction: Vector3, outHitResult: HitResult): boolean;
+  sphereCast(center: Vector3, radius: number, direction: Vector3, distance: number, outHitResult?: HitResult): boolean;
 
   /**
-   * Casts a sphere through the Scene and returns true if there is any hit.
-   * @param center - The center of the sphere
-   * @param radius - The radius of the sphere
-   * @param direction - The direction to sweep along
-   * @param distance - The max distance to sweep
-   * @returns Returns true if the sphere intersects with any collider, otherwise false
-   */
-  sphereCast(center: Vector3, radius: number, direction: Vector3, distance: number): boolean;
-
-  /**
-   * Casts a sphere through the Scene and returns true if there is any hit.
-   * @param center - The center of the sphere
-   * @param radius - The radius of the sphere
-   * @param direction - The direction to sweep along
-   * @param distance - The max distance to sweep
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns true if the sphere intersects with any collider, otherwise false
-   */
-  sphereCast(center: Vector3, radius: number, direction: Vector3, distance: number, outHitResult: HitResult): boolean;
-
-  /**
-   * Casts a sphere through the Scene and returns true if there is any hit.
-   * @param center - The center of the sphere
-   * @param radius - The radius of the sphere
-   * @param direction - The direction to sweep along
-   * @param distance - The max distance to sweep. @defaultValue `Number.MAX_VALUE`
-   * @param layerMask - Layer mask that is used to selectively ignore Colliders when sweeping. @defaultValue `Layer.Everything`
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns true if the sphere intersects with any collider, otherwise false
+   * Tests whether sweeping a sphere hits a collider.
+   * @param center - Initial center in world space.
+   * @param radius - Radius in world units.
+   * @param direction - Sweep direction in world space.
+   * @param distance - Maximum distance in world units.
+   * @param layerMask - Collision layers to include.
+   * @param outHitResult - Receives the closest hit.
    */
   sphereCast(
     center: Vector3,
@@ -490,87 +472,35 @@ export class PhysicsScene {
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    let hitResult: HitResult | undefined;
-    let distance = Number.MAX_VALUE;
-    let layerMask = Layer.Everything;
+    const hitResult = PhysicsScene._parseCastArgs(distanceOrResult, layerMaskOrResult, outHitResult);
+    const distance = PhysicsScene._castDistance;
+    const layerMask = PhysicsScene._castLayerMask;
 
-    // Parse parameters based on new overload patterns
-    if (typeof distanceOrResult === "number") {
-      distance = distanceOrResult;
-      if (layerMaskOrResult?.constructor === HitResult) {
-        hitResult = layerMaskOrResult;
-      } else if (typeof layerMaskOrResult === "number") {
-        layerMask = layerMaskOrResult;
-      }
-    } else if (distanceOrResult?.constructor === HitResult) {
-      hitResult = distanceOrResult;
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (
+      distance > 0 &&
+      PhysicsUtils.isValidPositiveFloat32(radius) &&
+      Vector3.normalize(direction, normalizedDirection)
+    ) {
+      this._syncBodiesAndColliders();
+      hits = this._nativePhysicsScene.sphereCast(center, radius, normalizedDirection, distance, layerMask);
     }
-
-    if (outHitResult) {
-      hitResult = outHitResult;
-    }
-
-    const normalizedDirection = PhysicsScene._normalizeDirection(direction);
-
-    let result = false;
-    if (normalizedDirection) {
-      result = this._nativePhysicsScene.sphereCast(
-        center,
-        radius,
-        normalizedDirection,
-        distance,
-        layerMask,
-        hitResult ? this._createHitCallback(hitResult) : undefined
-      );
-    }
-
-    if (!result && hitResult) {
-      this._clearHitResult(hitResult);
-    }
-    return result;
+    return this._finishCast(hits, hitResult);
   }
 
   /**
-   * Casts a capsule through the Scene and returns true if there is any hit.
-   * @param center - The center of the capsule
-   * @param radius - The radius of the capsule
-   * @param height - The height of the capsule
-   * @param direction - The direction to sweep along
-   * @returns Returns true if the capsule intersects with any collider, otherwise false
+   * Tests whether sweeping a capsule hits a collider.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param outHitResult - Receives the closest hit.
    */
-  capsuleCast(center: Vector3, radius: number, height: number, direction: Vector3): boolean;
+  capsuleCast(center: Vector3, radius: number, height: number, direction: Vector3, outHitResult?: HitResult): boolean;
 
   /**
-   * Casts a capsule through the Scene and returns true if there is any hit.
-   * @param center - The center of the capsule
-   * @param radius - The radius of the capsule
-   * @param height - The height of the capsule
-   * @param direction - The direction to sweep along
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns true if the capsule intersects with any collider, otherwise false
-   */
-  capsuleCast(center: Vector3, radius: number, height: number, direction: Vector3, outHitResult: HitResult): boolean;
-
-  /**
-   * Casts a capsule through the Scene and returns true if there is any hit.
-   * @param center - The center of the capsule
-   * @param radius - The radius of the capsule
-   * @param height - The height of the capsule
-   * @param direction - The direction to sweep along
-   * @param distance - The max distance to sweep
-   * @returns Returns true if the capsule intersects with any collider, otherwise false
-   */
-  capsuleCast(center: Vector3, radius: number, height: number, direction: Vector3, distance: number): boolean;
-
-  /**
-   * Casts a capsule through the Scene and returns true if there is any hit.
-   * @param center - The center of the capsule
-   * @param radius - The radius of the capsule
-   * @param height - The height of the capsule
-   * @param direction - The direction to sweep along
-   * @param distance - The max distance to sweep
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns true if the capsule intersects with any collider, otherwise false
+   * Tests whether sweeping a capsule hits a collider.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param distance - Maximum distance in world units.
+   * @param outHitResult - Receives the closest hit.
    */
   capsuleCast(
     center: Vector3,
@@ -578,20 +508,68 @@ export class PhysicsScene {
     height: number,
     direction: Vector3,
     distance: number,
-    outHitResult: HitResult
+    outHitResult?: HitResult
   ): boolean;
 
   /**
-   * Casts a capsule through the Scene and returns true if there is any hit.
-   * @param center - The center of the capsule
-   * @param radius - The radius of the capsule
-   * @param height - The height of the capsule
-   * @param direction - The direction to sweep along
-   * @param orientation - The rotation of the capsule. @defaultValue `Quaternion(0, 0, 0, 1)`
-   * @param distance - The max distance to sweep. @defaultValue `Number.MAX_VALUE`
-   * @param layerMask - Layer mask that is used to selectively ignore Colliders when sweeping. @defaultValue `Layer.Everything`
-   * @param outHitResult - If true is returned, outHitResult will contain more detailed collision information
-   * @returns Returns True if the capsule intersects with any collider, otherwise false
+   * Tests whether sweeping a capsule hits a collider.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param distance - Maximum distance in world units.
+   * @param layerMask - Collision layers to include.
+   * @param outHitResult - Receives the closest hit.
+   */
+  capsuleCast(
+    center: Vector3,
+    radius: number,
+    height: number,
+    direction: Vector3,
+    distance: number,
+    layerMask: Layer,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a capsule hits a collider.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param orientation - World-space rotation of the capsule, whose local long axis is Y.
+   * @param outHitResult - Receives the closest hit.
+   */
+  capsuleCast(
+    center: Vector3,
+    radius: number,
+    height: number,
+    direction: Vector3,
+    orientation: Quaternion,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a capsule hits a collider.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param orientation - World-space rotation of the capsule, whose local long axis is Y.
+   * @param distance - Maximum distance in world units.
+   * @param outHitResult - Receives the closest hit.
+   */
+  capsuleCast(
+    center: Vector3,
+    radius: number,
+    height: number,
+    direction: Vector3,
+    orientation: Quaternion,
+    distance: number,
+    outHitResult?: HitResult
+  ): boolean;
+
+  /**
+   * Tests whether sweeping a capsule hits a collider.
+   * @param center - Initial center in world space.
+   * @param radius - Radius in world units.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param direction - Sweep direction in world space.
+   * @param orientation - World-space rotation of the capsule, whose local long axis is Y.
+   * @param distance - Maximum distance in world units.
+   * @param layerMask - Collision layers to include.
+   * @param outHitResult - Receives the closest hit.
    */
   capsuleCast(
     center: Vector3,
@@ -609,116 +587,92 @@ export class PhysicsScene {
     radius: number,
     height: number,
     direction: Vector3,
-    orientationOrDistanceOrResult?: Quaternion | number | HitResult,
-    distanceOrResult?: number | HitResult,
+    orientationOrDistanceOrResult: Quaternion | number | HitResult = PhysicsScene._identityQuaternion,
+    distanceOrLayerMaskOrResult?: number | Layer | HitResult,
     layerMaskOrResult?: Layer | HitResult,
     outHitResult?: HitResult
   ): boolean {
-    let hitResult: HitResult | undefined;
-    let orientation = PhysicsScene._identityQuaternion;
-    let distance = Number.MAX_VALUE;
-    let layerMask = Layer.Everything;
+    const hasOrientation = orientationOrDistanceOrResult instanceof Quaternion;
+    const orientation = hasOrientation ? orientationOrDistanceOrResult : PhysicsScene._identityQuaternion;
+    const hitResult = hasOrientation
+      ? PhysicsScene._parseCastArgs<HitResult>(distanceOrLayerMaskOrResult, layerMaskOrResult, outHitResult)
+      : PhysicsScene._parseCastArgs<HitResult>(
+          orientationOrDistanceOrResult,
+          distanceOrLayerMaskOrResult,
+          layerMaskOrResult as HitResult | undefined
+        );
+    const distance = PhysicsScene._castDistance;
+    const mask = PhysicsScene._castLayerMask;
 
-    if (typeof orientationOrDistanceOrResult === "number") {
-      distance = orientationOrDistanceOrResult;
-      if (distanceOrResult?.constructor === HitResult) {
-        hitResult = distanceOrResult;
-      }
-    } else if (orientationOrDistanceOrResult?.constructor === HitResult) {
-      hitResult = orientationOrDistanceOrResult;
-    } else if (orientationOrDistanceOrResult?.constructor === Quaternion) {
-      orientation = orientationOrDistanceOrResult;
-      if (typeof distanceOrResult === "number") {
-        distance = distanceOrResult;
-        if (typeof layerMaskOrResult === "number") {
-          layerMask = layerMaskOrResult;
-        }
-      }
+    const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
+    const normalizedDirection = PhysicsScene._tempDirection;
+    let hits: PhysicsQueryResult | undefined;
+    if (distance > 0 && halfHeight >= 0 && Vector3.normalize(direction, normalizedDirection)) {
+      this._syncBodiesAndColliders();
+      const nativeScene = this._nativePhysicsScene;
+      hits =
+        halfHeight > 0
+          ? nativeScene.capsuleCast(center, radius, halfHeight, orientation, normalizedDirection, distance, mask)
+          : nativeScene.sphereCast(center, radius, normalizedDirection, distance, mask);
     }
-
-    if (outHitResult) {
-      hitResult = outHitResult;
-    }
-
-    const normalizedDirection = PhysicsScene._normalizeDirection(direction);
-
-    let result = false;
-    if (normalizedDirection) {
-      result = this._nativePhysicsScene.capsuleCast(
-        center,
-        radius,
-        height,
-        orientation,
-        normalizedDirection,
-        distance,
-        layerMask,
-        hitResult ? this._createHitCallback(hitResult) : undefined
-      );
-    }
-
-    if (!result && hitResult) {
-      this._clearHitResult(hitResult);
-    }
-    return result;
+    return this._finishCast(hits, hitResult);
   }
 
   /**
-   * Get all colliders that overlap with a box in the scene.
-   * @param center - The center of the box
-   * @param halfExtents - Half the size of the box in each dimension
-   * @param orientation - The rotation of the box. @defaultValue `Quaternion(0, 0, 0, 1)`
-   * @param layerMask - Layer mask that is used to selectively filter colliders. @defaultValue `Layer.Everything`
-   * @param shapes - Array to store overlapping collider shapes. @defaultValue `[]`
-   * @returns The collider shapes overlapping with the box
+   * Finds the colliders overlapping a box.
+   * @param center - Center in world space.
+   * @param halfExtents - Half the box size along each of its axes, in world units.
+   * @param orientation - Rotation of the box in world space. Defaults to the identity rotation.
+   * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
+   * @param outColliders - Output array whose contents are replaced. Omit to allocate an array.
+   * @returns The output array, emptied when the dimensions are invalid or there are no overlaps.
    */
   overlapBoxAll(
     center: Vector3,
     halfExtents: Vector3,
     orientation: Quaternion = PhysicsScene._identityQuaternion,
     layerMask: Layer = Layer.Everything,
-    shapes: ColliderShape[] = []
-  ): ColliderShape[] {
-    const ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
-
-    shapes.length = 0;
-    for (let i = 0, n = ids.length; i < n; i++) {
-      shapes.push(Engine._physicalObjectsMap[ids[i]]);
+    outColliders?: Collider[]
+  ): Collider[] {
+    let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
+    if (PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32)) {
+      this._syncBodiesAndColliders();
+      ids = this._nativePhysicsScene.overlapBoxAll(center, halfExtents, orientation, layerMask);
     }
-    return shapes;
+    return this._collectColliders(ids, outColliders);
   }
 
   /**
-   * Get all colliders that overlap with a sphere in the scene.
-   * @param center - The center of the sphere
-   * @param radius - The radius of the sphere
-   * @param layerMask - Layer mask that is used to selectively filter colliders. @defaultValue `Layer.Everything`
-   * @param shapes - Array to store overlapping collider shapes. @defaultValue `[]`
-   * @returns The collider shapes overlapping with the sphere
+   * Finds the colliders overlapping a sphere.
+   * @param center - Center in world space.
+   * @param radius - Radius in world units.
+   * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
+   * @param outColliders - Output array whose contents are replaced. Omit to allocate an array.
+   * @returns The output array, emptied when the dimensions are invalid or there are no overlaps.
    */
   overlapSphereAll(
     center: Vector3,
     radius: number,
     layerMask: Layer = Layer.Everything,
-    shapes: ColliderShape[] = []
-  ): ColliderShape[] {
-    const ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
-
-    shapes.length = 0;
-    for (let i = 0; i < ids.length; i++) {
-      shapes.push(Engine._physicalObjectsMap[ids[i]]);
+    outColliders?: Collider[]
+  ): Collider[] {
+    let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
+    if (PhysicsUtils.isValidPositiveFloat32(radius)) {
+      this._syncBodiesAndColliders();
+      ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
     }
-    return shapes;
+    return this._collectColliders(ids, outColliders);
   }
 
   /**
-   * Get all colliders that overlap with a capsule in the scene.
-   * @param center - The center of the capsule
-   * @param radius - The radius of the capsule
-   * @param height - The height of the capsule
-   * @param orientation - The rotation of the capsule. @defaultValue `Quaternion(0, 0, 0, 1)`
-   * @param layerMask - Layer mask that is used to selectively filter colliders. @defaultValue `Layer.Everything`
-   * @param shapes - Array to store overlapping collider shapes. @defaultValue `[]`
-   * @returns The collider shapes overlapping with the capsule
+   * Finds the colliders overlapping a capsule.
+   * @param center - Center in world space.
+   * @param radius - Radius in world units.
+   * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
+   * @param orientation - World-space rotation of the capsule, whose local long axis is Y. Defaults to the identity rotation.
+   * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
+   * @param outColliders - Output array whose contents are replaced. Omit to allocate an array.
+   * @returns The output array, emptied when the dimensions are invalid or there are no overlaps.
    */
   overlapCapsuleAll(
     center: Vector3,
@@ -726,85 +680,228 @@ export class PhysicsScene {
     height: number,
     orientation: Quaternion = PhysicsScene._identityQuaternion,
     layerMask: Layer = Layer.Everything,
-    shapes: ColliderShape[] = []
-  ): ColliderShape[] {
-    const ids = this._nativePhysicsScene.overlapCapsuleAll(center, radius, height, orientation, layerMask);
-
-    shapes.length = 0;
-    for (let i = 0; i < ids.length; i++) {
-      shapes.push(Engine._physicalObjectsMap[ids[i]]);
+    outColliders?: Collider[]
+  ): Collider[] {
+    const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
+    let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
+    if (halfHeight >= 0) {
+      this._syncBodiesAndColliders();
+      const nativeScene = this._nativePhysicsScene;
+      ids =
+        halfHeight > 0
+          ? nativeScene.overlapCapsuleAll(center, radius, halfHeight, orientation, layerMask)
+          : nativeScene.overlapSphereAll(center, radius, layerMask);
     }
-    return shapes;
+    return this._collectColliders(ids, outColliders);
   }
 
   /**
-   * Call on every frame to update pose of objects.
    * @internal
    */
   _update(deltaTime: number): void {
-    const { _fixedTimeStep: fixedTimeStep, _nativePhysicsScene: nativePhysicsManager } = this;
-    const componentsManager = this._scene._componentsManager;
-
+    const fixedTimeStep = this._fixedTimeStep;
     const simulateTime = this._restTime + deltaTime;
     const step = Math.floor(simulateTime / fixedTimeStep);
     this._restTime = simulateTime - step * fixedTimeStep;
+    if (step === 0) return;
+
+    const scene = this._scene;
+    const componentsManager = scene._componentsManager;
+    const nativePhysicsScene = this._nativePhysicsScene;
+    const pendingMassUpdates = this._pendingMassUpdates;
+    const dirtyJoints = this._dirtyJoints;
     for (let i = 0; i < step; i++) {
+      if (!scene.isActive) return;
       componentsManager.callScriptOnPhysicsUpdate();
-      this._callColliderOnUpdate();
-      nativePhysicsManager.update(fixedTimeStep);
-      this._callColliderOnLateUpdate();
-      this._dispatchEvents(nativePhysicsManager.updateEvents());
+      if (!scene.isActive) return;
+      this._syncBodiesAndColliders();
+      while (pendingMassUpdates.length) {
+        const body = pendingMassUpdates.pop()!;
+        body._massUpdateIndex = -1;
+        body._syncMass();
+      }
+      // Only the solver consumes joint parameters. Scene queries need poses and shapes only.
+      while (dirtyJoints.length) {
+        const joint = dirtyJoints.pop()!;
+        joint._dirtyIndex = -1;
+        joint._syncDirtyParameters();
+      }
+      const events = nativePhysicsScene.update(fixedTimeStep);
+      this._writeBackPoses();
+      this._dispatchEvents(events);
     }
   }
 
   /**
-   * Add collider into the manager.
-   * @param collider - StaticCollider or DynamicCollider.
    * @internal
    */
-  _addCollider(collider: Collider): void {
-    if (collider._index === -1) {
-      collider._index = this._colliders.length;
-      this._colliders.add(collider);
+  _syncBodiesAndColliders(): void {
+    // Apply RigidBody poses first, then collider geometry and relative poses.
+    const dirtyBodies = this._dirtyBodies;
+    while (dirtyBodies.length) {
+      const body = dirtyBodies.pop()!;
+      body._dirtyIndex = -1;
+      body._syncPose();
     }
-    this._nativePhysicsScene.addCollider(<ICollider>collider._nativeCollider);
-  }
-
-  /**
-   * Add character controller into the manager.
-   * @param controller - Character Controller.
-   * @internal
-   */
-  _addCharacterController(controller: CharacterController): void {
-    if (controller._index === -1) {
-      controller._index = this._colliders.length;
-      this._colliders.add(controller);
+    const dirtyColliders = this._dirtyColliders;
+    while (dirtyColliders.length) {
+      const collider = dirtyColliders.pop()!;
+      collider._dirtyIndex = -1;
+      collider._sync();
     }
-    this._nativePhysicsScene.addCharacterController(<ICharacterController>controller._nativeCollider);
   }
 
   /**
-   * Remove collider.
-   * @param collider - StaticCollider or DynamicCollider.
    * @internal
    */
-  _removeCollider(collider: Collider): void {
-    const replaced = this._colliders.deleteByIndex(collider._index);
-    replaced && (replaced._index = collider._index);
-    collider._index = -1;
-    this._nativePhysicsScene.removeCollider(<ICollider>collider._nativeCollider);
+  _syncStaticActorPose(collider: Collider): boolean {
+    const transform = collider.entity.transform;
+    const position = transform.worldPosition;
+    const rotation = transform.worldRotationQuaternion;
+    if (!PhysicsUtils.isValidPose(position, rotation)) return false;
+
+    const nativePosition = (collider._nativeWorldPosition ||= new Vector3());
+    const nativeRotation = (collider._nativeWorldRotation ||= new Quaternion());
+    if (!PhysicsUtils.poseDiffersF32(position, rotation, nativePosition, nativeRotation)) return true;
+
+    nativePosition.copyFrom(position);
+    nativeRotation.copyFrom(rotation);
+    // A cached actor also needs edits made while the collider was disabled.
+    collider._staticActor?.setWorldTransform(position, rotation);
+    return true;
   }
 
   /**
-   * Remove collider.
-   * @param controller - Character Controller.
    * @internal
    */
-  _removeCharacterController(controller: CharacterController): void {
-    const replaced = this._colliders.deleteByIndex(controller._index);
-    replaced && (replaced._index = controller._index);
-    controller._index = -1;
-    this._nativePhysicsScene.removeCharacterController(<ICharacterController>controller._nativeCollider);
+  _addShape(collider: Collider, shape: IPhysicsShape, previous: IPhysicsShape | null): void {
+    if (previous) return collider._staticActor!.replaceShape(previous, shape);
+
+    let actor = collider._staticActor;
+    if (!actor) {
+      // The first attachment always syncs the static pose before creating the actor.
+      actor = this._scene.engine._nativePhysics!.createStaticActor(
+        collider._nativeWorldPosition!,
+        collider._nativeWorldRotation!
+      );
+      collider._staticActor = actor;
+    }
+    actor.addShape(shape);
+    this._nativePhysicsScene.addActor(actor);
+    collider._ownerIndex = this._staticColliders.push(collider) - 1;
+    collider._owner = this;
+  }
+
+  /**
+   * @internal
+   */
+  _removeShape(collider: Collider, shape: IPhysicsShape): void {
+    const actor = collider._staticActor!;
+    actor.removeShape(shape);
+    this._nativePhysicsScene.removeActor(actor);
+    PhysicsUtils.removeIndexed(this._staticColliders, collider, "_ownerIndex");
+    collider._owner = null;
+  }
+
+  /**
+   * @internal
+   */
+  _removeDirtyCollider(collider: Collider): void {
+    PhysicsUtils.removeIndexed(this._dirtyColliders, collider, "_dirtyIndex");
+  }
+
+  /**
+   * @internal
+   */
+  _markColliderDirty(collider: Collider): void {
+    if (collider._dirtyIndex === -1) collider._dirtyIndex = this._dirtyColliders.push(collider) - 1;
+  }
+
+  /**
+   * @internal
+   */
+  _addRigidBody(body: RigidBody): void {
+    this._nativePhysicsScene.addActor(body._nativeActor!);
+    const index = this._bodies.length;
+    this._setBodySlot(index, body);
+    // A newly appended parent must move ahead of any already registered descendants.
+    if (!this._bodyOrderDirty && index > 0) {
+      this._bodyOrderDirty = this._hasEarlierBodyInChildren(body.entity, index);
+    }
+    this._markBodyDirty(body);
+  }
+
+  /**
+   * @internal
+   */
+  _removeRigidBody(body: RigidBody): void {
+    PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    PhysicsUtils.removeIndexed(this._pendingMassUpdates, body, "_massUpdateIndex");
+
+    const bodies = this._bodies;
+    const index = body._bodyIndex;
+    // After a scene change in onDisable, the old index may point to another body here.
+    // Clear it so this body ignores move() even when we leave the slot untouched.
+    body._bodyIndex = -1;
+    if (index === -1 || bodies[index] !== body) return;
+
+    const last = bodies.pop()!;
+    if (last !== body) {
+      this._setBodySlot(index, last);
+      if (!this._bodyOrderDirty) {
+        const parent = this._findParentBody(last.entity);
+        this._bodyOrderDirty = !!parent && parent._bodyIndex > index;
+      }
+    }
+    this._nativePhysicsScene.setBodyPoseSlot(bodies.length, null);
+    this._nativePhysicsScene.removeActor(body._nativeActor!);
+  }
+
+  /**
+   * @internal
+   */
+  _onSubtreeReparented(entity: Entity): void {
+    if (this._bodyOrderDirty || this._bodies.length < 2) return;
+    const ancestor = this._findParentBody(entity);
+    if (ancestor && ancestor._bodyIndex > 0) {
+      this._bodyOrderDirty = this._hasEarlierBody(entity, ancestor._bodyIndex);
+    }
+  }
+
+  /**
+   * @internal
+   */
+  _markBodyDirty(body: RigidBody): void {
+    if (body._dirtyIndex === -1) body._dirtyIndex = this._dirtyBodies.push(body) - 1;
+  }
+
+  /**
+   * @internal
+   */
+  _syncBodyPose(body: RigidBody): void {
+    PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
+    body._syncPose();
+  }
+
+  /**
+   * @internal
+   */
+  _markJointDirty(joint: Joint): void {
+    if (joint._dirtyIndex === -1) joint._dirtyIndex = this._dirtyJoints.push(joint) - 1;
+  }
+
+  /**
+   * @internal
+   */
+  _removeDirtyJoint(joint: Joint): void {
+    PhysicsUtils.removeIndexed(this._dirtyJoints, joint, "_dirtyIndex");
+  }
+
+  /**
+   * @internal
+   */
+  _queueMassUpdate(body: RigidBody): void {
+    if (body._massUpdateIndex === -1) body._massUpdateIndex = this._pendingMassUpdates.push(body) - 1;
   }
 
   /**
@@ -814,38 +911,14 @@ export class PhysicsScene {
     const wasEnabled = this._contactEventConsumerCount > 0;
     this._contactEventConsumerCount += delta;
     const enabled = this._contactEventConsumerCount > 0;
-    if (wasEnabled !== enabled) {
-      this._nativePhysicsScene?.setContactEventEnabled(enabled);
-    }
-  }
-
-  /**
-   * @internal
-   */
-  _callColliderOnUpdate(): void {
-    const elements = this._colliders._elements;
-    for (let i = this._colliders.length - 1; i >= 0; --i) {
-      elements[i]._onUpdate();
-    }
-  }
-
-  /**
-   * @internal
-   */
-  _callColliderOnLateUpdate(): void {
-    const elements = this._colliders._elements;
-    for (let i = this._colliders.length - 1; i >= 0; --i) {
-      elements[i]._onLateUpdate();
-    }
+    wasEnabled !== enabled && this._nativePhysicsScene?.setContactEventEnabled(enabled);
   }
 
   /**
    * @internal
    */
   _gc(): void {
-    PhysicsScene._raycastHitPool.length = 0;
-    PhysicsScene._raycastSeenHits.clear();
-    this._colliders.garbageCollection();
+    this._dispatchReceivers.length = 0;
     this._nativePhysicsScene?.gc();
   }
 
@@ -853,145 +926,248 @@ export class PhysicsScene {
    * @internal
    */
   _destroy(): void {
-    PhysicsScene._raycastHitPool.length = 0;
-    PhysicsScene._raycastSeenHits.clear();
+    this._dispatchReceivers.length = 0;
+    this._gravity._onValueChanged = null;
+    // A lifecycle callback can leave a shape registered after its entity has gone.
+    const colliders = this._staticColliders;
+    for (let i = colliders.length - 1; i >= 0; i--) {
+      const collider = colliders[i];
+      collider._removeShape();
+      PhysicsScene._releaseStaticActor(collider);
+    }
     this._nativePhysicsScene?.destroy();
+    this._nativePhysicsScene = null!;
+  }
+
+  private _writeHitResult(hits: Readonly<Float64Array>, offset: number, outHitResult: HitResult): void {
+    const collider = this._scene.engine._collidersById[hits[offset]];
+    outHitResult.entity = collider.entity;
+    outHitResult.collider = collider;
+    outHitResult.distance = hits[offset + 1];
+    outHitResult.point.copyFromArray(hits, offset + 2);
+    outHitResult.normal.copyFromArray(hits, offset + 5);
+  }
+
+  private _finishCast(hits: PhysicsQueryResult | undefined, outHitResult?: HitResult): boolean {
+    if (outHitResult) {
+      if (hits) this._writeHitResult(hits.values, hits.offset, outHitResult);
+      else PhysicsScene._clearHitResult(outHitResult);
+    }
+    return !!hits;
+  }
+
+  private _collectColliders(ids: PhysicsQueryResult<ArrayLike<number>> | undefined, out?: Collider[]): Collider[] {
+    const result = out ?? [];
+    if (ids) {
+      const { values, offset, length } = ids;
+      const colliders = this._scene.engine._collidersById;
+      for (let i = 0; i < length; i++) result[i] = colliders[values[offset + i]];
+      result.length = length;
+    } else {
+      result.length = 0;
+    }
+    return result;
+  }
+
+  private _wakeBodiesUsingGravity(): void {
+    const bodies = this._bodies;
+    for (let i = 0, n = bodies.length; i < n; i++) {
+      const body = bodies[i];
+      if (body.useGravity && !body.isKinematic) body.wakeUp();
+    }
+  }
+
+  private _writeBackPoses(): void {
+    if (this._bodyOrderDirty) this._sortBodies();
+    const bodies = this._bodies;
+    const count = bodies.length;
+    let first = 0;
+    // Only settled kinematic bodies can skip the native read. A sleeping body may wake during this step.
+    while (first < count && bodies[first].isKinematic && bodies[first]._hasSettledPose) first++;
+    if (first === count) return;
+
+    const position = PhysicsScene._tempPosition;
+    const rotation = PhysicsScene._tempRotation;
+    const { offset, values } = this._nativePhysicsScene.readBodyPoses(first);
+    for (let i = first; i < count; i++) {
+      const body = bodies[i];
+      const bodyOffset = offset + i * 8;
+      const sleeping = values[bodyOffset + 7] !== 0;
+      if (body._hasSettledPose && (sleeping || body.isKinematic)) continue;
+      position.copyFromArray(values, bodyOffset);
+      rotation.copyFromArray(values, bodyOffset + 3);
+      this._writingBackBody = body;
+      body._writeBack(position, rotation, sleeping);
+      this._writingBackBody = null;
+    }
+  }
+
+  private _setBodySlot(index: number, body: RigidBody): void {
+    this._bodies[index] = body;
+    body._bodyIndex = index;
+    this._nativePhysicsScene.setBodyPoseSlot(index, body._nativeActor!);
+  }
+
+  private _getRegisteredBody(entity: Entity): RigidBody | null {
+    // An entity with only its Transform cannot have a RigidBody.
+    if (entity._components.length === 1) return null;
+
+    // During a scene transfer the same slot in this scene may belong to another body.
+    const body = entity.getComponent(RigidBody);
+    return body && body._bodyIndex !== -1 && this._bodies[body._bodyIndex] === body ? body : null;
+  }
+
+  private _findParentBody(entity: Entity): RigidBody | null {
+    for (let parent = entity.parent; parent; parent = parent.parent) {
+      const body = this._getRegisteredBody(parent);
+      if (body) return body;
+    }
+    return null;
+  }
+
+  private _hasEarlierBody(entity: Entity, ancestorIndex: number): boolean {
+    const body = this._getRegisteredBody(entity);
+    // In an ordered subtree, the first registered body precedes all of its descendants.
+    if (body) return body._bodyIndex < ancestorIndex;
+    return this._hasEarlierBodyInChildren(entity, ancestorIndex);
+  }
+
+  private _hasEarlierBodyInChildren(entity: Entity, ancestorIndex: number): boolean {
+    const children = entity._children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      if (this._hasEarlierBody(children[i], ancestorIndex)) return true;
+    }
+    return false;
+  }
+
+  private _sortBodies(): void {
+    this._bodyOrderDirty = false;
+    const bodies = this._bodies;
+    // Publish ancestors first so each body's world pose is converted against its parent's simulated pose.
+    for (let i = 0, n = bodies.length - 1; i < n; i++) {
+      let body = bodies[i];
+      let parent = this._findParentBody(body.entity);
+      while (parent && parent._bodyIndex > i) {
+        this._setBodySlot(parent._bodyIndex, body);
+        this._setBodySlot(i, parent);
+        body = parent;
+        parent = this._findParentBody(body.entity);
+      }
+    }
   }
 
   private _dispatchEvents(events: IPhysicsEvents): void {
-    const physicalObjectsMap = Engine._physicalObjectsMap;
-    const collision = PhysicsScene._collision;
-    const scriptIndexSetter = PhysicsScene._scriptIndexSetter;
     const { contactEvents, contactEventCount, triggerEvents } = events;
+    const triggerCount = triggerEvents.length;
+    const firstTriggerIndex = this._findFirstDispatchableTriggerIndex(triggerEvents);
+    if (firstTriggerIndex === triggerCount && !contactEventCount) return;
 
-    // Dispatch contact events
-    for (let i = 0, n = contactEventCount; i < n; i++) {
-      const event = contactEvents[i];
-      const shape1 = physicalObjectsMap[event.shape0Id];
-      const shape2 = physicalObjectsMap[event.shape1Id];
-      // entity.destroy() is deferred, so shapes/colliders stay valid through the dispatch loop
-      // This guard covers synchronous removeShape()/clearShapes() which sets shape._collider = null
-      if (!shape1?.collider?.entity || !shape2?.collider?.entity) continue;
-      collision._nativeCollision = event;
+    // A callback can change the owner of a collider in a later event of this step.
+    const receivers = this._dispatchReceivers;
+    const contactOffset = this._snapshotReceivers(triggerEvents, firstTriggerIndex, triggerCount, receivers, 0);
+    this._snapshotReceivers(contactEvents, 0, contactEventCount, receivers, contactOffset);
 
-      switch (event.state) {
-        case PhysicsEventState.Enter:
-          shape1.collider.entity._scripts.forEach((element: Script) => {
-            collision.shape = shape2;
-            element.onCollisionEnter(collision);
-          }, scriptIndexSetter);
-          shape2.collider.entity._scripts.forEach((element: Script) => {
-            collision.shape = shape1;
-            element.onCollisionEnter(collision);
-          }, scriptIndexSetter);
-          break;
-        case PhysicsEventState.Stay:
-          shape1.collider.entity._scripts.forEach((element: Script) => {
-            collision.shape = shape2;
-            element.onCollisionStay(collision);
-          }, scriptIndexSetter);
-          shape2.collider.entity._scripts.forEach((element: Script) => {
-            collision.shape = shape1;
-            element.onCollisionStay(collision);
-          }, scriptIndexSetter);
-          break;
-        case PhysicsEventState.Exit:
-          shape1.collider.entity._scripts.forEach((element: Script) => {
-            collision.shape = shape2;
-            element.onCollisionExit(collision);
-          }, scriptIndexSetter);
-          shape2.collider.entity._scripts.forEach((element: Script) => {
-            collision.shape = shape1;
-            element.onCollisionExit(collision);
-          }, scriptIndexSetter);
-          break;
-      }
+    for (let i = firstTriggerIndex, offset = 0; i < triggerCount; i++, offset += 4) {
+      this._dispatchPair(triggerEvents[i].state, receivers, offset);
     }
-
-    // Dispatch trigger events
-    for (let i = 0, n = triggerEvents.length; i < n; i++) {
-      const event = triggerEvents[i];
-      const shape1 = physicalObjectsMap[event.index1];
-      const shape2 = physicalObjectsMap[event.index2];
-      // entity.destroy() is deferred, so shapes/colliders stay valid through the dispatch loop
-      // This guard covers synchronous removeShape()/clearShapes() which sets shape._collider = null
-      if (!shape1?.collider?.entity || !shape2?.collider?.entity) continue;
-
-      switch (event.dispatchState) {
-        case PhysicsEventState.Enter:
-          shape1.collider.entity._scripts.forEach((element: Script) => {
-            element.onTriggerEnter(shape2);
-          }, scriptIndexSetter);
-          shape2.collider.entity._scripts.forEach((element: Script) => {
-            element.onTriggerEnter(shape1);
-          }, scriptIndexSetter);
-          break;
-        case PhysicsEventState.Stay:
-          shape1.collider.entity._scripts.forEach((element: Script) => {
-            element.onTriggerStay(shape2);
-          }, scriptIndexSetter);
-          shape2.collider.entity._scripts.forEach((element: Script) => {
-            element.onTriggerStay(shape1);
-          }, scriptIndexSetter);
-          break;
-        case PhysicsEventState.Exit:
-          shape1.collider.entity._scripts.forEach((element: Script) => {
-            element.onTriggerExit(shape2);
-          }, scriptIndexSetter);
-          shape2.collider.entity._scripts.forEach((element: Script) => {
-            element.onTriggerExit(shape1);
-          }, scriptIndexSetter);
-          break;
+    if (contactEventCount > 0) {
+      const collision = (this._collision ||= new Collision());
+      for (let i = 0, offset = contactOffset; i < contactEventCount; i++, offset += 4) {
+        const event = contactEvents[i];
+        collision._nativeCollision = event;
+        this._dispatchPair(event.state, receivers, offset, collision);
       }
+      collision._nativeCollision = collision.otherCollider = collision.selfCollider = null!;
     }
   }
 
-  private static _normalizeDirection(direction: Vector3): Vector3 | null {
-    const out = PhysicsScene._tempDirection;
-    return Vector3.normalize(direction, out) ? out : null;
+  // Only skip the leading silent stays. Earlier callbacks may add listeners for later events.
+  private _findFirstDispatchableTriggerIndex(events: readonly ITriggerEvent[]): number {
+    const colliders = this._scene.engine._collidersById;
+    for (let i = 0, count = events.length; i < count; i++) {
+      const event = events[i];
+      if (event.state !== PhysicsEventState.Stay) return i;
+      const collider0 = colliders[event.shape0Id];
+      const collider1 = colliders[event.shape1Id];
+      const scripts0 = (collider0._attachedBody ?? collider0).entity._scripts;
+      const scripts1 = (collider1._attachedBody ?? collider1).entity._scripts;
+      if (
+        PhysicsScene._findFirstTriggerStayScriptIndex(scripts0) !== scripts0.length ||
+        PhysicsScene._findFirstTriggerStayScriptIndex(scripts1) !== scripts1.length
+      ) {
+        return i;
+      }
+    }
+    return events.length;
   }
 
-  private _setGravity(): void {
-    this._nativePhysicsScene.setGravity(this._gravity);
+  private _snapshotReceivers(
+    events: readonly ITriggerEvent[],
+    first: number,
+    endExclusive: number,
+    out: (RigidBody | Collider)[],
+    offset: number
+  ): number {
+    // Each event occupies four slots: [collider0, receiver0, collider1, receiver1].
+    const colliders = this._scene.engine._collidersById;
+    for (let i = first; i < endExclusive; i++, offset += 4) {
+      const event = events[i];
+      const collider0 = colliders[event.shape0Id];
+      const collider1 = colliders[event.shape1Id];
+      out[offset] = collider0;
+      out[offset + 1] = collider0._attachedBody ?? collider0;
+      out[offset + 2] = collider1;
+      out[offset + 3] = collider1._attachedBody ?? collider1;
+    }
+    return offset;
   }
 
-  private _createHitCallback(
-    outHitResult: HitResult
-  ): (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => void {
-    return (shapeUniqueID: number, distance: number, position: Vector3, normal: Vector3) => {
-      this._setHitResult(outHitResult, shapeUniqueID, distance, position, normal);
-    };
-  }
-
-  private _setHitResult(
-    outHitResult: HitResult,
-    shapeUniqueID: number,
-    distance: number,
-    position: Vector3,
-    normal: Vector3
+  private _dispatchPair(
+    state: PhysicsEventState,
+    receivers: (RigidBody | Collider)[],
+    offset: number,
+    collision?: Collision
   ): void {
-    const shape = Engine._physicalObjectsMap[shapeUniqueID];
-    outHitResult.entity = shape.collider!.entity;
-    outHitResult.shape = shape;
-    outHitResult.distance = distance;
-    outHitResult.point.copyFrom(position);
-    outHitResult.normal.copyFrom(normal);
+    const collider0 = <Collider>receivers[offset];
+    const receiver0 = receivers[offset + 1];
+    const collider1 = <Collider>receivers[offset + 2];
+    const receiver1 = receivers[offset + 3];
+    receivers[offset] = receivers[offset + 1] = receivers[offset + 2] = receivers[offset + 3] = null!;
+    this._dispatchScripts(state, receiver0, collider0, collider1, collision);
+    this._dispatchScripts(state, receiver1, collider1, collider0, collision);
   }
 
-  private _clearHitResult(hitResult: HitResult): void {
-    hitResult.entity = null;
-    hitResult.shape = null;
-    hitResult.distance = 0;
-    hitResult.point.set(0, 0, 0);
-    hitResult.normal.set(0, 0, 0);
+  private _dispatchScripts(
+    state: PhysicsEventState,
+    receiver: RigidBody | Collider,
+    self: Collider,
+    other: Collider,
+    collision?: Collision
+  ): void {
+    const entity = receiver.entity;
+    const scripts = entity._scripts;
+    const count = scripts.length;
+    const elements = scripts._elements;
+    const first =
+      !collision && state === PhysicsEventState.Stay ? PhysicsScene._findFirstTriggerStayScriptIndex(scripts) : 0;
+    if (first === count) return;
+    scripts._startLoop();
+    // A previous callback can deactivate this scene or move the receiver to another scene.
+    for (let i = first; i < count && entity._isActiveInHierarchy && entity._scene === this._scene; i++) {
+      const script = elements[i];
+      if (!script) continue;
+      if (collision) {
+        collision.otherCollider = other;
+        collision.selfCollider = self;
+        if (state === PhysicsEventState.Stay) script.onCollisionStay(collision);
+        else if (state === PhysicsEventState.Enter) script.onCollisionEnter(collision);
+        else script.onCollisionExit(collision);
+      } else {
+        if (state === PhysicsEventState.Stay) script.onTriggerStay(other, self);
+        else if (state === PhysicsEventState.Enter) script.onTriggerEnter(other, self);
+        else script.onTriggerExit(other, self);
+      }
+    }
+    scripts._endLoop(PhysicsScene._scriptIndexSetter);
   }
-}
-
-/**
- * @internal
- */
-enum PhysicsEventState {
-  Enter = 0,
-  Stay = 1,
-  Exit = 2
 }

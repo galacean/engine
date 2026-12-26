@@ -5,34 +5,25 @@ type: 交互
 label: Interact
 ---
 
-在三维应用中时常需要拾取场景中的物体，[射线包围盒](docs/physics/query/raycast)是一种常用的方法，在 CPU 中进行拾取，**性能较好，但是精度较差**，因为包围盒比较简单，不能拾取复杂的模型。
-
-当拾取频率不高时，可以考虑使用**像素级精度**的 `FramebufferPicker` 组件；当拾取频率过高时，需要开发者评估好性能开销是否适合业务场景，因为该组件底层会进行 CPU-GPU 通信，即调用 `gl.readPixels` 。
+[物理射线检测](/docs/physics/query/raycast)命中的是碰撞器，精度取决于碰撞形状。需要按屏幕像素选择渲染对象时，可以使用 `FramebufferPicker`。它通过 `gl.readPixels` 从 GPU 读回结果，建议按需拾取。
 
 ## 创建帧缓冲拾取
 
+将 `FramebufferPicker` 添加到已有 `Camera` 的实体上。下面的脚本在单指或鼠标主键按下时，使用画布坐标查询对应的渲染组件。
+
 ```typescript
+import { PointerButton, Script } from "@galacean/engine";
 import { FramebufferPicker } from "@galacean/engine-toolkit-framebuffer-picker";
 
-const framebufferPicker = rootEntity.addComponent(FramebufferPicker);
-framebufferPicker.camera = camera;
-```
+const picker = cameraEntity.addComponent(FramebufferPicker);
 
-## 注册拾取事件
-
-```typescript
 class ClickScript extends Script {
-  onUpdate(): void {
-    const inputManager = this.engine.inputManager;
-    if (inputManager.isPointerDown(PointerButton.Primary)) {
-      const pointerPosition = inputManager.pointerPosition;
-      framebufferPicker.pick(pointerPosition.x, pointerPosition.y).then((renderElement) => {
-        if (renderElement) {
-          // ...
-        } else {
-          // ...
-        }
-      });
+  onUpdate() {
+    const input = this.engine.inputManager;
+    const pointer = input.pointers[0];
+    if (pointer && input.isPointerDown(PointerButton.Primary)) {
+      const { x, y } = pointer.position;
+      picker.pick(x, y).then(renderer => console.log(renderer?.entity));
     }
   }
 }

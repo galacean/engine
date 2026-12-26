@@ -39,7 +39,7 @@ export class PostProcess extends Component implements ICloneHook<PostProcess> {
 
   set isGlobal(value: boolean) {
     if (value !== this._isGlobal) {
-      if (!value && !this.engine._physicsInitialized) {
+      if (!value && !this.engine._nativePhysics) {
         Logger.warn("Only support local PostProcess in physics enabled Scenes.");
         return;
       }
