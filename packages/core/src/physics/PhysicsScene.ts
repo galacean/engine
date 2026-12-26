@@ -7,9 +7,11 @@ import {
   PhysicsQueryResult
 } from "@galacean/engine-design";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
+import type { Entity } from "../Entity";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
+import { EntityModifyFlags } from "../enums/EntityModifyFlags";
 import type { DisorderedArray } from "../utils/DisorderedArray";
 import type { Collider } from "./collider/Collider";
 import { Collision } from "./Collision";
@@ -102,6 +104,8 @@ export class PhysicsScene implements IShapeOwner {
   private readonly _staticColliders: Collider[] = [];
   private _bodies: Rigidbody[] = [];
   private _bodyOrderDirty = false;
+  // One listener per entity on a path to a registered body. Each body and each tracked child retain one reference.
+  private readonly _bodyPaths = new Map<Entity, { parent: Entity | null; references: number }>();
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
   private _dirtyJoints: Joint[] = [];
@@ -147,6 +151,7 @@ export class PhysicsScene implements IShapeOwner {
     if (nativePhysics) {
       this._nativePhysicsScene = nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
+      this._onBodyPathChanged = this._onBodyPathChanged.bind(this);
     }
 
     const gravity = this._gravity;
@@ -822,7 +827,9 @@ export class PhysicsScene implements IShapeOwner {
   _addRigidbody(body: Rigidbody): void {
     this._nativePhysicsScene.addActor(body._nativeActor!);
     this._setBodySlot(this._bodies.length, body);
-    if (body.entity._children.length > 0) this._bodyOrderDirty = true;
+    // This body was appended after its descendants if they already use this path.
+    if (this._bodyPaths.has(body.entity)) this._bodyOrderDirty = true;
+    this._retainBodyPath(body.entity);
     this._markBodyDirty(body);
   }
 
@@ -832,14 +839,24 @@ export class PhysicsScene implements IShapeOwner {
   _removeRigidbody(body: Rigidbody): void {
     PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
     PhysicsUtils.removeIndexed(this._pendingMassUpdates, body, "_massUpdateIndex");
+
     const bodies = this._bodies;
+    const index = body._bodyIndex;
+    // After a scene change in onDisable, the old index may point to another body here.
+    // Clear it so this body ignores move() even when we leave the slot untouched.
+    body._bodyIndex = -1;
+    if (bodies[index] !== body) return;
+
+    this._releaseBodyPath(body.entity);
     const last = bodies.pop()!;
     if (last !== body) {
-      this._setBodySlot(body._bodyIndex, last);
-      this._checkBodyOrder(last);
+      this._setBodySlot(index, last);
+      if (!this._bodyOrderDirty) {
+        const parent = this._findParentBody(last.entity);
+        this._bodyOrderDirty = !!parent && parent._bodyIndex > index;
+      }
     }
     this._nativePhysicsScene.setBodyPoseSlot(bodies.length, null);
-    body._bodyIndex = -1;
     this._nativePhysicsScene.removeActor(body._nativeActor!);
   }
 
@@ -856,24 +873,6 @@ export class PhysicsScene implements IShapeOwner {
   _syncBodyPose(body: Rigidbody): void {
     PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
     body._syncPose();
-  }
-
-  /**
-   * @internal
-   */
-  _checkBodyOrder(body: Rigidbody): void {
-    // Reorder writeback when a dirty body now sits below a later-indexed ancestor body.
-    const bodyIndex = body._bodyIndex;
-    if (this._bodyOrderDirty || bodyIndex === this._bodies.length - 1) return;
-    let parent = body.entity.parent;
-    while (parent) {
-      const ancestor = parent.getComponent(Rigidbody);
-      if (ancestor && ancestor._bodyIndex !== -1) {
-        this._bodyOrderDirty = ancestor._bodyIndex > bodyIndex;
-        return;
-      }
-      parent = parent.parent;
-    }
   }
 
   /**
@@ -919,6 +918,8 @@ export class PhysicsScene implements IShapeOwner {
    * @internal
    */
   _destroy(): void {
+    this._bodyPaths.forEach((_, entity) => entity._unRegisterModifyListener(this._onBodyPathChanged));
+    this._bodyPaths.clear();
     this._dispatchReceivers.length = 0;
     this._gravity._onValueChanged = null;
     // A lifecycle callback can leave a shape registered after its entity has gone.
@@ -1001,6 +1002,74 @@ export class PhysicsScene implements IShapeOwner {
     this._nativePhysicsScene.setBodyPoseSlot(index, body._nativeActor!);
   }
 
+  private _retainBodyPath(entity: Entity | null): void {
+    while (entity) {
+      const path = this._bodyPaths.get(entity);
+      if (path) {
+        path.references++;
+        return;
+      }
+      this._bodyPaths.set(entity, { parent: entity.parent, references: 1 });
+      entity._registerModifyListener(this._onBodyPathChanged);
+      entity = entity.parent;
+    }
+  }
+
+  private _releaseBodyPath(entity: Entity | null): void {
+    while (entity) {
+      const path = this._bodyPaths.get(entity)!;
+      if (--path.references > 0) return;
+      this._bodyPaths.delete(entity);
+      entity._unRegisterModifyListener(this._onBodyPathChanged);
+      // During removal, Entity.parent may already point into another scene.
+      entity = path.parent;
+    }
+  }
+
+  private _onBodyPathChanged(flag: number, entity?: Entity): void {
+    if (flag !== EntityModifyFlags.Parent || !entity) return;
+    const path = this._bodyPaths.get(entity)!;
+    const parent = entity.scene === this._scene ? entity.parent : null;
+    if (parent === path.parent) return;
+
+    // Retain first so shared ancestors stay subscribed when a branch changes parents.
+    this._retainBodyPath(parent);
+    this._releaseBodyPath(path.parent);
+    path.parent = parent;
+
+    if (!parent || this._bodyOrderDirty) return;
+    const ancestor = this._findParentBody(entity);
+    if (ancestor && ancestor._bodyIndex > 0) {
+      this._bodyOrderDirty = this._hasEarlierBody(entity, ancestor._bodyIndex);
+    }
+  }
+
+  private _getRegisteredBody(entity: Entity): Rigidbody | null {
+    const body = entity.getComponent(Rigidbody);
+    return body && this._bodies[body._bodyIndex] === body ? body : null;
+  }
+
+  private _findParentBody(entity: Entity): Rigidbody | null {
+    for (let parent = entity.parent; parent; parent = parent.parent) {
+      const body = this._getRegisteredBody(parent);
+      if (body) return body;
+    }
+    return null;
+  }
+
+  private _hasEarlierBody(root: Entity, ancestorIndex: number): boolean {
+    const body = this._getRegisteredBody(root);
+    // The subtree is already ordered, so no descendant can precede this body.
+    if (body) return body._bodyIndex < ancestorIndex;
+
+    const children = root._children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      const child = children[i];
+      if (this._bodyPaths.has(child) && this._hasEarlierBody(child, ancestorIndex)) return true;
+    }
+    return false;
+  }
+
   private _sortBodies(): void {
     this._bodyOrderDirty = false;
     const bodies = this._bodies;
@@ -1008,17 +1077,12 @@ export class PhysicsScene implements IShapeOwner {
     // Publish ancestors first so each body's world pose is converted against its parent's simulated pose.
     for (let i = 0, n = length - 1; i < n; i++) {
       let body = bodies[i];
-      let parent = body.entity.parent;
-      while (parent) {
-        const ancestor = parent.getComponent(Rigidbody);
-        if (ancestor && ancestor._bodyIndex !== -1) {
-          const index = ancestor._bodyIndex;
-          if (index < i) break;
-          this._setBodySlot(index, body);
-          this._setBodySlot(i, ancestor);
-          body = ancestor;
-        }
-        parent = parent.parent;
+      let parent = this._findParentBody(body.entity);
+      while (parent && parent._bodyIndex > i) {
+        this._setBodySlot(parent._bodyIndex, body);
+        this._setBodySlot(i, parent);
+        body = parent;
+        parent = this._findParentBody(body.entity);
       }
     }
   }
