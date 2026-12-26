@@ -1032,15 +1032,18 @@ export class PhysicsScene implements IShapeOwner {
     if (!this._bodies.length) return;
     const path = this._bodyPaths.get(entity);
     if (!path) return;
-    const parent = entity.parent?.scene === this._scene ? entity.parent : null;
-    const previous = path.parent;
-    if (parent === (previous?.entity ?? null)) return;
+
+    // The parent changes before the entity's scene is updated.
+    const parent = entity.parent;
+    const nextParent = parent?.scene === this._scene ? parent : null;
+    const previousParentPath = path.parent;
+    if (nextParent === (previousParentPath?.entity ?? null)) return;
 
     // Retain first to keep the shared part of the path alive.
-    path.parent = parent ? this._retainBodyPath(parent) : null;
-    this._releaseBodyPath(previous);
+    path.parent = nextParent ? this._retainBodyPath(nextParent) : null;
+    this._releaseBodyPath(previousParentPath);
 
-    if (!parent || this._bodyOrderDirty) return;
+    if (!nextParent || this._bodyOrderDirty) return;
     const ancestor = this._findParentBody(entity);
     if (ancestor && ancestor._bodyIndex > 0) {
       this._bodyOrderDirty = this._hasEarlierBody(path, ancestor._bodyIndex);

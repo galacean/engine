@@ -706,6 +706,8 @@ describe("Physics Test", () => {
         stepBoth();
 
         branch.isActive = false;
+        expect(transferred.scene).toBe(destination);
+
         // Reorder both lists. The old slot of the transferred body belongs to "other" in the destination.
         transferred.addChild(child);
         spare.enabled = false;
