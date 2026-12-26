@@ -49,28 +49,59 @@ export class ComponentsDependencies {
   /**
    * @internal
    */
-  static _removeCheck(entity: Entity, type: ComponentConstructor, replace?: ComponentConstructor): void {
-    const components = entity._components;
-    const n = components.length;
+  static _removeCheck(component: Component, replacement?: ComponentConstructor): void {
+    const entity = component.entity;
+    let type = component.constructor as ComponentConstructor;
     while (type !== Component) {
-      // The replacement still satisfies this type and all of its base types
-      if (replace && (replace === type || replace.prototype instanceof type)) {
-        return;
-      }
-      let count = 0;
-      for (let i = 0; i < n; i++) {
-        if (components[i] instanceof type && ++count > 1) return;
-      }
-      const invDependencies = ComponentsDependencies._invDependenciesMap.get(type);
-      if (invDependencies) {
-        for (let i = 0, len = invDependencies.length; i < len; i++) {
-          if (entity.getComponent(invDependencies[i])) {
-            throw `Should remove ${invDependencies[i].name} before remove ${type.name}`;
+      if (replacement && (replacement === type || replacement.prototype instanceof type)) return;
+
+      const dependents = this._invDependenciesMap.get(type);
+      if (dependents) {
+        for (let i = 0; i < dependents.length; i++) {
+          const dependent = dependents[i];
+          if (!entity.getComponent(dependent)) continue;
+
+          // A replaced Transform has already left its slot when its destroy request runs.
+          const components = entity._components;
+          const index = components.indexOf(component);
+          if (index < 0) return;
+
+          const remaining = components.slice();
+          remaining.splice(index, 1);
+          if (!this._hasProvider(remaining, type, remaining.length)) {
+            throw `Should remove ${dependent.name} before remove ${type.name}`;
           }
+
+          // A remaining provider can itself depend on the consumer, leaving a cycle.
+          this._getBuildOrder(remaining);
+          return;
         }
       }
       type = Object.getPrototypeOf(type);
     }
+  }
+
+  /**
+   * @internal
+   * Build prerequisites first and destroy them last. Keep the original array when already ordered.
+   */
+  static _getBuildOrder(components: Component[]): Component[] {
+    let order = components;
+    // Transform always occupies slot zero and cannot declare dependencies.
+    for (let i = 1, n = order.length; i < n; i++) {
+      let next = i;
+      while (next < n && !this._canBuild(order[next], order, i)) next++;
+      if (next === i) continue;
+      if (next === n) {
+        throw new Error(`Cannot resolve component dependency cycle on entity "${order[i].entity.name}".`);
+      }
+
+      if (order === components) order = components.slice();
+      const ready = order[next];
+      for (let j = next; j > i; j--) order[j] = order[j - 1];
+      order[i] = ready;
+    }
+    return order;
   }
 
   /**
@@ -100,6 +131,27 @@ export class ComponentsDependencies {
     } else {
       components.includes(dependentComponent) || components.push(dependentComponent);
     }
+  }
+
+  private static _canBuild(component: Component, order: Component[], count: number): boolean {
+    let type = component.constructor as ComponentConstructor;
+    while (type !== Component) {
+      const required = this._dependenciesMap.get(type)?.components;
+      if (required) {
+        for (let i = 0; i < required.length; i++) {
+          if (!this._hasProvider(order, required[i], count)) return false;
+        }
+      }
+      type = Object.getPrototypeOf(type);
+    }
+    return true;
+  }
+
+  private static _hasProvider(components: Component[], type: ComponentConstructor, end: number): boolean {
+    for (let i = 0; i < end; i++) {
+      if (components[i] instanceof type) return true;
+    }
+    return false;
   }
 
   private constructor() {}

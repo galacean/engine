@@ -2,6 +2,7 @@ import { IReferable } from "./asset/IReferable";
 import type { ReferResource } from "./asset/ReferResource";
 import { EngineObject } from "./base";
 import { CloneMode, ignoreClone, registerDefaultCloneMode } from "./clone/CloneDecorators";
+import { ComponentsDependencies } from "./ComponentsDependencies";
 import { Entity } from "./Entity";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
 import { Scene } from "./Scene";
@@ -171,9 +172,10 @@ export class Component extends EngineObject {
     }
   }
 
-  /**
-   * @internal
-   */
+  protected override _checkDestroy(): void {
+    if (!this._entity.destroyed) ComponentsDependencies._removeCheck(this);
+  }
+
   protected override _onDestroy(): void {
     super._onDestroy();
     const entity = this._entity;

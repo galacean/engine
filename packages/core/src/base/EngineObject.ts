@@ -58,10 +58,14 @@ export class EngineObject {
       }
     } else {
       this._pendingDestroy = false;
+      this._checkDestroy();
       this._destroyed = true;
       this._onDestroy();
     }
   }
+
+  /** Validate removal at the point of destruction, including deferred requests. */
+  protected _checkDestroy(): void {}
 
   protected _onDestroy(): void {
     const engine = this._engine;

@@ -376,10 +376,7 @@ export class Engine extends EventDispatcher {
       this._render(scenes);
     }
 
-    // Process pending destroys
     this._processPendingDestroyObjects();
-
-    this._frameInProcess = false;
 
     if (this._waitingDestroy) {
       this._destroy();
@@ -481,11 +478,16 @@ export class Engine extends EventDispatcher {
   private _processPendingDestroyObjects(): void {
     const pending = this._pendingDestroyObjects;
     this._processingPendingDestroys = true;
-    for (let i = 0, n = pending.length; i < n; i++) {
-      pending[i].destroy();
+    let next = 0;
+    try {
+      while (next < pending.length) pending[next++].destroy();
+    } finally {
+      // A rejected request is complete. Leave unvisited requests queued for the next frame.
+      if (next === pending.length) pending.length = 0;
+      else pending.splice(0, next);
+      this._processingPendingDestroys = false;
+      this._frameInProcess = false;
     }
-    pending.length = 0;
-    this._processingPendingDestroys = false;
   }
 
   private _destroy(): void {
