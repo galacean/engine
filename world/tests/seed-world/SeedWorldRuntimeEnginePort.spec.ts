@@ -415,6 +415,79 @@ describe("SeedWorldRuntimeEnginePort", () => {
     expect(queryAuthoredSurface).toHaveBeenCalled();
   });
 
+  it("filters spatial point searches by forward view cone and distance before limit slicing", () => {
+    const fields = createFields();
+    fields.waterMask.fill(0);
+    fields.riverBankDistanceMetres.fill(50);
+    const querySurface = vi.fn((x: number, z: number) => {
+      // Closer water 10m behind (+Z), farther water 30m in front (-Z), and side water 20m right (+X).
+      if (Math.hypot(x - 0, z - 10) <= 2) return { water: true, bodyId: "behind-pond", surfaceElevationMetres: 12 };
+      if (Math.hypot(x - 0, z - -30) <= 2) return { water: true, bodyId: "front-lake", surfaceElevationMetres: 15 };
+      if (Math.hypot(x - 20, z - 0) <= 2) return { water: true, bodyId: "right-pond", surfaceElevationMetres: 13 };
+      return { water: false };
+    });
+    const port = createPort({ plan: createPlan(), fields, water: { querySurface, queryAuthoredSurface: querySurface } });
+
+    const unfiltered = port.queryWorldPoints({
+      mode: "search",
+      where: { water: true },
+      nearestTo: { x: 0, z: 0 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 1,
+      spacingMetres: 2
+    }) as { points: Array<{ position: readonly [number, number, number] }> };
+    expect(unfiltered.points[0]?.position[2]).toBeGreaterThan(0);
+
+    const inFront = port.queryWorldPoints({
+      mode: "search",
+      where: { water: true },
+      spatial: {
+        anchor: { position: [0, 8, 0], forward: [0, 0, -1] },
+        relation: "in-front-of",
+        maxDistanceMetres: 50
+      },
+      nearestTo: { x: 0, z: 0 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 1,
+      spacingMetres: 2
+    }) as { matchedPointCount: number; effectiveSpacingMetres: number; points: Array<{ position: readonly [number, number, number] }> };
+    expect(inFront.matchedPointCount).toBeGreaterThan(0);
+    expect(inFront.effectiveSpacingMetres).toBe(2);
+    expect(inFront.points[0]?.position[0]).toBeCloseTo(0, 0);
+    expect(inFront.points[0]?.position[1]).toBe(15);
+    expect(inFront.points[0]?.position[2]).toBeLessThan(-25);
+
+    const outOfRange = port.queryWorldPoints({
+      mode: "search",
+      where: { water: true },
+      spatial: {
+        anchor: { position: [0, 8, 0], forward: [0, 0, -1] },
+        relation: "in-front-of",
+        maxDistanceMetres: 20
+      },
+      nearestTo: { x: 0, z: 0 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 4,
+      spacingMetres: 2
+    }) as { matchedPointCount: number; points: unknown[] };
+    expect(outOfRange).toMatchObject({ matchedPointCount: 0, points: [] });
+
+    // Top-down camera forward [0, -1, 0] must gracefully fall back to -Z without throwing.
+    const topDown = port.queryWorldPoints({
+      mode: "search",
+      where: { water: true },
+      spatial: {
+        anchor: { position: [0, 40, 0], forward: [0, -1, 0] },
+        relation: "in-front-of"
+      },
+      nearestTo: { x: 0, z: 0 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 1,
+      spacingMetres: 2
+    }) as { points: Array<{ position: readonly [number, number, number] }> };
+    expect(topDown.points[0]?.position[2]).toBeLessThan(-25);
+  });
+
   it("treats a complete published Water miss as authoritative over the planning mask in sample and search", () => {
     const fields = createFields();
     fields.waterMask.fill(1);

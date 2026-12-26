@@ -80,15 +80,16 @@ import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/
 import * as planningHeightmaps from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
 import { createNativeWaterAgentPackage } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterAgent.ts";
 import { WATER_QUERY_CONTRACTS } from "@galacean/engine-world-planning/spatial/runtime/WaterQueryContract.ts";
-import type {
-  SeedWorldAuthoringResource,
-  SeedWorldEnginePort,
-  SeedWorldLiveState,
-  SeedWorldObject,
-  SeedWorldPointOrderField,
-  SeedWorldResolvedSpatialTarget,
-  SeedWorldResourceMutation,
-  SeedWorldSpatialTarget
+import {
+  matchesSeedWorldPointSpatialFilter,
+  type SeedWorldAuthoringResource,
+  type SeedWorldEnginePort,
+  type SeedWorldLiveState,
+  type SeedWorldObject,
+  type SeedWorldPointOrderField,
+  type SeedWorldResolvedSpatialTarget,
+  type SeedWorldResourceMutation,
+  type SeedWorldSpatialTarget
 } from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort.ts";
 import { SeedWorldAgentApplication } from "../../../demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts";
 import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../../../demos/seed-world/agent-adapter/SeedWorldEngineDraft.ts";
@@ -1167,7 +1168,9 @@ export async function createHeadlessSeedWorldFixture(options: {
             point.moisture <= (where.maximumMoisture ?? Infinity) &&
             point.riverDistanceMetres <= (where.maximumRiverDistance ?? Infinity) &&
             point.roadDistanceMetres <= (where.maximumRoadDistance ?? Infinity) &&
-            (where.landCover === undefined || where.landCover.includes(point.landCover))
+            (where.landCover === undefined || where.landCover.includes(point.landCover)) &&
+            (input.spatial === undefined ||
+              matchesSeedWorldPointSpatialFilter(point.position[0], point.position[2], input.spatial))
         );
       const orderValue = (point: ReturnType<typeof pointAt>, field: SeedWorldPointOrderField): number =>
         ({

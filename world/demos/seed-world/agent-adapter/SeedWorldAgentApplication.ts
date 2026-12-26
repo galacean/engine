@@ -1814,6 +1814,7 @@ export class SeedWorldAgentApplication {
         maximumRiverDistanceMetres?: number;
         maximumRoadDistanceMetres?: number;
       }>;
+      spatial?: SeedWorldSelector["spatial"];
       nearestTo?: Readonly<{ x: number; z: number }>;
       sort: "highest" | "lowest" | "flattest" | "steepest" | "wettest" | "driest" | "nearest";
       limit: number;
@@ -1821,11 +1822,24 @@ export class SeedWorldAgentApplication {
     }>
   ): unknown {
     const constraints = input.constraints ?? {};
+    const resolvedSpatialAnchor = input.spatial ? this._resolveSelectorAnchor(input.spatial.anchor) : undefined;
     const nearestTo =
       input.nearestTo ??
       (input.sort === "nearest"
-        ? { x: this._viewerCamera().position[0], z: this._viewerCamera().position[2] }
+        ? resolvedSpatialAnchor
+          ? { x: resolvedSpatialAnchor.position[0], z: resolvedSpatialAnchor.position[2] }
+          : { x: this._viewerCamera().position[0], z: this._viewerCamera().position[2] }
         : undefined);
+    const spatial =
+      input.spatial && resolvedSpatialAnchor
+        ? Object.freeze({
+            anchor: resolvedSpatialAnchor,
+            relation: input.spatial.relation,
+            minDistanceMetres: input.spatial.minDistanceMetres,
+            maxDistanceMetres: input.spatial.maxDistanceMetres,
+            maxViewAngleDegrees: input.spatial.maxViewAngleDegrees
+          })
+        : undefined;
     const order = spatialSearchOrder(input.sort);
     const raw = this._engine.queryWorldPoints({
       mode: "search",
@@ -1840,6 +1854,7 @@ export class SeedWorldAgentApplication {
         maximumRoadDistance: constraints.maximumRoadDistanceMetres,
         water: constraints.water
       },
+      ...(spatial ? { spatial } : {}),
       nearestTo,
       orderBy: [order],
       limit: input.limit,
@@ -1863,6 +1878,7 @@ export class SeedWorldAgentApplication {
       (raw.points ?? []).map((point) =>
         Object.freeze({
           position: Object.freeze({ x: point.position[0], y: point.position[1], z: point.position[2] }),
+          viewerRelation: this.viewerRelationFor(point.position),
           computedAtRevision: revision,
           surface: Object.freeze({
             elevationMetres: point.elevation,

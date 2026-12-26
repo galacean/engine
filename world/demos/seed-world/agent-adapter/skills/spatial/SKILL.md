@@ -12,6 +12,7 @@ description: 解析相对位置、按地形条件搜索地点、检查落点或�
 - 已知世界坐标：在编辑接口的 `target` 中使用 position 锚点和 `at` 关系。
 - 截图中的位置：用 `pick` 指向目标像素，把返回的 `estimatedPosition` 作为拍摄时的表面位置。若标记范围较大或跨越多层景深、建筑、水面等障碍，在单次 `pick` 的 `points` 中批量采样标记内多个开阔地面像素（或用 `region` 查看可见对象与代表位置），再用单次 `spatial.check` 批量选出合规落点，避免逐轮单点试探。
 - 相对目标（例如“前方 10 米”“树左侧 15 米”）：可用 `tools.spatial.resolve({ targets: [...] })` 批量解析成确定 Target（返回 `{ items }`），也可基于已有坐标和视角朝向直接给出目标位置。使用 `spatial.resolve` 解析画面中物体的左右等玩家视角方向时，可传 `frame: "viewer"`（默认 `anchor-local` 跟随锚点朝向，无朝向锚点按世界 `-Z` 计算）。
+- 未指明具体方位或唯一对象的局部指代（例如“在水里…”“在草地上…”“把花…”“在那棵树旁…”，且非“全图最高/所有”等全局范围）：近期上下文、已选引用或附图标记未锁定目标时，优先在提交指令时玩家面前的视野锥内查找——在 `spatial.search`、`vegetation.query` 或 `terrain.query` 中传 `spatial: { anchor: { kind: "viewer" }, relation: "in-front-of" }` 并配合 `sort: "nearest"`（`animals.query` 或场景实体查询优先取 `viewerRelation` 的前方扇区；涉及结构化查询无法区分的面前建筑或视觉构件时可先 `snapshot` + `pick`）。可在同一次 `execute` 内对 `in-front-of` 无匹配（`no_match` 或空结果）回退到不限方位的 `nearest`，并在回复中结合 `viewerRelation` 说明实际方位，避免忽略面前景象而落到玩家身后。
 - 已知坐标的条件检查：用户或编辑契约要求检查地形时，用 `spatial.check`。
 - 按地形条件搜索：用 `spatial.search` 查找满足用户条件的候选。
 

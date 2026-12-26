@@ -25,7 +25,7 @@ describe("Seed World progressive knowledge", () => {
       expect(declaration).toContain("不是图片拍摄位姿");
       expect(declaration).not.toContain("使用当前玩家位置和朝向");
     }
-    for (const name of ["tools/vegetation.query.d.ts", "tools/terrain.query.d.ts"]) {
+    for (const name of ["tools/vegetation.query.d.ts", "tools/terrain.query.d.ts", "tools/spatial.search.d.ts"]) {
       const path = files.list().find(path => path.endsWith("/" + name))!;
       const declaration = files.read(path);
       expect(declaration).toContain('import type { SpatialFilter } from "../common/SpatialFilter"');

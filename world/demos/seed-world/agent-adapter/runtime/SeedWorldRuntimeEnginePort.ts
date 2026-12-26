@@ -47,6 +47,10 @@ import type {
   SeedWorldWindInput
 } from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort";
 import {
+  matchesSeedWorldPointSpatialFilter,
+  seedWorldPointSpatialBounds
+} from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort";
+import {
   TERRAIN_DEFAULT_WORLD_ENVIRONMENT_CONFIGURATION,
   TERRAIN_SEASON_DEFAULT_COMPOSITIONS,
   type WorldEnvironmentRuntime
@@ -1443,18 +1447,28 @@ function searchWorldPoints(
 ): unknown {
   const elevationOnly =
     input.nearestTo === undefined &&
+    input.spatial === undefined &&
     input.orderBy[0]?.field === "elevation" &&
     Object.keys(input.where).every((key) => key === "minimumElevation" || key === "maximumElevation");
   if (elevationOnly) return searchExactElevationPoints(plan, fields, water, input);
 
   // Keep a general semantic query bounded on the main thread. The returned spacing
   // makes the resolution explicit instead of pretending a sampled query was exact.
-  const effectiveSpacingMetres = Math.max(input.spacingMetres, fields.sizeMetres / 255);
   const originX = seedWorldOriginX(fields),
     originZ = seedWorldOriginZ(fields);
+  const bounds = seedWorldPointSpatialBounds(originX, originZ, fields.sizeMetres, input.spatial);
+  const spanMetres = Math.max(0, bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+  const effectiveSpacingMetres = Math.max(input.spacingMetres, spanMetres / 255);
+  const startX =
+    originX + Math.max(0, Math.ceil((bounds.minX - originX) / effectiveSpacingMetres - 1e-9)) * effectiveSpacingMetres;
+  const startZ =
+    originZ + Math.max(0, Math.ceil((bounds.minZ - originZ) / effectiveSpacingMetres - 1e-9)) * effectiveSpacingMetres;
+  const endX = Math.min(originX + fields.sizeMetres, bounds.maxX + 1e-9);
+  const endZ = Math.min(originZ + fields.sizeMetres, bounds.maxZ + 1e-9);
   const points: SearchablePoint[] = [];
-  for (let z = originZ; z <= originZ + fields.sizeMetres; z += effectiveSpacingMetres) {
-    for (let x = originX; x <= originX + fields.sizeMetres; x += effectiveSpacingMetres) {
+  for (let z = startZ; z <= endZ; z += effectiveSpacingMetres) {
+    for (let x = startX; x <= endX; x += effectiveSpacingMetres) {
+      if (input.spatial && !matchesSeedWorldPointSpatialFilter(x, z, input.spatial)) continue;
       const point = sampleSearchablePoint(plan, fields, water, x, z, input.nearestTo);
       if (point && matchesPointFilter(point, input.where)) points.push(point);
     }

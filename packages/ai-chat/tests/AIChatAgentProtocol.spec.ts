@@ -45,6 +45,7 @@ describe("native Agent Tool Calling protocol", () => {
   it("keeps context evidence rules and places concrete usage in tool descriptions", () => {
     expect(AGENT_PROTOCOL).toContain("不得覆盖本轮指令");
     expect(AGENT_PROTOCOL).toContain("已有引用能唯一确定用户指代的对象时，复用该引用");
+    expect(AGENT_PROTOCOL).toContain("指令提交时用户面前的视野范围");
     expect(AGENT_PROTOCOL).toContain("不把历史成功当作当前状态");
     expect(AGENT_PROTOCOL).toContain("摘要中未出现不等于不存在");
     const [execute] = buildAgentToolDefinitions(definition);

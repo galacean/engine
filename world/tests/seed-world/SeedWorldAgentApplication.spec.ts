@@ -1572,6 +1572,68 @@ describe("SeedWorldAgentApplication final architecture", () => {
     releaseSupplement();
   });
 
+  it("propagates frozen task viewer spatial cone and viewerRelation in spatial.search", async () => {
+    const { engine, setCamera } = createHarness();
+    const application = new SeedWorldAgentApplication(engine);
+    const tool = createSeedWorldTools(application).find((item) => item.name === "spatial.search")!;
+    const submitted = { ...application.getViewerSnapshot(), capturedAt: "2026-11-04T09:30:00.000Z" };
+    const release = application.captureTaskViewerSnapshot(submitted, "input-front");
+    try {
+      // Move and rotate live camera opposite to the submission pose [2, 5, 4], forward [0, 0, 1].
+      setCamera({ mode: "roam", position: [90, 12, 90], forward: [0, 0, -1] });
+      vi.mocked(engine.queryWorldPoints).mockReturnValueOnce({
+        matchedPointCount: 1,
+        effectiveSpacingMetres: 2,
+        points: [
+          {
+            position: [2, 6, 24],
+            elevation: 6,
+            slope: 0,
+            moisture: 1,
+            water: true,
+            riverDistanceMetres: 0,
+            roadDistanceMetres: 30
+          }
+        ]
+      });
+
+      const parsed = tool.parseInput({
+        constraints: { water: true },
+        spatial: { anchor: { kind: "viewer" }, relation: "in-front-of", maxDistanceMetres: 60 },
+        sort: "nearest",
+        limit: 4,
+        spacingMetres: 2
+      });
+      const output = tool.parseOutput(await tool.execute(parsed, { signal })) as any;
+
+      expect(engine.queryWorldPoints).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          mode: "search",
+          spatial: {
+            anchor: { position: submitted.position, forward: submitted.forward },
+            relation: "in-front-of",
+            minDistanceMetres: undefined,
+            maxDistanceMetres: 60,
+            maxViewAngleDegrees: undefined
+          },
+          nearestTo: { x: submitted.position[0], z: submitted.position[2] }
+        })
+      );
+      expect(output.items[0]).toMatchObject({
+        position: { x: 2, y: 6, z: 24 },
+        viewerRelation: {
+          basis: "instruction-viewer",
+          direction: "front",
+          forwardMetres: 20,
+          rightMetres: 0
+        },
+        surface: { water: true, elevationMetres: 6 }
+      });
+    } finally {
+      release();
+    }
+  });
+
   it("reads the published viewer through an existing draft without changing the instruction anchor", async () => {
     const { engine, setCamera } = createHarness();
     const application = new SeedWorldAgentApplication(engine);
