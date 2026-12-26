@@ -259,6 +259,29 @@ describe("Entity", async () => {
       expect(childAno.siblingIndex).eq(0);
     });
 
+    it("uses the new parent's world transform in onAwake and onEnable", () => {
+      const parent = scene.createRootEntity();
+      parent.transform.position.x = 10;
+      const child = new Entity(engine);
+      child.transform.position.x = 2;
+      const positions: number[] = [];
+      child.addComponent(
+        class extends Script {
+          override onAwake(): void {
+            positions.push(this.entity.transform.worldPosition.x);
+          }
+
+          override onEnable(): void {
+            positions.push(this.entity.transform.worldPosition.x);
+          }
+        }
+      );
+
+      expect(child.transform.worldPosition.x).toBe(2);
+      parent.addChild(child);
+      expect(positions).toEqual([12, 12]);
+    });
+
     it("removeChild", () => {
       const parent = new Entity(engine, "parent");
 

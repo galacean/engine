@@ -25,7 +25,7 @@ import {
 } from "../../../../packages/loader/src/resource-deserialize/resources/parser/ParserContext";
 import { SceneParser } from "../../../../packages/loader/src/resource-deserialize/resources/scene/SceneParser";
 import type { SceneFile } from "../../../../packages/loader/src/schema/SceneSchema";
-import { vi, describe, beforeAll, afterAll, beforeEach, afterEach, expect, it } from "vitest";
+import { vi, describe, beforeAll, afterAll, beforeEach, afterEach, expect, it, onTestFinished } from "vitest";
 
 describe("Joint", function () {
   let rootEntity: Entity;
@@ -174,6 +174,36 @@ describe("Joint", function () {
 
     expect(box1.transform.position).deep.include({ x: 3, y: 1.5, z: 3 });
   });
+
+  it.each(["first activation", "pool reuse", "scene transfer"])(
+    "captures the new world anchor when reparenting on %s",
+    (scenario) => {
+      const scene = engine.sceneManager.activeScene;
+      const parent = rootEntity.createChild();
+      parent.transform.position.x = 10;
+      const door = new Entity(engine);
+      door.transform.position.x = 2;
+      door.addComponent(Rigidbody).useGravity = false;
+      const joint = door.addComponent(FixedJoint);
+
+      if (scenario === "first activation") {
+        expect(door.transform.worldPosition.x).toBe(2);
+      } else if (scenario === "pool reuse") {
+        scene.addRootEntity(door);
+        scene.removeRootEntity(door);
+      } else {
+        const source = new Scene(engine);
+        engine.sceneManager.addScene(source);
+        onTestFinished(() => source.destroy());
+        source.addRootEntity(door);
+      }
+
+      parent.addChild(door);
+      expect(joint.connectedAnchor.x).toBe(12);
+      scene.physics._update(0.2);
+      expect(door.transform.worldPosition.x).toBeCloseTo(12);
+    }
+  );
 
   it("automaticConnectedAnchor", function () {
     const box = addBox(new Vector3(1, 1, 1), new Vector3(4, 4, 4));

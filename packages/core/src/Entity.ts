@@ -687,6 +687,8 @@ export class Entity extends EngineObject {
         this._removeFromParent();
       }
       this._parent = parent;
+
+      let activeChangeFlag = ActiveChangeFlag.None;
       if (parent) {
         this._isRoot = false;
         parent._addToChildrenList(siblingIndex, this);
@@ -712,8 +714,6 @@ export class Entity extends EngineObject {
           Entity._traverseSetOwnerScene(this, parentScene);
         }
 
-        let activeChangeFlag = ActiveChangeFlag.None;
-
         if (this._isActive) {
           if (parent._isActiveInHierarchy) {
             !this._isActiveInHierarchy && (activeChangeFlag |= ActiveChangeFlag.Hierarchy);
@@ -722,8 +722,6 @@ export class Entity extends EngineObject {
             (!this._isActiveInScene || oldScene !== parentScene) && (activeChangeFlag |= ActiveChangeFlag.Scene);
           }
         }
-
-        activeChangeFlag && this._processActive(activeChangeFlag);
       } else {
         let inActiveChangeFlag = ActiveChangeFlag.None;
         this._isActiveInHierarchy && (inActiveChangeFlag |= ActiveChangeFlag.Hierarchy);
@@ -733,7 +731,11 @@ export class Entity extends EngineObject {
           Entity._traverseSetOwnerScene(this, null);
         }
       }
-      this._setParentChange();
+
+      // Activation reads the new world transform, but Parent listeners expect activation to be complete.
+      this._transform._parentChange();
+      activeChangeFlag && this._processActive(activeChangeFlag);
+      this._dispatchModify(EntityModifyFlags.Parent, this);
     } else {
       if (parent && siblingIndex !== undefined) {
         this.siblingIndex = siblingIndex;
