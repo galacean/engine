@@ -55,12 +55,17 @@ export class UIBatchSorter {
     let unionMaxY = -Infinity;
     let widthSquaredSum = 0;
     let heightSquaredSum = 0;
+    let finiteCount = 0;
     for (let i = 0; i < count; i++) {
       const localBounds = (localBoundsPool[i] ||= new BoundingBox());
       BoundingBox.transform(elements[i].component.bounds, worldToLocal, localBounds);
       const { min, max } = localBounds;
       const width = max.x - min.x;
       const height = max.y - min.y;
+      // An empty sprite region can produce NaN. Only finite rectangles size the grid,
+      // but infinite edges can still overlap other elements in pass 2.
+      if (!Number.isFinite(width) || !Number.isFinite(height)) continue;
+      finiteCount++;
       widthSquaredSum += width * width;
       heightSquaredSum += height * height;
       if (min.x < unionMinX) unionMinX = min.x;
@@ -68,13 +73,16 @@ export class UIBatchSorter {
       if (max.x > unionMaxX) unionMaxX = max.x;
       if (max.y > unionMaxY) unionMaxY = max.y;
     }
+    // Preserve hierarchy order if there is no finite layout to partition.
+    if (finiteCount === 0) return;
+
     // Budget roughly one cell per four elements, rounded up to an even side.
     // Limit each axis further for large panels that would span many cells.
-    const maxGridDim = Math.min(this._maxGridDim, 2 * Math.ceil(Math.sqrt(count) / 4));
+    const maxGridDim = Math.min(this._maxGridDim, 2 * Math.ceil(Math.sqrt(finiteCount) / 4));
     const extentX = Math.max(1e-6, unionMaxX - unionMinX);
     const extentY = Math.max(1e-6, unionMaxY - unionMinY);
-    const cols = this._gridDimension(extentX, Math.sqrt(widthSquaredSum / count), maxGridDim);
-    const rows = this._gridDimension(extentY, Math.sqrt(heightSquaredSum / count), maxGridDim);
+    const cols = this._gridDimension(extentX, Math.sqrt(widthSquaredSum / finiteCount), maxGridDim);
+    const rows = this._gridDimension(extentY, Math.sqrt(heightSquaredSum / finiteCount), maxGridDim);
     const cellSizeX = extentX / cols;
     const cellSizeY = extentY / rows;
 
