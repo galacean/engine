@@ -141,7 +141,12 @@ export class UIBatchSorter {
     }
 
     Utils._quickSort(entries, 0, count, UIBatchSorter._compareEntries);
-    for (let i = 0; i < count; i++) elements[i] = entries[i].element;
+    for (let i = 0; i < count; i++) {
+      const entry = entries[i];
+      elements[i] = entry.element;
+      // The static scratch pool outlives the renderer and its engine.
+      entry.element = null!;
+    }
   }
 
   private static _rectOverlap(a: BoundingBox, b: BoundingBox): boolean {
