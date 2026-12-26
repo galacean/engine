@@ -43,6 +43,15 @@ describe("UIBatchSorter", () => {
     expect(elements[0].material.instanceId).to.equal(1);
   });
 
+  it("releases render elements from the shared scratch pool after sorting", () => {
+    const a = fakeElement(2, 1, rect(0, 0, 10, 10));
+    const b = fakeElement(1, 1, rect(20, 0, 30, 10));
+    const elements = [a, b];
+    UIBatchSorter.sort(elements, identity);
+    expect(elements).to.deep.equal([b, a]);
+    expect(UIBatchSorter["_entries"].some((entry) => elements.includes(entry.element))).to.be.false;
+  });
+
   it("non-overlapping interleaved buttons cluster by material", () => {
     // 4 (bg, txt) buttons, non-overlapping → optimal: 2 batches (all bg, all txt)
     const elements = [
