@@ -190,35 +190,26 @@ describe("Entity", async () => {
       expect(child.scene).eq(scene);
     });
 
-    it("change parent", () => {
-      const parent = new Entity(engine, "parent");
+    it("moves an entire subtree to the new parent's scene", () => {
+      const other = new Scene(engine, "other");
+      try {
+        const parent = scene.createRootEntity("parent");
+        const child = parent.createChild("child");
+        const grandchild = child.createChild("grandchild");
+        const nextParent = other.createRootEntity("nextParent");
+        expect(grandchild.scene).eq(scene);
 
-      parent.parent = scene.getRootEntity();
-      const child = new Entity(engine, "child");
-      child.parent = parent;
-      expect(parent.scene).eq(scene);
-      expect(child.scene).eq(scene);
-    });
-  });
+        child.parent = nextParent;
 
-  describe("scene", () => {
-    it("normal", () => {
-      const parent = new Entity(engine, "parent");
-
-      parent.parent = scene.getRootEntity();
-      const child = new Entity(engine, "child");
-      child.parent = parent;
-      expect(child.scene).eq(scene);
-    });
-
-    it("change parent", () => {
-      const parent = new Entity(engine, "parent");
-
-      parent.parent = scene.getRootEntity();
-      const child = new Entity(engine, "child");
-      child.parent = parent;
-      expect(parent.scene).eq(scene);
-      expect(child.scene).eq(scene);
+        expect(parent.scene).eq(scene);
+        expect(parent.children).not.toContain(child);
+        expect(nextParent.children).toContain(child);
+        expect(child.scene).eq(other);
+        expect(grandchild.scene).eq(other);
+        expect(grandchild.transform.scene).eq(other);
+      } finally {
+        other.destroy();
+      }
     });
   });
 

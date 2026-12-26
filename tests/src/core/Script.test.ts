@@ -265,49 +265,35 @@ describe("Script", () => {
     });
 
     it("Engine destroy inside the main loop", async () => {
+      const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+      const events: string[] = [];
       class TestScript extends Script {
         onAwake() {
-          // console.log("TestScript_onAwake");
+          events.push("awake");
         }
 
         onEnable() {
-          // console.log("TestScript_onEnable");
-        }
-
-        onDisable() {
-          // console.log("TestScript_onDisable");
+          events.push("enable");
         }
 
         onUpdate() {
-          // console.log("TestScript_onUpdate");
+          events.push("update");
           engine.destroy();
         }
 
+        onDisable() {
+          events.push("disable");
+        }
+
         onDestroy() {
-          // console.log("TestScript_onDestroy");
+          events.push("destroy");
         }
       }
-      TestScript.prototype.onAwake = vi.fn(TestScript.prototype.onAwake);
-      TestScript.prototype.onEnable = vi.fn(TestScript.prototype.onEnable);
-      TestScript.prototype.onUpdate = vi.fn(TestScript.prototype.onUpdate);
-      TestScript.prototype.onDisable = vi.fn(TestScript.prototype.onDisable);
-      TestScript.prototype.onDestroy = vi.fn(TestScript.prototype.onDestroy);
 
-      const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
-      const scene = engine.sceneManager.activeScene;
-      const rootEntity = scene.createRootEntity("root");
-      engine.run();
+      engine.sceneManager.activeScene.createRootEntity("root").createChild("entity").addComponent(TestScript);
+      engine.update();
 
-      const entity = rootEntity.createChild("entity");
-      const script = entity.addComponent(TestScript);
-
-      setTimeout(() => {
-        expect(script.onAwake).toHaveBeenCalledOnce();
-        expect(script.onEnable).toHaveBeenCalledOnce();
-        expect(script.onUpdate).toHaveBeenCalledOnce();
-        expect(script.onDisable).toHaveBeenCalledOnce();
-        expect(script.onDestroy).toHaveBeenCalledOnce();
-      }, 1000);
+      expect(events).toEqual(["awake", "enable", "update", "disable", "destroy"]);
     });
 
     it("Enable Disable components", async () => {

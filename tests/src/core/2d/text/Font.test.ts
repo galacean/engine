@@ -50,9 +50,15 @@ describe("Font", function () {
     expect(sysFont3.name).to.eq("Rockwell");
   });
 
-  it("Destroy font", () => {
-    // Test that destroy a font works correctly.
-    expect(textRendererEntity.destroy()).not.to.throw;
+  it("releases the renderer's font and evicts the destroyed instance from the cache", () => {
+    const font = Font.createFromOS(engine, "FontLifetime");
+    textRendererEntity.getComponent(TextRenderer).font = font;
+    expect(font.destroy()).toBe(false);
+
+    textRendererEntity.destroy();
+    expect(font.destroy()).toBe(true);
+    expect(font.destroyed).toBe(true);
+    expect(Font.createFromOS(engine, "FontLifetime")).not.toBe(font);
   });
 
   afterAll(() => {
