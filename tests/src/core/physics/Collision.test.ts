@@ -5,7 +5,7 @@ import {
   Collision,
   ContactPoint,
   PhysicsMaterial,
-  Rigidbody,
+  RigidBody,
   Entity,
   Engine,
   HitResult,
@@ -21,7 +21,7 @@ describe("Collision", function () {
   let engine: Engine;
   let backend: ReturnType<typeof createPhysics>;
 
-  function addBox(cubeSize: Vector3, type: typeof Rigidbody | null, pos: Vector3) {
+  function addBox(cubeSize: Vector3, type: typeof RigidBody | null, pos: Vector3) {
     const boxEntity = rootEntity.createChild("BoxEntity");
     boxEntity.transform.setPosition(pos.x, pos.y, pos.z);
 
@@ -70,7 +70,7 @@ describe("Collision", function () {
     }
 
     const physics = rootEntity.scene!.physics;
-    const body = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3());
+    const body = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3());
     const wall = addBox(new Vector3(1, 1, 1), null, new Vector3(0.3, 0, 0));
     const source = body.addComponent(Probe);
     const ray = new Ray(new Vector3(-3, 0, 0), new Vector3(1, 0, 0));
@@ -107,7 +107,7 @@ describe("Collision", function () {
         const innerBody = innerScene.createRootEntity();
         innerBody.transform.setPosition(100, 100, 100);
         innerBody.addComponent(BoxCollider);
-        innerBody.addComponent(Rigidbody);
+        innerBody.addComponent(RigidBody);
         innerBody.addComponent(
           class extends Script {
             override onCollisionEnter(): void {
@@ -120,7 +120,7 @@ describe("Collision", function () {
         innerBox.addComponent(BoxCollider);
       }
       const staticBox = addBox(new Vector3(1, 1, 1), null, new Vector3(0.3, 0, 0)).getComponent(BoxCollider);
-      const body = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3());
+      const body = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3());
       let ran = false;
       body.addComponent(
         class extends Script {
@@ -146,7 +146,7 @@ describe("Collision", function () {
             }
             expect(count).toBeGreaterThan(0);
             expect(collision.contactCount).toBe(count);
-            expect(collision.collider).toBe(staticBox);
+            expect(collision.otherCollider).toBe(staticBox);
 
             const after: ContactPoint[] = [];
             expect(collision.getContacts(after)).toBe(count);
@@ -179,20 +179,20 @@ describe("Collision", function () {
 
   it("contacts on the moving body", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
-    const box1 = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(-3, 0, 0));
-    const box2 = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(0, 0, 0));
+    const box1 = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(-3, 0, 0));
+    const box2 = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(0, 0, 0));
 
     box1.transform.rotate(45, 45, 0);
 
     return new Promise<void>((done) => {
       box1.addComponent(
         class extends Script {
-          onCollisionEnter(other: Collision): void {
-            expect(other.collider).toBe(box2.getComponent(BoxCollider));
-            expect(other.contactCount).toBe(3);
-            expect(other.selfCollider).toBe(this.entity.getComponent(BoxCollider));
+          onCollisionEnter(collision: Collision): void {
+            expect(collision.otherCollider).toBe(box2.getComponent(BoxCollider));
+            expect(collision.contactCount).toBe(3);
+            expect(collision.selfCollider).toBe(this.entity.getComponent(BoxCollider));
             const contacts: ContactPoint[] = [];
-            expect(other.getContacts(contacts)).toBe(other.contactCount);
+            expect(collision.getContacts(contacts)).toBe(collision.contactCount);
             expect(contacts.length).toBe(3);
             expect(formatValue(contacts[0].position.x)).closeTo(-0.5, 0.1);
             expect(formatValue(contacts[0].separation)).toBe(-0.02022);
@@ -204,27 +204,27 @@ describe("Collision", function () {
         }
       );
 
-      box1.getComponent(Rigidbody).applyForce(new Vector3(1000, 0, 0));
+      box1.getComponent(RigidBody).applyForce(new Vector3(1000, 0, 0));
       engine.sceneManager.activeScene.physics._update(1);
     });
   });
 
   it("contacts on the moving body created second", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
-    const box2 = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(0, 0, 0));
-    const box1 = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(-3, 0, 0));
+    const box2 = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(0, 0, 0));
+    const box1 = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(-3, 0, 0));
 
     box1.transform.rotate(45, 45, 0);
 
     return new Promise<void>((done) => {
       box1.addComponent(
         class extends Script {
-          onCollisionEnter(other: Collision): void {
-            expect(other.collider).toBe(box2.getComponent(BoxCollider));
-            expect(other.contactCount).toBe(3);
-            expect(other.selfCollider).toBe(this.entity.getComponent(BoxCollider));
+          onCollisionEnter(collision: Collision): void {
+            expect(collision.otherCollider).toBe(box2.getComponent(BoxCollider));
+            expect(collision.contactCount).toBe(3);
+            expect(collision.selfCollider).toBe(this.entity.getComponent(BoxCollider));
             const contacts: ContactPoint[] = [];
-            expect(other.getContacts(contacts)).toBe(other.contactCount);
+            expect(collision.getContacts(contacts)).toBe(collision.contactCount);
             expect(contacts.length).toBe(3);
             expect(formatValue(contacts[0].position.x)).closeTo(-0.5, 0.1);
             expect(formatValue(contacts[0].separation)).toBe(-0.02022);
@@ -236,27 +236,27 @@ describe("Collision", function () {
         }
       );
 
-      box1.getComponent(Rigidbody).applyForce(new Vector3(1000, 0, 0));
+      box1.getComponent(RigidBody).applyForce(new Vector3(1000, 0, 0));
       engine.sceneManager.activeScene.physics._update(1);
     });
   });
 
   it("contacts on the stationary body", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
-    const box1 = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(-3, 0, 0));
-    const box2 = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(0, 0, 0));
+    const box1 = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(-3, 0, 0));
+    const box2 = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(0, 0, 0));
 
     box1.transform.rotate(45, 45, 0);
 
     return new Promise<void>((done) => {
       box2.addComponent(
         class extends Script {
-          onCollisionEnter(other: Collision): void {
-            expect(other.collider).toBe(box1.getComponent(BoxCollider));
-            expect(other.contactCount).toBe(3);
-            expect(other.selfCollider).toBe(this.entity.getComponent(BoxCollider));
+          onCollisionEnter(collision: Collision): void {
+            expect(collision.otherCollider).toBe(box1.getComponent(BoxCollider));
+            expect(collision.contactCount).toBe(3);
+            expect(collision.selfCollider).toBe(this.entity.getComponent(BoxCollider));
             const contacts: ContactPoint[] = [];
-            expect(other.getContacts(contacts)).toBe(other.contactCount);
+            expect(collision.getContacts(contacts)).toBe(collision.contactCount);
             expect(contacts.length).toBe(3);
             expect(formatValue(contacts[0].position.x)).closeTo(-0.5, 0.1);
             expect(formatValue(contacts[0].separation)).toBe(-0.02022);
@@ -268,27 +268,27 @@ describe("Collision", function () {
         }
       );
 
-      box1.getComponent(Rigidbody).applyForce(new Vector3(1000, 0, 0));
+      box1.getComponent(RigidBody).applyForce(new Vector3(1000, 0, 0));
       engine.sceneManager.activeScene.physics._update(1);
     });
   });
 
   it("contacts on the stationary body created first", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
-    const box2 = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(0, 0, 0));
-    const box1 = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(-3, 0, 0));
+    const box2 = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(0, 0, 0));
+    const box1 = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(-3, 0, 0));
 
     box1.transform.rotate(45, 45, 0);
 
     return new Promise<void>((done) => {
       box2.addComponent(
         class extends Script {
-          onCollisionEnter(other: Collision): void {
-            expect(other.collider).toBe(box1.getComponent(BoxCollider));
-            expect(other.contactCount).toBe(3);
-            expect(other.selfCollider).toBe(this.entity.getComponent(BoxCollider));
+          onCollisionEnter(collision: Collision): void {
+            expect(collision.otherCollider).toBe(box1.getComponent(BoxCollider));
+            expect(collision.contactCount).toBe(3);
+            expect(collision.selfCollider).toBe(this.entity.getComponent(BoxCollider));
             const contacts: ContactPoint[] = [];
-            expect(other.getContacts(contacts)).toBe(other.contactCount);
+            expect(collision.getContacts(contacts)).toBe(collision.contactCount);
             expect(contacts.length).toBe(3);
             expect(formatValue(contacts[0].position.x)).closeTo(-0.5, 0.1);
             expect(formatValue(contacts[0].separation)).toBe(-0.02022);
@@ -300,24 +300,24 @@ describe("Collision", function () {
         }
       );
 
-      box1.getComponent(Rigidbody).applyForce(new Vector3(1000, 0, 0));
+      box1.getComponent(RigidBody).applyForce(new Vector3(1000, 0, 0));
       engine.sceneManager.activeScene.physics._update(1);
     });
   });
 
   it("reports contact normal from the static collider toward the dynamic receiver", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
-    const dynamicBox = addBox(new Vector3(1, 1, 1), Rigidbody, new Vector3(-3, 0, 0));
+    const dynamicBox = addBox(new Vector3(1, 1, 1), RigidBody, new Vector3(-3, 0, 0));
     const staticBox = addBox(new Vector3(1, 1, 1), null, new Vector3(0, 0, 0));
 
     return new Promise<void>((done) => {
       dynamicBox.addComponent(
         class extends Script {
-          onCollisionEnter(other: Collision): void {
-            expect(other.collider).toBe(staticBox.getComponent(BoxCollider));
-            expect(other.selfCollider).toBe(this.entity.getComponent(BoxCollider));
+          onCollisionEnter(collision: Collision): void {
+            expect(collision.otherCollider).toBe(staticBox.getComponent(BoxCollider));
+            expect(collision.selfCollider).toBe(this.entity.getComponent(BoxCollider));
             const contacts: ContactPoint[] = [];
-            expect(other.getContacts(contacts)).toBe(other.contactCount);
+            expect(collision.getContacts(contacts)).toBe(collision.contactCount);
             expect(contacts.length).toBeGreaterThan(0);
             expect(formatValue(contacts[0].normal.x)).toBe(-1);
 
@@ -326,7 +326,7 @@ describe("Collision", function () {
         }
       );
 
-      dynamicBox.getComponent(Rigidbody).applyForce(new Vector3(1000, 0, 0));
+      dynamicBox.getComponent(RigidBody).applyForce(new Vector3(1000, 0, 0));
       engine.sceneManager.activeScene.physics._update(1);
     });
   });
@@ -354,7 +354,7 @@ describe("Collision", function () {
       const body = rootEntity.createChild("body");
       body.transform.setPosition(10, 0, 0);
       body.addComponent(BoxCollider);
-      body.addComponent(Rigidbody);
+      body.addComponent(RigidBody);
     }
     physics._update(physics.fixedTimeStep);
     expect(phases).toEqual(hasTriggerPair ? ["enter"] : []);

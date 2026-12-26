@@ -1,6 +1,6 @@
 import { createPhysics, expectRejectedValues } from "../../utils/physics";
 import {
-  Rigidbody,
+  RigidBody,
   PhysicsMaterial,
   PhysicsMaterialCombineMode,
   Entity,
@@ -90,7 +90,7 @@ describe("PhysicsMaterial", () => {
     material.dynamicFriction = 0;
     material.staticFriction = 0;
     collider.material = material;
-    entity.addComponent(Rigidbody);
+    entity.addComponent(RigidBody);
     return entity;
   }
 
@@ -221,7 +221,7 @@ describe("PhysicsMaterial", () => {
     sync();
     const createMaterial = vi.spyOn(physics, "createPhysicsMaterial");
     const createMesh = vi.spyOn(physics, "createMeshShape");
-    collider.convex = true;
+    collider.isConvex = true;
     sync();
     expect(createMaterial).not.toHaveBeenCalled();
     expect(collider.material).toBeNull();
@@ -230,7 +230,7 @@ describe("PhysicsMaterial", () => {
     const material = new PhysicsMaterial(engine);
     material.bounciness = 0.8;
     collider.material = material;
-    collider.convex = false;
+    collider.isConvex = false;
     sync();
     expect(createMaterial).toHaveBeenCalledTimes(1);
     expect(createMesh).toHaveBeenCalledTimes(2);
@@ -297,7 +297,7 @@ describe("PhysicsMaterial", () => {
       const dropProbe = () => {
         const probe = rootEntity.createChild("materialProbe");
         probe.transform.setPosition(100, 104, 0);
-        probe.addComponent(Rigidbody);
+        probe.addComponent(RigidBody);
         probe.addComponent(SphereCollider);
         for (let i = 0; i < 90; i++) engine.sceneManager.activeScene.physics._update(1 / 60);
         const height = probe.transform.position.y;
@@ -335,8 +335,8 @@ describe("PhysicsMaterial", () => {
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(3, 5, 0));
     const ground = addPlane(0, -0.5, 0);
 
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
@@ -385,7 +385,7 @@ describe("PhysicsMaterial", () => {
   it("bounceCombine Average", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
 
@@ -397,7 +397,7 @@ describe("PhysicsMaterial", () => {
 
     boxEntity.isActive = false;
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider2.automaticCenterOfMass = true;
     collider2.automaticInertiaTensor = true;
     collider2.entity.getComponent(BoxCollider).material!.bounciness = 0.5;
@@ -411,7 +411,7 @@ describe("PhysicsMaterial", () => {
   it("bounceCombine Minimum", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
     collider.entity.getComponent(BoxCollider).material!.bounciness = 1;
@@ -425,7 +425,7 @@ describe("PhysicsMaterial", () => {
   it("bounceCombine Maximum", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
     collider.entity.getComponent(BoxCollider).material!.bounciness = 0;
@@ -440,7 +440,7 @@ describe("PhysicsMaterial", () => {
   it("bounceCombine Multiply", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
     collider.entity.getComponent(BoxCollider).material!.bounciness = 1;
@@ -455,8 +455,8 @@ describe("PhysicsMaterial", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -478,8 +478,8 @@ describe("PhysicsMaterial", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -501,7 +501,7 @@ describe("PhysicsMaterial", () => {
   it("frictionCombine Average staticFriction", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -527,7 +527,7 @@ describe("PhysicsMaterial", () => {
   it("frictionCombine Minimum staticFriction", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -544,7 +544,7 @@ describe("PhysicsMaterial", () => {
 
     boxEntity.isActive = false;
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
 
     collider2.entity.getComponent(BoxCollider).material!.frictionCombine = PhysicsMaterialCombineMode.Minimum;
 
@@ -559,7 +559,7 @@ describe("PhysicsMaterial", () => {
   it("frictionCombine Maximum staticFriction", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -576,7 +576,7 @@ describe("PhysicsMaterial", () => {
 
     boxEntity.isActive = false;
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider2.automaticInertiaTensor = false;
@@ -598,7 +598,7 @@ describe("PhysicsMaterial", () => {
   ])("frictionCombine Multiply staticFriction (%s × %s)", (boxFriction, groundFriction) => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -622,7 +622,7 @@ describe("PhysicsMaterial", () => {
   it("frictionCombine Average DynamicFriction", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -639,7 +639,7 @@ describe("PhysicsMaterial", () => {
 
     boxEntity.isActive = false;
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider2.automaticInertiaTensor = false;
@@ -658,7 +658,7 @@ describe("PhysicsMaterial", () => {
   it("frictionCombine Minimum DynamicFriction", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -675,7 +675,7 @@ describe("PhysicsMaterial", () => {
 
     boxEntity.isActive = false;
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider2.automaticInertiaTensor = false;
@@ -694,7 +694,7 @@ describe("PhysicsMaterial", () => {
   it("frictionCombine Maximum DynamicFriction", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -711,7 +711,7 @@ describe("PhysicsMaterial", () => {
 
     boxEntity.isActive = false;
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider2.automaticInertiaTensor = false;
@@ -730,7 +730,7 @@ describe("PhysicsMaterial", () => {
   it("frictionCombine Multiply DynamicFriction", () => {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
     const ground = addPlane(0, -0.5, 0);
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider.automaticInertiaTensor = false;
@@ -747,7 +747,7 @@ describe("PhysicsMaterial", () => {
 
     boxEntity.isActive = false;
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 0, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
 
     // Avoid the box rotating
     collider2.automaticInertiaTensor = false;

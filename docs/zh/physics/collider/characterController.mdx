@@ -9,7 +9,7 @@ label: Physics
 
 ## 与刚体的区别
 
-角色控制器和[刚体](/docs/physics/collider/rigidbody)虽然都可以实现物体的移动，但它们有着显著的区别：
+角色控制器和[刚体](/docs/physics/collider/rigidBody)虽然都可以实现物体的移动，但它们有着显著的区别：
 
 | 特性     | 角色控制器                           | 刚体                               |
 | -------- | ------------------------------------ | ---------------------------------- |
@@ -71,7 +71,7 @@ label: Physics
 
 ## 公开方法
 
-[`move(disp, minDist, elapsedTime)`](/apis/core/#CharacterController-move) 接收世界空间位移、停止扫掠的剩余距离阈值（世界单位），以及距上次移动的时间（秒）。它立即更新实体的世界位置，后续场景查询可以命中新位置。触发器事件在物理步中派发。
+[`move(displacement, minDistance, elapsedTime)`](/apis/core/#CharacterController-move) 接收世界空间位移、停止扫掠的剩余距离阈值（世界单位），以及距上次移动的时间（秒）。它立即更新实体的世界位置，后续场景查询可以命中新位置。触发器事件在物理步中派发。
 
 控制器未激活或没有发生碰撞时，`move` 返回 `ControllerCollisionFlag.None`。控制器不支持 `getClosestPoint`，调用时返回 `-1`。
 

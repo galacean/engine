@@ -5,12 +5,12 @@ import { Entity } from "../Entity";
 import { Collider } from "./collider/Collider";
 import { ColliderDirtyFlags } from "./enums/ColliderDirtyFlags";
 import { PhysicsUtils } from "./PhysicsUtils";
-import type { Rigidbody } from "./Rigidbody";
+import type { RigidBody } from "./RigidBody";
 
 /**
  * A capsule that moves and slides along obstacles through {@link move}.
  * @remarks The Entity's world scale sizes the shape, {@link center} transforms with the Entity's world rotation and
- * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of Rigidbody
+ * scale, and {@link upDirection} orients the capsule itself. The controller moves independently of RigidBody
  * ownership and Entity rotation. Setting {@link isTrigger} to true logs an error and has no effect.
  */
 export class CharacterController extends Collider {
@@ -39,8 +39,8 @@ export class CharacterController extends Collider {
   @ignoreClone
   private readonly _nativeUpDirection = new Vector3(0, 1, 0);
 
-  /** Always null because character controllers move independently of rigidbodies. */
-  override get attachedRigidbody(): Rigidbody | null {
+  /** Always null because character controllers move independently of rigid bodies. */
+  override get attachedBody(): RigidBody | null {
     return null;
   }
 
@@ -161,17 +161,17 @@ export class CharacterController extends Collider {
   /**
    * Moves the controller and immediately updates the Entity's world position and scene query pose.
    * @remarks Trigger callbacks are still dispatched by physics simulation steps.
-   * @param disp - Requested displacement in world space.
-   * @param minDist - Stop sweeping when the remaining displacement reaches this distance or less, in world units.
+   * @param displacement - Requested displacement in world space.
+   * @param minDistance - Stop sweeping when the remaining displacement reaches this distance or less, in world units.
    * @param elapsedTime - Time since the previous move, in seconds.
    * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if inactive or no collision is reported.
    */
-  move(disp: Vector3, minDist: number, elapsedTime: number): ControllerCollisionFlag {
+  move(displacement: Vector3, minDistance: number, elapsedTime: number): ControllerCollisionFlag {
     if (this._phasedActiveInScene) this.scene!.physics._syncBodiesAndColliders();
     const controller = this._controller;
     if (!controller) return ControllerCollisionFlag.None;
     const position = CharacterController._tempWorldPosition;
-    const flags = controller.move(disp, minDist, elapsedTime, position);
+    const flags = controller.move(displacement, minDistance, elapsedTime, position);
     position.subtract(this._syncedCenterOffset);
     const transform = this.entity.transform;
     const worldPosition = transform.worldPosition;
@@ -210,7 +210,7 @@ export class CharacterController extends Collider {
   /**
    * @internal
    */
-  override _updateAttachedRigidbody(): void {
+  override _updateAttachedBody(): void {
     // The native controller manages its own capsule independently of the hierarchy.
   }
 
@@ -297,7 +297,7 @@ export class CharacterController extends Collider {
 
   private _createController(): void {
     this._controller = this.scene!.physics._nativePhysicsScene.createCharacterController({
-      uniqueID: this._id,
+      colliderId: this._id,
       material: this._getNativeMaterial(),
       radius: this._nativeRadius,
       halfHeight: this._nativeHalfHeight,

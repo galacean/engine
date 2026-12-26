@@ -1,34 +1,20 @@
 ## Installation
 
-To install, use:
-
 ```sh
-npm install @galacean/engine-physics-physx
-```
-
-This will allow you to import engine entirely using:
-
-```javascript
-import * as PHYSICS_PHYSX from "@galacean/engine-physics-physx";
-```
-
-or individual classes using:
-
-```javascript
-import { PhysXPhysics } from "@galacean/engine-physics-physx";
+npm install @galacean/engine @galacean/engine-physics-physx
 ```
 
 ## Usage
 
+Pass a PhysX instance when creating the engine. Replace `canvas-id` with your canvas element's ID.
+
 ```typescript
-// Create engine by passing in the HTMLCanvasElement id and adjust canvas size
-const engine = await WebGLEngine.create({ canvas: "canvas-id" });
+import { WebGLEngine } from "@galacean/engine";
+import { PhysXPhysics } from "@galacean/engine-physics-physx";
 
-// Initialize physics manager with PhysXPhysics.
-engine.physicsManager.initialize(PhysXPhysics);
-
-......
-
-// Run engine.
+const engine = await WebGLEngine.create({
+  canvas: "canvas-id",
+  physics: new PhysXPhysics()
+});
 engine.run();
 ```

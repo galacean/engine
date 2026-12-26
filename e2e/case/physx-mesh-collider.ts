@@ -16,7 +16,7 @@ import {
   PBRMaterial,
   PointLight,
   PrimitiveMesh,
-  Rigidbody,
+  RigidBody,
   Vector3,
   WebGLEngine
 } from "@galacean/engine";
@@ -45,7 +45,7 @@ function createFallingBox(
 
   // Physics - box collider with CCD to prevent tunneling
   entity.addComponent(BoxCollider).size = size;
-  entity.addComponent(Rigidbody).useCCD = true;
+  entity.addComponent(RigidBody).useCCD = true;
 }
 
 const physics = new PhysXPhysics(PhysXRuntimeMode.WebAssemblySIMD);

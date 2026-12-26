@@ -116,7 +116,7 @@ GUI 包括分数显示和重新开始按钮。我们分数（ `0.png`） 和重�
 
 #### 添加碰撞体
 
-- 小鸟节点添加 `Rigidbody` 和 `BoxCollider`。勾选刚体的 `isKinematic`，让脚本继续控制飞行，再勾选碰撞器的 `isTrigger`。把 `Bird` 脚本挂在这个节点上。
+- 小鸟节点添加 `RigidBody` 和 `BoxCollider`。勾选刚体的 `isKinematic`，让脚本继续控制飞行，再勾选碰撞器的 `isTrigger`。把 `Bird` 脚本挂在这个节点上。
 - 地面添加一个 `BoxCollider`。水管预制体根节点依次添加上、下两个 `BoxCollider`，供后面的脚本分别调整。它们无需刚体。若小鸟也没有刚体，双方都是静态碰撞器，无法触发 `onTriggerEnter`。
 - 重开按钮的精灵节点添加 `BoxCollider` 和 `Restart` 脚本。让[碰撞器](/docs/physics/collider/overview)贴合精灵大小，并确保相机的 `cullingMask` 包含按钮的碰撞层。
 

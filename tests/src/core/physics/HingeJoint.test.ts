@@ -8,7 +8,7 @@ import {
   JointMotor,
   Entity,
   PhysicsMaterial,
-  Rigidbody,
+  RigidBody,
   Script,
   BoxCollider,
   Scene,
@@ -33,7 +33,7 @@ describe("HingeJoint", function () {
     material.staticFriction = 0;
     physicsBox.material = material;
     physicsBox.size = cubeSize;
-    boxEntity.addComponent(Rigidbody);
+    boxEntity.addComponent(RigidBody);
     return boxEntity;
   }
 
@@ -61,7 +61,7 @@ describe("HingeJoint", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = boxEntity.addComponent(HingeJoint);
     const target = rootEntity.createChild();
-    const targetBody = target.addComponent(Rigidbody);
+    const targetBody = target.addComponent(RigidBody);
     targetBody.isKinematic = true;
     joint.connectedBody = targetBody;
 
@@ -134,8 +134,8 @@ describe("HingeJoint", function () {
   it("uses the sampled hinge axis between connected bodies", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
@@ -143,7 +143,7 @@ describe("HingeJoint", function () {
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
     joint.automaticConnectedAnchor = true;
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     const clip = new AnimationClip("hinge axis");
     const curve = new AnimationVector3Curve();
@@ -166,12 +166,12 @@ describe("HingeJoint", function () {
   it("hardLimit", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
     joint.automaticConnectedAnchor = true;
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.useLimits = true;
@@ -195,8 +195,8 @@ describe("HingeJoint", function () {
   it("softLimit", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
@@ -205,7 +205,7 @@ describe("HingeJoint", function () {
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
     joint.automaticConnectedAnchor = true;
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.useLimits = true;
@@ -227,8 +227,8 @@ describe("HingeJoint", function () {
   it("stiffness", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
@@ -236,7 +236,7 @@ describe("HingeJoint", function () {
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
     joint.automaticConnectedAnchor = true;
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.useLimits = true;
@@ -258,8 +258,8 @@ describe("HingeJoint", function () {
   it("damping", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
@@ -267,7 +267,7 @@ describe("HingeJoint", function () {
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
     joint.automaticConnectedAnchor = true;
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.useLimits = true;
@@ -338,10 +338,10 @@ describe("HingeJoint", function () {
   it("turns 90 degrees in one second at 90 degrees per second", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0.5, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.useMotor = true;
@@ -369,10 +369,10 @@ describe("HingeJoint", function () {
     owner.transform.setRotation(0, 30, 0);
     const joint = owner.addComponent(HingeJoint);
     joint.axis.set(0, 0, 1);
-    const body = owner.getComponent(Rigidbody)!;
+    const body = owner.getComponent(RigidBody)!;
     body.angularDamping = 0;
     if (connected) {
-      const peer = rootEntity.createChild().addComponent(Rigidbody);
+      const peer = rootEntity.createChild().addComponent(RigidBody);
       peer.isKinematic = true;
       joint.connectedBody = peer;
     }
@@ -399,7 +399,7 @@ describe("HingeJoint", function () {
     onTestFinished(() => scene.destroy());
 
     const joint = scene.createRootEntity().addComponent(HingeJoint);
-    const body = joint.entity.getComponent(Rigidbody)!;
+    const body = joint.entity.getComponent(RigidBody)!;
     body.useGravity = false;
     body.angularDamping = 0;
     body.inertiaTensor.set(1, 1, 1);
@@ -421,15 +421,15 @@ describe("HingeJoint", function () {
   it("accelerates a connected body up to the target velocity under a torque limit", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0.5, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
     collider2.automaticInertiaTensor = true;
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.useMotor = true;
@@ -460,15 +460,15 @@ describe("HingeJoint", function () {
   it("gearRatio", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0.5, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
     collider2.automaticInertiaTensor = true;
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.useMotor = true;
@@ -486,15 +486,15 @@ describe("HingeJoint", function () {
   it("freeSpin", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0.5, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
     collider2.automaticInertiaTensor = true;
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.useMotor = true;
@@ -520,8 +520,8 @@ describe("HingeJoint", function () {
   it("clone", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider = boxEntity.getComponent(Rigidbody);
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider = boxEntity.getComponent(RigidBody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     collider.automaticCenterOfMass = true;
     collider2.automaticCenterOfMass = true;
     collider.automaticInertiaTensor = true;
@@ -529,7 +529,7 @@ describe("HingeJoint", function () {
     collider.isKinematic = true;
     const joint = boxEntity.addComponent(HingeJoint);
     joint.automaticConnectedAnchor = true;
-    joint.connectedBody = boxEntity2.getComponent(Rigidbody);
+    joint.connectedBody = boxEntity2.getComponent(RigidBody);
     joint.anchor = new Vector3(0.5, 0, 0);
     joint.axis = new Vector3(0, 1, 0);
     joint.limits = new JointLimits();
@@ -585,7 +585,7 @@ describe("HingeJoint", function () {
     clone.transform.setPosition(3, 5, 0);
     rootEntity.addChild(clone);
     const cloneJoint = clone.getComponent(HingeJoint);
-    const body = clone.getComponent(Rigidbody);
+    const body = clone.getComponent(RigidBody);
     const physics = engine.sceneManager.activeScene.physics;
     const torque = new Vector3(1000, 0, 0);
     body.applyTorque(torque);
@@ -620,7 +620,7 @@ describe("HingeJoint", function () {
     box1.isActive = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);
     expect(Math.abs(hingeJoint.velocity)).toBeGreaterThan(0);
-    expect(Math.abs(box1.getComponent(Rigidbody).angularVelocity.y)).toBeGreaterThan(0);
+    expect(Math.abs(box1.getComponent(RigidBody).angularVelocity.y)).toBeGreaterThan(0);
     expect(box1.transform.position.y).toBeCloseTo(5, 5);
     hingeJoint.destroy();
     expect(box1.getComponent(HingeJoint)).toBeNull();
@@ -644,20 +644,20 @@ describe("HingeJoint", function () {
     negJoint.useMotor = true;
 
     engine.sceneManager.activeScene.physics._update(1 / 60);
-    const posVelX = posBox.getComponent(Rigidbody).angularVelocity.x;
-    const negVelX = negBox.getComponent(Rigidbody).angularVelocity.x;
+    const posVelX = posBox.getComponent(RigidBody).angularVelocity.x;
+    const negVelX = negBox.getComponent(RigidBody).angularVelocity.x;
     expect(posVelX * negVelX).toBeLessThan(0);
     expect(Math.abs(negVelX)).toBeCloseTo(Math.abs(posVelX), 3);
 
     negJoint.axis.set(0, 0, 1);
     expect(negJoint.axis.z).toBeCloseTo(1, 5);
     engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(Number.isFinite(negBox.getComponent(Rigidbody).angularVelocity.z)).toBe(true);
+    expect(Number.isFinite(negBox.getComponent(RigidBody).angularVelocity.z)).toBe(true);
   });
 
   it.each([1, -1])("keeps the authored hinge tilt near %sX", (axisX) => {
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const body = box.getComponent(Rigidbody);
+    const body = box.getComponent(RigidBody);
     body.useGravity = false;
     const joint = box.addComponent(HingeJoint);
     joint.axis = new Vector3(axisX, 0.001, 0);
@@ -703,7 +703,7 @@ describe("HingeJoint", function () {
     const joint = box.addComponent(HingeJoint);
     joint.limits = limits;
     joint.useLimits = true;
-    box.getComponent(Rigidbody).applyTorque(new Vector3(100, 0, 0));
+    box.getComponent(RigidBody).applyTorque(new Vector3(100, 0, 0));
     engine.sceneManager.activeScene.physics._update(1);
     expect(Math.abs(joint.angle)).toBeLessThanOrEqual(4.5);
   });
@@ -769,7 +769,7 @@ describe("HingeJoint", function () {
     const hinge = clone.getComponent(DoorHinge)!;
     const motor = hinge.motor!;
     const limits = hinge.limits!;
-    const body = clone.getComponent(Rigidbody)!;
+    const body = clone.getComponent(RigidBody)!;
 
     body.sleep();
     motor.targetVelocity = 1;
@@ -791,7 +791,7 @@ describe("HingeJoint", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
 
     const motorBox = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const motorBody = motorBox.getComponent(Rigidbody)!;
+    const motorBody = motorBox.getComponent(RigidBody)!;
     motorBody.angularDamping = 0;
     const motorJoint = motorBox.addComponent(HingeJoint);
     const motor = new JointMotor();
@@ -818,7 +818,7 @@ describe("HingeJoint", function () {
     expect(motorJoint.velocity).toBeGreaterThan(3);
 
     const limitBox = addBox(new Vector3(1, 1, 1), new Vector3(4, 5, 0));
-    const limitBody = limitBox.getComponent(Rigidbody)!;
+    const limitBody = limitBox.getComponent(RigidBody)!;
     const limitJoint = limitBox.addComponent(HingeJoint);
     const limits = new JointLimits();
     limits.min = -10;
@@ -838,7 +838,7 @@ describe("HingeJoint", function () {
 
   it("batches motor edits until simulation and respects a subsequent sleep", () => {
     const box = addBox(new Vector3(1, 1, 1), new Vector3());
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const joint = box.addComponent(HingeJoint);
     const motor = new JointMotor();
     joint.motor = motor;
@@ -893,7 +893,7 @@ describe("HingeJoint", function () {
     );
     engine.update();
     velocities.length = 0;
-    const target = rootEntity.createChild().addComponent(Rigidbody);
+    const target = rootEntity.createChild().addComponent(RigidBody);
     target.isKinematic = true;
     motor.targetVelocity = 1;
     joint.connectedBody = target;
@@ -926,7 +926,7 @@ describe("HingeJoint", function () {
     expect(limit).not.toHaveBeenCalled();
     expect(joint.velocity).toBeCloseTo(3);
 
-    const body = joint.entity.getComponent(Rigidbody)!;
+    const body = joint.entity.getComponent(RigidBody)!;
     body.sleep();
     oldMotor.targetVelocity = 5;
     expect(body.isSleeping()).toBe(true);
@@ -935,7 +935,7 @@ describe("HingeJoint", function () {
   it("keeps a hinge asleep when only the contact distance mode changes", () => {
     const physics = engine.sceneManager.activeScene.physics;
     const joint = rootEntity.createChild().addComponent(HingeJoint);
-    const body = joint.entity.getComponent(Rigidbody)!;
+    const body = joint.entity.getComponent(RigidBody)!;
     const limits = new JointLimits();
     limits.max = 30;
     joint.limits = limits;
@@ -965,8 +965,8 @@ describe("HingeJoint", function () {
     initiallyHard.limits = initiallySoft.limits = limits;
     initiallyHard.useLimits = initiallySoft.useLimits = true;
     physics._update(physics.fixedTimeStep);
-    const hardBody = initiallyHard.entity.getComponent(Rigidbody)!;
-    const softBody = initiallySoft.entity.getComponent(Rigidbody)!;
+    const hardBody = initiallyHard.entity.getComponent(RigidBody)!;
+    const softBody = initiallySoft.entity.getComponent(RigidBody)!;
     hardBody.sleep();
     softBody.sleep();
 
@@ -1008,7 +1008,7 @@ describe("HingeJoint", function () {
   it("wakes sleeping bodies when active HingeJoint constraint parameters change", function () {
     engine.sceneManager.activeScene.physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const joint = box.addComponent(HingeJoint);
     const nativeJoint = joint["_nativeJoint"]!;
     const setDriveEnabled = vi.spyOn(nativeJoint, "setDriveEnabled");
@@ -1100,7 +1100,7 @@ describe("HingeJoint", function () {
     physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const joint = box.addComponent(HingeJoint);
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const motor = new JointMotor();
     motor.targetVelocity = 180;
     motor.forceLimit = 500;
@@ -1136,13 +1136,13 @@ describe("HingeJoint", function () {
   it("starts at rest with a rotated connected body and a defaulted local axis", () => {
     const anchor = addBox(new Vector3(1, 1, 1), new Vector3(5, 8, 0));
     anchor.transform.setRotation(0, 90, 0);
-    anchor.getComponent(Rigidbody)!.isKinematic = true;
+    anchor.getComponent(RigidBody)!.isKinematic = true;
 
     const child = addBox(new Vector3(1, 1, 1), new Vector3(5, 5, 0));
     child.isActive = false;
     const childJoint = child.addComponent(HingeJoint);
     childJoint.axis.set(0, MathUtil.zeroTolerance, 0);
-    childJoint.connectedBody = anchor.getComponent(Rigidbody)!;
+    childJoint.connectedBody = anchor.getComponent(RigidBody)!;
     child.isActive = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);
     expect(Math.abs(childJoint.angle)).toBeLessThan(1);
@@ -1152,7 +1152,7 @@ describe("HingeJoint", function () {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const joint = box.addComponent(HingeJoint);
     joint.anchor.set(1, 0, 0);
     expect(joint.connectedAnchor).toMatchObject({ x: 1, y: 5, z: 0 });

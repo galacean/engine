@@ -10,7 +10,7 @@ import { Collider } from "./Collider";
 /**
  * A collider based on a triangle mesh or a convex hull.
  * @remarks Simulation and queries exclude a triangle mesh used as a trigger or owned by a non-kinematic
- * {@link Rigidbody}. Each absolute world scale component must round in Float32 within `[1e-6, 1e6]`; outside that
+ * {@link RigidBody}. Each absolute world scale component must round in Float32 within `[1e-6, 1e6]`; outside that
  * range, the collider is excluded until the scale returns to range. The mesh is validated and cooked during physics
  * synchronization.
  */
@@ -64,18 +64,18 @@ export class MeshCollider extends Collider {
    * Whether to use a convex hull generated from the mesh vertices.
    * @defaultValue false
    */
-  get convex(): boolean {
+  get isConvex(): boolean {
     return this._convex;
   }
 
-  set convex(value: boolean) {
+  set isConvex(value: boolean) {
     if (this._convex === value) return;
     this._convex = value;
     this._markMeshDirty(!!this._mesh);
   }
 
   /**
-   * Triangle mesh cooking flags. Ignored when convex is true.
+   * Triangle mesh cooking flags. Ignored when isConvex is true.
    * @defaultValue `MeshColliderCookingFlag.Cleaning | MeshColliderCookingFlag.VertexWelding`
    */
   get cookingFlags(): MeshColliderCookingFlag {
@@ -95,12 +95,13 @@ export class MeshCollider extends Collider {
   /**
    * Finds the closest point in a convex hull.
    * @param point - Point to measure from in world space.
-   * @param outClosestPoint - Receives the closest point in world space. Left unchanged if the query fails.
-   * @returns Distance in world units, 0 for a point inside or on the hull, or -1 if the hull is unavailable.
+   * @param outClosestPoint - Receives the closest point in world space when the returned distance is nonnegative.
+   * Left unchanged on failure.
+   * @returns Distance in world units, 0 for a point inside or on the hull, or -1 if the point is invalid or the hull is unavailable.
    */
   override getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
     if (!this._convex) {
-      console.error("MeshCollider: getClosestPoint is only supported when convex is true.");
+      console.error("MeshCollider: getClosestPoint is only supported when isConvex is true.");
       return -1;
     }
     return super.getClosestPoint(point, outClosestPoint);
@@ -150,7 +151,7 @@ export class MeshCollider extends Collider {
     if (!this._convex && this._isTrigger) {
       if (!this._triggerRejected) {
         this._triggerRejected = true;
-        console.error("MeshCollider: isTrigger is only supported when convex is true.");
+        console.error("MeshCollider: isTrigger is only supported when isConvex is true.");
       }
       return null;
     }

@@ -1,6 +1,6 @@
 import type { PxDynamicActorHandle } from "./PhysXApi";
 import type { Quaternion, Vector3 } from "@galacean/engine";
-import { IDynamicActor, RigidbodyConstraints } from "@galacean/engine-design";
+import { IDynamicActor, RigidBodyConstraints } from "@galacean/engine-design";
 import { PhysXActor } from "./PhysXActor";
 
 /**
@@ -85,7 +85,7 @@ export class PhysXDynamicActor extends PhysXActor<PxDynamicActorHandle> implemen
     this._physX._pxBodySetMotionState(this._pxActor, isKinematic ? 1 : 0, useCCD ? 1 : 0);
   }
 
-  setConstraints(flags: RigidbodyConstraints): void {
+  setConstraints(flags: RigidBodyConstraints): void {
     this._physX._pxBodySetConstraints(this._pxActor, flags);
   }
 

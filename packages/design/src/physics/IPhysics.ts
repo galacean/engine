@@ -49,38 +49,38 @@ export interface IPhysics {
 
   /**
    * Create a box shape.
-   * @param uniqueID - The collider ID reported by queries and events
+   * @param colliderId - The collider ID reported by queries and events
    * @param halfExtents - Half the size along each box axis, with entity scale applied
    * @param material - The material of this shape
    */
-  createBoxShape(uniqueID: number, halfExtents: Vector3, material: IPhysicsMaterial): IBoxPhysicsShape;
+  createBoxShape(colliderId: number, halfExtents: Vector3, material: IPhysicsMaterial): IBoxPhysicsShape;
 
   /**
    * Create a sphere shape.
-   * @param uniqueID - The collider ID reported by queries and events
+   * @param colliderId - The collider ID reported by queries and events
    * @param radius - The radius with entity scale applied
    * @param material - The material of this shape
    */
-  createSphereShape(uniqueID: number, radius: number, material: IPhysicsMaterial): ISpherePhysicsShape;
+  createSphereShape(colliderId: number, radius: number, material: IPhysicsMaterial): ISpherePhysicsShape;
 
   /**
    * Create an infinite plane through the local origin with a +Y normal.
    * @remarks Backends with a different native normal must apply the axis offset when setting the local pose.
-   * @param uniqueID - The collider ID reported by queries and events
+   * @param colliderId - The collider ID reported by queries and events
    * @param material - The material of this shape
    */
-  createPlaneShape(uniqueID: number, material: IPhysicsMaterial): IPhysicsShape;
+  createPlaneShape(colliderId: number, material: IPhysicsMaterial): IPhysicsShape;
 
   /**
    * Create a capsule shape aligned with the local +Y axis.
    * @remarks Backends with a different native axis must apply the axis offset when setting the local pose.
-   * @param uniqueID - The collider ID reported by queries and events
+   * @param colliderId - The collider ID reported by queries and events
    * @param radius - Strictly positive radius with entity scale applied
    * @param halfHeight - Strictly positive half cylindrical height with entity scale applied; degenerate spheres use {@link createSphereShape}
    * @param material - The material of this shape
    */
   createCapsuleShape(
-    uniqueID: number,
+    colliderId: number,
     radius: number,
     halfHeight: number,
     material: IPhysicsMaterial
@@ -88,7 +88,7 @@ export interface IPhysics {
 
   /**
    * Create a shape from mesh data.
-   * @param uniqueID - The collider ID reported by queries and events
+   * @param colliderId - The collider ID reported by queries and events
    * @param positions - Unscaled vertices in mesh-local space
    * @param indices - Triangle indices, or null for a convex mesh
    * @param isConvex - Whether to create convex mesh (true) or triangle mesh (false)
@@ -98,7 +98,7 @@ export interface IPhysics {
    * @returns The shape, or null if mesh cooking or shape creation fails
    */
   createMeshShape(
-    uniqueID: number,
+    colliderId: number,
     positions: Vector3[],
     indices: Uint8Array | Uint16Array | Uint32Array | null,
     isConvex: boolean,

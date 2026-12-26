@@ -1,7 +1,7 @@
 /**
- * Use these flags to constrain motion of a Rigidbody.
+ * Use these flags to constrain motion of a RigidBody.
  */
-export enum RigidbodyConstraints {
+export enum RigidBodyConstraints {
   /** Not Freeze. */
   None = 0,
   /** Freeze motion along the world X-axis. */

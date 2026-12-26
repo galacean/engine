@@ -1,5 +1,5 @@
 import { createPhysics } from "../../utils/physics";
-import { Entity, PhysicsMaterial, Rigidbody, BoxCollider, Engine, SpringJoint } from "@galacean/engine-core";
+import { Entity, PhysicsMaterial, RigidBody, BoxCollider, Engine, SpringJoint } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
 import { Vector3 } from "@galacean/engine-math";
 import { describe, beforeAll, afterAll, beforeEach, expect, it } from "vitest";
@@ -18,7 +18,7 @@ describe("SpringJoint", function () {
     material.staticFriction = 0;
     physicsBox.material = material;
     physicsBox.size = cubeSize;
-    boxEntity.addComponent(Rigidbody);
+    boxEntity.addComponent(RigidBody);
     return boxEntity;
   }
 
@@ -48,7 +48,7 @@ describe("SpringJoint", function () {
     expect(joint.tolerance).toBe(0.25);
     owner.transform.setPosition(2, 0, 0);
     physics._update(physics.fixedTimeStep);
-    expect(owner.getComponent(Rigidbody)!.linearVelocity.x).toBeLessThan(0);
+    expect(owner.getComponent(RigidBody)!.linearVelocity.x).toBeLessThan(0);
   });
 
   it("uses the minimum for inverted limits without overwriting the configured maximum", () => {
@@ -79,9 +79,9 @@ describe("SpringJoint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     const joint = boxEntity2.addComponent(SpringJoint);
-    const collider = (joint.connectedBody = boxEntity.getComponent(Rigidbody));
+    const collider = (joint.connectedBody = boxEntity.getComponent(RigidBody));
     collider.isKinematic = true;
     joint.automaticConnectedAnchor = false;
     joint.anchor = new Vector3(-0.5, 0, 0);
@@ -109,9 +109,9 @@ describe("SpringJoint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     const joint = boxEntity2.addComponent(SpringJoint);
-    const collider = (joint.connectedBody = boxEntity.getComponent(Rigidbody));
+    const collider = (joint.connectedBody = boxEntity.getComponent(RigidBody));
     collider.isKinematic = true;
     joint.automaticConnectedAnchor = false;
     joint.anchor = new Vector3(-0.5, 0, 0);
@@ -139,9 +139,9 @@ describe("SpringJoint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     const joint = boxEntity2.addComponent(SpringJoint);
-    const collider = (joint.connectedBody = boxEntity.getComponent(Rigidbody));
+    const collider = (joint.connectedBody = boxEntity.getComponent(RigidBody));
     collider.isKinematic = true;
     joint.automaticConnectedAnchor = false;
     joint.anchor = new Vector3(-0.5, 0, 0);
@@ -162,9 +162,9 @@ describe("SpringJoint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     const joint = boxEntity2.addComponent(SpringJoint);
-    const collider = (joint.connectedBody = boxEntity.getComponent(Rigidbody));
+    const collider = (joint.connectedBody = boxEntity.getComponent(RigidBody));
     collider.isKinematic = true;
     joint.automaticConnectedAnchor = false;
     joint.anchor = new Vector3(-0.5, 0, 0);
@@ -184,9 +184,9 @@ describe("SpringJoint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const collider2 = boxEntity2.getComponent(Rigidbody);
+    const collider2 = boxEntity2.getComponent(RigidBody);
     const joint = boxEntity2.addComponent(SpringJoint);
-    const collider = (joint.connectedBody = boxEntity.getComponent(Rigidbody));
+    const collider = (joint.connectedBody = boxEntity.getComponent(RigidBody));
     collider.isKinematic = true;
     joint.automaticConnectedAnchor = false;
     joint.anchor = new Vector3(-0.5, 0, 0);
@@ -216,7 +216,7 @@ describe("SpringJoint", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
     const joint = boxEntity2.addComponent(SpringJoint);
-    const collider = (joint.connectedBody = boxEntity.getComponent(Rigidbody));
+    const collider = (joint.connectedBody = boxEntity.getComponent(RigidBody));
     collider.isKinematic = true;
     joint.automaticConnectedAnchor = false;
     joint.anchor = new Vector3(-0.5, 0, 0);
@@ -246,7 +246,7 @@ describe("SpringJoint", function () {
     joint.tolerance = 0;
     joint.maxDistance = 1;
     joint.maxDistance = Infinity;
-    box.getComponent(Rigidbody)!.linearVelocity.set(8, 0, 0);
+    box.getComponent(RigidBody)!.linearVelocity.set(8, 0, 0);
     physics._update(0.5);
     expect(box.transform.worldPosition.x).toBeGreaterThan(3.5);
     expect(joint.maxDistance).toBe(Infinity);
@@ -275,12 +275,12 @@ describe("SpringJoint", function () {
   it("wakes sleeping bodies automatically when active SpringJoint parameters change", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
     const anchor = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    anchor.getComponent(Rigidbody)!.isKinematic = true;
+    anchor.getComponent(RigidBody)!.isKinematic = true;
 
     const box = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const joint = box.addComponent(SpringJoint);
-    joint.connectedBody = anchor.getComponent(Rigidbody)!;
+    joint.connectedBody = anchor.getComponent(RigidBody)!;
     joint.automaticConnectedAnchor = false;
     joint.anchor = new Vector3(-0.5, 0, 0);
     joint.connectedAnchor = new Vector3(0.5, 0, 0);

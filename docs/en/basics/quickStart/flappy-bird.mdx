@@ -116,7 +116,7 @@ With this, the interface is set up! Take a look at the complete structure of the
 
 #### Adding Colliders
 
-- Add a `Rigidbody` and a `BoxCollider` to the bird. Enable `isKinematic` on the body so the script controls flight, and `isTrigger` on the collider. Attach `Bird` to this entity.
+- Add a `RigidBody` and a `BoxCollider` to the bird. Enable `isKinematic` on the body so the script controls flight, and `isTrigger` on the collider. Attach `Bird` to this entity.
 - Add one `BoxCollider` to the ground. On the pipe prefab root, add the upper and lower `BoxCollider` components in that order so the script can resize them separately. These obstacles need no body. Without a body on the bird either, both sides would be static and `onTriggerEnter` would never fire.
 - Add a `BoxCollider` and the `Restart` script to the restart sprite. Fit the [collider](/en/docs/physics/collider/overview) to the sprite and include its collision layer in the camera's `cullingMask`.
 

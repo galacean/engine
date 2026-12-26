@@ -36,13 +36,13 @@ export interface ICharacterController {
 
   /**
    * Moves the character using a "collide-and-slide" algorithm.
-   * @param disp - World-space displacement
-   * @param minDist - The remaining distance threshold for stopping the move
+   * @param displacement - World-space displacement
+   * @param minDistance - The remaining distance threshold for stopping the move
    * @param elapsedTime - Time in seconds since the last call
    * @param outPosition - Receives the updated world-space capsule center
    * @returns A bit mask of {@link ControllerCollisionFlag} values, or {@link ControllerCollisionFlag.None} if clear
    */
-  move(disp: Vector3, minDist: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag;
+  move(displacement: Vector3, minDistance: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag;
 
   /**
    * Place the capsule center at a world-space position.
@@ -77,7 +77,7 @@ export interface ICharacterController {
 /** Initial settings for a scene-owned capsule character controller. */
 export interface CharacterControllerOptions {
   /** Unique collider ID reported by queries and trigger events. */
-  readonly uniqueID: number;
+  readonly colliderId: number;
   /** Physics material bound to the controller. */
   readonly material: IPhysicsMaterial;
   /** World-space center of the capsule. */

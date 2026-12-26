@@ -3,8 +3,8 @@
  * @internal
  */
 export const enum EntityPhysicsModifyFlags {
-  // Recheck collider ownership when the local Rigidbody is enabled in the scene or destroyed.
-  RigidbodyChanged = 0x10,
-  // The local Rigidbody switched between dynamic and kinematic motion.
-  RigidbodyIsKinematicChanged = 0x20
+  // Recheck collider ownership when the local RigidBody is enabled in the scene or destroyed.
+  RigidBodyChanged = 0x10,
+  // The local RigidBody switched between dynamic and kinematic motion.
+  RigidBodyIsKinematicChanged = 0x20
 }

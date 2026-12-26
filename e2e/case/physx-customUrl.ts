@@ -5,7 +5,7 @@
 import {
   WebGLEngine,
   SphereCollider,
-  Rigidbody,
+  RigidBody,
   BoxCollider,
   Vector3,
   MeshRenderer,
@@ -100,7 +100,7 @@ WebGLEngine.create({
   sphereMaterial.bounciness = 1;
   physicsSphere.material = sphereMaterial;
 
-  const sphereBody = sphereEntity.addComponent(Rigidbody);
+  const sphereBody = sphereEntity.addComponent(RigidBody);
   sphereBody.isKinematic = true;
 
   class MoveScript extends Script {

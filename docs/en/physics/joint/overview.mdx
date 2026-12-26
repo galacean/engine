@@ -5,10 +5,10 @@ type: Physics
 label: Physics
 ---
 
-Joint components are used to simulate connections between Rigidbodies or between a Rigidbody and an arbitrary point in world space. By applying forces to restrict degrees of freedom, they achieve specific physical effects. Currently, Galacean supports three types of joint components:
+Joint components are used to simulate connections between rigid bodies or between a RigidBody and an arbitrary point in world space. By applying forces to restrict degrees of freedom, they achieve specific physical effects. Currently, Galacean supports three types of joint components:
 
 1. [Fixed Joint](/en/docs/physics/joint/fixedJoint) ([FixedJoint](/apis/core/#FixedJoint))  
-   A fixed joint completely restricts the relative motion between two Rigidbodies, maintaining their fixed relative position and orientation. This type of joint is particularly useful when you need separable objects or synchronized motion without a hierarchical structure.
+   A fixed joint completely restricts the relative motion between two rigid bodies, maintaining their fixed relative position and orientation. This type of joint is particularly useful when you need separable objects or synchronized motion without a hierarchical structure.
 
    <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*h050RoMxg8sAAAAAAAAAAAAAesJ_AQ/original" />
 
@@ -28,14 +28,14 @@ All joint types share the following common characteristics:
 
 1. **Joint Endpoints**: Each joint involves two acting objects:
 
-   - Own Rigidbody: The Rigidbody on the entity the joint is attached to
-   - Connected object: The target Rigidbody specified by `connectedBody`. Set it to `null` to constrain against the world.
+   - Own RigidBody: The RigidBody on the entity the joint is attached to
+   - Connected object: The target RigidBody specified by `connectedBody`. Set it to `null` to constrain against the world.
 
    A body-to-body constraint is active while both bodies are enabled in the same scene. The joint retains the configured body while either body is unavailable, then reconnects when both are active again.
 
 2. **Anchor Settings**:
 
-   - `anchor`: The connection point on the joint's own Rigidbody
+   - `anchor`: The connection point on the joint's own RigidBody
    - `connectedAnchor`: The connection point on the target object
 
    When `automaticConnectedAnchor` is `false`, the joint uses the manual `connectedAnchor` coordinates.
@@ -46,7 +46,7 @@ All joint types share the following common characteristics:
    - `breakTorque`: Maximum torque the joint can withstand
 
 4. **Physics Calculation Intervention**:
-   - `connectedMassScale` and `massScale`: Used to adjust both mass and rotational inertia of the connected and own Rigidbodies during the joint solve. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
+   - `connectedMassScale` and `massScale`: Used to adjust both mass and rotational inertia of the connected and own rigid bodies during the joint solve. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
 
 ## When changes take effect
 
@@ -60,7 +60,7 @@ Changing an active constraint wakes the affected dynamic bodies immediately. If 
 
 ### Creating Joints
 
-An entity can have one Rigidbody. Adding a joint creates the body if it is missing. Configure the body first or retrieve the one created for you. The following example uses a fixed joint. Spring and hinge joints connect the same way.
+An entity can have one RigidBody. Adding a joint creates the body if it is missing. Configure the body first or retrieve the one created for you. The following example uses a fixed joint. Spring and hinge joints connect the same way.
 
 ```typescript
 import { FixedJoint } from "@galacean/engine";
@@ -70,19 +70,19 @@ const joint = entity.addComponent(FixedJoint);
 
 ### Setting Connection Objects
 
-Make sure the target entity has a Rigidbody. If `getComponent(Rigidbody)` returns `null`, assigning it directly to `connectedBody` connects the joint to the world.
+Make sure the target entity has a RigidBody. If `getComponent(RigidBody)` returns `null`, assigning it directly to `connectedBody` connects the joint to the world.
 
 ```typescript
-import { Rigidbody } from "@galacean/engine";
+import { RigidBody } from "@galacean/engine";
 
-const targetBody = targetEntity.getComponent(Rigidbody);
-if (!targetBody) throw new Error("The target needs a Rigidbody.");
+const targetBody = targetEntity.getComponent(RigidBody);
+if (!targetBody) throw new Error("The target needs a RigidBody.");
 joint.connectedBody = targetBody;
 
-// Coordinates in the joint's own Rigidbody space.
+// Coordinates in the joint's own RigidBody space.
 joint.anchor.set(0, 1, 0);
 
-// Disable automatic placement to use the connected Rigidbody's local coordinates.
+// Disable automatic placement to use the connected RigidBody's local coordinates.
 joint.automaticConnectedAnchor = false;
 joint.connectedAnchor.set(0, 0, 0);
 ```

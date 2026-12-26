@@ -75,7 +75,7 @@ export class Script extends Component {
   /**
    * Called when a trigger overlap begins.
    * @param other - The collider on the other side of the overlap
-   * @param self - The receiving collider on this entity or owned by its Rigidbody
+   * @param self - The receiving collider on this entity or owned by its RigidBody
    */
   onTriggerEnter(other: Collider, self: Collider): void {}
 
@@ -83,40 +83,40 @@ export class Script extends Component {
    * Called when a trigger overlap ends. Disabling or removing a collider ends its pairs silently.
    * An overlap detected after the collider rejoins the scene starts with a new Enter.
    * @param other - The collider on the other side of the overlap
-   * @param self - The receiving collider on this entity or owned by its Rigidbody
+   * @param self - The receiving collider on this entity or owned by its RigidBody
    */
   onTriggerExit(other: Collider, self: Collider): void {}
 
   /**
    * Called on subsequent physics steps while a trigger overlap continues.
    * @param other - The collider on the other side of the overlap
-   * @param self - The receiving collider on this entity or owned by its Rigidbody
+   * @param self - The receiving collider on this entity or owned by its RigidBody
    */
   onTriggerStay(other: Collider, self: Collider): void {}
 
   /**
-   * Called when contact begins on a collider owned by this entity or its Rigidbody.
-   * @param other - Contact data for the receiving collider and the other collider
-   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * Called when contact begins on a collider owned by this entity or its RigidBody.
+   * @param collision - Contact data for the receiving collider and the other collider
+   * @remarks Child colliders report to scripts on the owning RigidBody entity. The physics scene reuses this object;
    * copy any values you need after the callback.
    */
-  onCollisionEnter(other: Collision): void {}
+  onCollisionEnter(collision: Collision): void {}
 
   /**
-   * Called when contact ends on a collider owned by this entity or its Rigidbody.
-   * @param other - Contact data for the receiving collider and the other collider
-   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * Called when contact ends on a collider owned by this entity or its RigidBody.
+   * @param collision - Contact data for the receiving collider and the other collider
+   * @remarks Child colliders report to scripts on the owning RigidBody entity. The physics scene reuses this object;
    * copy any values you need after the callback.
    */
-  onCollisionExit(other: Collision): void {}
+  onCollisionExit(collision: Collision): void {}
 
   /**
-   * Called when contact persists across physics steps on a collider owned by this entity or its Rigidbody.
-   * @param other - Contact data for the receiving collider and the other collider
-   * @remarks Child colliders report to scripts on the owning Rigidbody entity. The physics scene reuses this object;
+   * Called when contact persists across physics steps on a collider owned by this entity or its RigidBody.
+   * @param collision - Contact data for the receiving collider and the other collider
+   * @remarks Child colliders report to scripts on the owning RigidBody entity. The physics scene reuses this object;
    * copy any values you need after the callback.
    */
-  onCollisionStay(other: Collision): void {}
+  onCollisionStay(collision: Collision): void {}
 
   /**
    * Called when a pointer press is dispatched to this entity.
@@ -141,7 +141,7 @@ export class Script extends Component {
 
   /**
    * Called when the pointer enters this entity.
-   * @remarks Physics sends Enter only to the hit collider's entity, even if a parent owns the Rigidbody.
+   * @remarks Physics sends Enter only to the hit collider's entity, even if a parent owns the RigidBody.
    * UI requires no collider. Enter goes to entities added to the path from the hit element to the root canvas.
    * @param eventData - The pointer event data that triggered this callback
    */

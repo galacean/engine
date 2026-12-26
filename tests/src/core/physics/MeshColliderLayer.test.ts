@@ -9,7 +9,7 @@ import {
   ModelMesh,
   PhysicsScene,
   PrimitiveMesh,
-  Rigidbody
+  RigidBody
 } from "@galacean/engine-core";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -42,11 +42,11 @@ describe("Mesh collider collision layers", () => {
       beforeEach(() => {
         root = engine.sceneManager.activeScene.createRootEntity("layered-mesh");
         if (bodyType === "kinematic") {
-          root.addComponent(Rigidbody).isKinematic = true;
+          root.addComponent(RigidBody).isKinematic = true;
         }
         collider = root.addComponent(MeshCollider);
         collider.collisionLayer = Layer.Layer3;
-        collider.convex = scenario === "convex to triangle";
+        collider.isConvex = scenario === "convex to triangle";
         const face = new Vector3(0, 0.5, 0);
 
         if (scenario === "delayed mesh") {
@@ -69,7 +69,7 @@ describe("Mesh collider collision layers", () => {
             break;
           case "convex to triangle":
           case "triangle to convex":
-            collider.convex = !collider.convex;
+            collider.isConvex = !collider.isConvex;
             break;
           case "cloned collider": {
             const clone = root.clone();
@@ -127,7 +127,7 @@ describe("Mesh collider collision layers", () => {
         physics.setColliderLayerCollision(Layer.Layer3, Layer.Layer4, enabled);
         const fallingBox = root.createChild("falling-box");
         fallingBox.transform.setPosition(0, 3, 0);
-        fallingBox.addComponent(Rigidbody);
+        fallingBox.addComponent(RigidBody);
         fallingBox.addComponent(BoxCollider).collisionLayer = Layer.Layer4;
 
         for (let i = 0; i < 90; i++) {

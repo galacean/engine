@@ -39,7 +39,7 @@ import { Entity, Layer, Vector3 } from "@galacean/engine";
 const targets = new Set<Entity>();
 const nearby = scene.physics.overlapSphereAll(new Vector3(0, 1, 0), 5, Layer.Layer2);
 for (const collider of nearby) {
-  targets.add(collider.attachedRigidbody?.entity ?? collider.entity);
+  targets.add(collider.attachedBody?.entity ?? collider.entity);
 }
 console.log(targets.size);
 ```

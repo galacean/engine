@@ -65,12 +65,12 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
     return MathUtil.radianToDegree(this._physX._pxHingeGetVelocity(this._pxJoint));
   }
 
-  setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void {
+  setHardLimit(lowerLimit: number, upperLimit: number, contactDistance: number): void {
     this._physX._pxHingeSetHardLimit(
       this._pxJoint,
       PhysXHingeJoint._toLimitRadians(lowerLimit),
       PhysXHingeJoint._toLimitRadians(upperLimit),
-      MathUtil.degreeToRadian(contactDist)
+      MathUtil.degreeToRadian(contactDistance)
     );
   }
 

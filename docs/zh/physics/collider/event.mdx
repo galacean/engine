@@ -43,7 +43,7 @@ label: Physics
 
 <Callout type="info">
 
-- **普通碰撞**需要至少一个非运动学刚体。即使使用 `Rigidbody.move()`，运动学刚体和静态物体或另一个运动学刚体之间也不会收到 `onCollision*`。
+- **普通碰撞**需要至少一个非运动学刚体。即使使用 `RigidBody.move()`，运动学刚体和静态物体或另一个运动学刚体之间也不会收到 `onCollision*`。
 - **触发器**只报告重叠。两个静态碰撞器即使通过 `Transform` 移动也不会产生事件。需要事件时，给移动的一方添加刚体，可以设为运动学。
 - **角色控制器**不能设为触发器，但能在物理步中收到与触发器重叠的事件。`move()` 不会同步派发这些事件。判断贴地或碰墙时，读取它返回的 `ControllerCollisionFlag`。
 - **复合体与关节**。同一刚体下的碰撞器彼此不产生事件。关节连接的两个刚体不会互相触发 `onCollision*`，仍可触发 `onTrigger*`。
@@ -64,10 +64,10 @@ label: Physics
 
 ## 事件回调
 
-当两个碰撞器发生碰撞或触发器重叠时，会调用每个碰撞器所属[刚体](/docs/physics/collider/rigidbody)所在实体上挂载的[脚本](/docs/script/script)中的回调函数；若碰撞器没有所属刚体（静态碰撞器与 `CharacterController`），则调用碰撞器自身所在实体上的脚本。挂载在刚体子实体上的碰撞器只向刚体所在实体报告事件，不会通知子实体上的脚本。
+当两个碰撞器发生碰撞或触发器重叠时，会调用每个碰撞器所属[刚体](/docs/physics/collider/rigidBody)所在实体上挂载的[脚本](/docs/script/script)中的回调函数；若碰撞器没有所属刚体（静态碰撞器与 `CharacterController`），则调用碰撞器自身所在实体上的脚本。挂载在刚体子实体上的碰撞器只向刚体所在实体报告事件，不会通知子实体上的脚本。
 
 - 触发器回调接收 `(other, self)`：另一个碰撞器，以及接收事件的己方碰撞器（在复合体中，`self` 可用于区分是刚体下哪个子碰撞器触发了事件）。
-- 碰撞回调接收一个 [Collision](/apis/core/#Collision)：`collision.collider` 是另一个碰撞器，`collision.selfCollider` 是接收事件的己方碰撞器（在复合体中精确指向发生碰撞的子碰撞器）。`getContacts(out)` 返回本次写入的接触点数量。复用数组时只读取前这么多项。法线和冲量从另一个碰撞器指向接收者。Collision 数据只在回调期间有效，需要保留的数据请自行复制。
+- 碰撞回调接收一个 [Collision](/apis/core/#Collision)：`collision.otherCollider` 是另一个碰撞器，`collision.selfCollider` 是接收事件的己方碰撞器（在复合体中精确指向发生碰撞的子碰撞器）。`getContacts(out)` 返回本次写入的接触点数量。复用数组时只读取前这么多项。法线和冲量从另一个碰撞器指向接收者。Collision 数据只在回调期间有效，需要保留的数据请自行复制。
 
 同一个物理模拟步内，会先派发全部触发器事件（`onTrigger*`），再派发全部碰撞事件（`onCollision*`）。每次派发前，物理场景都会检查接收实体是否仍在本场景中且处于激活状态。如果前一个回调停用了接收实体、停用了场景，或将接收实体移到了另一场景，该实体后续的回调会跳过。
 
@@ -107,15 +107,15 @@ class EventHandler extends Script {
   // 碰撞器事件
   onCollisionEnter(collision: Collision) {
     const count = collision.getContacts(this._contacts);
-    console.log("碰撞开始，对象：", collision.collider.entity.name, "接触点数：", count);
+    console.log("碰撞开始，对象：", collision.otherCollider.entity.name, "接触点数：", count);
   }
 
   onCollisionStay(collision: Collision) {
-    console.log("碰撞持续中，对象：", collision.collider.entity.name);
+    console.log("碰撞持续中，对象：", collision.otherCollider.entity.name);
   }
 
   onCollisionExit(collision: Collision) {
-    console.log("碰撞结束，对象：", collision.collider.entity.name);
+    console.log("碰撞结束，对象：", collision.otherCollider.entity.name);
   }
 
   // 触发器事件

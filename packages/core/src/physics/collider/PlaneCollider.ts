@@ -4,7 +4,7 @@ import { Collider } from "./Collider";
 
 /**
  * An infinite plane collider with a +Y normal in local space.
- * @remarks Simulation and queries use the plane when static or owned by a kinematic {@link Rigidbody}.
+ * @remarks Simulation and queries use the plane when static or owned by a kinematic {@link RigidBody}.
  */
 export class PlaneCollider extends Collider {
   /**

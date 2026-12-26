@@ -9,14 +9,14 @@ import { ignoreClone } from "../../clone/CloneDecorators";
 import type { ICloneHook } from "../../clone/ICloneHook";
 import type { PhysicsScene } from "../PhysicsScene";
 import { PhysicsUtils } from "../PhysicsUtils";
-import { Rigidbody } from "../Rigidbody";
+import { RigidBody } from "../RigidBody";
 import { JointDirtyFlags } from "./JointDirtyFlags";
 
 /**
- * A constraint between the Entity's Rigidbody and another body or the world.
- * @decorator `@dependentComponents(Rigidbody, DependentMode.AutoAdd)`
+ * A constraint between the Entity's RigidBody and another body or the world.
+ * @decorator `@dependentComponents(RigidBody, DependentMode.AutoAdd)`
  */
-@dependentComponents(Rigidbody, DependentMode.AutoAdd)
+@dependentComponents(RigidBody, DependentMode.AutoAdd)
 export abstract class Joint extends Component implements ICloneHook<Joint> {
   private static _tempVector3 = new Vector3();
   private static _tempConnectedAnchor = new Vector3();
@@ -39,27 +39,27 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _bodyInfo = new JointBodyInfo();
   private _connectedBodyInfo = new JointBodyInfo();
   @ignoreClone
-  private _connectedBody: Rigidbody | null = null;
+  private _connectedBody: RigidBody | null = null;
   private _breakForce = Infinity;
   private _breakTorque = Infinity;
   @ignoreClone
   private _automaticConnectedAnchor = true;
 
   /**
-   * The connected Rigidbody, or null to constrain against the world.
+   * The connected RigidBody, or null to constrain against the world.
    * @remarks With a connected body, the constraint is active only while both bodies are registered in the same scene.
    * Destroying the connected body has the same effect as assigning null.
    * @throws When assigned a destroyed body, this joint's own body, or a body from another engine.
    */
-  get connectedBody(): Rigidbody | null {
+  get connectedBody(): RigidBody | null {
     return this._connectedBody;
   }
 
-  set connectedBody(value: Rigidbody | null) {
+  set connectedBody(value: RigidBody | null) {
     if (value) {
       if (value.destroyed) throw new Error("Joint: connectedBody has been destroyed.");
       else if (value.engine !== this.engine) throw new Error("Joint: connectedBody belongs to another engine.");
-      else if (value.entity === this.entity) throw new Error("Joint: cannot connect a Rigidbody to itself.");
+      else if (value.entity === this.entity) throw new Error("Joint: cannot connect a RigidBody to itself.");
     }
     if (value !== this._connectedBody) {
       this._trackConnectedBody(value);
@@ -188,7 +188,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * @internal
    */
   override _onEnableInScene(): void {
-    this.entity.getComponent(Rigidbody)!._attachJoint(this);
+    this.entity.getComponent(RigidBody)!._attachJoint(this);
     this._rebuildNativeJoint();
   }
 
@@ -196,7 +196,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * @internal
    */
   override _onDisableInScene(): void {
-    this.entity.getComponent(Rigidbody)!._detachJoint(this);
+    this.entity.getComponent(RigidBody)!._detachJoint(this);
     this._destroyNativeJoint();
   }
 
@@ -209,7 +209,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     target._automaticConnectedAnchor = this._automaticConnectedAnchor;
 
     const body = this._connectedBody;
-    target.connectedBody = body && (<Rigidbody | undefined>cloneMap.get(body) ?? body);
+    target.connectedBody = body && (<RigidBody | undefined>cloneMap.get(body) ?? body);
   }
 
   /**
@@ -225,7 +225,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   _rebuildNativeJoint(): void {
     if (!this._phasedActiveInScene) return;
     const scene = this.scene!;
-    const actor = this.entity.getComponent(Rigidbody)!._getRegisteredActor(scene);
+    const actor = this.entity.getComponent(RigidBody)!._getRegisteredActor(scene);
     const connectedBody = this._connectedBody;
     const connectedActor = connectedBody?._getRegisteredActor(scene) ?? null;
     if (!actor || (connectedBody && !connectedActor)) return this._destroyNativeJoint();
@@ -305,7 +305,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   protected _wakeBodies(onlyIfSleeping = false): void {
-    const selfBody = this.entity.getComponent(Rigidbody)!;
+    const selfBody = this.entity.getComponent(RigidBody)!;
     if (!onlyIfSleeping || selfBody.isSleeping()) {
       selfBody.wakeUp();
     }
@@ -332,7 +332,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
   }
 
-  private _trackConnectedBody(body: Rigidbody | null): void {
+  private _trackConnectedBody(body: RigidBody | null): void {
     const previous = this._connectedBody;
     previous?.entity._updateFlagManager.removeListener(this._onConnectedTransformChanged);
     previous?._detachJoint(this);
@@ -347,7 +347,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const automatic = this._automaticConnectedAnchor;
     const position = Joint._tempVector3;
     const rotation = Joint._tempQuat;
-    this.entity.getComponent(Rigidbody)!._getWorldPose(position, rotation);
+    this.entity.getComponent(RigidBody)!._getWorldPose(position, rotation);
     const point = Joint._tempConnectedAnchor;
     if (automatic) {
       Vector3.transformByQuat(this._bodyInfo.nativeAnchor, rotation, point);

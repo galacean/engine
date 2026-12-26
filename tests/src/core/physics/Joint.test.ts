@@ -9,8 +9,8 @@ import {
   JointMotor,
   SpringJoint,
   Entity,
-  Rigidbody,
-  RigidbodyConstraints,
+  RigidBody,
+  RigidBodyConstraints,
   BoxCollider,
   Engine,
   PhysicsMaterial,
@@ -41,7 +41,7 @@ describe("Joint", function () {
     material.staticFriction = 0;
     physicsBox.material = material;
     physicsBox.size = cubeSize;
-    boxEntity.addComponent(Rigidbody);
+    boxEntity.addComponent(RigidBody);
     return boxEntity;
   }
 
@@ -112,14 +112,14 @@ describe("Joint", function () {
     expectRejectedValues(limits, "max", [NaN, Infinity]);
   });
 
-  it("automatically adds a Rigidbody and can reconnect from a body to world space", () => {
+  it("automatically adds a RigidBody and can reconnect from a body to world space", () => {
     const entity = rootEntity.createChild("joint");
     entity.transform.setPosition(0, 5, 0);
     const joint = entity.addComponent(FixedJoint);
-    const body = entity.getComponent(Rigidbody);
-    expect(body).toBeInstanceOf(Rigidbody);
-    expect(entity.getComponents(Rigidbody, []).length).toBe(1);
-    const anchor = rootEntity.createChild("anchor").addComponent(Rigidbody);
+    const body = entity.getComponent(RigidBody);
+    expect(body).toBeInstanceOf(RigidBody);
+    expect(entity.getComponents(RigidBody, []).length).toBe(1);
+    const anchor = rootEntity.createChild("anchor").addComponent(RigidBody);
     anchor.isKinematic = true;
     joint.connectedBody = anchor;
     expect(joint.connectedBody).toBe(anchor);
@@ -151,16 +151,16 @@ describe("Joint", function () {
     expect(box.transform.position).deep.include({ x: 1, y: 4.5, z: 1 });
   });
 
-  it("connected to another Rigidbody", function () {
+  it("connected to another RigidBody", function () {
     const box1 = addBox(new Vector3(1, 1, 1), new Vector3(1, 0, 0));
     const box2 = addBox(new Vector3(1, 1, 1), new Vector3(3, 3, 3));
 
-    const box2Collider = box2.getComponent(Rigidbody);
+    const box2Collider = box2.getComponent(RigidBody);
     box2Collider.isKinematic = true;
 
     const joint = box1.addComponent(FixedJoint);
     joint.automaticConnectedAnchor = false;
-    joint.connectedBody = box2.getComponent(Rigidbody);
+    joint.connectedBody = box2.getComponent(RigidBody);
     joint.anchor = new Vector3(0, 0.5, 0);
     joint.connectedAnchor = new Vector3(0, -0.5, 0);
 
@@ -183,7 +183,7 @@ describe("Joint", function () {
       parent.transform.position.x = 10;
       const door = new Entity(engine);
       door.transform.position.x = 2;
-      door.addComponent(Rigidbody).useGravity = false;
+      door.addComponent(RigidBody).useGravity = false;
       const joint = door.addComponent(FixedJoint);
 
       if (scenario === "first activation") {
@@ -216,7 +216,7 @@ describe("Joint", function () {
     expect(joint.connectedAnchor).deep.include({ x: 4, y: 4, z: 4 });
     expect(box.transform.position).deep.include({ x: 4, y: 4, z: 4 });
 
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     body.sleep();
     expect(body.isSleeping()).toBe(true);
     joint.anchor = new Vector3(0, -1, 0);
@@ -228,7 +228,7 @@ describe("Joint", function () {
     expect(box.transform.position).deep.include({ x: 4, y: 4, z: 4 });
 
     const box2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const box2Collider = box2.getComponent(Rigidbody);
+    const box2Collider = box2.getComponent(RigidBody);
     box2Collider.isKinematic = true;
     joint.connectedBody = box2Collider;
 
@@ -236,7 +236,7 @@ describe("Joint", function () {
     expect(box.transform.position).deep.include({ x: 4, y: 4, z: 4 });
 
     const box3 = addBox(new Vector3(1, 1, 1), new Vector3(0, 3, 0));
-    const box3Collider = box3.getComponent(Rigidbody);
+    const box3Collider = box3.getComponent(RigidBody);
     box3Collider.isKinematic = true;
     joint.connectedBody = box3Collider;
 
@@ -254,14 +254,14 @@ describe("Joint", function () {
         owner.transform.setPosition(10, 0, 0);
         owner.addComponent(BoxCollider);
         const joint = owner.addComponent(FixedJoint);
-        owner.getComponent(Rigidbody).useGravity = false;
+        owner.getComponent(RigidBody).useGravity = false;
         joint.enabled = false;
 
         joint.anchor.set(2, 0, 0);
         expect(joint.connectedAnchor.x).toBe(10);
 
         target.transform.setPosition(5, 0, 0);
-        const targetBody = target.addComponent(Rigidbody);
+        const targetBody = target.addComponent(RigidBody);
         targetBody.isKinematic = true;
         targetBody.enabled = false;
         joint.connectedBody = targetBody;
@@ -295,8 +295,8 @@ describe("Joint", function () {
   it("rotated with connectedBody", function () {
     const box = addBox(new Vector3(1, 1, 1), new Vector3(4, 4, 4));
     const box2 = addBox(new Vector3(1, 1, 1), new Vector3(4, 4, 4));
-    const connectedBody = box2.getComponent(Rigidbody);
-    box.getComponent(Rigidbody).useGravity = false;
+    const connectedBody = box2.getComponent(RigidBody);
+    box.getComponent(RigidBody).useGravity = false;
     connectedBody.useGravity = false;
     box.transform.rotation = new Vector3(30, 45, 0);
     box2.transform.rotation = new Vector3(20, 45, 50);
@@ -314,7 +314,7 @@ describe("Joint", function () {
   it.each(["entering the scene", "reconnecting to world space"])("preserves world rotation when %s", (transition) => {
     const anchor = rootEntity.createChild("rotated anchor");
     anchor.transform.setRotation(0, 0, 60);
-    const anchorBody = anchor.addComponent(Rigidbody);
+    const anchorBody = anchor.addComponent(RigidBody);
     anchorBody.isKinematic = true;
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     box.transform.setRotation(0, 30, 0);
@@ -339,11 +339,11 @@ describe("Joint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -1, 0);
     const box1 = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const box2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 1, 0));
-    const box1Collider = box1.getComponent(Rigidbody);
-    const box2Collider = box2.getComponent(Rigidbody);
+    const box1Collider = box1.getComponent(RigidBody);
+    const box2Collider = box2.getComponent(RigidBody);
     box1Collider.isKinematic = true;
     const fixedJoint = box2.addComponent(FixedJoint);
-    fixedJoint.connectedBody = box1.getComponent(Rigidbody);
+    fixedJoint.connectedBody = box1.getComponent(RigidBody);
     fixedJoint.automaticConnectedAnchor = true;
     fixedJoint.breakForce = 10;
 
@@ -364,11 +364,11 @@ describe("Joint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -1, 0);
     const box1 = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const box2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 1, 0));
-    const box1Collider = box1.getComponent(Rigidbody);
-    const box2Collider = box2.getComponent(Rigidbody);
+    const box1Collider = box1.getComponent(RigidBody);
+    const box2Collider = box2.getComponent(RigidBody);
     box1Collider.isKinematic = true;
     const fixedJoint = box1.addComponent(FixedJoint);
-    fixedJoint.connectedBody = box2.getComponent(Rigidbody);
+    fixedJoint.connectedBody = box2.getComponent(RigidBody);
     fixedJoint.automaticConnectedAnchor = true;
     fixedJoint.breakForce = 10;
 
@@ -389,8 +389,8 @@ describe("Joint", function () {
     physics.gravity.set(0, 0, 0);
     const owner = rootEntity.createChild();
     const joint = owner.addComponent(FixedJoint);
-    const ownerBody = owner.getComponent(Rigidbody)!;
-    const otherBody = rootEntity.createChild().addComponent(Rigidbody);
+    const ownerBody = owner.getComponent(RigidBody)!;
+    const otherBody = rootEntity.createChild().addComponent(RigidBody);
     ownerBody.angularDamping = otherBody.angularDamping = 0;
     joint.connectedBody = otherBody;
     if (connected) joint.connectedMassScale = 2;
@@ -410,12 +410,12 @@ describe("Joint", function () {
   it("rebuilds a broken joint when switching to another active body", () => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, -10, 0);
-    const first = rootEntity.createChild().addComponent(Rigidbody);
-    const second = rootEntity.createChild().addComponent(Rigidbody);
+    const first = rootEntity.createChild().addComponent(RigidBody);
+    const second = rootEntity.createChild().addComponent(RigidBody);
     first.isKinematic = second.isKinematic = true;
     const owner = rootEntity.createChild();
     const joint = owner.addComponent(FixedJoint);
-    const body = owner.getComponent(Rigidbody)!;
+    const body = owner.getComponent(RigidBody)!;
     joint.connectedBody = first;
     joint.breakForce = 1;
     physics._update(0.2);
@@ -433,11 +433,11 @@ describe("Joint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -1, 0);
     const box1 = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const box2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 2, 0));
-    const box1Collider = box1.getComponent(Rigidbody);
-    const box2Collider = box2.getComponent(Rigidbody);
+    const box1Collider = box1.getComponent(RigidBody);
+    const box2Collider = box2.getComponent(RigidBody);
     box1Collider.isKinematic = true;
     const fixedJoint = box1.addComponent(FixedJoint);
-    fixedJoint.connectedBody = box2.getComponent(Rigidbody);
+    fixedJoint.connectedBody = box2.getComponent(RigidBody);
     fixedJoint.automaticConnectedAnchor = true;
     fixedJoint.breakForce = 10;
     expect(fixedJoint.breakForce).eq(10);
@@ -456,8 +456,8 @@ describe("Joint", function () {
     const box1 = addBox(new Vector3(1, 1, 1), new Vector3(0, 1, 0));
     const box2 = addBox(new Vector3(1, 1, 1), new Vector3(1, 1, 0));
     const fixedJoint = box1.addComponent(FixedJoint);
-    const box2Collider = box2.getComponent(Rigidbody);
-    fixedJoint.connectedBody = box2.getComponent(Rigidbody);
+    const box2Collider = box2.getComponent(RigidBody);
+    fixedJoint.connectedBody = box2.getComponent(RigidBody);
     fixedJoint.automaticConnectedAnchor = true;
     box2Collider.applyTorque(new Vector3(0, 1000, 0));
     engine.sceneManager.activeScene.physics._update(10);
@@ -474,8 +474,8 @@ describe("Joint", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, -1, 0);
     const box1 = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const box2 = addBox(new Vector3(1, 1, 1), new Vector3(0, 2, 0));
-    const box1Collider = box1.getComponent(Rigidbody);
-    const box2Collider = box2.getComponent(Rigidbody);
+    const box1Collider = box1.getComponent(RigidBody);
+    const box2Collider = box2.getComponent(RigidBody);
     box1Collider.isKinematic = true;
     const fixedJoint = box1.addComponent(FixedJoint);
     fixedJoint.connectedBody = box2Collider;
@@ -493,7 +493,7 @@ describe("Joint", function () {
     const group = rootEntity.createChild("assembly");
     const anchorEntity = (location === "inside" ? group : rootEntity).createChild("anchor");
     anchorEntity.transform.setPosition(0, 5, 0);
-    const anchor = anchorEntity.addComponent(Rigidbody);
+    const anchor = anchorEntity.addComponent(RigidBody);
     anchor.isKinematic = true;
     const host = group.createChild("host");
     host.transform.setPosition(1, 5, 0);
@@ -508,7 +508,7 @@ describe("Joint", function () {
     rootEntity.addChild(clone);
     const cloneHost = clone.findByName("host");
     const cloneJoint = cloneHost.getComponent(FixedJoint);
-    const cloneAnchor = location === "inside" ? clone.findByName("anchor").getComponent(Rigidbody) : anchor;
+    const cloneAnchor = location === "inside" ? clone.findByName("anchor").getComponent(RigidBody) : anchor;
     expect(cloneJoint.connectedBody).toBe(cloneAnchor);
     const physics = engine.sceneManager.activeScene.physics;
     physics._update(physics.fixedTimeStep);
@@ -521,7 +521,7 @@ describe("Joint", function () {
   });
 
   it("releases a cloned joint's constructor connection when it is cleared", () => {
-    const target = rootEntity.createChild().addComponent(Rigidbody);
+    const target = rootEntity.createChild().addComponent(RigidBody);
     target.isKinematic = true;
     class Pin extends FixedJoint {
       constructor(entity: Entity) {
@@ -556,17 +556,17 @@ describe("Joint", function () {
     fixedJoint.automaticConnectedAnchor = true;
     fixedJoint.automaticConnectedAnchor = false;
     fixedJoint.connectedBody = null;
-    fixedJoint.connectedBody = box2.getComponent(Rigidbody);
+    fixedJoint.connectedBody = box2.getComponent(RigidBody);
     fixedJoint.anchor = new Vector3(0, 3, 0);
     fixedJoint.connectedAnchor = new Vector3(0, 3, 0);
     fixedJoint.massScale = 3;
     fixedJoint.connectedMassScale = 3;
     fixedJoint.breakForce = 3;
     fixedJoint.breakTorque = 3;
-    box2.getComponent(Rigidbody).isKinematic = true;
+    box2.getComponent(RigidBody).isKinematic = true;
     box1.isActive = true;
     engine.sceneManager.activeScene.physics._update(1 / 60);
-    expect(fixedJoint.connectedBody).toBe(box2.getComponent(Rigidbody));
+    expect(fixedJoint.connectedBody).toBe(box2.getComponent(RigidBody));
     expect(box1.transform.position.y).toBeCloseTo(2, 5);
     fixedJoint.destroy();
     expect(box1.getComponent(FixedJoint)).toBeNull();
@@ -574,7 +574,7 @@ describe("Joint", function () {
 
   it("removes transform listeners when destroyed and allows teardown after failed joint creation", async function () {
     const anchor = rootEntity.createChild("anchor");
-    const anchorBody = anchor.addComponent(Rigidbody);
+    const anchorBody = anchor.addComponent(RigidBody);
     const host = rootEntity.createChild("host");
     const joint = host.addComponent(HingeJoint);
     joint.connectedBody = anchorBody;
@@ -641,7 +641,7 @@ describe("Joint", function () {
 
   it("detaches a destroyed connectedBody cleanly on access and re-enable", function () {
     const anchor = addBox(new Vector3(1, 1, 1), new Vector3(0, 10, 0));
-    const anchorBody = anchor.getComponent(Rigidbody);
+    const anchorBody = anchor.getComponent(RigidBody);
     anchorBody.isKinematic = true;
 
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -660,11 +660,11 @@ describe("Joint", function () {
 
   it("rejects the joint's own body, destroyed bodies, and bodies from another engine", async function () {
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const ownBody = box.getComponent(Rigidbody);
+    const ownBody = box.getComponent(RigidBody);
     const joint = box.addComponent(FixedJoint);
 
     expect(() => (joint.connectedBody = ownBody)).toThrow(/to itself/);
-    const destroyedBody = rootEntity.createChild("destroyed").addComponent(Rigidbody);
+    const destroyedBody = rootEntity.createChild("destroyed").addComponent(RigidBody);
     destroyedBody.destroy();
     expect(() => (joint.connectedBody = destroyedBody)).toThrow(/destroyed/);
     expect(joint.connectedBody).toBeNull();
@@ -674,7 +674,7 @@ describe("Joint", function () {
       physics: engine._nativePhysics!
     });
     try {
-      const foreignBody = otherEngine.sceneManager.activeScene.createRootEntity("foreign").addComponent(Rigidbody);
+      const foreignBody = otherEngine.sceneManager.activeScene.createRootEntity("foreign").addComponent(RigidBody);
       expect(() => {
         joint.connectedBody = foreignBody;
       }).toThrow();
@@ -683,16 +683,16 @@ describe("Joint", function () {
     }
   });
 
-  it("rejects duplicate Rigidbody on the same Entity", function () {
-    expect(() => new Entity(engine, "dup-rb-1", Rigidbody, Rigidbody)).toThrow(/already has a Rigidbody/);
+  it("rejects duplicate RigidBody on the same Entity", function () {
+    expect(() => new Entity(engine, "dup-rb-1", RigidBody, RigidBody)).toThrow(/already has a RigidBody/);
     const entity = new Entity(engine, "joint-then-rb", FixedJoint);
-    expect(() => entity.addComponent(Rigidbody)).toThrow(/already has a Rigidbody/);
+    expect(() => entity.addComponent(RigidBody)).toThrow(/already has a RigidBody/);
     entity.destroy();
   });
 
   it("detaches an active joint immediately when connectedBody is destroyed without toggling enabled", function () {
     const anchor = addBox(new Vector3(1, 1, 1), new Vector3(0, 10, 0));
-    const anchorBody = anchor.getComponent(Rigidbody)!;
+    const anchorBody = anchor.getComponent(RigidBody)!;
     anchorBody.isKinematic = true;
 
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -700,7 +700,7 @@ describe("Joint", function () {
     joint.connectedBody = anchorBody;
     engine.sceneManager.activeScene.physics._update(1 / 60);
 
-    // Destroy only the connected Rigidbody while the anchor entity stays alive
+    // Destroy only the connected RigidBody while the anchor entity stays alive
     const removeListener = vi.spyOn((anchor as any)._updateFlagManager, "removeListener");
     anchorBody.destroy();
     expect(removeListener).toHaveBeenCalledWith((joint as any)._onConnectedTransformChanged);
@@ -712,7 +712,7 @@ describe("Joint", function () {
     expect(box.transform.position.y).toBeCloseTo(5, 3);
 
     const newAnchor = addBox(new Vector3(1, 1, 1), new Vector3(0, 8, 0));
-    const newAnchorBody = newAnchor.getComponent(Rigidbody)!;
+    const newAnchorBody = newAnchor.getComponent(RigidBody)!;
     newAnchorBody.isKinematic = true;
     joint.automaticConnectedAnchor = false;
     joint.connectedBody = newAnchorBody;
@@ -724,7 +724,7 @@ describe("Joint", function () {
 
   it("wakes sleeping bodies when an active joint is disabled or destroyed", function () {
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const joint = box.addComponent(FixedJoint);
 
     engine.sceneManager.activeScene.physics._update(0.6);
@@ -766,8 +766,8 @@ describe("Joint", function () {
     const physics = engine.sceneManager.activeScene.physics;
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const connected = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const body = box.getComponent(Rigidbody)!;
-    const other = connected.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
+    const other = connected.getComponent(RigidBody)!;
     const scene = physics._nativePhysicsScene;
     const create = scene.createFixedJoint.bind(scene);
     const factory = vi.spyOn(scene, "createFixedJoint").mockImplementation((actor, target) => {
@@ -798,8 +798,8 @@ describe("Joint", function () {
     physics.gravity = new Vector3(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const connected = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));
-    const body = box.getComponent(Rigidbody)!;
-    const connectedBody = connected.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
+    const connectedBody = connected.getComponent(RigidBody)!;
     const joint = box.addComponent(FixedJoint);
     joint.connectedBody = connectedBody;
 
@@ -841,7 +841,7 @@ describe("Joint", function () {
     const secondRoot = secondScene.createRootEntity("second-root");
     try {
       const anchor = addBox(new Vector3(1, 1, 1), new Vector3(0, 10, 0));
-      const anchorBody = anchor.getComponent(Rigidbody)!;
+      const anchorBody = anchor.getComponent(RigidBody)!;
       anchorBody.isKinematic = true;
 
       const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -866,13 +866,13 @@ describe("Joint", function () {
       const pairAnchor = group.createChild("pair-anchor");
       pairAnchor.transform.setPosition(0, 10, 0);
       pairAnchor.addComponent(BoxCollider);
-      const pairAnchorBody = pairAnchor.addComponent(Rigidbody);
+      const pairAnchorBody = pairAnchor.addComponent(RigidBody);
       pairAnchorBody.isKinematic = true;
 
       const pairBox = group.createChild("pair-box");
       pairBox.transform.setPosition(0, 6, 0);
       pairBox.addComponent(BoxCollider);
-      pairBox.addComponent(Rigidbody);
+      pairBox.addComponent(RigidBody);
       const pairJoint = pairBox.addComponent(FixedJoint);
       pairJoint.connectedBody = pairAnchorBody;
 
@@ -890,7 +890,7 @@ describe("Joint", function () {
     try {
       const anchor = secondScene.createRootEntity("anchor");
       anchor.transform.setPosition(0, 10, 0);
-      const anchorBody = anchor.addComponent(Rigidbody);
+      const anchorBody = anchor.addComponent(RigidBody);
       anchorBody.isKinematic = true;
 
       const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
@@ -912,7 +912,7 @@ describe("Joint", function () {
       physics._update(0.2);
       expect(box.transform.position.y).toBeCloseTo(5, 3);
 
-      const boxBody = box.getComponent(Rigidbody)!;
+      const boxBody = box.getComponent(RigidBody)!;
       boxBody.enabled = false;
       anchor.transform.setPosition(0, 11, 0);
       physics._update(0.2);
@@ -935,7 +935,7 @@ describe("Joint", function () {
           const e = new Entity(engine, name);
           e.transform.setPosition(0, y, 0);
           e.addComponent(BoxCollider);
-          const rb = e.addComponent(Rigidbody);
+          const rb = e.addComponent(RigidBody);
           rb.isKinematic = kinematic;
           return { entity: e, body: rb };
         };
@@ -965,24 +965,24 @@ describe("Joint", function () {
     }
   });
 
-  it("cleans up Joint and Rigidbody on entity.destroy and deferred destroy", function () {
+  it("cleans up Joint and RigidBody on entity.destroy and deferred destroy", function () {
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const joint = box.addComponent(FixedJoint);
     const physics = engine.sceneManager.activeScene.physics;
     const ray = new Ray(new Vector3(-3, 5, 0), new Vector3(1, 0, 0));
 
     expect(physics.raycast(ray, 10)).toBe(true);
 
-    // Entity destruction tears down Joint before Rigidbody cleanly
+    // Entity destruction tears down Joint before RigidBody cleanly
     expect(() => box.destroy()).not.toThrow();
     expect(joint.destroyed).toBe(true);
     expect(body.destroyed).toBe(true);
     expect(physics.raycast(ray, 10)).toBe(false);
 
-    // Deferred destroy within a frame: destroying Joint then Rigidbody flushes cleanly at end of frame
+    // Deferred destroy within a frame: destroying Joint then RigidBody flushes cleanly at end of frame
     const deferredBox = addBox(new Vector3(1, 1, 1), new Vector3(0, 6, 0));
-    const deferredBody = deferredBox.getComponent(Rigidbody)!;
+    const deferredBody = deferredBox.getComponent(RigidBody)!;
     const deferredJoint = deferredBox.addComponent(FixedJoint);
     deferredBox.addComponent(
       class extends Script {
@@ -998,7 +998,7 @@ describe("Joint", function () {
     engine.update();
     expect(deferredJoint.destroyed).toBe(true);
     expect(deferredBody.destroyed).toBe(true);
-    expect(deferredBox.getComponent(Rigidbody)).toBeNull();
+    expect(deferredBox.getComponent(RigidBody)).toBeNull();
   });
 
   // TODO(core): Core can activate a joint already destroyed by an earlier onEnable.
@@ -1012,12 +1012,12 @@ describe("Joint", function () {
         }
       }
     );
-    const body = host.addComponent(Rigidbody);
+    const body = host.addComponent(RigidBody);
     const joint = host.addComponent(FixedJoint);
     rootEntity.addChild(host);
     expect(host.getComponent(FixedJoint)).toBeNull();
     if (removeBody) {
-      expect(host.getComponent(Rigidbody)).toBeNull();
+      expect(host.getComponent(RigidBody)).toBeNull();
     } else {
       body.linearVelocity.set(2, 0, 0);
       engine.sceneManager.activeScene.physics._update(0.5);
@@ -1029,7 +1029,7 @@ describe("Joint", function () {
   it.skip("releases a joint destroyed while its deactivating host leaves the hierarchy", () => {
     const parent = rootEntity.createChild();
     const host = parent.createChild();
-    const body = host.addComponent(Rigidbody);
+    const body = host.addComponent(RigidBody);
     host.addComponent(
       class extends Script {
         override onDisable(): void {
@@ -1080,7 +1080,7 @@ describe("Joint", function () {
     curve.addKey({ time: 0, value: new Vector3() });
     const clip = new AnimationClip("hold anchor");
     clip.addCurveBinding("", SpringJoint, "anchor", curve);
-    host.getComponent(Rigidbody)!.linearVelocity.set(8, 0, 0);
+    host.getComponent(RigidBody)!.linearVelocity.set(8, 0, 0);
     for (let i = 0; i < 120; i++) {
       clip.sampleAnimation(host, i * physics.fixedTimeStep);
       physics._update(physics.fixedTimeStep);
@@ -1094,7 +1094,7 @@ describe("Joint", function () {
     physics.gravity.set(0, 0, 0);
     const box = addBox(new Vector3(1, 1, 1), new Vector3(3, 0, 0));
     const joint = box.addComponent(FixedJoint);
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const curve = new AnimationBoolCurve();
     curve.addKey({ time: 0, value: true });
     const clip = new AnimationClip("hold automatic anchor");
@@ -1135,7 +1135,7 @@ describe("Joint", function () {
 
     joint.automaticConnectedAnchor = true;
     expect(joint.automaticConnectedAnchor).toBe(true);
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     body.sleep();
     expect(body.isSleeping()).toBe(true);
     joint.connectedAnchor = joint.connectedAnchor;
@@ -1163,12 +1163,12 @@ describe("Joint", function () {
         ? {
             connectedAnchor: { x: 2, y: -2, z: 0 },
             anchor: { x: 0, y: 0, z: 0 },
-            connectedBody: { $component: { entity: [0], type: "Rigidbody", index: 0 } },
+            connectedBody: { $component: { entity: [0], type: "RigidBody", index: 0 } },
             automaticConnectedAnchor: false
           }
         : {
             automaticConnectedAnchor: false,
-            connectedBody: { $component: { entity: [0], type: "Rigidbody", index: 0 } },
+            connectedBody: { $component: { entity: [0], type: "RigidBody", index: 0 } },
             anchor: { x: 0, y: 0, z: 0 },
             connectedAnchor: { x: 2, y: -2, z: 0 }
           };
@@ -1193,12 +1193,12 @@ describe("Joint", function () {
           { name: "worldFollower", position: [10, 5, 0], components: [4, 5, 6] }
         ],
         components: [
-          { type: "Rigidbody", props: { isKinematic: true } },
+          { type: "RigidBody", props: { isKinematic: true } },
           { type: "BoxCollider" },
-          { type: "Rigidbody", props: { useGravity: false } },
+          { type: "RigidBody", props: { useGravity: false } },
           { type: "FixedJoint", props: connectedJointProps },
           { type: "BoxCollider" },
-          { type: "Rigidbody", props: { useGravity: false } },
+          { type: "RigidBody", props: { useGravity: false } },
           { type: "FixedJoint", props: worldJointProps }
         ],
         scene: {
@@ -1216,7 +1216,7 @@ describe("Joint", function () {
 
         const follower = scene.rootEntities[1];
         const connectedJoint = follower.getComponent(FixedJoint)!;
-        const targetBody = scene.rootEntities[0].getComponent(Rigidbody)!;
+        const targetBody = scene.rootEntities[0].getComponent(RigidBody)!;
         expect(connectedJoint.connectedBody).toBe(targetBody);
         expect(connectedJoint.automaticConnectedAnchor).toBe(false);
         expect(Vector3.equals(connectedJoint.connectedAnchor, new Vector3(2, -2, 0))).toBe(true);
@@ -1245,7 +1245,7 @@ describe("Joint", function () {
       const target = rootEntity.createChild();
       target.transform.setPosition(10, 0, 0);
       target.transform.setScale(2, 1, 1);
-      const body = target.addComponent(Rigidbody);
+      const body = target.addComponent(RigidBody);
       body.isKinematic = true;
 
       const owner = rootEntity.createChild();
@@ -1293,13 +1293,13 @@ describe("Joint", function () {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
     const target = addBox(new Vector3(1, 1, 1), new Vector3());
-    const targetBody = target.getComponent(Rigidbody)!;
+    const targetBody = target.getComponent(RigidBody)!;
     const follower = addBox(new Vector3(1, 1, 1), new Vector3(2, 0, 0));
     const joint = follower.addComponent(FixedJoint);
     joint.connectedBody = targetBody;
     joint.connectedAnchor.set(2, 0, 0);
     targetBody.linearVelocity.set(8, 0, 0);
-    follower.getComponent(Rigidbody)!.linearVelocity.set(8, 0, 0);
+    follower.getComponent(RigidBody)!.linearVelocity.set(8, 0, 0);
     physics._update(1);
     const before = follower.transform.worldPosition.x;
     expect(before).toBeGreaterThan(2);
@@ -1328,7 +1328,7 @@ describe("Joint", function () {
       parent.transform.scale = parentScale;
       const child = parent.createChild("hinge-child");
       child.addComponent(BoxCollider);
-      const body = child.addComponent(Rigidbody);
+      const body = child.addComponent(RigidBody);
       const joint = child.addComponent(HingeJoint);
       joint.anchor.copyFrom(anchor);
       body.angularVelocity.set(0.01, 0, 0);
@@ -1342,7 +1342,7 @@ describe("Joint", function () {
 
     // Sleeping joint wakes on an external scale change and resolves to the scaled anchor.
     const scaledBox = addBox(new Vector3(1, 1, 1), new Vector3(1, 0, 0));
-    const scaledBody = scaledBox.getComponent(Rigidbody)!;
+    const scaledBody = scaledBox.getComponent(RigidBody)!;
     const scaledJoint = scaledBox.addComponent(FixedJoint);
     scaledJoint.automaticConnectedAnchor = false;
     scaledJoint.anchor.set(1, 0, 0);
@@ -1379,7 +1379,7 @@ describe("Joint", function () {
     child.transform.setPosition(3, 0, 0);
     child.transform.setRotation(0, 0, angle);
     child.addComponent(BoxCollider);
-    child.addComponent(Rigidbody);
+    child.addComponent(RigidBody);
     const autoJoint = child.addComponent(FixedJoint);
     const anchor = new Vector3(1, 2, 3);
     autoJoint.anchor.copyFrom(anchor);
@@ -1404,9 +1404,9 @@ describe("Joint", function () {
     parent.transform.setScale(2, 1, 1);
     const spinner = parent.createChild("spinner");
     spinner.addComponent(BoxCollider);
-    const spinnerBody = spinner.addComponent(Rigidbody);
+    const spinnerBody = spinner.addComponent(RigidBody);
     const peer = addBox(new Vector3(1, 1, 1), new Vector3(5, 0, 0));
-    const peerBody = peer.getComponent(Rigidbody)!;
+    const peerBody = peer.getComponent(RigidBody)!;
     const spring = spinner.addComponent(SpringJoint);
     spring.connectedBody = peerBody;
     spring.anchor.set(anchorX, 0, 0);
@@ -1441,8 +1441,8 @@ describe("Joint", function () {
     const scaled = rootEntity.createChild();
     scaled.transform.setScale(2, 3, 4);
     const owner = scaled.createChild();
-    const body = owner.addComponent(Rigidbody);
-    const peer = scaled.createChild().addComponent(Rigidbody);
+    const body = owner.addComponent(RigidBody);
+    const peer = scaled.createChild().addComponent(RigidBody);
     body.isKinematic = true;
     peer.isKinematic = true;
     const joint = owner.addComponent(FixedJoint);
@@ -1456,7 +1456,7 @@ describe("Joint", function () {
     peer.move(rotation);
     physics._update(physics.fixedTimeStep);
     body.isKinematic = false;
-    body.constraints = RigidbodyConstraints.FreezeRotation;
+    body.constraints = RigidBodyConstraints.FreezeRotation;
     physics._update(0.5);
     expect(owner.transform.worldPosition.y).toBeCloseTo(-3, 2);
     expect(owner.transform.worldPosition.z).toBeCloseTo(4, 2);
@@ -1467,7 +1467,7 @@ describe("Joint", function () {
     physics.gravity.set(0, -10, 0);
 
     const box = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
-    const body = box.getComponent(Rigidbody)!;
+    const body = box.getComponent(RigidBody)!;
     const joint = box.addComponent(FixedJoint);
     joint.breakForce = 100;
 
@@ -1512,7 +1512,7 @@ describe("Joint", function () {
     expect(child.transform.worldPosition.z).toBeCloseTo(0, 3);
 
     const target = parent.createChild("mirrored-target");
-    const targetBody = target.addComponent(Rigidbody);
+    const targetBody = target.addComponent(RigidBody);
     targetBody.isKinematic = true;
     const owner = addBox(new Vector3(1, 1, 1), new Vector3(5, 3, 2));
     const joint = owner.addComponent(FixedJoint);
@@ -1532,7 +1532,7 @@ describe("Joint", function () {
     physics.gravity.set(0, 0, 0);
     const parent = rootEntity.createChild();
     parent.transform.setScale(2, 1, 1);
-    const target = parent.createChild().addComponent(Rigidbody);
+    const target = parent.createChild().addComponent(RigidBody);
     target.isKinematic = true;
     const owner = rootEntity.createChild();
     owner.transform.setPosition(2, 0, 0);
@@ -1550,7 +1550,7 @@ describe("Joint", function () {
 
   it("accepts coincident anchors under zero scale and keeps captured anchors through scale changes", () => {
     const target = rootEntity.createChild();
-    const body = target.addComponent(Rigidbody);
+    const body = target.addComponent(RigidBody);
     body.isKinematic = true;
     target.transform.setScale(0, 0, 0);
     const owner = rootEntity.createChild();
@@ -1576,7 +1576,7 @@ describe("Joint", function () {
     const target = rootEntity.createChild();
     target.transform.setPosition(4, 1, 0);
     target.transform.setScale(0, 1, 1);
-    const body = target.addComponent(Rigidbody);
+    const body = target.addComponent(RigidBody);
     body.isKinematic = true;
     const owner = rootEntity.createChild();
     owner.transform.setPosition(2, 3, -1);
@@ -1600,7 +1600,7 @@ describe("Joint", function () {
     physics.gravity.set(0, 0, 0);
     const owner = rootEntity.createChild();
     owner.transform.setPosition(2, 0, 0);
-    const body = owner.addComponent(Rigidbody);
+    const body = owner.addComponent(RigidBody);
     const joint = owner.addComponent(FixedJoint);
     joint.anchor.set(1, 0, 0);
     expect(joint.connectedAnchor).toMatchObject({ x: 3, y: 0, z: 0 });
@@ -1660,13 +1660,13 @@ describe("Joint", function () {
       const physics = engine.sceneManager.activeScene.physics;
       physics.gravity.set(0, 0, 0);
       const target = rootEntity.createChild();
-      const targetBody = target.addComponent(Rigidbody);
+      const targetBody = target.addComponent(RigidBody);
       targetBody.isKinematic = true;
 
       const owner = rootEntity.createChild();
       owner.transform.setRotation(0, 0, 90);
       owner.isActive = false;
-      owner.addComponent(Rigidbody);
+      owner.addComponent(RigidBody);
       const joint = owner.addComponent(FixedJoint);
       joint.connectedBody = targetBody;
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1689,7 +1689,7 @@ describe("Joint", function () {
     physics.gravity.set(0, 0, 0);
     const owner = rootEntity.createChild();
     owner.transform.setPosition(2e38, 0, 0);
-    owner.addComponent(Rigidbody);
+    owner.addComponent(RigidBody);
     const joint = owner.addComponent(FixedJoint);
     joint.anchor.set(2e38, 0, 0);
 

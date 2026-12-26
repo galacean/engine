@@ -28,7 +28,7 @@ export class PhysXCharacterController implements ICharacterController {
     const {
       position: p,
       upDirection: up,
-      uniqueID: id,
+      colliderId,
       material,
       contactOffset,
       slopeLimit,
@@ -37,7 +37,7 @@ export class PhysXCharacterController implements ICharacterController {
     } = options;
     const pxController = physX._pxCreateController(
       handle,
-      id,
+      colliderId,
       (material as PhysXPhysicsMaterial)._pxMaterial,
       radius,
       height,
@@ -57,7 +57,7 @@ export class PhysXCharacterController implements ICharacterController {
       console.error("CharacterController: failed to create the controller, check its geometry and stepOffset.");
       return null;
     }
-    return new PhysXCharacterController(scene, physX, pxController, id);
+    return new PhysXCharacterController(scene, physX, pxController, colliderId);
   }
 
   private static _getNativeHeight(radius: number, halfHeight: number): number {
@@ -96,9 +96,16 @@ export class PhysXCharacterController implements ICharacterController {
     this._physX._pxControllerSetLayer(this._pxController, layer);
   }
 
-  move(disp: Vector3, minDist: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag {
+  move(displacement: Vector3, minDistance: number, elapsedTime: number, outPosition: Vector3): ControllerCollisionFlag {
     const offset =
-      this._physX._pxControllerMove(this._pxController, disp.x, disp.y, disp.z, minDist, elapsedTime) >>> 3;
+      this._physX._pxControllerMove(
+        this._pxController,
+        displacement.x,
+        displacement.y,
+        displacement.z,
+        minDistance,
+        elapsedTime
+      ) >>> 3;
     const heap: Float64Array = this._physX.HEAPF64;
     const flags = heap[offset];
     outPosition.copyFromArray(heap, offset + 1);

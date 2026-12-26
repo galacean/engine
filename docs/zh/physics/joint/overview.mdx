@@ -70,13 +70,13 @@ const joint = entity.addComponent(FixedJoint);
 
 ### 设置连接对象
 
-确认目标实体已有刚体。若 `getComponent(Rigidbody)` 返回 `null`，直接赋给 `connectedBody` 会让关节连接到世界空间。
+确认目标实体已有刚体。若 `getComponent(RigidBody)` 返回 `null`，直接赋给 `connectedBody` 会让关节连接到世界空间。
 
 ```typescript
-import { Rigidbody } from "@galacean/engine";
+import { RigidBody } from "@galacean/engine";
 
-const targetBody = targetEntity.getComponent(Rigidbody);
-if (!targetBody) throw new Error("目标实体需要挂载 Rigidbody 组件。");
+const targetBody = targetEntity.getComponent(RigidBody);
+if (!targetBody) throw new Error("目标实体需要挂载 RigidBody 组件。");
 joint.connectedBody = targetBody;
 
 // 锚点使用关节自身刚体的局部坐标。

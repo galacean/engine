@@ -141,8 +141,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     return this._physX._pxSceneGetGroupCollisionFlag(this._pxScene, layer1, layer2) !== 0;
   }
 
-  setColliderLayerCollision(layer1: number, layer2: number, isCollide: boolean): void {
-    this._physX._pxSceneSetGroupCollisionFlag(this._pxScene, layer1, layer2, isCollide ? 1 : 0);
+  setColliderLayerCollision(layer1: number, layer2: number, enabled: boolean): void {
+    this._physX._pxSceneSetGroupCollisionFlag(this._pxScene, layer1, layer2, enabled ? 1 : 0);
   }
 
   raycast(origin: Vector3, direction: Vector3, distance: number, layerMask: number): PhysicsQueryResult | undefined {
@@ -155,8 +155,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
 
   boxCast(
     center: Vector3,
-    orientation: Quaternion,
     halfExtents: Vector3,
+    orientation: Quaternion,
     direction: Vector3,
     distance: number,
     layerMask: number
@@ -241,8 +241,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
 
   overlapBoxAll(
     center: Vector3,
-    orientation: Quaternion,
     halfExtents: Vector3,
+    orientation: Quaternion,
     layerMask: number
   ): PhysicsQueryResult<Uint32Array> | undefined {
     return this._readQuery(

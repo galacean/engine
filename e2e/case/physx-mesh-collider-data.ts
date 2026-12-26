@@ -9,7 +9,7 @@ import {
   PointLight,
   Camera,
   Script,
-  Rigidbody,
+  RigidBody,
   PBRMaterial,
   AmbientLight,
   AssetType,
@@ -168,9 +168,9 @@ function createConvexObject(
   physicsMesh.uploadData(false);
 
   const meshCollider = entity.addComponent(MeshCollider);
-  meshCollider.convex = true;
+  meshCollider.isConvex = true;
   meshCollider.mesh = physicsMesh;
-  entity.addComponent(Rigidbody);
+  entity.addComponent(RigidBody);
 
   // Visual mesh
   const tetraMesh = createTetrahedronMesh(engine, size);

@@ -72,7 +72,7 @@ onUpdate() {
 
 ### onPhysicsUpdate
 
-Runs before each fixed physics step. A rendered frame may contain zero or more steps. After simulation, collision and trigger events go to scripts on the owning Rigidbody entity, or on the collider entity if there is no owner. See [collision events](/en/docs/physics/collider/event).
+Runs before each fixed physics step. A rendered frame may contain zero or more steps. After simulation, collision and trigger events go to scripts on the owning RigidBody entity, or on the collider entity if there is no owner. See [collision events](/en/docs/physics/collider/event).
 
 ### onTriggerEnter
 
@@ -88,7 +88,7 @@ Called when separation is detected. Disabling or removing a collider ends the ov
 
 ### onCollisionEnter
 
-Called when contact begins. `collision.collider` identifies the other collider and `collision.selfCollider` identifies yours. Copy any contact data needed after the callback.
+Called when contact begins. `collision.otherCollider` identifies the other collider and `collision.selfCollider` identifies yours. Copy any contact data needed after the callback.
 
 ### onCollisionStay
 

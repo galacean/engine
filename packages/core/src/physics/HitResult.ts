@@ -7,7 +7,7 @@ import { Collider } from "./collider/Collider";
  * The hit data written by a raycast or shape cast.
  */
 export class HitResult extends DataObject {
-  /** The hit collider's own entity, which may be a child of the Rigidbody entity. Null on a miss. */
+  /** The hit collider's own entity, which may be a child of the RigidBody entity. Null on a miss. */
   entity: Entity | null = null;
   /** The distance the ray or cast shape traveled before impact, in world units. */
   distance: number = 0;

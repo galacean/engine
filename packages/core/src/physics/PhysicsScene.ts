@@ -18,10 +18,10 @@ import { HitResult } from "./HitResult";
 import type { IShapeOwner } from "./interface/IShapeOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
-import { Rigidbody } from "./Rigidbody";
+import { RigidBody } from "./RigidBody";
 
 /**
- * Simulates colliders, rigidbodies, and constraints in a scene.
+ * Simulates colliders, rigid bodies, and constraints in a scene.
  * @remarks {@link Script.onPhysicsUpdate} runs before each fixed step. Collision and trigger callbacks observe the
  * completed step, and {@link Script.onUpdate} runs after the frame's physics steps. Scene queries apply pending
  * Transform edits before testing colliders.
@@ -94,21 +94,21 @@ export class PhysicsScene implements IShapeOwner {
   /** @internal */
   _nativePhysicsScene: IPhysicsScene;
   /** @internal */
-  _writingBackBody: Rigidbody | null;
+  _writingBackBody: RigidBody | null;
 
   private _scene: Scene;
   private _restTime: number = 0;
   private _fixedTimeStep: number = 1 / 60;
 
   private readonly _staticColliders: Collider[] = [];
-  private _bodies: Rigidbody[] = [];
+  private _bodies: RigidBody[] = [];
   private _bodyOrderDirty = false;
-  private _dirtyBodies: Rigidbody[] = [];
+  private _dirtyBodies: RigidBody[] = [];
   private _dirtyColliders: Collider[] = [];
   private _dirtyJoints: Joint[] = [];
-  private _pendingMassUpdates: Rigidbody[] = [];
+  private _pendingMassUpdates: RigidBody[] = [];
   private _collision: Collision;
-  private _dispatchReceivers: (Rigidbody | Collider)[] = [];
+  private _dispatchReceivers: (RigidBody | Collider)[] = [];
 
   private readonly _gravity = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
@@ -180,14 +180,14 @@ export class PhysicsScene implements IShapeOwner {
    * Set whether two colliders can collide with each other.
    * @param layer1 - The first collision layer
    * @param layer2 - The second collision layer
-   * @param isCollide - Whether the colliders should collide
+   * @param enabled - Whether the colliders should collide
    * @throws When either layer is not a single layer (`Layer.Layer0` to `Layer.Layer31`).
    */
-  setColliderLayerCollision(layer1: Layer, layer2: Layer, isCollide: boolean): void {
+  setColliderLayerCollision(layer1: Layer, layer2: Layer, enabled: boolean): void {
     this._nativePhysicsScene.setColliderLayerCollision(
       PhysicsUtils.getLayerIndex(layer1),
       PhysicsUtils.getLayerIndex(layer2),
-      isCollide
+      enabled
     );
   }
 
@@ -428,7 +428,7 @@ export class PhysicsScene implements IShapeOwner {
       Vector3.normalize(direction, normalizedDirection)
     ) {
       this._syncBodiesAndColliders();
-      hits = this._nativePhysicsScene.boxCast(center, orientation, halfExtents, normalizedDirection, distance, mask);
+      hits = this._nativePhysicsScene.boxCast(center, halfExtents, orientation, normalizedDirection, distance, mask);
     }
     return this._finishCast(hits, hitResult);
   }
@@ -624,7 +624,7 @@ export class PhysicsScene implements IShapeOwner {
    * @param halfExtents - Half the box size along each of its axes, in world units.
    * @param orientation - Rotation of the box in world space. Defaults to the identity rotation.
    * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
-   * @param colliders - Output array whose contents are replaced. Omit to allocate an array.
+   * @param outColliders - Output array whose contents are replaced. Omit to allocate an array.
    * @returns The output array, emptied when the dimensions are invalid or there are no overlaps.
    */
   overlapBoxAll(
@@ -632,14 +632,14 @@ export class PhysicsScene implements IShapeOwner {
     halfExtents: Vector3,
     orientation: Quaternion = PhysicsScene._identityQuaternion,
     layerMask: Layer = Layer.Everything,
-    colliders?: Collider[]
+    outColliders?: Collider[]
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsUtils.isValidVec3(halfExtents, PhysicsUtils.isValidPositiveFloat32)) {
       this._syncBodiesAndColliders();
-      ids = this._nativePhysicsScene.overlapBoxAll(center, orientation, halfExtents, layerMask);
+      ids = this._nativePhysicsScene.overlapBoxAll(center, halfExtents, orientation, layerMask);
     }
-    return this._collectColliders(ids, colliders);
+    return this._collectColliders(ids, outColliders);
   }
 
   /**
@@ -647,21 +647,21 @@ export class PhysicsScene implements IShapeOwner {
    * @param center - Center in world space.
    * @param radius - Radius in world units.
    * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
-   * @param colliders - Output array whose contents are replaced. Omit to allocate an array.
+   * @param outColliders - Output array whose contents are replaced. Omit to allocate an array.
    * @returns The output array, emptied when the dimensions are invalid or there are no overlaps.
    */
   overlapSphereAll(
     center: Vector3,
     radius: number,
     layerMask: Layer = Layer.Everything,
-    colliders?: Collider[]
+    outColliders?: Collider[]
   ): Collider[] {
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
     if (PhysicsUtils.isValidPositiveFloat32(radius)) {
       this._syncBodiesAndColliders();
       ids = this._nativePhysicsScene.overlapSphereAll(center, radius, layerMask);
     }
-    return this._collectColliders(ids, colliders);
+    return this._collectColliders(ids, outColliders);
   }
 
   /**
@@ -671,7 +671,7 @@ export class PhysicsScene implements IShapeOwner {
    * @param height - Total height in world units, including both caps. Values at or below twice the radius degenerate to a sphere.
    * @param orientation - World-space rotation of the capsule, whose local long axis is Y. Defaults to the identity rotation.
    * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
-   * @param colliders - Output array whose contents are replaced. Omit to allocate an array.
+   * @param outColliders - Output array whose contents are replaced. Omit to allocate an array.
    * @returns The output array, emptied when the dimensions are invalid or there are no overlaps.
    */
   overlapCapsuleAll(
@@ -680,7 +680,7 @@ export class PhysicsScene implements IShapeOwner {
     height: number,
     orientation: Quaternion = PhysicsScene._identityQuaternion,
     layerMask: Layer = Layer.Everything,
-    colliders?: Collider[]
+    outColliders?: Collider[]
   ): Collider[] {
     const halfHeight = PhysicsUtils.getCapsuleHalfHeight(radius, height);
     let ids: PhysicsQueryResult<ArrayLike<number>> | undefined;
@@ -692,7 +692,7 @@ export class PhysicsScene implements IShapeOwner {
           ? nativeScene.overlapCapsuleAll(center, radius, halfHeight, orientation, layerMask)
           : nativeScene.overlapSphereAll(center, radius, layerMask);
     }
-    return this._collectColliders(ids, colliders);
+    return this._collectColliders(ids, outColliders);
   }
 
   /**
@@ -736,7 +736,7 @@ export class PhysicsScene implements IShapeOwner {
    * @internal
    */
   _syncBodiesAndColliders(): void {
-    // Apply Rigidbody poses first, then collider geometry and relative poses.
+    // Apply RigidBody poses first, then collider geometry and relative poses.
     const dirtyBodies = this._dirtyBodies;
     while (dirtyBodies.length) {
       const body = dirtyBodies.pop()!;
@@ -820,7 +820,7 @@ export class PhysicsScene implements IShapeOwner {
   /**
    * @internal
    */
-  _addRigidbody(body: Rigidbody): void {
+  _addRigidBody(body: RigidBody): void {
     this._nativePhysicsScene.addActor(body._nativeActor!);
     const index = this._bodies.length;
     this._setBodySlot(index, body);
@@ -834,7 +834,7 @@ export class PhysicsScene implements IShapeOwner {
   /**
    * @internal
    */
-  _removeRigidbody(body: Rigidbody): void {
+  _removeRigidBody(body: RigidBody): void {
     PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
     PhysicsUtils.removeIndexed(this._pendingMassUpdates, body, "_massUpdateIndex");
 
@@ -871,14 +871,14 @@ export class PhysicsScene implements IShapeOwner {
   /**
    * @internal
    */
-  _markBodyDirty(body: Rigidbody): void {
+  _markBodyDirty(body: RigidBody): void {
     if (body._dirtyIndex === -1) body._dirtyIndex = this._dirtyBodies.push(body) - 1;
   }
 
   /**
    * @internal
    */
-  _syncBodyPose(body: Rigidbody): void {
+  _syncBodyPose(body: RigidBody): void {
     PhysicsUtils.removeIndexed(this._dirtyBodies, body, "_dirtyIndex");
     body._syncPose();
   }
@@ -900,7 +900,7 @@ export class PhysicsScene implements IShapeOwner {
   /**
    * @internal
    */
-  _queueMassUpdate(body: Rigidbody): void {
+  _queueMassUpdate(body: RigidBody): void {
     if (body._massUpdateIndex === -1) body._massUpdateIndex = this._pendingMassUpdates.push(body) - 1;
   }
 
@@ -1002,22 +1002,22 @@ export class PhysicsScene implements IShapeOwner {
     }
   }
 
-  private _setBodySlot(index: number, body: Rigidbody): void {
+  private _setBodySlot(index: number, body: RigidBody): void {
     this._bodies[index] = body;
     body._bodyIndex = index;
     this._nativePhysicsScene.setBodyPoseSlot(index, body._nativeActor!);
   }
 
-  private _getRegisteredBody(entity: Entity): Rigidbody | null {
-    // An entity with only its Transform cannot have a Rigidbody.
+  private _getRegisteredBody(entity: Entity): RigidBody | null {
+    // An entity with only its Transform cannot have a RigidBody.
     if (entity._components.length === 1) return null;
 
     // During a scene transfer the same slot in this scene may belong to another body.
-    const body = entity.getComponent(Rigidbody);
+    const body = entity.getComponent(RigidBody);
     return body && body._bodyIndex !== -1 && this._bodies[body._bodyIndex] === body ? body : null;
   }
 
-  private _findParentBody(entity: Entity): Rigidbody | null {
+  private _findParentBody(entity: Entity): RigidBody | null {
     for (let parent = entity.parent; parent; parent = parent.parent) {
       const body = this._getRegisteredBody(parent);
       if (body) return body;
@@ -1077,7 +1077,7 @@ export class PhysicsScene implements IShapeOwner {
         collision._nativeCollision = event;
         this._dispatchPair(event.state, receivers, offset, collision);
       }
-      collision._nativeCollision = collision.collider = collision.selfCollider = null!;
+      collision._nativeCollision = collision.otherCollider = collision.selfCollider = null!;
     }
   }
 
@@ -1089,8 +1089,8 @@ export class PhysicsScene implements IShapeOwner {
       if (event.state !== PhysicsEventState.Stay) return i;
       const collider0 = colliders[event.shape0Id];
       const collider1 = colliders[event.shape1Id];
-      const scripts0 = (collider0._attachedRigidbody ?? collider0).entity._scripts;
-      const scripts1 = (collider1._attachedRigidbody ?? collider1).entity._scripts;
+      const scripts0 = (collider0._attachedBody ?? collider0).entity._scripts;
+      const scripts1 = (collider1._attachedBody ?? collider1).entity._scripts;
       if (
         PhysicsScene._findFirstTriggerStayScriptIndex(scripts0) !== scripts0.length ||
         PhysicsScene._findFirstTriggerStayScriptIndex(scripts1) !== scripts1.length
@@ -1105,7 +1105,7 @@ export class PhysicsScene implements IShapeOwner {
     events: readonly ITriggerEvent[],
     first: number,
     endExclusive: number,
-    out: (Rigidbody | Collider)[],
+    out: (RigidBody | Collider)[],
     offset: number
   ): number {
     // Each event occupies four slots: [collider0, receiver0, collider1, receiver1].
@@ -1115,16 +1115,16 @@ export class PhysicsScene implements IShapeOwner {
       const collider0 = colliders[event.shape0Id];
       const collider1 = colliders[event.shape1Id];
       out[offset] = collider0;
-      out[offset + 1] = collider0._attachedRigidbody ?? collider0;
+      out[offset + 1] = collider0._attachedBody ?? collider0;
       out[offset + 2] = collider1;
-      out[offset + 3] = collider1._attachedRigidbody ?? collider1;
+      out[offset + 3] = collider1._attachedBody ?? collider1;
     }
     return offset;
   }
 
   private _dispatchPair(
     state: PhysicsEventState,
-    receivers: (Rigidbody | Collider)[],
+    receivers: (RigidBody | Collider)[],
     offset: number,
     collision?: Collision
   ): void {
@@ -1139,7 +1139,7 @@ export class PhysicsScene implements IShapeOwner {
 
   private _dispatchScripts(
     state: PhysicsEventState,
-    receiver: Rigidbody | Collider,
+    receiver: RigidBody | Collider,
     self: Collider,
     other: Collider,
     collision?: Collision
@@ -1157,7 +1157,7 @@ export class PhysicsScene implements IShapeOwner {
       const script = elements[i];
       if (!script) continue;
       if (collision) {
-        collision.collider = other;
+        collision.otherCollider = other;
         collision.selfCollider = self;
         if (state === PhysicsEventState.Stay) script.onCollisionStay(collision);
         else if (state === PhysicsEventState.Enter) script.onCollisionEnter(collision);

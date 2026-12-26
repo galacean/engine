@@ -13,7 +13,7 @@ import {
   PhysicsScene,
   PlaneCollider,
   PrimitiveMesh,
-  Rigidbody,
+  RigidBody,
   Scene,
   Script,
   SphereCollider
@@ -49,7 +49,7 @@ class ContactRecorder extends Script {
 
   override onCollisionEnter(collision: Collision): void {
     this.enterCount++;
-    this.other = collision.collider;
+    this.other = collision.otherCollider;
     this.self = collision.selfCollider;
     const contacts: ContactPoint[] = [];
     if (collision.getContacts(contacts) > 0) {
@@ -63,9 +63,9 @@ class ContactRecorder extends Script {
 }
 
 /**
- * Acceptance matrix for RFC #3194: Colliders are components, the nearest Rigidbody in the hierarchy owns them.
+ * Acceptance matrix for RFC #3194: Colliders are components, the nearest RigidBody in the hierarchy owns them.
  */
-describe("Rigidbody ownership", () => {
+describe("RigidBody ownership", () => {
   let engine: WebGLEngine;
   let backend: ReturnType<typeof createPhysics>;
   let physics: PhysicsScene;
@@ -116,8 +116,8 @@ describe("Rigidbody ownership", () => {
     return colliders.map((collider) => `${collider.entity.name}:${collider.constructor.name}`).sort();
   }
 
-  function addBody(entity: Entity, kinematic = false, gravity = true): Rigidbody {
-    const body = entity.addComponent(Rigidbody);
+  function addBody(entity: Entity, kinematic = false, gravity = true): RigidBody {
+    const body = entity.addComponent(RigidBody);
     body.isKinematic = kinematic;
     body.useGravity = gravity;
     return body;
@@ -208,7 +208,7 @@ describe("Rigidbody ownership", () => {
       }
     });
 
-    it("lets the nearest Rigidbody own Colliders on its Entity and descendants", () => {
+    it("lets the nearest RigidBody own Colliders on its Entity and descendants", () => {
       const bodyEntity = root.createChild("body");
       const own = bodyEntity.addComponent(SphereCollider);
       const child = bodyEntity.createChild("child");
@@ -216,8 +216,8 @@ describe("Rigidbody ownership", () => {
       const childCollider = child.addComponent(BoxCollider);
       const body = addBody(bodyEntity);
 
-      expect(own.attachedRigidbody).toBe(body);
-      expect(childCollider.attachedRigidbody).toBe(body);
+      expect(own.attachedBody).toBe(body);
+      expect(childCollider.attachedBody).toBe(body);
 
       update(30);
       const bodyY = bodyEntity.transform.worldPosition.y;
@@ -239,7 +239,7 @@ describe("Rigidbody ownership", () => {
       expect(createStatic).not.toHaveBeenCalled();
     });
 
-    it("makes Colliders static when their Rigidbody is removed", () => {
+    it("makes Colliders static when their RigidBody is removed", () => {
       const bodyEntity = root.createChild("body");
       const box = bodyEntity.addComponent(BoxCollider);
       const body = addBody(bodyEntity);
@@ -248,13 +248,13 @@ describe("Rigidbody ownership", () => {
       expect(fallenY).toBeLessThan(1000);
 
       body.destroy();
-      expect(box.attachedRigidbody).toBe(null);
+      expect(box.attachedBody).toBe(null);
       update(10);
       expect(bodyEntity.transform.worldPosition.y).toBe(fallenY);
       expect(hits(0, fallenY, 0)).toEqual(names([box]));
     });
 
-    it("removes the whole group from simulation and queries while the Rigidbody is disabled", () => {
+    it("removes the whole group from simulation and queries while the RigidBody is disabled", () => {
       const bodyEntity = root.createChild("body");
       const box = bodyEntity.addComponent(BoxCollider);
       const childCollider = bodyEntity.createChild("child").addComponent(SphereCollider);
@@ -265,10 +265,10 @@ describe("Rigidbody ownership", () => {
       expect(hits(0, 1000, 0)).toEqual([]);
       update(10);
       expect(bodyEntity.transform.worldPosition.y).toBe(1000);
-      // Disabling the Rigidbody neither changes the Colliders' own state nor the derived ownership
+      // Disabling the RigidBody neither changes the Colliders' own state nor the derived ownership
       expect(box.enabled).toBe(true);
       expect(childCollider.enabled).toBe(true);
-      expect(box.attachedRigidbody).toBe(body);
+      expect(box.attachedBody).toBe(body);
 
       bodyEntity.transform.setPosition(5, 0, 0);
       body.enabled = true;
@@ -277,21 +277,21 @@ describe("Rigidbody ownership", () => {
       expect(bodyEntity.transform.worldPosition.y).toBeLessThan(1000);
     });
 
-    it("transfers a registered collider to a Rigidbody disabled before the next synchronization", () => {
+    it("transfers a registered collider to a RigidBody disabled before the next synchronization", () => {
       const entity = root.createChild("body");
       const box = entity.addComponent(BoxCollider);
       expect(hits(0, 1000, 0)).toEqual(names([box]));
 
-      const body = entity.addComponent(Rigidbody);
+      const body = entity.addComponent(RigidBody);
       body.enabled = false;
-      expect(box.attachedRigidbody).toBe(body);
+      expect(box.attachedBody).toBe(body);
       expect(hits(0, 1000, 0)).toEqual([]);
 
       body.enabled = true;
       expect(hits(0, 1000, 0)).toEqual(names([box]));
     });
 
-    it("never lets a disabled nested Rigidbody's Colliders fall back to the outer Rigidbody", () => {
+    it("never lets a disabled nested RigidBody's Colliders fall back to the outer RigidBody", () => {
       const outerEntity = root.createChild("outer");
       outerEntity.addComponent(BoxCollider);
       const outer = addBody(outerEntity, true);
@@ -299,11 +299,11 @@ describe("Rigidbody ownership", () => {
       innerEntity.transform.setPosition(5, 0, 0);
       const innerCollider = innerEntity.addComponent(SphereCollider);
       const inner = addBody(innerEntity, true);
-      expect(innerCollider.attachedRigidbody).toBe(inner);
+      expect(innerCollider.attachedBody).toBe(inner);
       expect(hits(5, 1000, 0)).toEqual(names([innerCollider]));
 
       inner.enabled = false;
-      expect(innerCollider.attachedRigidbody).toBe(inner);
+      expect(innerCollider.attachedBody).toBe(inner);
       expect(hits(5, 1000, 0)).toEqual([]);
       outer.move(new Vector3(0, 1001, 0));
       update();
@@ -317,24 +317,24 @@ describe("Rigidbody ownership", () => {
       const second = addBody(secondEntity, true);
       const entity = first.entity.createChild("collider");
       const sphere = entity.addComponent(SphereCollider);
-      expect(sphere.attachedRigidbody).toBe(first);
+      expect(sphere.attachedBody).toBe(first);
       expect(hits(0, 1000, 0)).toEqual(names([sphere]));
 
       secondEntity.addChild(entity);
-      expect(sphere.attachedRigidbody).toBe(second);
+      expect(sphere.attachedBody).toBe(second);
       expect(hits(10, 1000, 0)).toEqual(names([sphere]));
       expect(hits(0, 1000, 0)).toEqual([]);
 
       root.addChild(entity);
-      expect(sphere.attachedRigidbody).toBe(null);
+      expect(sphere.attachedBody).toBe(null);
       expect(hits(0, 1000, 0)).toEqual(names([sphere]));
     });
 
-    it("allows only one Rigidbody per Entity", () => {
+    it("allows only one RigidBody per Entity", () => {
       const entity = root.createChild("body");
-      entity.addComponent(Rigidbody);
-      expect(() => entity.addComponent(Rigidbody)).toThrow(/already has a Rigidbody/);
-      expect(entity.getComponents(Rigidbody, []).length).toBe(1);
+      entity.addComponent(RigidBody);
+      expect(() => entity.addComponent(RigidBody)).toThrow(/already has a RigidBody/);
+      expect(entity.getComponents(RigidBody, []).length).toBe(1);
     });
   });
 
@@ -346,7 +346,7 @@ describe("Rigidbody ownership", () => {
       return collider;
     }
 
-    it("is excluded when a non-kinematic Rigidbody is added above it, and joins once kinematic", () => {
+    it("is excluded when a non-kinematic RigidBody is added above it, and joins once kinematic", () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const entity = root.createChild("mesh");
       const mesh = addMesh(entity);
@@ -360,7 +360,7 @@ describe("Rigidbody ownership", () => {
       expect(hits(0.5, 1000, 0)).toEqual(names([mesh]));
     });
 
-    it("is excluded when reparented under a non-kinematic Rigidbody", () => {
+    it("is excluded when reparented under a non-kinematic RigidBody", () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const bodyEntity = root.createChild("body");
       bodyEntity.addComponent(BoxCollider);
@@ -379,12 +379,12 @@ describe("Rigidbody ownership", () => {
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const entity = root.createChild("mesh");
       const mesh = addMesh(entity);
-      mesh.convex = true;
+      mesh.isConvex = true;
       const body = addBody(entity, false, false);
       expect(hits(0.5, 1000, 0)).toEqual(names([mesh]));
 
-      mesh.convex = false;
-      expect(mesh.convex).toBe(false);
+      mesh.isConvex = false;
+      expect(mesh.isConvex).toBe(false);
       expect(hits(0.5, 1000, 0)).toEqual([]);
       expect(errors).toHaveBeenCalledTimes(1);
 
@@ -395,7 +395,7 @@ describe("Rigidbody ownership", () => {
       expect(hits(0.5, 1000, 0)).toEqual([]);
       expect(errors).toHaveBeenCalledTimes(2);
 
-      mesh.convex = true;
+      mesh.isConvex = true;
       expect(hits(0.5, 1000, 0)).toEqual(names([mesh]));
     });
   });
@@ -426,7 +426,7 @@ describe("Rigidbody ownership", () => {
       expect(recorder.exits.length).toBe(1);
     });
 
-    it("is kept when a Collider moves between static and Rigidbody ownership", () => {
+    it("is kept when a Collider moves between static and RigidBody ownership", () => {
       const entity = root.createChild("box");
       const box = entity.addComponent(BoxCollider);
       box.collisionLayer = Layer.Layer3;
@@ -489,7 +489,7 @@ describe("Rigidbody ownership", () => {
       expect(groundRecorder.normal.y).toBeLessThan(-0.9);
     });
 
-    it("routes compound child collision events to the owning Rigidbody Entity instead of the child Entity", () => {
+    it("routes compound child collision events to the owning RigidBody Entity instead of the child Entity", () => {
       const groundEntity = root.createChild("ground");
       const ground = groundEntity.addComponent(BoxCollider);
       const groundRecorder = groundEntity.addComponent(ContactRecorder);
@@ -517,7 +517,7 @@ describe("Rigidbody ownership", () => {
     });
 
     it.each([false, true])(
-      "routes compound child trigger events to the owning Rigidbody Entity (childIsTrigger=%s)",
+      "routes compound child trigger events to the owning RigidBody Entity (childIsTrigger=%s)",
       (childIsTrigger) => {
         const zoneEntity = root.createChild("zone");
         const zone = zoneEntity.addComponent(BoxCollider);
@@ -546,7 +546,7 @@ describe("Rigidbody ownership", () => {
       }
     );
 
-    it("routes nested Rigidbody child trigger events only to the nearest owning Rigidbody Entity", () => {
+    it("routes nested RigidBody child trigger events only to the nearest owning RigidBody Entity", () => {
       const zone = root.createChild("zone").addComponent(BoxCollider);
       zone.isTrigger = true;
 
@@ -568,7 +568,7 @@ describe("Rigidbody ownership", () => {
       expect(leafRecorder.enters).toHaveLength(0);
     });
 
-    it("defers Rigidbody destruction across same-frame trigger scripts and transfers ownership after frame end", () => {
+    it("defers RigidBody destruction across same-frame trigger scripts and transfers ownership after frame end", () => {
       const zoneEntity = root.createChild("zone");
       addBody(zoneEntity, true);
       const zone = zoneEntity.addComponent(BoxCollider);
@@ -685,7 +685,7 @@ describe("Rigidbody ownership", () => {
       }
     );
 
-    it("starts a new overlap on both sides when a trigger collider changes Rigidbody", () => {
+    it("starts a new overlap on both sides when a trigger collider changes RigidBody", () => {
       const zoneEntity = root.createChild("zone");
       const zone = zoneEntity.addComponent(BoxCollider);
       zone.isTrigger = true;
@@ -836,7 +836,7 @@ describe("Rigidbody ownership", () => {
       }
     );
 
-    it("prevents orphaned Exit on child when owning Rigidbody is destroyed after separating", () => {
+    it("prevents orphaned Exit on child when owning RigidBody is destroyed after separating", () => {
       const zone = root.createChild("zone").addComponent(BoxCollider);
       zone.isTrigger = true;
 
@@ -858,7 +858,7 @@ describe("Rigidbody ownership", () => {
       expect(recorderA.exits).toHaveLength(0);
     });
 
-    it("routes compound Stay/Exit, nested Rigidbody contacts, and inner-body destroy transfer", () => {
+    it("routes compound Stay/Exit, nested RigidBody contacts, and inner-body destroy transfer", () => {
       const groundEntity = root.createChild("ground");
       groundEntity.addComponent(BoxCollider);
 
@@ -915,9 +915,9 @@ describe("Rigidbody ownership", () => {
       expect(innerStay).toBe(1);
       expect(outerStay).toBe(0);
 
-      // Destroying inner Rigidbody transfers leaf ownership to outer Rigidbody and fires inner Exit -> outer Enter
+      // Destroying inner RigidBody transfers leaf ownership to outer RigidBody and fires inner Exit -> outer Enter
       inner.destroy();
-      expect(leafCollider.attachedRigidbody).toBe(outerEntity.getComponent(Rigidbody));
+      expect(leafCollider.attachedBody).toBe(outerEntity.getComponent(RigidBody));
       update();
       expect(outerEnter).toBe(1);
       expect(leafRecorder.enterCount).toBe(0);
@@ -929,7 +929,7 @@ describe("Rigidbody ownership", () => {
       expect(innerExit).toBe(0);
     });
 
-    it("defers Rigidbody destruction across same-frame collision scripts and completes at frame end", () => {
+    it("defers RigidBody destruction across same-frame collision scripts and completes at frame end", () => {
       root.createChild("ground").addComponent(BoxCollider);
       const parent = root.createChild("parent");
       parent.transform.setPosition(0, 0.75, 0);
@@ -989,7 +989,7 @@ describe("Rigidbody ownership", () => {
 
   it("preserves world scale during pose-only updates for PlaneCollider and non-uniformly scaled SphereCollider", () => {
     const planeBodyEntity = root.createChild("scaled-plane-body");
-    const planeBody = planeBodyEntity.addComponent(Rigidbody);
+    const planeBody = planeBodyEntity.addComponent(RigidBody);
     planeBody.isKinematic = true;
     const planeChild = planeBodyEntity.createChild("scaled-plane");
     planeChild.transform.setScale(1, 3, 1);
@@ -1013,7 +1013,7 @@ describe("Rigidbody ownership", () => {
     planeBodyEntity.destroy();
 
     const sphereBodyEntity = root.createChild("scaled-sphere-body");
-    const sphereBody = sphereBodyEntity.addComponent(Rigidbody);
+    const sphereBody = sphereBodyEntity.addComponent(RigidBody);
     sphereBody.isKinematic = true;
     const sphereChild = sphereBodyEntity.createChild("scaled-sphere");
     const sphere = sphereChild.addComponent(SphereCollider);
@@ -1039,10 +1039,10 @@ describe("Rigidbody ownership", () => {
     expect(hit.point.y).toBeCloseTo(1002.5, 2);
   });
 
-  it("restarts overlaps after Rigidbody destruction and delivers exits already buffered for this step", () => {
+  it("restarts overlaps after RigidBody destruction and delivers exits already buffered for this step", () => {
     const createZone = (parent: Entity, onEnter: (other: Collider) => void) => {
       const zoneEntity = parent.createChild("zone");
-      const zoneBody = zoneEntity.addComponent(Rigidbody);
+      const zoneBody = zoneEntity.addComponent(RigidBody);
       zoneBody.isKinematic = true;
       const zone = zoneEntity.addComponent(BoxCollider);
       zone.size.set(4, 4, 4);
@@ -1075,13 +1075,13 @@ describe("Rigidbody ownership", () => {
       return events;
     };
 
-    // The trigger destroys the target's Rigidbody during Enter. Its static fallback starts a new overlap.
+    // The trigger destroys the target's RigidBody during Enter. Its static fallback starts a new overlap.
     const case1 = root.createChild("enter-before-target");
     createZone(case1, () => {
       if (!targetBody1.pendingDestroy) targetBody1.destroy();
     });
     const target1 = case1.createChild("target1");
-    const targetBody1 = target1.addComponent(Rigidbody);
+    const targetBody1 = target1.addComponent(RigidBody);
     targetBody1.isKinematic = true;
     target1.addComponent(BoxCollider);
     const log1 = createLog(target1);
@@ -1096,7 +1096,7 @@ describe("Rigidbody ownership", () => {
     // If the shapes separate before the static fallback is simulated, no new pair starts.
     const case2 = root.createChild("target-before-zone");
     const target2 = case2.createChild("target2");
-    const targetBody2 = target2.addComponent(Rigidbody);
+    const targetBody2 = target2.addComponent(RigidBody);
     targetBody2.isKinematic = true;
     target2.addComponent(BoxCollider);
     const log2 = createLog(target2);
@@ -1119,7 +1119,7 @@ describe("Rigidbody ownership", () => {
     });
     createZone(case3, () => {});
     const target3 = case3.createChild("target3");
-    const targetBody3 = target3.addComponent(Rigidbody);
+    const targetBody3 = target3.addComponent(RigidBody);
     targetBody3.isKinematic = true;
     target3.addComponent(BoxCollider);
     const log3 = createLog(target3);
@@ -1134,7 +1134,7 @@ describe("Rigidbody ownership", () => {
     // Destroying the body during a natural Exit still delivers every exit buffered for this step.
     const createExitZone = (parent: Entity, onExit: () => void) => {
       const zoneEntity = parent.createChild("exit-zone");
-      const zoneBody = zoneEntity.addComponent(Rigidbody);
+      const zoneBody = zoneEntity.addComponent(RigidBody);
       zoneBody.isKinematic = true;
       const zone = zoneEntity.addComponent(BoxCollider);
       zone.size.set(4, 4, 4);
@@ -1154,7 +1154,7 @@ describe("Rigidbody ownership", () => {
       if (!targetBody4.pendingDestroy) targetBody4.destroy();
     });
     const target4 = case4.createChild("target4");
-    const targetBody4 = target4.addComponent(Rigidbody);
+    const targetBody4 = target4.addComponent(RigidBody);
     targetBody4.isKinematic = true;
     target4.addComponent(BoxCollider);
     const log4 = createLog(target4);
@@ -1173,7 +1173,7 @@ describe("Rigidbody ownership", () => {
     });
     const zone5b = createExitZone(case5, () => {});
     const target5 = case5.createChild("target5");
-    const targetBody5 = target5.addComponent(Rigidbody);
+    const targetBody5 = target5.addComponent(RigidBody);
     targetBody5.isKinematic = true;
     target5.addComponent(BoxCollider);
     const log5 = createLog(target5);

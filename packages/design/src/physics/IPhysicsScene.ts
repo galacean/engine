@@ -89,9 +89,9 @@ export interface IPhysicsScene {
    * Set whether two collision layers can collide with each other.
    * @param layer1 - The first collision layer index, from 0 to 31
    * @param layer2 - The second collision layer index, from 0 to 31
-   * @param isCollide - Whether the layers should collide
+   * @param enabled - Whether the layers should collide
    */
-  setColliderLayerCollision(layer1: number, layer2: number, isCollide: boolean): void;
+  setColliderLayerCollision(layer1: number, layer2: number, enabled: boolean): void;
 
   /**
    * Casts a ray and reports the nearest hit with a positive distance.
@@ -116,8 +116,8 @@ export interface IPhysicsScene {
   /**
    * Sweeps a box and reports the nearest hit with a positive distance.
    * @param center - The world-space box center
-   * @param orientation - The world-space box rotation
    * @param halfExtents - The half size along each box axis
+   * @param orientation - The world-space box rotation
    * @param direction - The normalized world-space sweep direction
    * @param distance - The maximum sweep distance
    * @param layerMask - The collision layers to include
@@ -125,8 +125,8 @@ export interface IPhysicsScene {
    */
   boxCast(
     center: Vector3,
-    orientation: Quaternion,
     halfExtents: Vector3,
+    orientation: Quaternion,
     direction: Vector3,
     distance: number,
     layerMask: number
@@ -173,15 +173,15 @@ export interface IPhysicsScene {
   /**
    * Finds query shapes overlapping a box, in unspecified order.
    * @param center - The world-space box center
-   * @param orientation - The world-space box rotation
    * @param halfExtents - The half size along each box axis
+   * @param orientation - The world-space box rotation
    * @param layerMask - The collision layers to include
    * @returns Borrowed shape IDs, or undefined when none overlap.
    */
   overlapBoxAll(
     center: Vector3,
-    orientation: Quaternion,
     halfExtents: Vector3,
+    orientation: Quaternion,
     layerMask: number
   ): PhysicsQueryResult<ArrayLike<number>> | undefined;
 
@@ -226,7 +226,7 @@ export interface IPhysicsScene {
   destroy(): void;
 
   /**
-   * Set, update, or append a Rigidbody writeback slot, or pass `null` to remove the last slot.
+   * Set, update, or append a RigidBody writeback slot, or pass `null` to remove the last slot.
    * @param index - Zero-based slot index (`0 .. slotCount - 1` to update, `slotCount` to append, or `slotCount - 1` with `null` to pop)
    * @param actor - Native dynamic actor for this slot, or `null` when shrinking the slot list from the tail
    */

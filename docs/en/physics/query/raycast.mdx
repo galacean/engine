@@ -31,7 +31,7 @@ if (scene.physics.raycast(ray, 20, hit)) {
 ```
 
 - Supply a world-space origin and direction. The engine normalizes the direction. Maximum distance uses world units and defaults to `Number.MAX_VALUE`. An invalid direction, a non-positive distance, or an origin inside a collider skips that hit (use [overlap detection](/en/docs/physics/query/overlap) to test the starting position).
-- On a hit, `hit.collider` is the component and `hit.entity` is its own entity. For a child collider, use `hit.collider.attachedRigidbody` to find the owning body. A miss clears both references and resets distance, point and normal to zero.
+- On a hit, `hit.collider` is the component and `hit.entity` is its own entity. For a child collider, use `hit.collider.attachedBody` to find the owning body. A miss clears both references and resets distance, point and normal to zero.
 - To filter [collision layers](/en/docs/physics/collider/collisionLayer), pass the distance before the mask, as in `scene.physics.raycast(ray, 20, Layer.Layer1 | Layer.Layer2, hit)`; pass `Number.MAX_VALUE` for unlimited distance (omitting distance lets TypeScript treat the numeric layer enum as the distance). Queries include triggers as well as solid colliders unless excluded by the mask.
 
 ## Pick from the screen

@@ -25,9 +25,9 @@ export interface IHingeJoint extends IJoint {
    * Set an angular hard limit.
    * @param lowerLimit - The lower angle in degrees
    * @param upperLimit - The upper angle in degrees
-   * @param contactDist - How far inside the limit it becomes active, in degrees
+   * @param contactDistance - How far inside the limit it becomes active, in degrees
    */
-  setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void;
+  setHardLimit(lowerLimit: number, upperLimit: number, contactDistance: number): void;
 
   /**
    * Set an angular limit with spring response.

@@ -23,8 +23,8 @@ import {
   PhysicsScene,
   PlaneCollider,
   PrimitiveMesh,
-  Rigidbody,
-  RigidbodyConstraints,
+  RigidBody,
+  RigidBodyConstraints,
   Scene,
   Script,
   SphereCollider,
@@ -123,7 +123,7 @@ describe("Physics gameplay integration", () => {
       refs: [],
       entities: [{ name: "hinge", components: [0, 1, 2] }],
       components: [
-        { type: "Rigidbody", props: { useGravity: false } },
+        { type: "RigidBody", props: { useGravity: false } },
         { type: "BoxCollider" },
         { type: "HingeJoint", props: { axis, useMotor: true, motor: { $type: "JointMotor", targetVelocity: 90 } } }
       ],
@@ -134,7 +134,7 @@ describe("Physics gameplay integration", () => {
       const entity = loaded.rootEntities[0];
       expect(entity.getComponent(HingeJoint)!.axis).toMatchObject({ x: 1, y: 0, z: 0, ...axis });
       loaded.physics._update(0.1);
-      const velocity = entity.getComponent(Rigidbody)!.angularVelocity;
+      const velocity = entity.getComponent(RigidBody)!.angularVelocity;
       const speed = velocity.length();
       expect(speed).toBeCloseTo(Math.PI / 2, 4);
       // The connected body is the world, so a positive drive rotates the owning body about the negative axis.
@@ -152,7 +152,7 @@ describe("Physics gameplay integration", () => {
       entities: [{ name: "base", components: [0, 1, 2] }],
       components: [
         { type: "CharacterController", props: { radius: 0.2, height: 4, upDirection: { x: 2, y: 2, z: 0 } } },
-        { type: "Rigidbody" },
+        { type: "RigidBody" },
         { type: "HingeJoint", props: { axis: { x: 0, y: 2, z: 0 } } }
       ],
       root: 0
@@ -229,7 +229,7 @@ describe("Physics gameplay integration", () => {
     const overriddenJoint = wrapper.children[1].getComponent(HingeJoint)!;
     const freshJoint = freshBase.getComponent(HingeJoint)!;
     expect(overriddenJoint.axis).toMatchObject({ x: 0, y: 2, z: 1 });
-    const body = overriddenJoint.entity.getComponent(Rigidbody)!;
+    const body = overriddenJoint.entity.getComponent(RigidBody)!;
     body.sleep();
     expect(body.isSleeping()).toBe(true);
     overriddenJoint.axis.x = 3;
@@ -243,7 +243,7 @@ describe("Physics gameplay integration", () => {
     entity.transform.setPosition(10, 0, 0);
     entity.addComponent(BoxCollider);
     const joint = entity.addComponent(FixedJoint);
-    entity.getComponent(Rigidbody)!.useGravity = false;
+    entity.getComponent(RigidBody)!.useGravity = false;
     joint.anchor.set(2, 0, 0);
     expect(joint.connectedAnchor.x).toBe(0);
 
@@ -341,10 +341,10 @@ describe("Physics gameplay integration", () => {
     // Ramp leading toward a capsule blocker at the base
     addStaticBox("left-ramp", new Vector3(-4, 1.3, 0), new Vector3(8, 0.25, 3.2), -20, 0.02);
 
-    // Compound cart: Rigidbody on parent, child Box + Sphere wheels + Capsule bumper
+    // Compound cart: RigidBody on parent, child Box + Sphere wheels + Capsule bumper
     const cart = root.createChild("compound-cart");
     cart.transform.setPosition(-6.5, 3.0, 0);
-    const cartRb = cart.addComponent(Rigidbody);
+    const cartRb = cart.addComponent(RigidBody);
     cartRb.mass = 4;
 
     const chassis = cart.createChild("chassis");
@@ -384,7 +384,7 @@ describe("Physics gameplay integration", () => {
     cart.addComponent(
       class extends Script {
         override onCollisionEnter(collision: Collision): void {
-          if (collision.collider === blockerCol && collision.selfCollider.attachedRigidbody === cartRb) {
+          if (collision.otherCollider === blockerCol && collision.selfCollider.attachedBody === cartRb) {
             cartHitBlocker = true;
           }
         }
@@ -393,7 +393,7 @@ describe("Physics gameplay integration", () => {
     blocker.addComponent(
       class extends Script {
         override onCollisionEnter(collision: Collision): void {
-          if (collision.collider.attachedRigidbody === cartRb) {
+          if (collision.otherCollider.attachedBody === cartRb) {
             hitBlocker = true;
           }
         }
@@ -411,12 +411,12 @@ describe("Physics gameplay integration", () => {
       mtl.dynamicFriction = 0.05;
       mtl.staticFriction = 0.05;
       col.material = mtl;
-      const rb = entity.addComponent(Rigidbody);
+      const rb = entity.addComponent(RigidBody);
       if (freezeRot) {
         rb.constraints =
-          RigidbodyConstraints.FreezeRotationX |
-          RigidbodyConstraints.FreezeRotationY |
-          RigidbodyConstraints.FreezeRotationZ;
+          RigidBodyConstraints.FreezeRotationX |
+          RigidBodyConstraints.FreezeRotationY |
+          RigidBodyConstraints.FreezeRotationZ;
       }
       return entity;
     };
@@ -431,7 +431,7 @@ describe("Physics gameplay integration", () => {
     expect(cart.transform.worldPosition.y).toBeGreaterThan(0.1);
     expect(hitBlocker).toBe(true);
     expect(cartHitBlocker).toBe(true);
-    expect(wheels.every((w) => w.attachedRigidbody === cartRb)).toBe(true);
+    expect(wheels.every((w) => w.attachedBody === cartRb)).toBe(true);
     expect(wheels.every((w) => physics.overlapSphereAll(w.entity.transform.worldPosition, 0.05).includes(w))).toBe(
       true
     );
@@ -524,7 +524,7 @@ describe("Physics gameplay integration", () => {
     const pusher = root.createChild("pusher");
     pusher.transform.setPosition(-2, 0.5, 0);
     pusher.addComponent(BoxCollider).size = new Vector3(1, 1, 2);
-    const pusherBody = pusher.addComponent(Rigidbody);
+    const pusherBody = pusher.addComponent(RigidBody);
     pusherBody.isKinematic = true;
 
     const crate = root.createChild("crate");
@@ -535,7 +535,7 @@ describe("Physics gameplay integration", () => {
     crateMtl.dynamicFriction = 0.05;
     crateMtl.staticFriction = 0.05;
     crateCol.material = crateMtl;
-    crate.addComponent(Rigidbody);
+    crate.addComponent(RigidBody);
 
     const rot = new Quaternion();
     for (let i = 1; i <= 40; i++) {
@@ -555,12 +555,12 @@ describe("Physics gameplay integration", () => {
     // 1. Motorized hinged door clamped to [0, 90] degrees
     const frame = root.createChild("door-frame");
     frame.transform.setPosition(-5, 2, 0);
-    const frameBody = frame.addComponent(Rigidbody);
+    const frameBody = frame.addComponent(RigidBody);
     frameBody.isKinematic = true;
     const door = root.createChild("door");
     door.transform.setPosition(-4, 2, 0);
     door.addComponent(BoxCollider).size = new Vector3(2, 2, 0.2);
-    door.addComponent(Rigidbody).useGravity = false;
+    door.addComponent(RigidBody).useGravity = false;
     const hinge = door.addComponent(HingeJoint);
     hinge.connectedBody = frameBody;
     hinge.anchor = new Vector3(-1, 0, 0);
@@ -579,12 +579,12 @@ describe("Physics gameplay integration", () => {
     // 2. Spring suspension holding a hanging weight within maxDistance
     const ceiling = root.createChild("ceiling");
     ceiling.transform.setPosition(0, 6, 0);
-    const ceilingBody = ceiling.addComponent(Rigidbody);
+    const ceilingBody = ceiling.addComponent(RigidBody);
     ceilingBody.isKinematic = true;
     const weight = root.createChild("weight");
     weight.transform.setPosition(0, 4, 0);
     weight.addComponent(BoxCollider);
-    weight.addComponent(Rigidbody);
+    weight.addComponent(RigidBody);
     const spring = weight.addComponent(SpringJoint);
     spring.connectedBody = ceilingBody;
     spring.automaticConnectedAnchor = false;
@@ -599,12 +599,12 @@ describe("Physics gameplay integration", () => {
     // 3. Breakable FixedJoint plank: holds light mass, snaps when heavy mass is applied
     const pier = root.createChild("pier");
     pier.transform.setPosition(5, 5, 0);
-    const pierBody = pier.addComponent(Rigidbody);
+    const pierBody = pier.addComponent(RigidBody);
     pierBody.isKinematic = true;
     const plank = root.createChild("plank");
     plank.transform.setPosition(5, 3, 0);
     plank.addComponent(BoxCollider);
-    const plankBody = plank.addComponent(Rigidbody);
+    const plankBody = plank.addComponent(RigidBody);
     plankBody.mass = 1;
     const bridgeJoint = plank.addComponent(FixedJoint);
     bridgeJoint.connectedBody = pierBody;
@@ -655,14 +655,14 @@ describe("Physics gameplay integration", () => {
       if (!inactiveDst.destroyed) inactiveDst.destroy();
     }
 
-    // 2. Reparenting into an owning Rigidbody removes static registration and routes enable/disable through the body.
+    // 2. Reparenting into an owning RigidBody removes static registration and routes enable/disable through the body.
     errors.mockClear();
     const moving = root.createChild("collider");
     moving.transform.position.x = 4;
     const collider = moving.addComponent(BoxCollider);
     const bodyEntity = root.createChild("owner");
     bodyEntity.transform.position.x = 4;
-    const body = bodyEntity.addComponent(Rigidbody);
+    const body = bodyEntity.addComponent(RigidBody);
     body.isKinematic = true;
 
     const oldRay = new Ray(new Vector3(4, 3, 0), new Vector3(0, -1, 0));
@@ -671,18 +671,18 @@ describe("Physics gameplay integration", () => {
 
     try {
       bodyEntity.addChild(moving);
-      expect(collider.attachedRigidbody).toBe(body);
+      expect(collider.attachedBody).toBe(body);
       expect(scene.physics.raycast(oldRay, 10)).toBe(false);
       expect(scene.physics.raycast(newRay, 10)).toBe(true);
-      expect(collider.attachedRigidbody).toBe(body);
+      expect(collider.attachedBody).toBe(body);
       expect(errors).not.toHaveBeenCalled();
 
       collider.enabled = false;
-      expect(collider.attachedRigidbody).toBeNull();
+      expect(collider.attachedBody).toBeNull();
       expect(collider._owner).toBeNull();
       expect(scene.physics.raycast(newRay, 10)).toBe(false);
       collider.enabled = true;
-      expect(collider.attachedRigidbody).toBe(body);
+      expect(collider.attachedBody).toBe(body);
       expect(scene.physics.raycast(newRay, 10)).toBe(true);
     } finally {
       bodyEntity.destroy();
@@ -693,8 +693,8 @@ describe("Physics gameplay integration", () => {
     const oldEntity = scene.createRootEntity("old owner");
     const newEntity = scene.createRootEntity("new owner");
     try {
-      oldEntity.addComponent(Rigidbody).isKinematic = true;
-      const newBody = newEntity.addComponent(Rigidbody);
+      oldEntity.addComponent(RigidBody).isKinematic = true;
+      const newBody = newEntity.addComponent(RigidBody);
       newBody.isKinematic = true;
       const child = oldEntity.createChild("collider");
       const collider = child.addComponent(BoxCollider);
@@ -706,7 +706,7 @@ describe("Physics gameplay integration", () => {
       expect(previousScene.physics.raycast(ray, 10)).toBe(false);
       const hit = new HitResult();
       expect(scene.physics.raycast(ray, 10, hit) && hit.collider === collider).toBe(true);
-      expect(collider.attachedRigidbody).toBe(newBody);
+      expect(collider.attachedBody).toBe(newBody);
     } finally {
       oldEntity.destroy();
       newEntity.destroy();
@@ -722,10 +722,10 @@ describe("Physics gameplay integration", () => {
       a.transform.position.y = 0.5;
       const b = root.createChild(`transient-b-${doRead}`);
       b.transform.position.y = 0.5;
-      const originalBody = a.addComponent(Rigidbody);
+      const originalBody = a.addComponent(RigidBody);
       originalBody.useGravity = false;
-      originalBody.constraints = RigidbodyConstraints.FreezeAll;
-      const transientBody = b.addComponent(Rigidbody);
+      originalBody.constraints = RigidBodyConstraints.FreezeAll;
+      const transientBody = b.addComponent(RigidBody);
       transientBody.enabled = false;
       const child = a.createChild("child");
       const box = child.addComponent(BoxCollider);
@@ -751,13 +751,13 @@ describe("Physics gameplay integration", () => {
 
         b.addChild(child);
         if (doRead) {
-          expect(box.attachedRigidbody).toBe(transientBody);
+          expect(box.attachedBody).toBe(transientBody);
         }
         a.addChild(child);
 
         step(2);
         expect(events).toEqual(["stay", "stay"]);
-        expect(box.attachedRigidbody).toBe(originalBody);
+        expect(box.attachedBody).toBe(originalBody);
       } finally {
         ground.destroy();
         a.destroy();
@@ -826,12 +826,12 @@ describe("Physics gameplay integration", () => {
       version: "2.0",
       refs: [{ url: "r11-indexed.mesh" }],
       entities: [{ name: "root", components: [0] }],
-      components: [{ type: "MeshCollider", props: { convex: true, mesh: { $ref: 0 }, isTrigger: true } }],
+      components: [{ type: "MeshCollider", props: { isConvex: true, mesh: { $ref: 0 }, isTrigger: true } }],
       root: 0
     });
 
     try {
-      // 3a. Replace convex hull with 3-vertex coplanar triangle mesh + convex: false + isTrigger: false atomically
+      // 3a. Replace convex hull with 3-vertex coplanar triangle mesh + isConvex: false + isTrigger: false atomically
       const triOuter = await loadPrefab("r11-tri-outer.prefab", {
         version: "2.0",
         refs: [{ url: "r11-hull-base.prefab" }, { url: "r11-triangle.mesh" }],
@@ -844,7 +844,7 @@ describe("Physics gameplay integration", () => {
                   {
                     path: [],
                     selector: { type: "MeshCollider", index: 0 },
-                    props: { isTrigger: false, mesh: { $ref: 1 }, convex: false }
+                    props: { isTrigger: false, mesh: { $ref: 1 }, isConvex: false }
                   }
                 ]
               }
@@ -859,14 +859,14 @@ describe("Physics gameplay integration", () => {
       try {
         const mc = triInst.getComponent(MeshCollider)!;
         expect(mc.mesh).toBe(triangleMesh);
-        expect(mc.convex).toBe(false);
+        expect(mc.isConvex).toBe(false);
         expect(mc.isTrigger).toBe(false);
         expect(hitEntity(scene, 3)).toBe(triInst);
       } finally {
         triInst.destroy();
       }
 
-      // 3b. Replace old hull whose CPU data was released by base call while also changing cookingFlags and convex
+      // 3b. Replace old hull whose CPU data was released by base call while also changing cookingFlags and isConvex
       const flags = MeshColliderCookingFlag.Cleaning;
       const flagsOuter = await loadPrefab("r11-flags-outer.prefab", {
         version: "2.0",
@@ -881,7 +881,7 @@ describe("Physics gameplay integration", () => {
                   {
                     path: [],
                     selector: { type: "MeshCollider", index: 0 },
-                    props: { mesh: { $ref: 1 }, convex: false, cookingFlags: flags }
+                    props: { mesh: { $ref: 1 }, isConvex: false, cookingFlags: flags }
                   }
                 ]
               }
@@ -891,7 +891,7 @@ describe("Physics gameplay integration", () => {
         components: [
           {
             type: "MeshCollider",
-            props: { convex: true, mesh: { $ref: 2 } },
+            props: { isConvex: true, mesh: { $ref: 2 } },
             calls: [{ target: ["mesh"], method: "uploadData", args: [true] }]
           }
         ],
@@ -903,7 +903,7 @@ describe("Physics gameplay integration", () => {
         const mc = flagsInst.getComponent(MeshCollider)!;
         expect(releasableMesh.accessible).toBe(false);
         expect(mc.mesh).toBe(indexedMesh);
-        expect(mc.convex).toBe(false);
+        expect(mc.isConvex).toBe(false);
         expect(mc.cookingFlags).toBe(flags);
         expect(scene.physics.raycast(ray, 10)).toBe(true);
       } finally {
@@ -921,7 +921,7 @@ describe("Physics gameplay integration", () => {
               asset: 0,
               overrides: {
                 addedComponents: [{ target: [], component: 0 }],
-                componentProps: [{ path: [], selector: { type: "MeshCollider", index: 0 }, props: { convex: true } }]
+                componentProps: [{ path: [], selector: { type: "MeshCollider", index: 0 }, props: { isConvex: true } }]
               }
             }
           }
@@ -934,7 +934,7 @@ describe("Physics gameplay integration", () => {
       try {
         const mc = degInst.getComponent(MeshCollider)!;
         expect(mc.mesh).toBe(degenerateMesh);
-        expect(mc.convex).toBe(true);
+        expect(mc.isConvex).toBe(true);
         expect(scene.physics.raycast(ray, 10)).toBe(true);
       } finally {
         degInst.destroy();
@@ -973,13 +973,13 @@ describe("Physics gameplay integration", () => {
       for (const withCookingFlags of [false, true]) {
         const seen: string[] = [];
         class TriggerFromConvex extends MeshCollider {
-          override get convex(): boolean {
-            return super.convex;
+          override get isConvex(): boolean {
+            return super.isConvex;
           }
-          override set convex(value: boolean) {
-            super.convex = value;
-            seen.push(`convex:${this.convex}`);
-            this.isTrigger = this.convex;
+          override set isConvex(value: boolean) {
+            super.isConvex = value;
+            seen.push(`isConvex:${this.isConvex}`);
+            this.isTrigger = this.isConvex;
             this.contactOffset = 0.19;
           }
         }
@@ -994,7 +994,7 @@ describe("Physics gameplay integration", () => {
             {
               type: typeName,
               props: {
-                convex: true,
+                isConvex: true,
                 mesh: { $ref: 0 },
                 ...(withCookingFlags
                   ? { cookingFlags: MeshColliderCookingFlag.Cleaning | MeshColliderCookingFlag.VertexWelding }
@@ -1004,18 +1004,18 @@ describe("Physics gameplay integration", () => {
           ],
           root: 0
         });
-        expect(seen).toEqual(["convex:true"]);
+        expect(seen).toEqual(["isConvex:true"]);
         const inst = resource.instantiate();
         const probe = root.createChild(`probe-${withCookingFlags}`);
         const events: string[] = [];
         try {
           root.addChild(inst);
           const mc = inst.getComponent(TriggerFromConvex)!;
-          expect(mc.convex).toBe(true);
+          expect(mc.isConvex).toBe(true);
           expect(mc.isTrigger).toBe(true);
           expect(mc.contactOffset).toBeCloseTo(0.19);
 
-          probe.addComponent(Rigidbody).useGravity = false;
+          probe.addComponent(RigidBody).useGravity = false;
           probe.addComponent(BoxCollider);
           probe.addComponent(
             class extends Script {
@@ -1040,7 +1040,7 @@ describe("Physics gameplay integration", () => {
         version: "2.0",
         refs: [{ url: "r13-tetra.mesh" }],
         entities: [{ name: "root", components: [0] }],
-        components: [{ type: "MeshCollider", props: { convex: true, isTrigger: true, mesh: { $ref: 0 } } }],
+        components: [{ type: "MeshCollider", props: { isConvex: true, isTrigger: true, mesh: { $ref: 0 } } }],
         root: 0
       });
 
@@ -1061,7 +1061,7 @@ describe("Physics gameplay integration", () => {
                       selector: { type: "MeshCollider", index: 0 },
                       props: {
                         isTrigger: false,
-                        convex: false,
+                        isConvex: false,
                         cookingFlags: MeshColliderCookingFlag.Cleaning,
                         mesh: { $ref: 1 }
                       }

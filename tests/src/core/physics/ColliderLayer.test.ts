@@ -9,7 +9,7 @@ import {
   MeshCollider,
   PhysicsScene,
   PrimitiveMesh,
-  Rigidbody,
+  RigidBody,
   Script,
   SphereCollider
 } from "@galacean/engine-core";
@@ -116,7 +116,7 @@ describe("Collider layer initialization", () => {
     }
 
     expectMesh();
-    collider.convex = true;
+    collider.isConvex = true;
     expectMesh();
   });
 
@@ -240,7 +240,7 @@ describe("Collider layer validation", () => {
     const trigger = root.createChild("trigger");
     const sphere = trigger.addComponent(SphereCollider);
     sphere.isTrigger = true;
-    trigger.addComponent(Rigidbody).isKinematic = true;
+    trigger.addComponent(RigidBody).isKinematic = true;
     const recorder = trigger.addComponent(TriggerRecorder);
     const box = root.createChild("box").addComponent(BoxCollider);
     try {
@@ -266,7 +266,7 @@ describe("Collider layer validation", () => {
       const triggerBox = triggerEntity.addComponent(BoxCollider);
       triggerBox.isTrigger = true;
       triggerBox.collisionLayer = Layer.Layer5;
-      triggerEntity.addComponent(Rigidbody).isKinematic = true;
+      triggerEntity.addComponent(RigidBody).isKinematic = true;
       const triggerRecorder = triggerEntity.addComponent(TriggerRecorder);
 
       const probeEntity = root.createChild("matrix-probe");
@@ -280,7 +280,7 @@ describe("Collider layer validation", () => {
       const otherTriggerBox = otherTrigger.addComponent(BoxCollider);
       otherTriggerBox.isTrigger = true;
       otherTriggerBox.collisionLayer = Layer.Layer7;
-      otherTrigger.addComponent(Rigidbody).isKinematic = true;
+      otherTrigger.addComponent(RigidBody).isKinematic = true;
       const otherRecorder = otherTrigger.addComponent(TriggerRecorder);
 
       const otherProbe = root.createChild("unrelated-probe");
@@ -299,7 +299,7 @@ describe("Collider layer validation", () => {
       const crateBox = crate.addComponent(BoxCollider);
       crateBox.size = new Vector3(1, 1, 1);
       crateBox.collisionLayer = Layer.Layer5;
-      const crateBody = crate.addComponent(Rigidbody);
+      const crateBody = crate.addComponent(RigidBody);
       const crateRecorder = crate.addComponent(TriggerRecorder);
 
       // Settle initial overlaps and let the crate rest (asleep) on the floor

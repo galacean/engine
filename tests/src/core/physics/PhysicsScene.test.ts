@@ -6,7 +6,7 @@ import {
   CharacterController,
   Collider,
   Collision,
-  Rigidbody,
+  RigidBody,
   Entity,
   HitResult,
   Layer,
@@ -21,13 +21,13 @@ import { WebGLEngine } from "@galacean/engine";
 import { vi, describe, beforeAll, beforeEach, afterAll, expect, it, afterEach } from "vitest";
 
 class CollisionTestScript extends Script {
-  onCollisionEnter(other: Collision): void {}
+  onCollisionEnter(collision: Collision): void {}
 
-  onCollisionStay(other: Collision): void {
-    this.setEntityProperties(other.selfCollider, other.collider);
+  onCollisionStay(collision: Collision): void {
+    this.setEntityProperties(collision.selfCollider, collision.otherCollider);
   }
 
-  onCollisionExit(other: Collision): void {}
+  onCollisionExit(collision: Collision): void {}
 
   onTriggerEnter(other: Collider, self: Collider): void {}
 
@@ -42,7 +42,7 @@ class CollisionTestScript extends Script {
       [other, -10],
       [self, 10]
     ] as const) {
-      const body = collider.attachedRigidbody;
+      const body = collider.attachedBody;
       if (body?.isKinematic) body.move(new Vector3(x, 0, 0));
       else if (body) body.applyForce(new Vector3(x * 10, 0, 0));
       else collider.entity.transform.position = new Vector3(x, 0, 0);
@@ -100,17 +100,17 @@ function createOverlap(root: Entity, x = 0) {
   trigger.isTrigger = true;
   const probe = root.createChild("probe");
   probe.transform.setPosition(x, 0, 0);
-  probe.addComponent(Rigidbody).isKinematic = true;
+  probe.addComponent(RigidBody).isKinematic = true;
   return { sensor, trigger, probe, other: probe.addComponent(BoxCollider) };
 }
 
 function setColliderProps(entity: Entity, isDynamic: boolean, isTrigger: boolean, isKinematic: boolean): void {
   entity.getComponent(Collider)?.destroy();
-  entity.getComponent(Rigidbody)?.destroy();
+  entity.getComponent(RigidBody)?.destroy();
   entity.transform.setPosition(0, 0, 0);
   entity.transform.setRotation(0, 0, 0);
   if (isDynamic) {
-    entity.addComponent(Rigidbody).isKinematic = isKinematic;
+    entity.addComponent(RigidBody).isKinematic = isKinematic;
   }
   entity.addComponent(BoxCollider).isTrigger = isTrigger;
 }
@@ -156,7 +156,7 @@ describe("Physics Test", () => {
         const box = root.createChild("box");
         box.transform.setPosition(0, 1.5, 0);
         box.addComponent(BoxCollider);
-        const body = box.addComponent(Rigidbody);
+        const body = box.addComponent(RigidBody);
 
         updatePhysics(physicsScene);
         const restingHeight = box.transform.position.y;
@@ -175,10 +175,10 @@ describe("Physics Test", () => {
     it("wakes only dynamic bodies using gravity when the Float32 gravity changes", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity("gravity");
       try {
-        const body = root.createChild().addComponent(Rigidbody);
-        const weightless = root.createChild().addComponent(Rigidbody);
+        const body = root.createChild().addComponent(RigidBody);
+        const weightless = root.createChild().addComponent(RigidBody);
         weightless.useGravity = false;
-        const kinematic = root.createChild().addComponent(Rigidbody);
+        const kinematic = root.createChild().addComponent(RigidBody);
         kinematic.isKinematic = true;
         body.sleep();
         weightless.sleep();
@@ -233,7 +233,7 @@ describe("Physics Test", () => {
       const root = scene.createRootEntity("invalid-gravity");
       root.transform.setPosition(0, 10, 0);
       root.addComponent(BoxCollider);
-      const body = root.addComponent(Rigidbody);
+      const body = root.addComponent(RigidBody);
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
         physicsScene.gravity = new Vector3(0, -10, 0);
@@ -399,7 +399,7 @@ describe("Physics Test", () => {
         const trigger = sensor.addComponent(BoxCollider);
         trigger.isTrigger = true;
         const probe = destination.createRootEntity();
-        probe.addComponent(Rigidbody).isKinematic = true;
+        probe.addComponent(RigidBody).isKinematic = true;
         const collider = probe.addComponent(BoxCollider);
         clock.mockReturnValue(start + 1000 / 64);
         enginePhysX.update();
@@ -430,7 +430,7 @@ describe("Physics Test", () => {
         for (const x of [0, 5]) {
           const body = scene.createRootEntity();
           body.transform.setPosition(x, 0, 0);
-          body.addComponent(Rigidbody).useGravity = false;
+          body.addComponent(RigidBody).useGravity = false;
           body.addComponent(BoxCollider);
           const zone = scene.createRootEntity();
           zone.transform.setPosition(x, 0, 0);
@@ -463,7 +463,7 @@ describe("Physics Test", () => {
         const zone = source.createRootEntity().addComponent(BoxCollider);
         zone.isTrigger = true;
         const oldOwner = source.createRootEntity();
-        oldOwner.addComponent(Rigidbody).isKinematic = true;
+        oldOwner.addComponent(RigidBody).isKinematic = true;
         const oldEnter = vi.fn();
         const oldExit = vi.fn();
         oldOwner.addComponent(
@@ -475,7 +475,7 @@ describe("Physics Test", () => {
         const child = oldOwner.createChild();
         const collider = child.addComponent(BoxCollider);
         const newOwner = source.createRootEntity();
-        newOwner.addComponent(Rigidbody).isKinematic = true;
+        newOwner.addComponent(RigidBody).isKinematic = true;
         const newEnter = vi.fn();
         newOwner.addComponent(
           class extends Script {
@@ -508,7 +508,7 @@ describe("Physics Test", () => {
       step();
       const later = createOverlap(root, 20);
       const newOwner = root.createChild();
-      const body = newOwner.addComponent(Rigidbody);
+      const body = newOwner.addComponent(RigidBody);
       body.isKinematic = true;
       step();
 
@@ -528,7 +528,7 @@ describe("Physics Test", () => {
       );
 
       step();
-      expect(later.trigger.attachedRigidbody).toBe(body);
+      expect(later.trigger.attachedBody).toBe(body);
       expect(stay).toHaveBeenCalledExactlyOnceWith(later.other, later.trigger);
     });
 
@@ -538,7 +538,7 @@ describe("Physics Test", () => {
       expectRejectedValues(physicsScene, "fixedTimeStep", [NaN, Infinity, -Infinity, 0, -1, 2 ** -127, 1e39]);
     });
 
-    describe("rigidbody writeback order", () => {
+    describe("rigid body writeback order", () => {
       let root: Entity;
       const step = () => physicsScene._update(physicsScene.fixedTimeStep);
 
@@ -546,15 +546,15 @@ describe("Physics Test", () => {
         root = enginePhysX.sceneManager.activeScene.createRootEntity();
       });
 
-      it("skips Rigidbody lookups on unrelated ancestors and Transform-only children of pooled objects", () => {
+      it("skips RigidBody lookups on unrelated ancestors and Transform-only children of pooled objects", () => {
         const branch = root.createChild();
         branch.addComponent(Script);
         const moving = branch.createChild();
-        moving.addComponent(Rigidbody).isKinematic = true;
+        moving.addComponent(RigidBody).isKinematic = true;
         const pooled = root.createChild();
         pooled.isActive = false;
         const trail = pooled.createChild("trail");
-        pooled.addComponent(Rigidbody);
+        pooled.addComponent(RigidBody);
         const decoration = root.createChild();
         step();
 
@@ -565,13 +565,13 @@ describe("Physics Test", () => {
         pooled.addChild(decoration);
         physicsScene.raycast(new Ray(new Vector3(), new Vector3(1, 0, 0)));
         step();
-        expect(lookup).not.toHaveBeenCalledWith(Rigidbody);
-        expect(trailLookup).not.toHaveBeenCalledWith(Rigidbody);
+        expect(lookup).not.toHaveBeenCalledWith(RigidBody);
+        expect(trailLookup).not.toHaveBeenCalledWith(RigidBody);
       });
 
       it("uses the new parent when a pooled branch moves while inactive", () => {
         const branch = root.createChild();
-        const child = branch.createChild().addComponent(Rigidbody);
+        const child = branch.createChild().addComponent(RigidBody);
         child.isKinematic = true;
         step();
 
@@ -579,7 +579,7 @@ describe("Physics Test", () => {
         const target = root.createChild();
         target.addChild(branch);
         branch.isActive = true;
-        const parent = target.addComponent(Rigidbody);
+        const parent = target.addComponent(RigidBody);
         parent.useGravity = false;
         parent.linearVelocity.x = 6;
         child.move(new Vector3(5, 0, 0));
@@ -590,15 +590,15 @@ describe("Physics Test", () => {
       });
 
       it("orders an existing child even if an intermediate body never finishes activation", () => {
-        const child = root.createChild().addComponent(Rigidbody);
+        const child = root.createChild().addComponent(RigidBody);
         child.isKinematic = true;
         const branch = root.createChild();
         branch.isActive = false;
-        const parent = branch.createChild().addComponent(Rigidbody);
+        const parent = branch.createChild().addComponent(RigidBody);
         parent.useGravity = false;
         parent.linearVelocity.x = 6;
         const controller = parent.entity.createChild();
-        const middle = controller.createChild().addComponent(Rigidbody);
+        const middle = controller.createChild().addComponent(RigidBody);
         branch.addComponent(
           class extends Script {
             override onEnable(): void {
@@ -623,11 +623,11 @@ describe("Physics Test", () => {
 
       it("keeps a move target when the intermediate body is disabled before writeback", () => {
         const branch = root.createChild();
-        const middle = branch.addComponent(Rigidbody);
-        const parent = root.createChild().addComponent(Rigidbody);
+        const middle = branch.addComponent(RigidBody);
+        const parent = root.createChild().addComponent(RigidBody);
         parent.useGravity = false;
         parent.linearVelocity.x = 6;
-        const child = branch.createChild().addComponent(Rigidbody);
+        const child = branch.createChild().addComponent(RigidBody);
         child.isKinematic = true;
         step();
 
@@ -641,8 +641,8 @@ describe("Physics Test", () => {
       it.each(["active", "inactive"])("keeps a child independent when moved to an %s target in onDisable", (state) => {
         const branch = root.createChild();
         const child = branch.createChild();
-        child.addComponent(Rigidbody).useGravity = false;
-        const parent = root.createChild().addComponent(Rigidbody);
+        child.addComponent(RigidBody).useGravity = false;
+        const parent = root.createChild().addComponent(RigidBody);
         parent.useGravity = false;
         parent.linearVelocity.x = 6;
         const target = state === "active" ? parent.entity : parent.entity.createChild();
@@ -669,7 +669,7 @@ describe("Physics Test", () => {
         const branch = formerParent.createChild();
         const pool = root.createChild();
         pool.isActive = false;
-        const body = branch.createChild().addComponent(Rigidbody);
+        const body = branch.createChild().addComponent(RigidBody);
         body.isKinematic = true;
         branch.createChild().addComponent(
           class extends Script {
@@ -689,10 +689,10 @@ describe("Physics Test", () => {
 
       it("forgets the old parent when a script promotes a subtree to a scene root during deactivation", () => {
         const branch = root.createChild();
-        const parent = branch.createChild().addComponent(Rigidbody);
+        const parent = branch.createChild().addComponent(RigidBody);
         parent.useGravity = false;
         const subtree = parent.entity.createChild();
-        const child = subtree.createChild().addComponent(Rigidbody);
+        const child = subtree.createChild().addComponent(RigidBody);
         child.useGravity = false;
         child.linearVelocity.x = 6;
         branch.createChild().addComponent(
@@ -715,13 +715,13 @@ describe("Physics Test", () => {
 
       it("writes a new parent before the remaining child when a sibling is disabled", () => {
         const branch = root.createChild();
-        const child = branch.createChild().addComponent(Rigidbody);
+        const child = branch.createChild().addComponent(RigidBody);
         child.isKinematic = true;
-        const sibling = branch.createChild().addComponent(Rigidbody);
+        const sibling = branch.createChild().addComponent(RigidBody);
         step();
 
         sibling.enabled = false;
-        const parent = branch.addComponent(Rigidbody);
+        const parent = branch.addComponent(RigidBody);
         parent.useGravity = false;
         parent.linearVelocity.x = 6;
         step();
@@ -738,17 +738,17 @@ describe("Physics Test", () => {
           source.physics._update(source.physics.fixedTimeStep);
           destination.physics._update(destination.physics.fixedTimeStep);
         };
-        const spare = source.createRootEntity().addComponent(Rigidbody);
-        const moving = source.createRootEntity().addComponent(Rigidbody);
+        const spare = source.createRootEntity().addComponent(RigidBody);
+        const moving = source.createRootEntity().addComponent(RigidBody);
         const branch = source.createRootEntity();
         const transferred = branch.createChild();
-        transferred.addComponent(Rigidbody).isKinematic = true;
+        transferred.addComponent(RigidBody).isKinematic = true;
 
         const child = destination.createRootEntity();
-        child.addComponent(Rigidbody).isKinematic = true;
+        child.addComponent(RigidBody).isKinematic = true;
         const target = destination.createRootEntity();
-        target.addComponent(Rigidbody).isKinematic = true;
-        const other = destination.createRootEntity().addComponent(Rigidbody);
+        target.addComponent(RigidBody).isKinematic = true;
+        const other = destination.createRootEntity().addComponent(RigidBody);
         moving.useGravity = other.useGravity = false;
         moving.linearVelocity.x = 6;
         other.linearVelocity.x = -6;
@@ -784,11 +784,11 @@ describe("Physics Test", () => {
           };
           const branch = source.createRootEntity();
           const child = branch.createChild();
-          const body = child.addComponent(Rigidbody);
+          const body = child.addComponent(RigidBody);
           body.isKinematic = true;
           const target = destination.createRootEntity();
           target.transform.position.x = 10;
-          const moving = target.addComponent(Rigidbody);
+          const moving = target.addComponent(RigidBody);
           moving.useGravity = false;
           moving.linearVelocity.x = 6;
           branch.createChild().addComponent(
@@ -828,7 +828,7 @@ describe("Physics Test", () => {
       );
     });
 
-    it("keeps nested rigidbody poses independent after reparenting, disabling a body, and changing scenes", () => {
+    it("keeps nested rigid body poses independent after reparenting, disabling a body, and changing scenes", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity();
       const destination = new Scene(enginePhysX);
       enginePhysX.sceneManager.addScene(destination);
@@ -836,16 +836,16 @@ describe("Physics Test", () => {
         const removable = root.createChild();
         removable.transform.setPosition(-10, 0, 0);
         removable.addComponent(BoxCollider);
-        const removableBody = removable.addComponent(Rigidbody);
+        const removableBody = removable.addComponent(RigidBody);
         removableBody.useGravity = false;
         const branch = root.createChild();
         const child = branch.createChild();
         child.transform.setPosition(10, 0, 0);
         child.addComponent(BoxCollider);
-        child.addComponent(Rigidbody).useGravity = false;
+        child.addComponent(RigidBody).useGravity = false;
         const parent = root.createChild();
         parent.addComponent(BoxCollider);
-        const parentBody = parent.addComponent(Rigidbody);
+        const parentBody = parent.addComponent(RigidBody);
         parentBody.useGravity = false;
         parentBody.linearVelocity.set(6, 0, 0);
         physicsScene._update(physicsScene.fixedTimeStep);
@@ -986,7 +986,7 @@ describe("Physics Test", () => {
       const root = scene.createRootEntity("contact-event-trigger-only");
       const setContactEventEnabled = watchSetContactEventEnabled(physicsScene);
       const triggerEntity = root.createChild("trigger");
-      const triggerCollider = triggerEntity.addComponent(Rigidbody);
+      const triggerCollider = triggerEntity.addComponent(RigidBody);
       triggerCollider.isKinematic = true;
       const triggerShape = triggerEntity.addComponent(BoxCollider);
       triggerShape.isTrigger = true;
@@ -2675,8 +2675,8 @@ describe("Physics Test", () => {
         trigger.isTrigger = true;
         const oldOwner = root.createChild("old-owner");
         const newOwner = root.createChild("new-owner");
-        oldOwner.addComponent(Rigidbody).isKinematic = true;
-        newOwner.addComponent(Rigidbody).isKinematic = true;
+        oldOwner.addComponent(RigidBody).isKinematic = true;
+        newOwner.addComponent(RigidBody).isKinematic = true;
         const child = oldOwner.createChild("shape");
         const collider = child.addComponent(BoxCollider);
         const sensorEnter = vi.fn();
@@ -3044,12 +3044,12 @@ describe("Physics Test", () => {
       // Create two dynamic boxes at distance, will be pushed together
       const entityA = root.createChild("boxA");
       entityA.transform.setPosition(-3, 0, 0);
-      const colliderA = entityA.addComponent(Rigidbody);
+      const colliderA = entityA.addComponent(RigidBody);
       entityA.addComponent(BoxCollider);
 
       const entityB = root.createChild("boxB");
       entityB.transform.setPosition(0, 0, 0);
-      entityB.addComponent(Rigidbody);
+      entityB.addComponent(RigidBody);
       entityB.addComponent(BoxCollider);
 
       let newEntity: Entity = null;
@@ -3057,7 +3057,7 @@ describe("Physics Test", () => {
         // Create a new physics object at the collision point (like 2048 game merge)
         newEntity = root.createChild("newBox");
         newEntity.transform.setPosition(0, 5, 0);
-        newEntity.addComponent(Rigidbody);
+        newEntity.addComponent(RigidBody);
         newEntity.addComponent(BoxCollider);
 
         // Destroy the colliding objects
@@ -3094,12 +3094,12 @@ describe("Physics Test", () => {
 
       const entityA = root.createChild("boxA");
       entityA.transform.setPosition(-3, 0, 0);
-      const colliderA = entityA.addComponent(Rigidbody);
+      const colliderA = entityA.addComponent(RigidBody);
       entityA.addComponent(BoxCollider);
 
       const entityB = root.createChild("boxB");
       entityB.transform.setPosition(0, 0, 0);
-      entityB.addComponent(Rigidbody);
+      entityB.addComponent(RigidBody);
       entityB.addComponent(BoxCollider);
 
       const targetPos = new Vector3(0, 5, 0);
@@ -3111,7 +3111,7 @@ describe("Physics Test", () => {
             if (!entityA.pendingDestroy) {
               newEntity = root.createChild("newBox");
               newEntity.transform.position = targetPos.clone();
-              newEntity.addComponent(Rigidbody);
+              newEntity.addComponent(RigidBody);
               newEntity.addComponent(BoxCollider);
               entityA.destroy();
               entityB.destroy();
@@ -3140,12 +3140,12 @@ describe("Physics Test", () => {
 
       const entityA = root.createChild("boxA");
       entityA.transform.setPosition(-3, 0, 0);
-      const colliderA = entityA.addComponent(Rigidbody);
+      const colliderA = entityA.addComponent(RigidBody);
       entityA.addComponent(BoxCollider);
 
       const entityB = root.createChild("boxB");
       entityB.transform.setPosition(0, 0, 0);
-      entityB.addComponent(Rigidbody);
+      entityB.addComponent(RigidBody);
       entityB.addComponent(BoxCollider);
 
       const onCollisionEnter = vi.fn(() => {
@@ -3255,7 +3255,7 @@ describe("Physics Test", () => {
       const mover = root.createChild("mover");
       mover.transform.setPosition(0, 5, 0);
       mover.addComponent(BoxCollider);
-      const body = mover.addComponent(Rigidbody);
+      const body = mover.addComponent(RigidBody);
       body.isKinematic = true;
       body.move(new Vector3(0, 5, 0), nonUnitQuat);
       physicsScene._update(physicsScene.fixedTimeStep);
@@ -3380,11 +3380,11 @@ describe("Physics Test", () => {
       }
     });
 
-    it("defers mass and inertia recomputation across queries until simulation or mass-dependent Rigidbody APIs", () => {
+    it("defers mass and inertia recomputation across queries until simulation or mass-dependent RigidBody APIs", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const root = scene.createRootEntity("deferred-mass");
       const bodyEntity = root.createChild("body");
-      const body = bodyEntity.addComponent(Rigidbody);
+      const body = bodyEntity.addComponent(RigidBody);
       body.useGravity = false;
       const child = bodyEntity.createChild("box");
       const box = child.addComponent(BoxCollider);
@@ -3440,7 +3440,7 @@ describe("Physics Test", () => {
         }
       );
       const group = root.createChild();
-      const body = group.addComponent(Rigidbody);
+      const body = group.addComponent(RigidBody);
       body.useGravity = false;
       const shapes = new Set<Collider>();
       for (let i = 0; i < 17; i++) {
@@ -3509,7 +3509,7 @@ describe("Physics Test", () => {
       const root = enginePhysX.sceneManager.activeScene.createRootEntity("crowd");
       root.transform.position.y = 1850;
       const zone = root.createChild("zone");
-      zone.addComponent(Rigidbody).isKinematic = true;
+      zone.addComponent(RigidBody).isKinematic = true;
       zone.addComponent(BoxCollider).isTrigger = true;
       const stays: Collider[] = [];
       const exits: Collider[] = [];
@@ -3550,7 +3550,7 @@ describe("Physics Test", () => {
       root.transform.setPosition(0, 1800, 0);
 
       const zone = root.createChild("zone");
-      zone.addComponent(Rigidbody).isKinematic = true;
+      zone.addComponent(RigidBody).isKinematic = true;
       const zoneCollider = zone.addComponent(BoxCollider);
       zoneCollider.isTrigger = true;
       zoneCollider.size.set(4, 4, 4);
@@ -3582,7 +3582,7 @@ describe("Physics Test", () => {
       };
       const triggerPool = native._triggerEventPool;
 
-      const dispatchPool = (physicsScene as any)._dispatchReceivers as (Rigidbody | Collider | null)[];
+      const dispatchPool = (physicsScene as any)._dispatchReceivers as (RigidBody | Collider | null)[];
       expect(dispatchPool.length).toBeGreaterThanOrEqual(8);
       expect(dispatchPool.every((slot) => slot === null)).toBe(true);
 
@@ -3634,13 +3634,13 @@ describe("Physics Test", () => {
       silentA.addComponent(BoxCollider).isTrigger = true;
       const silentB = root.createChild("silent-b");
       silentB.transform.setPosition(0, 1900, 0);
-      silentB.addComponent(Rigidbody).isKinematic = true;
+      silentB.addComponent(RigidBody).isKinematic = true;
       silentB.addComponent(BoxCollider);
 
       const solid = root.createChild("solid");
       solid.transform.setPosition(0, 2000, 0);
       solid.addComponent(BoxCollider).size.set(2, 2, 2);
-      solid.addComponent(Rigidbody).useGravity = false;
+      solid.addComponent(RigidBody).useGravity = false;
 
       const zone = root.createChild("zone");
       zone.transform.setPosition(0, 2000, 0);
@@ -3651,7 +3651,7 @@ describe("Physics Test", () => {
       const probe = root.createChild("probe");
       probe.transform.setPosition(-5, 2000, 0);
       probe.addComponent(BoxCollider).size.set(1, 1, 1);
-      const body = probe.addComponent(Rigidbody);
+      const body = probe.addComponent(RigidBody);
       body.isKinematic = true;
       probe.addComponent(
         class extends Script {

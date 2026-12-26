@@ -59,7 +59,7 @@ Implement these methods on a [Script](/apis/core/#Script). Each receives [Pointe
 
 **Where should I attach the script?**
 
-- **3D objects**. [Enable physics](/en/docs/physics/overall) and attach the script to the entity with the hit [collider](/en/docs/physics/collider/overview). A parent Rigidbody does not receive the child's pointer events. Switching colliders on the same entity does not fire Exit or Enter. Include the collider's `collisionLayer` in the camera's `cullingMask`.
+- **3D objects**. [Enable physics](/en/docs/physics/overall) and attach the script to the entity with the hit [collider](/en/docs/physics/collider/overview). A parent RigidBody does not receive the child's pointer events. Switching colliders on the same entity does not fire Exit or Enter. Include the collider's `collisionLayer` in the camera's `cullingMask`.
 - **UI**. No physics engine or collider is required. The hit path runs from the hit UI element up to and including the root canvas. Moving directly from button A to button B on the same panel sends Exit to A and Enter to B; the panel stays on the path and receives neither event again. All pointer callbacks other than `Enter` and `Exit` bubble up the UI path (`Click` fires on nodes common to the press and release paths). See [UI events](/en/docs/UI/quickStart/event).
 
 | Method | When and where it fires |

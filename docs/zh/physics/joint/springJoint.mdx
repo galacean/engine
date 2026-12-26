@@ -11,14 +11,14 @@ label: Physics
 
 1. 选中目标实体，并在检查器中点击添加组件按钮，添加 SpringJoint 组件。
 <Callout type="info">
-关节需要所在实体上有一个[刚体](/docs/physics/collider/rigidbody)，如果没有，添加关节时会自动添加一个。
+关节需要所在实体上有一个[刚体](/docs/physics/collider/rigidBody)，如果没有，添加关节时会自动添加一个。
 </Callout>
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*Jy9kSaMDsJoAAAAAAAAAAAAAesJ_AQ/original" />
 
 2. 通过组件属性 connectedBody 设置连接的目标刚体（若不需要，可保持为 null，即连接到世界空间中的一点）。
 <Callout type="positive">
-连接目标必须是[刚体](/docs/physics/collider/rigidbody)。如需把物体固定到静态物体上，可保持 connectedBody 为 null，连接到世界空间中的一点。
+连接目标必须是[刚体](/docs/physics/collider/rigidBody)。如需把物体固定到静态物体上，可保持 connectedBody 为 null，连接到世界空间中的一点。
 </Callout>
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*JRtfRoM1vS4AAAAAAAAAAAAAesJ_AQ/original" />
@@ -78,11 +78,11 @@ label: Physics
 ### 基础使用
 
 ```typescript
-import { SpringJoint, Rigidbody } from "@galacean/engine";
+import { SpringJoint, RigidBody } from "@galacean/engine";
 
 // targetEntity 是已有刚体的另一实体。
 const springJoint = entity.addComponent(SpringJoint);
-springJoint.connectedBody = targetEntity.getComponent(Rigidbody);
+springJoint.connectedBody = targetEntity.getComponent(RigidBody);
 
 // 设置距离范围
 springJoint.minDistance = 1;

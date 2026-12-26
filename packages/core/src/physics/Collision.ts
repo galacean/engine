@@ -8,8 +8,8 @@ import { ContactPoint } from "./ContactPoint";
  */
 export class Collision {
   /** The Collider on the other side of this contact pair. */
-  collider: Collider;
-  /** The receiving Collider (on this Entity or owned by its Rigidbody). Contact normals and impulses are oriented from {@link collider} toward this Collider. */
+  otherCollider: Collider;
+  /** The receiving Collider (on this Entity or owned by its RigidBody). Contact normals and impulses are oriented from {@link otherCollider} toward this Collider. */
   selfCollider: Collider;
 
   /** @internal */

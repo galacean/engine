@@ -5,7 +5,7 @@ import {
   Entity,
   FixedJoint,
   HingeJoint,
-  Rigidbody,
+  RigidBody,
   SpringJoint
 } from "@galacean/engine-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -34,12 +34,12 @@ describe("Joint self body binding", () => {
   }
 
   describe.each([FixedJoint, HingeJoint, SpringJoint])("$name", (JointType) => {
-    it.each(["bare", "rigidbody-first", "collider-first", "controller-first"] as const)(
-      "constrains the Entity's Rigidbody when added %s",
+    it.each(["bare", "body-first", "collider-first", "controller-first"] as const)(
+      "constrains the Entity's RigidBody when added %s",
       (order) => {
         const entity = root.createChild(order);
         entity.transform.setPosition(0, 5, 0);
-        const existingBody = order === "rigidbody-first" ? entity.addComponent(Rigidbody) : null;
+        const existingBody = order === "body-first" ? entity.addComponent(RigidBody) : null;
         if (order === "collider-first") {
           entity.addComponent(BoxCollider).center.set(0, 10, 0);
         } else if (order === "controller-first") {
@@ -47,7 +47,7 @@ describe("Joint self body binding", () => {
         }
 
         const joint = entity.addComponent(JointType);
-        const body = entity.getComponent(Rigidbody);
+        const body = entity.getComponent(RigidBody);
         expect(body).toBeTruthy();
         if (existingBody) expect(body).toBe(existingBody);
         entity.addComponent(BoxCollider);
@@ -74,7 +74,7 @@ describe("Joint self body binding", () => {
     const joint = entity.addComponent(FixedJoint);
 
     const peer = root.createChild("peer");
-    const connectedBody = peer.addComponent(Rigidbody);
+    const connectedBody = peer.addComponent(RigidBody);
     connectedBody.isKinematic = true;
     peer.addComponent(BoxCollider);
     joint.connectedBody = connectedBody;

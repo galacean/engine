@@ -4,7 +4,7 @@
  */
 import {
   WebGLEngine,
-  Rigidbody,
+  RigidBody,
   BoxCollider,
   Vector3,
   MeshRenderer,
@@ -49,7 +49,7 @@ WebGLEngine.create({ canvas: "canvas", physics: new PhysXPhysics() }).then((engi
     physicsMaterial.dynamicFriction = 0;
     physicsMaterial.staticFriction = 0;
     collider.material = physicsMaterial;
-    entity.addComponent(Rigidbody);
+    entity.addComponent(RigidBody);
 
     return entity;
   }
@@ -74,7 +74,7 @@ WebGLEngine.create({ canvas: "canvas", physics: new PhysXPhysics() }).then((engi
   );
 
   // Launch box1 toward box2
-  box1.getComponent(Rigidbody).applyForce(new Vector3(2000, 0, 0));
+  box1.getComponent(RigidBody).applyForce(new Vector3(2000, 0, 0));
 
   // Run enough frames for collision + new box to be visible at correct position
   updateForE2E(engine, 50, 20);

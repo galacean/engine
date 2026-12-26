@@ -141,41 +141,45 @@ export class PhysXPhysics implements IPhysics {
   /**
    * {@inheritDoc IPhysics.createBoxShape }
    */
-  createBoxShape(uniqueID: number, halfExtents: Vector3, material: PhysXPhysicsMaterial): IBoxPhysicsShape {
+  createBoxShape(colliderId: number, halfExtents: Vector3, material: PhysXPhysicsMaterial): IBoxPhysicsShape {
     return new PhysXShape(
       this._physX,
-      this._physX._pxCreateBox(uniqueID, material._pxMaterial, halfExtents.x, halfExtents.y, halfExtents.z),
-      uniqueID
+      this._physX._pxCreateBox(colliderId, material._pxMaterial, halfExtents.x, halfExtents.y, halfExtents.z),
+      colliderId
     );
   }
 
   /**
    * {@inheritDoc IPhysics.createSphereShape }
    */
-  createSphereShape(uniqueID: number, radius: number, material: PhysXPhysicsMaterial): ISpherePhysicsShape {
-    return new PhysXShape(this._physX, this._physX._pxCreateSphere(uniqueID, material._pxMaterial, radius), uniqueID);
+  createSphereShape(colliderId: number, radius: number, material: PhysXPhysicsMaterial): ISpherePhysicsShape {
+    return new PhysXShape(
+      this._physX,
+      this._physX._pxCreateSphere(colliderId, material._pxMaterial, radius),
+      colliderId
+    );
   }
 
   /**
    * {@inheritDoc IPhysics.createPlaneShape }
    */
-  createPlaneShape(uniqueID: number, material: PhysXPhysicsMaterial): IPhysicsShape {
-    return new PhysXShape(this._physX, this._physX._pxCreatePlane(uniqueID, material._pxMaterial), uniqueID);
+  createPlaneShape(colliderId: number, material: PhysXPhysicsMaterial): IPhysicsShape {
+    return new PhysXShape(this._physX, this._physX._pxCreatePlane(colliderId, material._pxMaterial), colliderId);
   }
 
   /**
    * {@inheritDoc IPhysics.createCapsuleShape }
    */
   createCapsuleShape(
-    uniqueID: number,
+    colliderId: number,
     radius: number,
     halfHeight: number,
     material: PhysXPhysicsMaterial
   ): ICapsulePhysicsShape {
     return new PhysXShape(
       this._physX,
-      this._physX._pxCreateCapsule(uniqueID, material._pxMaterial, radius, halfHeight),
-      uniqueID
+      this._physX._pxCreateCapsule(colliderId, material._pxMaterial, radius, halfHeight),
+      colliderId
     );
   }
 
@@ -183,7 +187,7 @@ export class PhysXPhysics implements IPhysics {
    * {@inheritDoc IPhysics.createMeshShape }
    */
   createMeshShape(
-    uniqueID: number,
+    colliderId: number,
     positions: Vector3[],
     indices: Uint8Array | Uint16Array | Uint32Array | null,
     isConvex: boolean,
@@ -191,7 +195,7 @@ export class PhysXPhysics implements IPhysics {
     cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
   ): IMeshPhysicsShape | null {
-    return PhysXMeshShape._create(this._physX, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
+    return PhysXMeshShape._create(this._physX, colliderId, positions, indices, isConvex, material, cookingFlags, scale);
   }
 
   private async _initialize(attempt: Promise<void>): Promise<void> {

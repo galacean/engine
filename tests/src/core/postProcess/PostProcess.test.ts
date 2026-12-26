@@ -19,7 +19,7 @@ import {
   PostProcessPass,
   PrimitiveMesh,
   RenderTarget,
-  Rigidbody,
+  RigidBody,
   Scene,
   LensFlareEffect,
   Script,
@@ -507,12 +507,12 @@ describe("PostProcess", () => {
       engine.update();
       expect(bloomBlend.intensity.value).to.equal(intensity1);
 
-      // Disabling a Rigidbody or using an unsupported active Collider must not warn on every update.
+      // Disabling a RigidBody or using an unsupported active Collider must not warn on every update.
       Logger.enable();
       const warnSpy = vi.spyOn(Logger, "warn").mockImplementation(() => {});
       const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
       try {
-        const body = postEntity.addComponent(Rigidbody);
+        const body = postEntity.addComponent(RigidBody);
         body.isKinematic = true;
         cameraEntity.transform.position.set(radius / 2, 0, 0);
         engine.update();

@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from "@galacean/engine-math";
-import { RigidbodyConstraints } from "./enums/RigidbodyConstraints";
+import { RigidBodyConstraints } from "./enums/RigidBodyConstraints";
 import { IPhysicsActor } from "./IPhysicsActor";
 
 /**
@@ -12,7 +12,7 @@ export interface DynamicActorOptions {
   readonly isKinematic: boolean;
   readonly useCCD: boolean;
   readonly useGravity: boolean;
-  readonly constraints: RigidbodyConstraints;
+  readonly constraints: RigidBodyConstraints;
   readonly linearDamping: number;
   readonly angularDamping: number;
   readonly linearVelocity?: Vector3;
@@ -141,7 +141,7 @@ export interface IDynamicActor extends IPhysicsActor {
    * Sets rigid dynamic lock flags.
    * @param flags - The constraint flags to apply
    */
-  setConstraints(flags: RigidbodyConstraints): void;
+  setConstraints(flags: RigidBodyConstraints): void;
 
   /**
    * Applies a world-space force at the center of mass.

@@ -17,7 +17,7 @@ import {
   Layer,
   PhysicsScene,
   PlaneCollider,
-  Rigidbody,
+  RigidBody,
   Scene,
   Script,
   WrapMode
@@ -756,7 +756,7 @@ describe("CharacterController", () => {
       const dynWall = dynEntity.addComponent(BoxCollider);
       dynWall.size = new Vector3(1, 4, 4);
       dynWall.collisionLayer = Layer.Layer3;
-      dynEntity.addComponent(Rigidbody).isKinematic = true;
+      dynEntity.addComponent(RigidBody).isKinematic = true;
 
       // Initially blocked by static wall at x = 2 (stops near 2 - 0.5 - 0.5 - 0.02 = 0.98)
       const hitStatic = move(new Vector3(4, 0, 0));
@@ -779,7 +779,7 @@ describe("CharacterController", () => {
       expect(role.transform.position.x).toBeCloseTo(3.02, 2);
     });
 
-    it("filters compound Rigidbody child colliders independently by layer and never blocks on triggers", () => {
+    it("filters compound RigidBody child colliders independently by layer and never blocks on triggers", () => {
       controller.collisionLayer = Layer.Layer1;
       role.transform.setPosition(0, 2, 0);
 
@@ -792,9 +792,9 @@ describe("CharacterController", () => {
       }
       const triggerRecorder = triggerWall.entity.addComponent(TriggerRecorder);
 
-      // Compound kinematic Rigidbody with two child colliders on different layers
+      // Compound kinematic RigidBody with two child colliders on different layers
       const compound = root.createChild("compound");
-      compound.addComponent(Rigidbody).isKinematic = true;
+      compound.addComponent(RigidBody).isKinematic = true;
       const firstChild = compound.createChild("passable");
       firstChild.transform.setPosition(3, 2, 0);
       const firstCol = firstChild.addComponent(BoxCollider);
@@ -1074,10 +1074,10 @@ describe("CharacterController", () => {
     }
   });
 
-  it("remains unowned by sibling or ancestor Rigidbodies and dispatches trigger events to its own Entity", () => {
+  it("remains unowned by sibling or ancestor rigid bodies and dispatches trigger events to its own Entity", () => {
     const ancestor = root.createChild("ancestor");
     ancestor.addComponent(BoxCollider);
-    const ancestorBody = ancestor.addComponent(Rigidbody);
+    const ancestorBody = ancestor.addComponent(RigidBody);
     ancestorBody.isKinematic = true;
     let ancestorTriggers = 0;
     ancestor.addComponent(
@@ -1095,7 +1095,7 @@ describe("CharacterController", () => {
 
     const child = ancestor.createChild("child-cct");
     child.transform.setPosition(5, 2, 0);
-    const siblingBody = child.addComponent(Rigidbody);
+    const siblingBody = child.addComponent(RigidBody);
     siblingBody.isKinematic = true;
     const cc = child.addComponent(CharacterController);
     const enters: [Collider, Collider][] = [];
@@ -1107,7 +1107,7 @@ describe("CharacterController", () => {
       }
     );
 
-    expect(cc.attachedRigidbody).toBeNull();
+    expect(cc.attachedBody).toBeNull();
     cc.move(new Vector3(0.5, 0, 0), 0.001, physics.fixedTimeStep);
     expect(child.transform.worldPosition.x).toBeCloseTo(5.5, 3);
     expect(ancestor.transform.worldPosition.x).toBe(0);
@@ -1323,7 +1323,7 @@ describe("CharacterController", () => {
 
     const dynamicBox = addBox(new Vector3(1, 1, 1), new Vector3(100.6, 2, 0));
     dynamicBox.collisionLayer = Layer.Layer1;
-    const body = dynamicBox.entity.addComponent(Rigidbody);
+    const body = dynamicBox.entity.addComponent(RigidBody);
     body.useGravity = false;
 
     // Sync initial poses so the controller proxy is active at x = 0 before teleporting.

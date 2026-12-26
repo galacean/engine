@@ -31,7 +31,7 @@ if (scene.physics.raycast(ray, 20, hit)) {
 ```
 
 - 起点和方向使用世界坐标。引擎会归一化方向。最大距离以世界单位计，默认 `Number.MAX_VALUE`。方向无效、距离不为正或射线起点位于碰撞体内部时，不会命中该碰撞体（检测起点重叠请使用[重叠检测](/docs/physics/query/overlap)）。
-- 命中时，`hit.collider` 是命中的组件，`hit.entity` 是它所在的实体。命中子节点时，可通过 `hit.collider.attachedRigidbody` 找到所属刚体。未命中时，两个引用会被清空，距离、命中点和法线归零。
+- 命中时，`hit.collider` 是命中的组件，`hit.entity` 是它所在的实体。命中子节点时，可通过 `hit.collider.attachedBody` 找到所属刚体。未命中时，两个引用会被清空，距离、命中点和法线归零。
 - 只想检测某些[碰撞层](/docs/physics/collider/collisionLayer)时，请先传距离再传掩码，例如 `scene.physics.raycast(ray, 20, Layer.Layer1 | Layer.Layer2, hit)`；距离无限制时传 `Number.MAX_VALUE`（不能省略距离直接传掩码，否则掩码枚举值会被当作距离）。查询默认同时检测普通碰撞器和触发器，可用碰撞层掩码排除指定层。
 
 ## 从屏幕拾取物体

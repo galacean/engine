@@ -7,7 +7,7 @@ label: Physics
 
 Use overlap queries to find which colliders occupy a region right now, for example to test a building site or find characters in range. Use [shape casting](/en/docs/physics/query/sweep) to test for obstacles along a path.
 
-All three methods return `Collider[]` in unspecified order. One entity can have several colliders, and a Rigidbody can own colliders on multiple children. **The hit count can exceed the number of characters.**
+All three methods return `Collider[]` in unspecified order. One entity can have several colliders, and a RigidBody can own colliders on multiple children. **The hit count can exceed the number of characters.**
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*VDrBSajmuW8AAAAAWeAAAAgAesJ_AQ/original" />
 
@@ -31,7 +31,7 @@ console.log(canBuild, obstacles.map(collider => collider.entity.name));
 
 ## Sphere overlap (overlapSphereAll)
 
-[`overlapSphereAll`](/apis/core/#PhysicsScene-overlapSphereAll) works for proximity checks and item collection. If each character has one Rigidbody, count its entity only once. For colliders without a body, count their own entity.
+[`overlapSphereAll`](/apis/core/#PhysicsScene-overlapSphereAll) works for proximity checks and item collection. If each character has one RigidBody, count its entity only once. For colliders without a body, count their own entity.
 
 ```typescript
 import { Entity, Layer, Vector3 } from "@galacean/engine";
@@ -39,7 +39,7 @@ import { Entity, Layer, Vector3 } from "@galacean/engine";
 const targets = new Set<Entity>();
 const nearby = scene.physics.overlapSphereAll(new Vector3(0, 1, 0), 5, Layer.Layer2);
 for (const collider of nearby) {
-  targets.add(collider.attachedRigidbody?.entity ?? collider.entity);
+  targets.add(collider.attachedBody?.entity ?? collider.entity);
 }
 console.log(targets.size);
 ```

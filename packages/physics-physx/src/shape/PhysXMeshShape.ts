@@ -13,7 +13,7 @@ export class PhysXMeshShape extends PhysXShape implements IMeshPhysicsShape {
    */
   static _create(
     api: PhysXApi,
-    uniqueID: number,
+    colliderId: number,
     positions: Vector3[],
     indices: Uint8Array | Uint16Array | Uint32Array | null,
     isConvex: boolean,
@@ -25,9 +25,9 @@ export class PhysXMeshShape extends PhysXShape implements IMeshPhysicsShape {
     if (!pxMesh) return null;
 
     const shape = pxMesh.isConvex
-      ? api._pxCreateConvexMesh(uniqueID, material._pxMaterial, pxMesh.handle, scale.x, scale.y, scale.z)
-      : api._pxCreateTriangleMesh(uniqueID, material._pxMaterial, pxMesh.handle, scale.x, scale.y, scale.z);
-    return new PhysXMeshShape(api, shape, uniqueID, pxMesh);
+      ? api._pxCreateConvexMesh(colliderId, material._pxMaterial, pxMesh.handle, scale.x, scale.y, scale.z)
+      : api._pxCreateTriangleMesh(colliderId, material._pxMaterial, pxMesh.handle, scale.x, scale.y, scale.z);
+    return new PhysXMeshShape(api, shape, colliderId, pxMesh);
   }
 
   private static _cookMesh(

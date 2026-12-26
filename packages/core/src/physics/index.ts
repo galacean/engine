@@ -4,13 +4,13 @@ export { ContactPoint } from "./ContactPoint";
 export { HitResult } from "./HitResult";
 export { PhysicsMaterial } from "./PhysicsMaterial";
 export { PhysicsScene } from "./PhysicsScene";
-export { Rigidbody } from "./Rigidbody";
+export { RigidBody } from "./RigidBody";
 export {
   ControllerCollisionFlag,
   ControllerNonWalkableMode,
   MeshColliderCookingFlag,
   PhysicsMaterialCombineMode,
-  RigidbodyConstraints
+  RigidBodyConstraints
 } from "@galacean/engine-design";
 export * from "./collider";
 export { CapsuleColliderDirection } from "./enums/CapsuleColliderDirection";

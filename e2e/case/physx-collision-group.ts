@@ -5,7 +5,7 @@
 import {
   WebGLEngine,
   SphereCollider,
-  Rigidbody,
+  RigidBody,
   BoxCollider,
   Vector3,
   MeshRenderer,
@@ -50,7 +50,7 @@ function createPhysicsSphere(
   physicsSphere.material = spherePhysicsMaterial;
   physicsSphere.collisionLayer = collisionLayer;
 
-  sphereEntity.addComponent(Rigidbody);
+  sphereEntity.addComponent(RigidBody);
 }
 
 WebGLEngine.create({ canvas: "canvas", physics: new PhysXPhysics() }).then((engine) => {
