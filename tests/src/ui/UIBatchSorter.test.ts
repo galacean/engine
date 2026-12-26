@@ -109,12 +109,33 @@ describe("UIBatchSorter", () => {
     expect(countBatches(elements)).to.equal(2);
   });
 
-  it("rect spanning multiple grid cells still detects overlap", () => {
-    // canvasLongestEdge=200 → gridSize=20; A (400×400) spans 20×20 cells
-    const elements = [fakeElement(1, 1, rect(0, 0, 400, 400)), fakeElement(2, 2, rect(200, 200, 300, 300))];
+  it("detects overlap at the far corner of a panel spanning multiple cells", () => {
+    const panel = fakeElement(2, 1, rect(0, 0, 400, 400));
+    const icons = Array.from({ length: 16 }, (_, i) => {
+      const p = i * 26;
+      return fakeElement(1, 1, rect(p, p, p + 10, p + 10));
+    });
+    const elements = [panel, ...icons];
     UIBatchSorter.sort(elements, identity);
-    expect(elements[0].material.instanceId).to.equal(1);
-    expect(elements[1].material.instanceId).to.equal(2);
+    expect(elements).to.deep.equal([panel, ...icons]);
+  });
+
+  it("preserves overlaps across wide and tall grids while clustering independent strips", () => {
+    for (const transpose of [false, true]) {
+      const elements: any[] = [];
+      const backgrounds: any[] = [];
+      const icons: any[] = [];
+      for (let i = 0; i < 80; i++) {
+        const y = 10 * i;
+        const background = fakeElement(2, 1, transpose ? rect(y, 0, y + 8, 400) : rect(0, y, 400, y + 8));
+        const icon = fakeElement(1, 1, transpose ? rect(y + 7, 390, y + 9, 400) : rect(390, y + 7, 400, y + 9));
+        elements.push(background, icon);
+        backgrounds.push(background);
+        icons.push(icon);
+      }
+      UIBatchSorter.sort(elements, identity);
+      expect(elements).to.deep.equal([...backgrounds, ...icons]);
+    }
   });
 
   it("complex 2x3 button grid yields 2 batches", () => {
