@@ -3,7 +3,6 @@ import { ComponentConstructor, Entity } from "./Entity";
 
 /**
  * @internal
- * Used for component dependency registration.
  */
 export class ComponentsDependencies {
   private static _invDependenciesMap = new Map<ComponentConstructor, ComponentConstructor[]>();
@@ -83,7 +82,6 @@ export class ComponentsDependencies {
 
   /**
    * @internal
-   * Build prerequisites first and destroy them last. Keep the original array when already ordered.
    */
   static _getBuildOrder(components: Component[]): Component[] {
     let order = components;

@@ -295,6 +295,7 @@ describe("Transform test", function () {
 
   it("keeps a single Transform while destruction is deferred", () => {
     const deferredEntity = new Entity(engine, "deferred-transform");
+    deferredEntity.addComponent(MeshRenderer);
     const previous = deferredEntity.transform;
     let replacement: SubClassOfTransform;
 
