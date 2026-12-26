@@ -1,5 +1,5 @@
 import type { IslandPlan } from "../../semantic-study/IslandPlanModel";
-import type { PlanningDocument } from "../PlanningDocument";
+import { exportPlanningAuthoring, type PlanningDocument } from "../PlanningDocument";
 import { isPlanningTerrainResource } from "../PlanningResources";
 import type { SemanticResult } from "../../semantic-study/WorldPlanningContract";
 import type { PublishedPlanningSeedScene } from "./PlanningSeedScenePublication";
@@ -8,7 +8,7 @@ import { planningHeightmap } from "../../semantic-study/PlanningHeightmap";
 import { planningAlphamap } from "../../semantic-study/PlanningAlphamap";
 import { preparePlanningSeedWorldData, stripPlanningTerrainNormalSamples } from "./PlanningSeedWorldData";
 import { preparePlanningNaturalGroundPopulation } from "./PlanningNaturalVegetation";
-import { yieldSeedWorldPreparationTask } from "../../world/SeedWorldPreparationTask";
+import { yieldSeedWorldFrame, yieldSeedWorldPreparationTask } from "../../world/SeedWorldPreparationTask";
 import { createPlanningWaterQuery } from "./PlanningWaterQueries";
 import { sampleSeedWorldHeight, type SeedWorldFields } from "../../runtime/SeedWorldFields.ts";
 import { planningPresentedSolids } from "./PlanningPresentedSolids";
@@ -22,8 +22,19 @@ import { rockGrassPlacements } from "../../integrations/terrain/rock-formation/P
 import { rockGrassExclusions } from "../../integrations/terrain/rock-formation/GrassExclusions";
 import type { PlanningSeedWorldData } from "./PlanningSeedWorldData";
 
+function canonicalizeNonSurfaceIntentValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalizeNonSurfaceIntentValue);
+  if (!value || typeof value !== "object") return value;
+  const sorted: Record<string, unknown> = {};
+  for (const key of Object.keys(value).sort((a, b) => a.localeCompare(b))) {
+    const child = canonicalizeNonSurfaceIntentValue((value as Record<string, unknown>)[key]);
+    if (child !== undefined) sorted[key] = child;
+  }
+  return sorted;
+}
+
 function nonSurfaceIntent(document: PlanningDocument, includeAuthoringContent = false): string {
-  const value = structuredClone(document);
+  const value = exportPlanningAuthoring(document);
   value.revision = 0;
   // In local dependent runtime mode, authored vegetation/removals/tree-variations share the
   // same local surface/vegetation transaction as physical terrain resources.
@@ -36,11 +47,13 @@ function nonSurfaceIntent(document: PlanningDocument, includeAuthoringContent = 
   const referencedIds = new Set<string>();
   for (const entity of Object.values(value.entities)) {
     if (entity.parent) referencedIds.add(entity.parent);
-    for (const component of Object.values(entity.components)) {
+    for (const [compType, component] of Object.entries(entity.components)) {
+      if (compType === "buildingAppearance") continue;
       if (component?.base?.entity) referencedIds.add(component.base.entity);
     }
   }
   for (const [id, entity] of Object.entries(value.entities)) {
+    delete entity.components.buildingAppearance;
     const hadWaterComponent = Boolean(entity.components.lakes || entity.components.rivers);
     delete entity.components.lakes;
     delete entity.components.rivers;
@@ -50,7 +63,7 @@ function nonSurfaceIntent(document: PlanningDocument, includeAuthoringContent = 
     if (
       hadWaterComponent &&
       id !== "world" &&
-      entity.parent === "world" &&
+      (entity.parent === "world" || entity.parent === undefined) &&
       !referencedIds.has(id) &&
       Object.keys(entity.components).length === 0
     ) {
@@ -65,7 +78,7 @@ function nonSurfaceIntent(document: PlanningDocument, includeAuthoringContent = 
   }
   delete value.passthrough.parameters.lakes;
   delete value.passthrough.parameters.rivers;
-  return JSON.stringify(value);
+  return JSON.stringify(canonicalizeNonSurfaceIntentValue(value));
 }
 /** Fail closed before bypassing the full-world owner preparation. */
 export function planningSurfacePublicationGate(
@@ -346,13 +359,17 @@ export async function preparePlanningWaterImpact(
       return true;
     };
     let waterMaskChanged = false;
+    let surfaceFieldsChanged = false;
     for (const key of ["waterMask", "wetness", "habitat", "wetlandWeight", "rockySlopeWeight"] as const) {
       const changed = include(previous.data.fields[key], data.fields[key]);
+      if (changed) surfaceFieldsChanged = true;
       if (key === "waterMask") waterMaskChanged = changed;
       await yieldSeedWorldPreparationTask();
       signal.throwIfAborted();
     }
-    include(previous.data.fields.materialWeights, data.fields.materialWeights, 4);
+    if (include(previous.data.fields.materialWeights, data.fields.materialWeights, 4)) {
+      surfaceFieldsChanged = true;
+    }
     for (const density of data.population.detailDensityFields) {
       const old = previous.data.population.detailDensityFields.find((field) => field.category === density.category);
       if (old && density.resolution === resolution && old.resolution === resolution)
@@ -370,18 +387,66 @@ export async function preparePlanningWaterImpact(
         data.fields.heightResolution,
         data.fields.heightResolution
       ) !== undefined;
+    const waterAreas = planningChangedWaterAreas(previous.plan, plan);
+    const prevRiverBed = previous.data.surfaceIntent.riverBedCoverage;
+    const nextRiverBed = data.surfaceIntent.riverBedCoverage;
+    let riverBedChanged = false;
+    if (prevRiverBed || nextRiverBed) {
+      const length = (nextRiverBed ?? prevRiverBed)!.length;
+      const changed = terrainChangedRectangle(
+        prevRiverBed ?? new Uint8Array(length),
+        nextRiverBed ?? new Uint8Array(length),
+        resolution,
+        resolution
+      );
+      if (changed) {
+        riverBedChanged = true;
+        const step = data.fields.sizeMetres / (resolution - 1);
+        waterAreas.push({
+          minimumX: (changed.x - 1) * step,
+          minimumZ: (changed.z - 1) * step,
+          maximumX: (changed.x + changed.width) * step,
+          maximumZ: (changed.z + changed.height) * step
+        });
+      }
+    }
+    const terrainResourcesChanged =
+      JSON.stringify((previous.plan.authoredResources ?? []).filter(isPlanningTerrainResource)) !==
+      JSON.stringify((plan.authoredResources ?? []).filter(isPlanningTerrainResource));
+    const terrainSurfaceChanged =
+      heightsChanged ||
+      surfaceFieldsChanged ||
+      riverBedChanged ||
+      waterAreas.length > 0 ||
+      solidsChanged ||
+      terrainResourcesChanged ||
+      JSON.stringify(previous.data.terrainSettings) !== JSON.stringify(data.terrainSettings);
+    // Always consume the transient 3 MiB surfaceRelief buffer from PlanningRasterClient so non-terrain
+    // vegetation/color edits do not leave it pinned in WeakMap<IslandPlan, ...> for the scene's lifetime.
+    const surfaceRelief = raster.takeSurfaceRelief(plan);
     // Settle any in-flight local height tween to its final canonical state before staging a new
     // TerrainClipmap prepareRegionUpdate so patchEpoch and oldSamples stay strictly consistent.
-    previous.world.settleLocalHeightTransition?.();
-    updates.push(
-      previous.world.prepareWaterTerrain(
-        data.fields,
-        data.surfaceIntent,
-        data.terrainSettings,
-        terrainNormalSamples!,
-        raster.takeSurfaceRelief(plan)
-      )
-    );
+    if (terrainSurfaceChanged) {
+      previous.world.settleLocalHeightTransition?.();
+      updates.push(
+        typeof previous.world.prepareWaterTerrainAsync === "function"
+          ? await previous.world.prepareWaterTerrainAsync(
+              data.fields,
+              data.surfaceIntent,
+              data.terrainSettings,
+              terrainNormalSamples!,
+              surfaceRelief,
+              { signal }
+            )
+          : previous.world.prepareWaterTerrain(
+              data.fields,
+              data.surfaceIntent,
+              data.terrainSettings,
+              terrainNormalSamples!,
+              surfaceRelief
+            )
+      );
+    }
     terrainNormalSamples = undefined;
     if (
       heightsChanged &&
@@ -407,27 +472,6 @@ export async function preparePlanningWaterImpact(
       signal,
       previous.data.population
     );
-    const waterAreas = planningChangedWaterAreas(previous.plan, plan);
-    const prevRiverBed = previous.data.surfaceIntent.riverBedCoverage;
-    const nextRiverBed = data.surfaceIntent.riverBedCoverage;
-    if (prevRiverBed || nextRiverBed) {
-      const length = (nextRiverBed ?? prevRiverBed)!.length;
-      const changed = terrainChangedRectangle(
-        prevRiverBed ?? new Uint8Array(length),
-        nextRiverBed ?? new Uint8Array(length),
-        resolution,
-        resolution
-      );
-      if (changed) {
-        const step = data.fields.sizeMetres / (resolution - 1);
-        waterAreas.push({
-          minimumX: (changed.x - 1) * step,
-          minimumZ: (changed.z - 1) * step,
-          maximumX: (changed.x + changed.width) * step,
-          maximumZ: (changed.z + changed.height) * step
-        });
-      }
-    }
     updates.push(
       await previous.world.population.prepareWaterImpact(
         data.fields,
@@ -463,8 +507,11 @@ export async function preparePlanningWaterImpact(
         )
       );
     mark("rockGrassMs");
-    if (previous.masonry && (heightsChanged || Boolean(replacement)))
+    if (previous.masonry && (heightsChanged || Boolean(replacement))) {
       updates.push(await previous.masonry.prepareTerrain({ data, revision }, signal, replacement?.solids.formations));
+      await yieldSeedWorldFrame(signal);
+      signal.throwIfAborted();
+    }
     mark("masonryTerrainMs");
     const prevTreeVariations = JSON.stringify(
       (previous.plan.authoredResources ?? []).filter((r) => r.resourceType === "tree-variation")

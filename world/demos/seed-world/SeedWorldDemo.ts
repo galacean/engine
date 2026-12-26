@@ -59,7 +59,10 @@ import { VegetationColors } from "@galacean/engine-world-planning/spatial/Vegeta
 import type { mountNativeWaterPanel } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterPanel";
 import { NativeWaterHost } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterHost";
 import { PlanningLightingProfileRuntime } from "@galacean/engine-world-planning/spatial/runtime/PlanningLightingProfileRuntime";
-import { planningNaturalGroundPopulation } from "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation";
+import {
+  planningNaturalGroundPopulation,
+  preparePlanningNaturalGroundPopulation
+} from "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation";
 import {
   PlanningNaturalVegetationRuntime,
   planningNaturalGrassDensity
@@ -75,6 +78,7 @@ import { SeedWorldViewSnapshots } from "@galacean/engine-world-planning/world/Se
 import { buildingInitializationInputs } from "./masonry/BuildingInitializationInputs.ts";
 import { buildingScenePreparation, initializeBuildingScene } from "./masonry/BuildingSceneInitialization.ts";
 import { BUILTIN_BUILDING_ASSETS } from "@galacean/engine-building/building/resources/BuiltinBuildingAssets";
+import { BuildingGlobalProxy } from "@galacean/engine-building/building/runtime/BuildingGlobalProxy";
 import { masonryAppearance, type MasonryTintRole } from "@galacean/engine-building/building/runtime/MasonryAppearance";
 import { getMasonryLodTuning, setMasonryLodTuning } from "@galacean/engine-building/building/runtime/MasonryLodPolicy";
 import {
@@ -246,12 +250,16 @@ import {
 import {
   collectSeedWorldRendererVariants,
   createSeedWorldShaderVariantSnapshotter,
+  filterUncompiledSeedWorldShaderVariants,
   findMissingSeedWorldShaderVariants,
   hasParallelShaderCompile,
   warmupSeedWorldRendererVariants,
   warmupSeedWorldShaderVariants,
+  withSeedWorldIblBlendVariants,
+  withSeedWorldWetClimateVariants,
   type SeedWorldShaderVariantEntry
 } from "@galacean/engine-world-planning/world/SeedWorldShaderWarmup";
+import { projectSeedWorldEnvironmentTransition } from "./agent-adapter/runtime/SeedWorldRuntimeEnginePort.ts";
 import { registerSeedWorldVoiceHudStartupShaders } from "./assistant/SeedWorldVoiceHudShaders.ts";
 import { planningPageUrl } from "./src/planning/spatial/PlanningPageUrl.ts";
 import { resolveAppTemplate } from "./src/planning/spatial/FlashAppTemplateBinding.ts";
@@ -807,6 +815,7 @@ export async function mountSeedWorldDemo(
       typeof window !== "undefined" &&
       ("ontouchstart" in window || (typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0));
     const isConstrainedMobileBoot = hardwareCores <= 4 || isTouchBootDevice;
+    const allowSurfaceWaterSsr = !isTouchBootDevice || pageUrl.searchParams.get("ssr") === "1";
     const projectUrl = new URL(SEED_WORLD_PRODUCTION_ASSET_CATALOG.projectUrl, location.href).href;
     let prefetchedBinaryAssets: Map<string, Uint8Array> | undefined;
     let prefetchedBinaryReleased = false;
@@ -1138,7 +1147,8 @@ export async function mountSeedWorldDemo(
     const loadOceanWaterAotShaders = (): Promise<void> => {
       if (oceanWaterAotLoaded || disposed) return Promise.resolve();
       if (!oceanWaterAotTask) {
-        const task = (async () => {
+        let task: Promise<void> | undefined;
+        task = (async () => {
           try {
             const oceanAotPaths = initialProject.files
               .filter((file) => file.type === "Shader" && file.virtualPath.startsWith("Shader/Water/ocean-"))
@@ -1414,17 +1424,24 @@ export async function mountSeedWorldDemo(
       setRockLodCrossFadeEnabled(previousRockLodCrossFade);
     };
     nativeBuildingHost = new NativeBuildingHost(runtimeProject, nativeEditor.editor, scene!, camera, {
-      precompileDetailRenderers: async (detailRoot, signal, pointLights) => {
+      precompileDetailRenderers: async (detailRoot, signal, pointLights, precompileOptions) => {
         if (!precompileShaders || disposed || signal.aborted || !engine || !scene) return;
+        const warmupRoots: Entity[] = [
+          detailRoot,
+          ...(ready ? (precompileOptions?.extraRoots ?? []) : []).filter((r) => !r.destroyed && r !== detailRoot)
+        ];
+        const extraMaterials = ready ? precompileOptions?.extraMaterials : undefined;
+        const isWetClimate = Boolean(ready && environment && !environment.isSurfaceClimateDry);
         const collectOpts = {
           includeInactiveEntities: true,
+          additionalRendererMaterials: extraMaterials?.size ? extraMaterials : undefined,
           includeGpuInstancing: true,
           onlySharedMeshGpuInstancing: true,
           includeMasonryDither: false,
-          includeMasonryEntrance: false,
+          includeMasonryEntrance: ready,
           includeInstanceEntrance: false,
           includeLodDither: false,
-          includeOpaqueScreenSpaceReflection: Boolean(environment?.surfaceWaterSsrRequested),
+          includeOpaqueScreenSpaceReflection: allowSurfaceWaterSsr && Boolean(environment?.surfaceWaterSsrRequested),
           postProcessState: {
             enabled: false,
             bloom: false,
@@ -1433,15 +1450,19 @@ export async function mountSeedWorldDemo(
             colorAdjustments: false
           }
         } as const;
-        const variants = collectSeedWorldRendererVariants(engine, scene, camera, [detailRoot], collectOpts);
+        const baseVariants = collectSeedWorldRendererVariants(engine, scene, camera, warmupRoots, collectOpts);
         const parallel = hasParallelShaderCompile(engine);
+        const expandedVariants =
+          ready && (isWetClimate || parallel) ? withSeedWorldWetClimateVariants(baseVariants) : baseVariants;
+        const variants = filterUncompiledSeedWorldShaderVariants(engine, expandedVariants);
         if (variants.length) {
+          shaderAudit?.recordWarmupRequested(0, variants.length);
           await warmupSeedWorldShaderVariants(engine, variants, {
             strict: false,
             signal,
-            frameBudgetMilliseconds: parallel ? 16 : 6,
+            frameBudgetMilliseconds: ready ? (parallel ? 4 : 6) : parallel ? 16 : 6,
             maximumPendingPrograms: parallel ? 16 : 1,
-            pollIntervalMilliseconds: parallel ? 4 : 0,
+            pollIntervalMilliseconds: ready ? 0 : parallel ? 4 : 0,
             cooldownFrames: parallel ? 0 : 1
           });
         }
@@ -1449,16 +1470,22 @@ export async function mountSeedWorldDemo(
         // right after LOD1/LOD0 shaders are ready (typically ~37m before entering 28m lantern range),
         // so walking straight into a village without waiting for idle bgWarmup never triggers sync links.
         if (parallel && pointLights?.hasLights && !disposed && !signal.aborted && !editorLifetime.signal.aborted) {
-          const allLightVariants = collectSeedWorldRendererVariants(engine, scene, camera, [detailRoot], {
+          const allLightBase = collectSeedWorldRendererVariants(engine, scene, camera, warmupRoots, {
             ...collectOpts,
             buildingPointLights: pointLights
           });
-          const altLightVariants = findMissingSeedWorldShaderVariants(variants, allLightVariants);
+          const allLightExpanded =
+            ready && (isWetClimate || parallel) ? withSeedWorldWetClimateVariants(allLightBase) : allLightBase;
+          const altLightVariants = filterUncompiledSeedWorldShaderVariants(
+            engine,
+            findMissingSeedWorldShaderVariants(expandedVariants, allLightExpanded)
+          );
           if (altLightVariants.length) {
+            shaderAudit?.recordWarmupRequested(0, altLightVariants.length);
             void warmupSeedWorldShaderVariants(engine, altLightVariants, {
               strict: false,
               signal: editorLifetime.signal,
-              frameBudgetMilliseconds: 6,
+              frameBudgetMilliseconds: 4,
               maximumPendingPrograms: 4,
               cooldownFrames: 1,
               maxSettledPerFrame: 1
@@ -1467,6 +1494,11 @@ export async function mountSeedWorldDemo(
         }
       }
     });
+    nativeBuildingHost.system.canYieldAndPrecompileDuringFlush = () =>
+      ready &&
+      !disposed &&
+      camera.enabled &&
+      (typeof document === "undefined" || document.visibilityState === "visible");
     sceneEntityEffectHost = new SeedWorldSceneEntityEffectHost(runtimeProject, nativeEditor.editor, scene!);
     if (pageUrl.searchParams.get("agentTrace") === "1") {
       const probe = camera.entity.addComponent(SeedCameraSubmissionProbe);
@@ -1799,6 +1831,7 @@ export async function mountSeedWorldDemo(
     let lastObservedOrbitDist = Number.NaN;
     let lastDatasetPublication: unknown;
     const debugDatasetEnabled = pageUrl.searchParams.get("debug") === "1";
+    const isTouchMobile = isTouchBootDevice;
     function visitCurrentPickBatches(visitor: SeedWorldPickVisitor): void {
       const current = publication?.current;
       if (current && water) visitPlanningWorldPickBatches(current, water, visitor);
@@ -1807,7 +1840,7 @@ export async function mountSeedWorldDemo(
       const current = publication?.current;
       if (!current) return;
       current.world.setSurfaceWaterSsrEnabled(
-        perfPanel?.isPaused("ssr") ? false : environment!.surfaceWaterSsrRequested
+        !allowSurfaceWaterSsr || perfPanel?.isPaused("ssr") ? false : environment!.surfaceWaterSsrRequested
       );
       current.solids.bridgesView.updateLod(camera);
     };
@@ -1896,7 +1929,9 @@ export async function mountSeedWorldDemo(
         const current = publication?.current;
         if (debugDatasetEnabled || current !== lastDatasetPublication) {
           lastDatasetPublication = current;
-          if (current?.vegetation) canvas.dataset.vegetation = JSON.stringify(current.vegetation.getDiagnostics());
+          if (debugDatasetEnabled && current?.vegetation) {
+            canvas.dataset.vegetation = JSON.stringify(current.vegetation.getDiagnostics());
+          }
           if (current) canvas.dataset.grassHeight = JSON.stringify(current.world.population.grassHeightRangeMetres);
           if (current?.masonry) canvas.dataset.plannedMasonry = JSON.stringify(current.masonry.metrics);
         }
@@ -2126,6 +2161,21 @@ export async function mountSeedWorldDemo(
       diagnostics: () => (farmingSwitch.diagnostic ? [farmingSwitch.diagnostic] : [])
     });
 
+    const samePlanRoadGeometry = (a: IslandPlan, b: IslandPlan): boolean =>
+      a === b ||
+      ((a.routes === b.routes || JSON.stringify(a.routes) === JSON.stringify(b.routes)) &&
+        (a.roadGraph === b.roadGraph || JSON.stringify(a.roadGraph) === JSON.stringify(b.roadGraph)) &&
+        (a.roadNetwork === b.roadNetwork || JSON.stringify(a.roadNetwork) === JSON.stringify(b.roadNetwork)) &&
+        (a.bridges === b.bridges || JSON.stringify(a.bridges) === JSON.stringify(b.bridges)) &&
+        (a.roadApproaches === b.roadApproaches ||
+          JSON.stringify(a.roadApproaches) === JSON.stringify(b.roadApproaches)));
+    const samePlanRocks = (a: IslandPlan, b: IslandPlan): boolean =>
+      a === b ||
+      ((a.rocks === b.rocks || JSON.stringify(a.rocks) === JSON.stringify(b.rocks)) &&
+        (a.landscapes === b.landscapes ||
+          JSON.stringify(a.landscapes?.filter((x) => x.kind === "rock")) ===
+            JSON.stringify(b.landscapes?.filter((x) => x.kind === "rock"))));
+
     const isLocalPresentationOrPlantMaterialEdit = (
       document: Parameters<NonNullable<PlanningSessionOptions["preparePublication"]>>[0],
       result: Parameters<NonNullable<PlanningSessionOptions["preparePublication"]>>[1],
@@ -2140,9 +2190,7 @@ export async function mountSeedWorldDemo(
       )
         return false;
       if (!sameMasonryPlan(current.plan, result.plan)) return false;
-      const rockSupportChanged =
-        JSON.stringify([result.plan.rocks, result.plan.landscapes?.filter((x) => x.kind === "rock")]) !==
-        JSON.stringify([current.plan.rocks, current.plan.landscapes?.filter((x) => x.kind === "rock")]);
+      const rockSupportChanged = !samePlanRocks(result.plan, current.plan);
       if (rockSupportChanged) return false;
       if (JSON.stringify(readSubjectView(document)) !== JSON.stringify(readSubjectView(context.previousDocument)))
         return false;
@@ -2163,6 +2211,90 @@ export async function mountSeedWorldDemo(
       context
     ) => {
       context.signal?.throwIfAborted();
+      const docWeather = document.entities.world?.components?.weather?.values;
+      const docRainRate = typeof docWeather?.rainRate === "number" ? docWeather.rainRate : 0;
+      const docSnowRate = typeof docWeather?.snowRate === "number" ? docWeather.snowRate : 0;
+      const docPuddleBias = typeof docWeather?.puddleStorageBias === "number" ? docWeather.puddleStorageBias : 0;
+      const incomingOrCurrentWet =
+        docRainRate > 0 ||
+        docSnowRate > 0 ||
+        docPuddleBias > 0 ||
+        Boolean(environment && !environment.isSurfaceClimateDry);
+      const incomingOrCurrentOpaqueSsr =
+        allowSurfaceWaterSsr && (Boolean(environment?.surfaceWaterSsrRequested) || docRainRate > 0);
+      const warmupRuntimeAuthoringDelta = async (
+        warmupSignal: AbortSignal | undefined,
+        options: {
+          readonly extraRoots?: readonly Entity[];
+          readonly includeStagedWater?: boolean;
+          readonly includeVegetationWarmup?: boolean;
+        } = {}
+      ): Promise<void> => {
+        if (!precompileShaders || !ready || disposed || warmupSignal?.aborted || !engine || !scene) return;
+        const current = publication?.current;
+        const vegWarmup = options.includeVegetationWarmup ? current?.vegetation?.prepareShaderWarmup() : undefined;
+        try {
+          const waterRoots = options.includeStagedWater && water ? [water.system.entity] : [];
+          const inactiveRoots: Entity[] = [
+            ...(current?.vegetation?.shaderWarmupRoots ?? []),
+            ...waterRoots,
+            ...(options.extraRoots ?? [])
+          ];
+          const rootsToScan: Entity[] = [...scene.rootEntities, ...(options.extraRoots ?? [])];
+          let hasTransparentSsr = false;
+          let collected: readonly SeedWorldShaderVariantEntry[] = collectSeedWorldRendererVariants(
+            engine,
+            scene,
+            camera,
+            rootsToScan,
+            {
+              includeInactiveEntities: false,
+              includeInactiveRoots: inactiveRoots,
+              additionalInstancedRenderers: vegWarmup?.renderers,
+              includeGpuInstancing: true,
+              onlySharedMeshGpuInstancing: true,
+              includeLodDither: false,
+              includeMasonryDither: false,
+              includeMasonryEntrance: false,
+              includeGenerationReveal: true,
+              includeStagedWaterEnvironmentReflection: Boolean(options.includeStagedWater),
+              includeOpaqueScreenSpaceReflection: incomingOrCurrentOpaqueSsr,
+              postProcessState: post.getShaderWarmupState(),
+              additionalBackgroundMaterials: environment
+                ? [
+                    ...environment.shaderWarmupBackgroundMaterials,
+                    ...(sceneEntityEffectHost ? sceneEntityEffectHost.warmupMaterials : [])
+                  ]
+                : undefined,
+              onCollectSummary: (summary) => {
+                hasTransparentSsr = summary.hasTransparentSsr;
+              }
+            }
+          );
+          const parallel = hasParallelShaderCompile(engine);
+          if (incomingOrCurrentWet || parallel) {
+            collected = withSeedWorldWetClimateVariants(collected);
+          }
+          if (parallel) {
+            collected = withSeedWorldIblBlendVariants(collected);
+          }
+          const missing = filterUncompiledSeedWorldShaderVariants(engine, collected);
+          if (missing.length > 0) {
+            shaderAudit?.recordWarmupRequested(0, missing.length);
+            await warmupSeedWorldShaderVariants(engine, missing, {
+              strict: false,
+              signal: warmupSignal,
+              frameBudgetMilliseconds: 4,
+              maximumPendingPrograms: parallel ? 16 : 2,
+              pollIntervalMilliseconds: 0,
+              cooldownFrames: parallel ? 0 : 1,
+              ssrVerifyReceiverDepth: hasTransparentSsr
+            });
+          }
+        } finally {
+          vegWarmup?.dispose();
+        }
+      };
       if (context.forceFull) ({ library, profiles } = await preparePlanningPopulationResources(engine!));
       if (context.waterUpdate) {
         const started = performance.now();
@@ -2172,6 +2304,12 @@ export async function mountSeedWorldDemo(
           context.signal,
           document.revision
         );
+        try {
+          await warmupRuntimeAuthoringDelta(context.signal, { includeStagedWater: true });
+        } catch (error) {
+          await staged.discard();
+          throw error;
+        }
         return {
           discard: () => staged.discard(),
           commit: () => {
@@ -2263,6 +2401,10 @@ export async function mountSeedWorldDemo(
                     [solids.root, solids.bridgesView.root],
                     {
                       enabled: precompileShaders,
+                      includeGenerationReveal: ready,
+                      includeOpaqueScreenSpaceReflection: incomingOrCurrentOpaqueSsr,
+                      frameBudgetMilliseconds: ready ? 4 : undefined,
+                      pollIntervalMilliseconds: ready ? 0 : undefined,
                       strict: true,
                       signal
                     }
@@ -2288,6 +2430,15 @@ export async function mountSeedWorldDemo(
             context.signal,
             document.revision
           );
+          try {
+            await warmupRuntimeAuthoringDelta(context.signal, {
+              includeStagedWater: true,
+              includeVegetationWarmup: true
+            });
+          } catch (error) {
+            await staged.discard();
+            throw error;
+          }
           return {
             discard: () => staged.discard(),
             commit: () => {
@@ -2330,17 +2481,11 @@ export async function mountSeedWorldDemo(
           fallback: waterFallback
         });
       const plannedGeometryUnchanged = !publication!.current || sameMasonryPlan(publication!.current.plan, result.plan);
-      const roadState = (p: typeof result.plan) =>
-        JSON.stringify([p.routes, p.roadGraph, p.roadNetwork, p.bridges, p.roadApproaches]);
       const roadGeometryUnchanged =
-        !publication!.current || roadState(publication!.current.plan) === roadState(result.plan);
-      const rockSupportChanged =
-        publication!.current &&
-        JSON.stringify([result.plan.rocks, result.plan.landscapes?.filter((x) => x.kind === "rock")]) !==
-          JSON.stringify([
-            publication!.current.plan.rocks,
-            publication!.current.plan.landscapes?.filter((x) => x.kind === "rock")
-          ]);
+        !publication!.current || samePlanRoadGeometry(publication!.current.plan, result.plan);
+      const rockSupportChanged = Boolean(
+        publication!.current && !samePlanRocks(result.plan, publication!.current.plan)
+      );
       if (
         !context.forceFull &&
         roadGeometryUnchanged &&
@@ -2386,13 +2531,11 @@ export async function mountSeedWorldDemo(
           async (signal) => {
             const current = publication!.current!;
             const vegetation = await current.vegetation!.prepareTrees(plan, signal);
-            const rockState = (p: typeof plan) =>
-              JSON.stringify([p.rocks, p.landscapes?.filter((element) => element.kind === "rock")]);
             let solids: ReturnType<typeof current.solids.prepareRocks> | undefined;
             let grass: ReturnType<typeof current.world.population.prepareRockGrass> | undefined;
             let groundTemplate: (() => void) | undefined;
             try {
-              if (rockState(plan) !== rockState(current.plan)) {
+              if (!samePlanRocks(plan, current.plan)) {
                 const meshes = await rockFormations.prepare(plan, signal);
                 signal.throwIfAborted();
                 const fields = current.heightTransition?.fields ?? current.data.fields;
@@ -2413,6 +2556,8 @@ export async function mountSeedWorldDemo(
                   rockGrassExclusions(plan, current.data.fields, rockGrassWaterTest(water!))
                 );
               }
+              signal.throwIfAborted();
+              await warmupRuntimeAuthoringDelta(signal, { includeVegetationWarmup: true });
               signal.throwIfAborted();
               metrics = {
                 ...vegetation.metrics,
@@ -2671,11 +2816,23 @@ export async function mountSeedWorldDemo(
             preparedPlayer = playerState?.prepare(playerWorld, {
               restoreCamera: !initial
             });
-            let groundPopulation: PlanningSeedWorldData["population"] | undefined = planningNaturalGroundPopulation(
-              candidateData.population,
-              planningNaturalGrassDensity(library),
-              plan
-            );
+            const previousPlantAssets = publication?.current?.vegetation?.plantAssets;
+            let groundPopulation: PlanningSeedWorldData["population"] | undefined = ready
+              ? await preparePlanningNaturalGroundPopulation(
+                  candidateData.population,
+                  planningNaturalGrassDensity(library),
+                  plan,
+                  previousPlantAssets?.length
+                    ? previousPlantAssets
+                    : (undefined as unknown as Parameters<typeof preparePlanningNaturalGroundPopulation>[3]),
+                  signal,
+                  publication?.current?.data.population
+                )
+              : planningNaturalGroundPopulation(
+                  candidateData.population,
+                  planningNaturalGrassDensity(library),
+                  plan
+                );
             let cameraPose: PlanningPlayerCameraPose | undefined;
             const authoredSpawn = initial
               ? restorePlanningPlayerBookmark(resolveWorldTemplateSpawn(plan), playerWorld)
@@ -2746,7 +2903,9 @@ export async function mountSeedWorldDemo(
               terrainNormalSamples = undefined;
               recordBootSpan("SeedWorldTerrainRuntime.create", spanAt);
               signal.throwIfAborted();
-              candidate.setSurfaceWaterSsrEnabled(environment!.surfaceWaterSsrRequested);
+              candidate.setSurfaceWaterSsrEnabled(
+                allowSurfaceWaterSsr && environment!.surfaceWaterSsrRequested
+              );
               const { reliefNearAmplitudeM = 0, reliefAmplitudeM = 0, reliefFarAmplitudeM = 0 } = plan.parameters;
               if (Math.max(reliefNearAmplitudeM, reliefAmplitudeM, reliefFarAmplitudeM) > 0)
                 candidate.clipmap.setShadowsEnabled(true);
@@ -2925,12 +3084,21 @@ export async function mountSeedWorldDemo(
               signal.throwIfAborted();
               spanAt = performance.now();
               await candidate.population.applyAuthoringPopulationLayout(
-                planningNaturalGroundPopulation(
-                  candidateData.population,
-                  planningNaturalGrassDensity(library),
-                  plan,
-                  candidateVegetation!.plantAssets
-                ),
+                ready
+                  ? await preparePlanningNaturalGroundPopulation(
+                      candidateData.population,
+                      planningNaturalGrassDensity(library),
+                      plan,
+                      candidateVegetation!.plantAssets,
+                      signal,
+                      previousPlantAssets?.length ? candidateData.population : publication?.current?.data.population
+                    )
+                  : planningNaturalGroundPopulation(
+                      candidateData.population,
+                      planningNaturalGrassDensity(library),
+                      plan,
+                      candidateVegetation!.plantAssets
+                    ),
                 {
                   minimumX: 0,
                   minimumZ: 0,
@@ -3039,35 +3207,79 @@ export async function mountSeedWorldDemo(
                 rockGrassWarmup = candidate?.population.prepareRockGrassShaderWarmup();
               }
               const additionalRenderers = [...(masonryWarmup?.renderers ?? []), ...(rockGrassWarmup?.renderers ?? [])];
-              shaderWarmup = await warmupSeedWorldRendererVariants(engine!, scene!, camera, warmupRoots, {
-                // Startup publishes additional owners below; collect their final state together before reveal.
-                enabled: precompileShaders && ready,
-                includeInactiveRoots,
-                additionalRenderers: additionalRenderers.length ? additionalRenderers : undefined,
-                additionalInstancedRenderers: vegetationWarmup?.renderers,
-                additionalRendererMaterials: masonryWarmup?.extraMaterials,
-                buildingPointLights: masonryWarmup?.getPointLightWarmup(),
-                includeGpuInstancing: true,
-                onlySharedMeshGpuInstancing: true,
-                includeLodDither: false,
-                includeMasonryDither: false,
-                includeStagedWaterEnvironmentReflection: waterWarmupRoots.length > 0,
-                includeOpaqueScreenSpaceReflection: Boolean(environment?.surfaceWaterSsrRequested),
-                strict: true,
-                activatedLightRoots: warmupRoots,
-                retiredLightRoots: readWorld() ? [readWorld()!.root] : [],
-                postProcessState: post.getShaderWarmupState(),
-                additionalBackgroundMaterials: [
-                  ...environment!.shaderWarmupBackgroundMaterials,
-                  ...(sceneEntityEffectHost ? sceneEntityEffectHost.warmupMaterials : [])
-                ],
-                onVariants:
-                  pageUrl.searchParams.get("agentTrace") === "1"
-                    ? (variants) => {
-                        canvas.dataset.buildingShaderWarmupVariants = JSON.stringify(variants);
-                      }
-                    : undefined
-              });
+              const docWeather = document.entities.world?.components?.weather?.values;
+              const docRainRate = typeof docWeather?.rainRate === "number" ? docWeather.rainRate : 0;
+              const docSnowRate = typeof docWeather?.snowRate === "number" ? docWeather.snowRate : 0;
+              const docPuddleBias =
+                typeof docWeather?.puddleStorageBias === "number" ? docWeather.puddleStorageBias : 0;
+              const incomingOrCurrentWet =
+                docRainRate > 0 ||
+                docSnowRate > 0 ||
+                docPuddleBias > 0 ||
+                Boolean(environment && !environment.isSurfaceClimateDry);
+              const incomingOrCurrentOpaqueSsr =
+                allowSurfaceWaterSsr && (Boolean(environment?.surfaceWaterSsrRequested) || docRainRate > 0);
+              if (precompileShaders && ready) {
+                let hasTransparentSsr = false;
+                let collected: readonly SeedWorldShaderVariantEntry[] = collectSeedWorldRendererVariants(
+                  engine!,
+                  scene!,
+                  camera,
+                  warmupRoots,
+                  {
+                    includeInactiveRoots,
+                    additionalRenderers: additionalRenderers.length ? additionalRenderers : undefined,
+                    additionalInstancedRenderers: vegetationWarmup?.renderers,
+                    additionalRendererMaterials: masonryWarmup?.extraMaterials,
+                    buildingPointLights: masonryWarmup?.getPointLightWarmup(),
+                    includeGpuInstancing: true,
+                    onlySharedMeshGpuInstancing: true,
+                    includeLodDither: false,
+                    includeMasonryDither: false,
+                    includeGenerationReveal: true,
+                    includeStagedWaterEnvironmentReflection: waterWarmupRoots.length > 0,
+                    includeOpaqueScreenSpaceReflection: incomingOrCurrentOpaqueSsr,
+                    activatedLightRoots: warmupRoots,
+                    retiredLightRoots: readWorld() ? [readWorld()!.root] : [],
+                    postProcessState: post.getShaderWarmupState(),
+                    additionalBackgroundMaterials: [
+                      ...environment!.shaderWarmupBackgroundMaterials,
+                      ...(sceneEntityEffectHost ? sceneEntityEffectHost.warmupMaterials : [])
+                    ],
+                    onCollectSummary: (summary) => {
+                      hasTransparentSsr = summary.hasTransparentSsr;
+                    }
+                  }
+                );
+                const parallel = hasParallelShaderCompile(engine!);
+                if (incomingOrCurrentWet || parallel) {
+                  collected = withSeedWorldWetClimateVariants(collected);
+                }
+                if (parallel) {
+                  collected = withSeedWorldIblBlendVariants(collected);
+                }
+                if (pageUrl.searchParams.get("agentTrace") === "1") {
+                  canvas.dataset.buildingShaderWarmupVariants = JSON.stringify(collected);
+                }
+                const missing = filterUncompiledSeedWorldShaderVariants(engine!, collected);
+                if (missing.length > 0) {
+                  shaderAudit?.recordWarmupRequested(0, missing.length);
+                }
+                shaderWarmup = await warmupSeedWorldShaderVariants(engine!, missing, {
+                  strict: true,
+                  signal,
+                  frameBudgetMilliseconds: 4,
+                  maximumPendingPrograms: parallel ? 16 : 2,
+                  pollIntervalMilliseconds: 0,
+                  cooldownFrames: parallel ? 0 : 1,
+                  ssrVerifyReceiverDepth: hasTransparentSsr
+                });
+              } else {
+                shaderWarmup = await warmupSeedWorldRendererVariants(engine!, scene!, camera, warmupRoots, {
+                  // Startup publishes additional owners below; collect their final state together before reveal.
+                  enabled: false
+                });
+              }
             } finally {
               rockGrassWarmup?.dispose();
               vegetationWarmup?.dispose();
@@ -3510,7 +3722,6 @@ export async function mountSeedWorldDemo(
             componentTypes: ["WaterBodyComponent", "PlanningProjectAuthoring", "PlanningEntityAuthoring"],
             hierarchy: true
           },
-          namespace: true,
           documents: "all",
           ignoreAssetDescriptions: true
         }
@@ -3520,7 +3731,6 @@ export async function mountSeedWorldDemo(
       name: "planning-validation",
       dependencies: {
         scene: { componentTypes: ["WaterBodyComponent"], componentTypePrefixes: ["Planning"], hierarchy: true },
-        namespace: true,
         documents: "all",
         ignoreAssetDescriptions: true
       }
@@ -3606,7 +3816,7 @@ export async function mountSeedWorldDemo(
             },
             createSeedWorldWaterAgentKnowledge(
               WATER_QUERY_CONTRACTS.map((item) => item.name),
-              { includeDigRiver: true }
+              { includeDigRiver: true, includeDigLake: true }
             )
           ),
           createFarmingComponentExtension(nativeEditor!.projection),
@@ -3638,6 +3848,76 @@ export async function mountSeedWorldDemo(
         }
       },
       isActive: () => ready && !disposed,
+      prepareEnvironmentTransition: async (ctx, input, signal) => {
+        if (!precompileShaders || disposed || !ready || signal.aborted || !engine || !scene) return;
+        const projected = projectSeedWorldEnvironmentTransition(ctx, input);
+        if (projected.needsPrecipitationVfx) {
+          await ctx.environment.preparePrecipitationForWarmup(signal);
+          if (disposed || signal.aborted) return;
+        }
+        const willEnableOpaqueSsr = allowSurfaceWaterSsr && projected.targetRainRate > 0;
+        const needsShaderWarmup =
+          projected.needsPrecipitationVfx ||
+          projected.targetRainRate > 0 ||
+          projected.targetSnowRate > 0 ||
+          projected.needsClimateFlip ||
+          projected.needsIblBlend ||
+          (willEnableOpaqueSsr && projected.needsOpaqueSsr) ||
+          projected.needsVolumetricLightToggle;
+        if (!needsShaderWarmup) return;
+        const globalProxy = BuildingGlobalProxy.existing(scene);
+        const proxyExtraMaterials = globalProxy?.getWarmupExtraMaterials();
+        const precipitationRenderers = ctx.environment.shaderWarmupPrecipitationRenderers;
+        let hasTransparentSsr = false;
+        let collected: readonly SeedWorldShaderVariantEntry[] = collectSeedWorldRendererVariants(
+          engine,
+          scene,
+          camera,
+          scene.rootEntities,
+          {
+            includeInactiveEntities: false,
+            additionalRenderers: precipitationRenderers.length ? precipitationRenderers : undefined,
+            particleWindRenderers: ctx.environment.shaderWarmupWindRenderers,
+            additionalRendererMaterials: proxyExtraMaterials?.size ? proxyExtraMaterials : undefined,
+            includeGpuInstancing: true,
+            onlySharedMeshGpuInstancing: true,
+            includeMasonryDither: false,
+            includeMasonryEntrance: false,
+            includeInstanceEntrance: false,
+            includeLodDither: false,
+            includeOpaqueScreenSpaceReflection:
+              allowSurfaceWaterSsr &&
+              (Boolean(ctx.environment.surfaceWaterSsrRequested) || projected.targetRainRate > 0),
+            postProcessState: post.getShaderWarmupState(),
+            additionalBackgroundMaterials: [
+              ...ctx.environment.shaderWarmupBackgroundMaterials,
+              ...(sceneEntityEffectHost ? sceneEntityEffectHost.warmupMaterials : [])
+            ],
+            onCollectSummary: (summary) => {
+              hasTransparentSsr = summary.hasTransparentSsr;
+            }
+          }
+        );
+        if (projected.needsClimateFlip || !projected.targetDry) {
+          collected = withSeedWorldWetClimateVariants(collected);
+        }
+        if (projected.needsIblBlend) {
+          collected = withSeedWorldIblBlendVariants(collected);
+        }
+        const missing = filterUncompiledSeedWorldShaderVariants(engine, collected);
+        if (missing.length === 0) return;
+        const parallel = hasParallelShaderCompile(engine);
+        shaderAudit?.recordWarmupRequested(0, missing.length);
+        await warmupSeedWorldShaderVariants(engine, missing, {
+          strict: false,
+          signal,
+          frameBudgetMilliseconds: 4,
+          maximumPendingPrograms: parallel ? 16 : 2,
+          pollIntervalMilliseconds: 0,
+          cooldownFrames: parallel ? 0 : 1,
+          ssrVerifyReceiverDepth: hasTransparentSsr
+        });
+      },
 
       initiallyOpen: true,
       traceEnabled: pageUrl.searchParams.get("agentTrace") === "1"
@@ -3713,7 +3993,7 @@ export async function mountSeedWorldDemo(
           ? [farmingHost.runtime.activeArea.sowingPresenter.root]
           : [])
       ],
-      hasOpaqueScreenSpaceReflection: () => Boolean(environment?.surfaceWaterSsrRequested),
+      hasOpaqueScreenSpaceReflection: () => allowSurfaceWaterSsr && Boolean(environment?.surfaceWaterSsrRequested),
       getPostProcessWarmupState: () => post.getShaderWarmupState(),
       additionalBackgroundMaterials: environment!.shaderWarmupBackgroundMaterials,
       deferredBackgroundMaterials: sceneEntityEffectHost ? sceneEntityEffectHost.warmupMaterials : undefined,
@@ -3729,7 +4009,7 @@ export async function mountSeedWorldDemo(
     shaderAudit?.recordWarmupRequested(startupAttempted, deferredShaderVariants.length);
     seedWorldBootTrace.setMeta({
       features: {
-        hasSSR: Boolean(environment?.surfaceWaterSsrRequested),
+        hasSSR: allowSurfaceWaterSsr && Boolean(environment?.surfaceWaterSsrRequested),
         hasMasonry: Boolean(publication?.current?.masonry),
         hasVegetation: Boolean(publication?.current?.vegetation),
         hasAnimals: Boolean(animals),
@@ -3828,9 +4108,21 @@ export async function mountSeedWorldDemo(
         try {
           await waitForSnapshotWarmup(snapshotWarmup, signal);
           await pickPreparation!.flush(signal);
+          const batchTargets = new WeakMap<Renderer, ReturnType<typeof inspection.target>>();
           return await worldPicker!.capture(
             (visitor) => snapshotPicks.visit(visitor),
-            (batch) => inspection.target(batch.renderer),
+            (batch, instanceKey) => {
+              if (instanceKey !== undefined) {
+                const authored = nativeBuildingHost?.system.resolve(instanceKey);
+                if (authored) return inspection.target(authored);
+              }
+              let cached = batchTargets.get(batch.renderer);
+              if (!cached) {
+                cached = inspection.target(batch.renderer);
+                batchTargets.set(batch.renderer, cached);
+              }
+              return cached;
+            },
             signal,
             budget,
             () => pickPreparation!.ready
@@ -4306,18 +4598,26 @@ export async function mountSeedWorldDemo(
             deferredShaderVariants = [];
             collectDeferredVariants = undefined;
             const parallelBgWarmup = Boolean(startupWarmupReport?.parallelCompileSupported);
-            const isTouchMobile =
-              typeof window !== "undefined" &&
-              ("ontouchstart" in window || (typeof navigator !== "undefined" && (navigator.maxTouchPoints ?? 0) > 0));
             let idleWarmupTimer: number | undefined;
             let lastInteractionAt = 0;
             const activePointers = new Set<number>();
             const activeKeys = new Set<string>();
             let activeTouches = 0;
+            const isEditableOrAssistantTarget = (target: EventTarget | null): boolean => {
+              const element = target as Element | null;
+              if (!element || typeof element.closest !== "function") return false;
+              if ((element as HTMLElement).isContentEditable) return true;
+              return Boolean(
+                element.closest(
+                  "input, textarea, select, button, [contenteditable='true'], [role='textbox'], [data-seed-world-assistant]"
+                )
+              );
+            };
             const noteInteraction = () => {
               lastInteractionAt = performance.now();
             };
             const onPointerDown = (event: PointerEvent) => {
+              if (event.target !== canvas && isEditableOrAssistantTarget(event.target)) return;
               activePointers.add(event.pointerId);
               noteInteraction();
             };
@@ -4325,19 +4625,34 @@ export async function mountSeedWorldDemo(
               if (event.buttons !== 0 || activePointers.has(event.pointerId)) noteInteraction();
             };
             const onPointerUp = (event: PointerEvent) => {
-              activePointers.delete(event.pointerId);
-              noteInteraction();
+              const hadPointer = activePointers.delete(event.pointerId);
+              if (hadPointer) noteInteraction();
             };
             const onTouchChange = (event: TouchEvent) => {
+              if (event.touches.length > 0 && event.target !== canvas && isEditableOrAssistantTarget(event.target)) {
+                return;
+              }
               activeTouches = event.touches.length;
               noteInteraction();
             };
             const onKeyDown = (event: KeyboardEvent) => {
+              if (
+                isEditableOrAssistantTarget(event.target) ||
+                isEditableOrAssistantTarget(document.activeElement)
+              ) {
+                return;
+              }
               if (event.code) activeKeys.add(event.code);
               noteInteraction();
             };
             const onKeyUp = (event: KeyboardEvent) => {
-              if (event.code) activeKeys.delete(event.code);
+              const hadKey = Boolean(event.code && activeKeys.delete(event.code));
+              if (
+                !hadKey &&
+                (isEditableOrAssistantTarget(event.target) || isEditableOrAssistantTarget(document.activeElement))
+              ) {
+                return;
+              }
               noteInteraction();
             };
             const resetActiveInputs = () => {
@@ -4379,13 +4694,18 @@ export async function mountSeedWorldDemo(
               resetActiveInputs();
             };
             const idleQuietMs = isTouchMobile ? 2500 : 1500;
-            const isBgWarmupPaused = () =>
-              perfTourRunning ||
-              lassoFrozen ||
-              activePointers.size > 0 ||
-              activeKeys.size > 0 ||
-              activeTouches > 0 ||
-              (lastInteractionAt > 0 && performance.now() - lastInteractionAt < idleQuietMs);
+            const isBgWarmupPaused = () => {
+              const quietWindowMs = tools?.isAssistantBusy ? 150 : idleQuietMs;
+              return (
+                perfTourRunning ||
+                lassoFrozen ||
+                Boolean(tools?.isAssistantActive) ||
+                activePointers.size > 0 ||
+                activeKeys.size > 0 ||
+                activeTouches > 0 ||
+                (lastInteractionAt > 0 && performance.now() - lastInteractionAt < quietWindowMs)
+              );
+            };
             const onAbort = () => {
               if (idleWarmupTimer !== undefined) window.clearTimeout(idleWarmupTimer);
               detachInteraction();
@@ -4408,7 +4728,7 @@ export async function mountSeedWorldDemo(
                   return;
                 }
                 if (isBgWarmupPaused()) {
-                  idleWarmupTimer = window.setTimeout(startBgWarmup, 500);
+                  idleWarmupTimer = window.setTimeout(startBgWarmup, 250);
                   return;
                 }
                 void (async () => {
@@ -4421,7 +4741,20 @@ export async function mountSeedWorldDemo(
                     signal: editorLifetime.signal,
                     preserveOrder: true,
                     frameBudgetMilliseconds: isTouchMobile ? 6 : 8,
+                    resolveFrameBudgetMilliseconds: () => (tools?.isAssistantBusy ? 3.5 : isTouchMobile ? 6 : 8),
                     maximumPendingPrograms: parallelBgWarmup ? (isTouchMobile ? 4 : 8) : isTouchMobile ? 1 : 2,
+                    resolveMaximumPendingPrograms: () =>
+                      parallelBgWarmup
+                        ? tools?.isAssistantBusy
+                          ? isTouchMobile
+                            ? 3
+                            : 4
+                          : isTouchMobile
+                            ? 4
+                            : 8
+                        : isTouchMobile
+                          ? 1
+                          : 2,
                     cooldownFrames: 1,
                     maxSettledPerFrame: 1,
                     maxFrameIntervalMs: isTouchMobile ? 65 : 80,
@@ -4454,7 +4787,10 @@ export async function mountSeedWorldDemo(
                     resolve();
                   });
               };
-              idleWarmupTimer = window.setTimeout(startBgWarmup, isTouchMobile ? 2500 : 1200);
+              idleWarmupTimer = window.setTimeout(
+                startBgWarmup,
+                parallelBgWarmup ? 350 : isTouchMobile ? 800 : 350
+              );
             });
           })
         : Promise.resolve();
@@ -4636,6 +4972,7 @@ async function applyPresentation(
   components = session.inspect("world").components
 ): Promise<void> {
   resetPostProcess();
+  lightingProfile.setDayPostProcessBaseline(undefined);
   const light = components.find((component) => component.type === "lighting")?.values;
   if (light) {
     if (!(await lightingProfile.apply(light))) return;
@@ -4643,25 +4980,23 @@ async function applyPresentation(
   const settings = components.find((component) => component.type === "postProcess");
   if (settings) {
     const { values: p, sources } = settings;
+    const authoredPatch = {
+      ...(sources.postExposure?.length ? { postExposure: Number(p.postExposure) } : {}),
+      ...(sources.temperature?.length ? { temperature: Number(p.temperature) } : {}),
+      ...(sources.contrast?.length ? { contrast: Number(p.contrast) } : {}),
+      ...(sources.saturation?.length ? { saturation: Number(p.saturation) } : {}),
+      ...(sources.bloomThreshold?.length ? { bloomThreshold: Number(p.bloomThreshold) } : {}),
+      ...(sources.bloomIntensity?.length ? { bloomIntensity: Number(p.bloomIntensity) } : {}),
+      ...(sources.bloomScatter?.length ? { bloomScatter: Number(p.bloomScatter) } : {})
+    };
+    lightingProfile.setDayPostProcessBaseline(
+      Object.keys(authoredPatch).length > 0 ? authoredPatch : undefined
+    );
     post.setProfileEnabled(Boolean(p.enabled));
     post.setColorAdjustmentsEnabled(p.colorAdjustments !== false);
     post.setTonemappingEnabled(Boolean(p.tonemapping));
-    if (sources.postExposure?.length) post.setPostExposure(Number(p.postExposure));
-    if (sources.temperature?.length) post.setTemperature(Number(p.temperature));
-    if (sources.contrast?.length) post.setContrast(Number(p.contrast));
-    if (sources.saturation?.length) post.setSaturation(Number(p.saturation));
     post.setBloomEnabled(Boolean(p.bloom));
-    if (sources.bloomThreshold?.length) post.setBloomThreshold(Number(p.bloomThreshold));
-    if (sources.bloomIntensity?.length) post.setBloomIntensity(Number(p.bloomIntensity));
-    if (sources.bloomScatter?.length) post.setBloomScatter(Number(p.bloomScatter));
-    const templateId = session.document.entities.world.components.worldTemplate?.values.id;
-    const templateVolumetricDefault =
-      typeof templateId === "string"
-        ? Boolean(WORLD_TEMPLATE_ART[templateId]?.postProcess?.volumetricLight)
-        : false;
-    post.setVolumetricLightEnabled(
-      sources.volumetricLight?.length ? Boolean(p.volumetricLight) : templateVolumetricDefault
-    );
+    post.setVolumetricLightEnabled(Boolean(p.volumetricLight));
   }
 }
 

@@ -395,7 +395,9 @@ export class AgentNativeFiles {
               : `${before === undefined ? "Created" : "Updated"} file: ${path}`;
         outcome = this.success(value, content);
       } catch (error) {
-        receipt ??= { executionId: id, status: publishing ? "publication_failed" : "aborted" };
+        receipt ??= publishing
+          ? { executionId: id, status: "publication_failed" }
+          : { executionId: id, status: "aborted", draftRolledBack: Boolean(transaction.hasChanges()) };
         failure = error;
         try {
           if (!publishing) await transaction.discard();

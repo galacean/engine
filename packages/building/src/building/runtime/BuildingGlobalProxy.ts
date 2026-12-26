@@ -466,6 +466,23 @@ export class BuildingGlobalProxy {
     }
   }
 
+  /**
+   * Resume automatic flushes for a scene and cooperatively slice dirty GPU bucket rebuilds
+   * across animation frames within `budgetMs` when the outermost batch completes.
+   */
+  static async endSceneBatchAsync(scene: Scene, yieldFrame?: () => Promise<void>, budgetMs = 4): Promise<void> {
+    const depth = SCENE_BATCH_DEPTH.get(scene) ?? 0;
+    if (depth <= 1) {
+      SCENE_BATCH_DEPTH.delete(scene);
+      const existing = BuildingGlobalProxy.existing(scene);
+      if (existing && !existing.isBatching) {
+        await existing.flushIfDirtyAsync(yieldFrame, budgetMs);
+      }
+    } else {
+      SCENE_BATCH_DEPTH.set(scene, depth - 1);
+    }
+  }
+
   readonly root: Entity;
   private readonly engine: Engine;
   private readonly shader: Shader;
@@ -477,6 +494,7 @@ export class BuildingGlobalProxy {
   private nextBucketId = 0;
   private flushScheduled = false;
   private batchDepth = 0;
+  private asyncFlushDepth = 0;
   destroyed = false;
 
   private get isBatching(): boolean {
@@ -498,9 +516,9 @@ export class BuildingGlobalProxy {
     }
   }
 
-  /** @internal Called by GlobalProxyFlushScript.onLateUpdate; respects active batch scopes. */
+  /** @internal Called by GlobalProxyFlushScript.onLateUpdate; respects active batch scopes and in-flight sliced flushes. */
   flushOnLateUpdate(): void {
-    if (this.isBatching) return;
+    if (this.isBatching || this.asyncFlushDepth > 0) return;
     this.flushIfDirty();
   }
 
@@ -613,11 +631,27 @@ export class BuildingGlobalProxy {
   }
 
   private scheduleFlush(): void {
-    if (this.isBatching || this.flushScheduled || this.destroyed || this.root.destroyed || this.scene.destroyed) return;
+    if (
+      this.isBatching ||
+      this.asyncFlushDepth > 0 ||
+      this.flushScheduled ||
+      this.destroyed ||
+      this.root.destroyed ||
+      this.scene.destroyed
+    )
+      return;
     this.flushScheduled = true;
     queueMicrotask(() => {
       this.flushScheduled = false;
-      if (!this.isBatching && !this.destroyed && !this.root.destroyed && !this.scene.destroyed) this.flushIfDirty();
+      if (
+        !this.isBatching &&
+        this.asyncFlushDepth === 0 &&
+        !this.destroyed &&
+        !this.root.destroyed &&
+        !this.scene.destroyed
+      ) {
+        this.flushIfDirty();
+      }
     });
   }
 
@@ -967,6 +1001,83 @@ export class BuildingGlobalProxy {
         this.refreshDirtyBucketColors(bucket);
       }
       this.syncBucketVisibility(bucket);
+    }
+  }
+
+  /**
+   * Cooperatively rebuilds dirty spatial buckets across frames within `budgetMs` per slice,
+   * preventing multi-bucket terrain edits from blocking a single render frame.
+   */
+  async flushIfDirtyAsync(yieldFrame?: () => Promise<void>, budgetMs = 4): Promise<void> {
+    if (!yieldFrame) {
+      this.flushIfDirty();
+      return;
+    }
+    if (this.destroyed || this.root.destroyed || this.scene.destroyed || this.isBatching) return;
+    this.asyncFlushDepth++;
+    try {
+      let sliceStart = performance.now();
+      for (const slot of this.slotsById.values()) {
+        if (!slot.worldFlag || slot.worldFlag.flag) {
+          this.reconcileSlotTransform(slot);
+        }
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        const snapshot = [...this.buckets];
+        let rebuiltAny = false;
+        for (let i = 0; i < snapshot.length; i++) {
+          const bucket = snapshot[i]!;
+          if (!this.buckets.includes(bucket)) continue;
+          if (bucket.dirty && performance.now() - sliceStart >= budgetMs) {
+            await yieldFrame();
+            if (this.destroyed || this.root.destroyed || this.scene.destroyed || this.isBatching) return;
+            sliceStart = performance.now();
+            for (const slot of this.slotsById.values()) {
+              if (!slot.worldFlag || slot.worldFlag.flag) {
+                this.reconcileSlotTransform(slot);
+              }
+            }
+            if (!this.buckets.includes(bucket)) continue;
+          }
+          for (const s of bucket.slots) {
+            this.syncSlotUniform(bucket, s);
+          }
+          const wasDirty = bucket.dirty;
+          if (wasDirty) {
+            rebuiltAny = true;
+            bucket.dirty = false;
+            bucket.colorDirtySlots.clear();
+            this.rebuildBucket(bucket);
+          } else if (bucket.colorDirtySlots.size > 0) {
+            rebuiltAny = true;
+            this.refreshDirtyBucketColors(bucket);
+          }
+          this.syncBucketVisibility(bucket);
+          if (wasDirty && performance.now() - sliceStart >= budgetMs) {
+            await yieldFrame();
+            if (this.destroyed || this.root.destroyed || this.scene.destroyed || this.isBatching) return;
+            sliceStart = performance.now();
+            for (const slot of this.slotsById.values()) {
+              if (!slot.worldFlag || slot.worldFlag.flag) {
+                this.reconcileSlotTransform(slot);
+              }
+            }
+          }
+        }
+        if (!rebuiltAny || !this.buckets.some((b) => b.dirty || b.colorDirtySlots.size > 0)) break;
+      }
+    } finally {
+      this.asyncFlushDepth = Math.max(0, this.asyncFlushDepth - 1);
+      if (
+        this.asyncFlushDepth === 0 &&
+        !this.isBatching &&
+        !this.destroyed &&
+        !this.root.destroyed &&
+        !this.scene.destroyed &&
+        this.buckets.some((b) => b.dirty || b.colorDirtySlots.size > 0)
+      ) {
+        this.scheduleFlush();
+      }
     }
   }
 
@@ -1510,7 +1621,7 @@ export class BuildingGlobalProxy {
     visitor: (batch: SeedWorldPickBatch & { alreadyScoped?: boolean }) => void,
     scopeFrame?: Entity
   ): void {
-    this.flushIfDirty();
+    if (!this.isBatching && this.asyncFlushDepth === 0) this.flushIfDirty();
     for (const bucket of this.buckets) {
       if (
         bucket.boxEntity.isActiveInHierarchy &&
@@ -1557,7 +1668,7 @@ export class BuildingGlobalProxy {
 
   /** Returns alternate materials bound at runtime when buckets transition between LOD2 and LOD1/LOD0 shadow-only state. */
   getWarmupExtraMaterials(): Map<MeshRenderer, Material[]> {
-    this.flushIfDirty();
+    if (!this.isBatching && this.asyncFlushDepth === 0) this.flushIfDirty();
     const map = new Map<MeshRenderer, Material[]>();
     for (const bucket of this.buckets) {
       if (bucket.boxMesh) {
@@ -1576,6 +1687,239 @@ export class BuildingGlobalProxy {
       }
     }
     return map;
+  }
+
+  /**
+   * Builds a detached, hidden (`isActive = false`), zero-GPU-Buffer prototype warmup target
+   * representing the exact `Masonry/GlobalProxy` and `Masonry/GlobalProxyShadowOnly` archetypes
+   * that dirty buckets will require once the active batch commits, without calling `rebuildBucket`
+   * or mutating any live shared bucket `Material` macros during the precompile window.
+   */
+  createStagedWarmupTarget(
+    retiringRoots?: ReadonlySet<Entity>,
+    options?: { readonly includeEntrance?: boolean }
+  ): { root: Entity; extraMaterials: Map<MeshRenderer, Material[]>; dispose(): void } | undefined {
+    if (this.destroyed || this.root.destroyed || this.scene.destroyed) return undefined;
+
+    interface VirtualBucket {
+      readonly cellKey: number;
+      readonly slots: SlotRecord[];
+      dirty: boolean;
+    }
+    const virtualBuckets: VirtualBucket[] = [];
+    const movedSlots: Array<{ slot: SlotRecord; targetCellKey: number }> = [];
+
+    for (const bucket of this.buckets) {
+      const keptSlots: SlotRecord[] = [];
+      let bucketDirtiedByDeparture = false;
+      for (const slot of bucket.slots) {
+        if (retiringRoots?.has(slot.root)) {
+          bucketDirtiedByDeparture = true;
+          continue;
+        }
+        const wm = this.slotWorldMatrix(slot);
+        let matrixChanged = false;
+        for (let k = 0; k < 16; k++) {
+          if (wm[k] !== slot.lastWorldMatrix[k]) {
+            matrixChanged = true;
+            break;
+          }
+        }
+        const targetCellKey = spatialCellKey(wm);
+        if (targetCellKey !== bucket.cellKey) {
+          bucketDirtiedByDeparture = true;
+          movedSlots.push({ slot, targetCellKey });
+        } else {
+          if (matrixChanged) bucketDirtiedByDeparture = true;
+          keptSlots.push(slot);
+        }
+      }
+      virtualBuckets.push({
+        cellKey: bucket.cellKey,
+        slots: keptSlots,
+        dirty: bucket.dirty || bucketDirtiedByDeparture
+      });
+    }
+
+    for (const { slot, targetCellKey } of movedSlots) {
+      let target = virtualBuckets.find((vb) => vb.cellKey === targetCellKey && vb.slots.length < MAX_SLOTS_PER_BUCKET);
+      if (!target) {
+        target = { cellKey: targetCellKey, slots: [], dirty: true };
+        virtualBuckets.push(target);
+      }
+      target.slots.push(slot);
+      target.dirty = true;
+    }
+
+    let needBoxShadow = false;
+    let needBoxNoShadow = false;
+    // Keyed by `${castsShadow ? 1 : 0}:${hasPlaster ? 1 : 0}`
+    const structArchetypes = new Map<string, { readonly castsShadow: boolean; readonly hasPlaster: boolean }>();
+    let anyBucketHasEntrance = Boolean(options?.includeEntrance);
+
+    for (const vb of virtualBuckets) {
+      if (!vb.dirty || vb.slots.length === 0) continue;
+      let bucketHasBox = false;
+      let bucketBoxHasShadow = false;
+      let bucketStructHasShadow = false;
+      let bucketStructHasNoShadow = false;
+      let bucketHasPlaster = false;
+
+      for (const slot of vb.slots) {
+        if (Math.abs(slot.entranceProgress - 1) > 1e-4) {
+          anyBucketHasEntrance = true;
+        }
+        for (const entry of slot.parts) {
+          if (slot.hiddenOwners.has(entry.part.owner)) continue;
+          const p = entry.part;
+          const castsShadow = !(p.plaster || p.stonePaving);
+          if (entry.localBox) {
+            bucketHasBox = true;
+            if (castsShadow) bucketBoxHasShadow = true;
+          } else {
+            if (castsShadow) bucketStructHasShadow = true;
+            else bucketStructHasNoShadow = true;
+            if (previewPartSurfaceKind(p) === SURFACE_KIND_PLASTER) {
+              bucketHasPlaster = true;
+            }
+          }
+        }
+        for (const entry of slot.decorationParts) {
+          if (slot.hiddenOwners.has(entry.decoration.ownerId)) continue;
+          if (entry.localBox) {
+            bucketHasBox = true;
+          } else {
+            bucketStructHasNoShadow = true;
+          }
+        }
+      }
+
+      if (bucketHasBox) {
+        if (bucketBoxHasShadow) needBoxShadow = true;
+        else needBoxNoShadow = true;
+      }
+      if (bucketStructHasShadow) {
+        const key = `1:${bucketHasPlaster ? 1 : 0}`;
+        if (!structArchetypes.has(key)) {
+          structArchetypes.set(key, { castsShadow: true, hasPlaster: bucketHasPlaster });
+        }
+      }
+      if (bucketStructHasNoShadow) {
+        const key = `0:${bucketHasPlaster ? 1 : 0}`;
+        if (!structArchetypes.has(key)) {
+          structArchetypes.set(key, { castsShadow: false, hasPlaster: bucketHasPlaster });
+        }
+      }
+    }
+
+    if (!needBoxShadow && !needBoxNoShadow && structArchetypes.size === 0) {
+      return undefined;
+    }
+
+    const warmupRoot = new Entity(this.engine, "BuildingGlobalProxyWarmup");
+    warmupRoot.isActive = false;
+    warmupRoot.layer = WorldLayer.Building;
+    const extraMaterials = new Map<MeshRenderer, Material[]>();
+    const ownedRenderers: MeshRenderer[] = [];
+    const ownedMeshes: BufferMesh[] = [];
+    const ownedMaterials: Material[] = [];
+
+    const addBoxPrototype = (castsShadow: boolean, index: number) => {
+      const mesh = new BufferMesh(this.engine, `MasonryGlobalProxyWarmupBox_${index}`);
+      mesh.setVertexElements(BOX_ELEMENTS);
+      mesh.addSubMesh(0, 0, MeshTopology.Triangles);
+      ownedMeshes.push(mesh);
+
+      const mat = new Material(this.engine, this.shader);
+      mat.shaderData.enableMacro("GLOBAL_PROXY_INSTANCED");
+      mat.shaderData?.setInt?.(PROP_RASTER_STATE_CULL_MODE, CullMode?.Back ?? 2);
+      if (anyBucketHasEntrance) {
+        mat.shaderData?.enableMacro?.(MACRO_GLOBAL_PROXY_ENTRANCE);
+      }
+      ownedMaterials.push(mat);
+
+      const child = warmupRoot.createChild(`WarmupBox_${index}`);
+      child.layer = WorldLayer.Building;
+      const renderer = child.addComponent(MeshRenderer);
+      renderer.setMaterial(mat);
+      renderer.enableVertexColor = true;
+      renderer.priority = -105;
+      renderer.castShadows = castsShadow;
+      renderer.receiveShadows = true;
+      renderer.mesh = mesh;
+      ownedRenderers.push(renderer);
+
+      if (castsShadow) {
+        const shadowMat = new Material(this.engine, this.shadowOnlyShader);
+        shadowMat.shaderData.enableMacro("GLOBAL_PROXY_INSTANCED");
+        ownedMaterials.push(shadowMat);
+        extraMaterials.set(renderer, [shadowMat]);
+      }
+    };
+
+    let boxIdx = 0;
+    if (needBoxShadow) addBoxPrototype(true, boxIdx++);
+    if (needBoxNoShadow) addBoxPrototype(false, boxIdx++);
+
+    let structIdx = 0;
+    for (const archetype of structArchetypes.values()) {
+      const mesh = new BufferMesh(this.engine, `MasonryGlobalProxyWarmupStruct_${structIdx}`);
+      mesh.setVertexElements(STRUCT_ELEMENTS);
+      mesh.addSubMesh(0, 0, MeshTopology.Triangles);
+      ownedMeshes.push(mesh);
+
+      const mat = new Material(this.engine, this.shader);
+      mat.shaderData?.setInt?.(PROP_RASTER_STATE_CULL_MODE, CullMode?.Off ?? 0);
+      if (archetype.hasPlaster) {
+        mat.shaderData?.enableMacro?.(MACRO_GLOBAL_PROXY_PLASTER);
+      }
+      if (anyBucketHasEntrance) {
+        mat.shaderData?.enableMacro?.(MACRO_GLOBAL_PROXY_ENTRANCE);
+      }
+      ownedMaterials.push(mat);
+
+      const child = warmupRoot.createChild(`WarmupStruct_${structIdx}`);
+      child.layer = WorldLayer.Building;
+      const renderer = child.addComponent(MeshRenderer);
+      renderer.setMaterial(mat);
+      renderer.enableVertexColor = true;
+      renderer.priority = archetype.castsShadow ? -102 : -98;
+      renderer.castShadows = archetype.castsShadow;
+      renderer.receiveShadows = true;
+      renderer.mesh = mesh;
+      ownedRenderers.push(renderer);
+
+      if (archetype.castsShadow) {
+        const shadowMat = new Material(this.engine, this.shadowOnlyShader);
+        ownedMaterials.push(shadowMat);
+        extraMaterials.set(renderer, [shadowMat]);
+      }
+      structIdx++;
+    }
+
+    let disposed = false;
+    return {
+      root: warmupRoot,
+      extraMaterials,
+      dispose: () => {
+        if (disposed) return;
+        disposed = true;
+        for (const renderer of ownedRenderers) {
+          if (!renderer.destroyed) {
+            renderer.enabled = false;
+            renderer.mesh = null as unknown as BufferMesh;
+            renderer.setMaterial(null as unknown as Material);
+          }
+        }
+        for (const mesh of ownedMeshes) {
+          if (!mesh.destroyed) mesh.destroy();
+        }
+        for (const mat of ownedMaterials) {
+          if (!mat.destroyed) mat.destroy();
+        }
+        if (!warmupRoot.destroyed) warmupRoot.destroy();
+      }
+    };
   }
 
   destroy(): void {

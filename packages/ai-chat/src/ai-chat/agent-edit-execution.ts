@@ -221,6 +221,7 @@ export async function executeAgentEdit(
     if (result.ok) {
       phase = "prepare";
       const publication = transaction?.hasChanges() ? transaction : undefined;
+      const publishFrameStart = performance.now();
       if (publication) await abortable(Promise.resolve(publication.prepare(controller.signal)));
       controller.signal.throwIfAborted();
       // There are no await points between the final cancellation check and
@@ -240,6 +241,15 @@ export async function executeAgentEdit(
       };
       if (publication?.activate) {
         try {
+          if (
+            !call.signal.aborted &&
+            typeof requestAnimationFrame === "function" &&
+            typeof document !== "undefined" &&
+            document.visibilityState === "visible" &&
+            performance.now() - publishFrameStart >= 5
+          ) {
+            await yieldFrameBeforeActivation(call.signal);
+          }
           await activateCommittedEdit(publication, call.signal, call.timeoutMs);
         } catch (error) {
           result = { ...result, receipt: { ...result.receipt!, runtimeErrors: [message(error)] } };
@@ -286,6 +296,12 @@ export async function executeAgentEdit(
     controller.abort();
   }
   const hadDraftChanges = result.receipt?.status === "aborted" && Boolean(transaction?.hasChanges());
+  if (!result.ok && result.receipt?.status === "aborted") {
+    result = {
+      ...result,
+      receipt: { ...result.receipt, draftRolledBack: hadDraftChanges }
+    };
+  }
   if (result.receipt?.status !== "committed" && transaction) {
     try {
       await transaction.discard();
@@ -350,6 +366,24 @@ export async function executeAgentEdit(
     }
   }
   return result;
+}
+
+function yieldFrameBeforeActivation(signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let frame: number | undefined;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      if (frame !== undefined && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(frame);
+      }
+      if (fallback !== undefined) clearTimeout(fallback);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    frame = requestAnimationFrame(() => finish());
+    fallback = setTimeout(finish, 24);
+    signal.addEventListener("abort", finish, { once: true });
+  });
 }
 
 function message(error: unknown): string {

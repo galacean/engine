@@ -86,7 +86,11 @@ import type {
 import type { IslandPlan, PlanPoint } from "../../semantic-study/IslandPlanModel";
 import { envelope } from "../../semantic-study/IslandPlanAtoms";
 import { overlap } from "../../semantic-study/WorldPlanningGeometry";
-import type { PlanningHeightmap } from "../../semantic-study/PlanningHeightmap";
+import {
+  adoptPlanningHeightmap,
+  cachedPlanningHeightmap,
+  type PlanningHeightmap
+} from "../../semantic-study/PlanningHeightmap";
 import type { SeedWorldFields } from "../../runtime/SeedWorldFields.ts";
 import type { SeedWorldPopulationPreview } from "../../runtime/SeedWorldPopulationPlan.ts";
 import {
@@ -136,6 +140,7 @@ import {
   NaturalUnderstoryInstancedPool,
   UNDERSTORY_DISTANCE_HYSTERESIS_METRES,
   type CollapsedUnderstoryLevel,
+  type InstancedUnderstoryBucketSpec,
   type InstancedUnderstoryRecord
 } from "./NaturalUnderstoryInstancedPool";
 import {
@@ -144,6 +149,16 @@ import {
   TREE_ASSEMBLY_GPU_VARIATION_INSTANCE_FLOATS,
   TREE_ASSEMBLY_INSTANCE_FLOATS
 } from "@galacean/engine-vegetation/asset-assembly/TreeAssemblyInstancedMesh";
+import type { VegetationCompanionAnchor } from "@galacean/engine-vegetation/world/VegetationCompanionPatches";
+import type {
+  PlantAppearanceSample,
+  PlantColorSample
+} from "@galacean/engine-vegetation/world/VegetationColorVariation";
+import type { FlowerRegion } from "../ecology/FlowerRegions";
+import type { PlanningResource } from "../PlanningResources";
+import { compilePlanningAuthoredTreeInstances } from "./PlanningPopulationData";
+import { createSeedWorldFrameBudget, type SeedWorldFrameBudget } from "../../world/SeedWorldPreparationTask";
+import { warmupSeedWorldRendererVariants } from "../../world/SeedWorldShaderWarmup";
 
 type PlantSource = ReturnType<ProceduralPlantLibraryRuntime["getPlacementSources"]>[number];
 type Source = Pick<PlantSource, "bounds" | "rendererBindings"> & {
@@ -313,6 +328,10 @@ export class PlanningNaturalVegetationRuntime {
   private excludedAssetIds: ReadonlySet<string> = SEED_WORLD_NATURAL_VEGETATION_EXCLUDED_ASSET_IDS;
   private readonly instancedTrees: NaturalUnderstoryInstancedPool;
   private readonly instancedUnderstory: NaturalUnderstoryInstancedPool;
+  private warmedSpecsSeeded = false;
+  private readonly warmedBucketSpecKeys = new Set<string>();
+  private readonly warmedPlantEffectKeys = new Set<string>();
+  private gpuAssetEnsureQueue: Promise<void> = Promise.resolve();
   private constructor(
     private readonly owner: Entity,
     treeParent: Entity,
@@ -347,6 +366,21 @@ export class PlanningNaturalVegetationRuntime {
   /** Presentation-only understory visibility; trees and generated placement data stay intact. */
   get understoryVisible(): boolean {
     return this.detailRoot.isActive;
+  }
+
+  /** Cached generated natural trees for the currently published plan, if initialized. */
+  get generatedNaturalTrees(): readonly LandscapePlantInstance[] | undefined {
+    return this.planner?.trees;
+  }
+
+  /** Active excluded plant asset IDs for this vegetation runtime. */
+  get activeExcludedAssetIds(): ReadonlySet<string> {
+    return this.excludedAssetIds;
+  }
+
+  /** Canonical terrain heightmap currently bound to this vegetation runtime. */
+  get terrainHeightmap(): PlanningHeightmap | undefined {
+    return this.height;
   }
 
   /** Resident native planning vegetation counts grouped by Seed World category. */
@@ -793,6 +827,70 @@ export class PlanningNaturalVegetationRuntime {
     editablePlants: readonly LandscapePlantInstance[],
     signal?: AbortSignal
   ): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.disposed) return;
+
+    const waitQueueWithAbort = (promise: Promise<void>): Promise<void> => {
+      if (!signal) return promise;
+      signal.throwIfAborted();
+      return new Promise<void>((resolve, reject) => {
+        const reason = () =>
+          signal.reason !== undefined
+            ? signal.reason
+            : typeof DOMException !== "undefined"
+              ? new DOMException("Aborted", "AbortError")
+              : new Error("Aborted");
+        const onAbort = () => reject(reason());
+        signal.addEventListener("abort", onAbort, { once: true });
+        promise.then(
+          () => {
+            signal.removeEventListener("abort", onAbort);
+            if (signal.aborted) {
+              reject(reason());
+              return;
+            }
+            resolve();
+          },
+          (err) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(err);
+          }
+        );
+      });
+    };
+
+    const prev = this.gpuAssetEnsureQueue;
+    let releaseQueue!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseQueue = resolve;
+    });
+    this.gpuAssetEnsureQueue = prev.then(
+      () => gate,
+      () => gate
+    );
+    try {
+      await waitQueueWithAbort(prev);
+    } catch (error) {
+      releaseQueue();
+      throw error;
+    }
+    try {
+      signal?.throwIfAborted();
+      if (this.disposed) return;
+      await this._ensureGpuAssetsForWorldLocked(plan, planner, editablePlants, signal);
+    } finally {
+      releaseQueue();
+    }
+  }
+
+  private async _ensureGpuAssetsForWorldLocked(
+    plan: IslandPlan,
+    planner: PlanningNaturalVegetation,
+    editablePlants: readonly LandscapePlantInstance[],
+    signal?: AbortSignal
+  ): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.disposed) return;
     const { assetIds, needsCompanionRocks } = this.collectRequiredGpuAssetIds(plan, planner, editablePlants);
     const indexUrl = plantSpeciesResourceUrl("plant-species.json", this.owner.engine);
     let metadataChanged = false;
@@ -805,17 +903,28 @@ export class PlanningNaturalVegetationRuntime {
           !PLANT_SPECIES_CATALOG.shrubRecipes.some((entry) => entry.id === id)
       )
     );
+    const sharedFrameBudget = createSeedWorldFrameBudget(4.5);
     const proceduralTask = (async () => {
       if (pendingProcedural.size === 0) return;
       if (!this.materials) {
-        this.materials = await loadProceduralPlantMaterialBindings(
+        const createdMaterials = await loadProceduralPlantMaterialBindings(
           this.owner.engine,
           this.library,
           plantSpeciesResourceUrl(PLANT_SPECIES_CATALOG.materialFile, this.owner.engine),
           pendingProcedural
         );
+        if (this.disposed || signal?.aborted) {
+          createdMaterials.destroy?.();
+          signal?.throwIfAborted();
+          return;
+        }
+        this.materials = createdMaterials;
       } else {
         await this.materials.ensureAssets(pendingProcedural);
+        if (this.disposed || signal?.aborted) {
+          signal?.throwIfAborted();
+          return;
+        }
       }
 
       const templateGeomOverrides = WORLD_TEMPLATE_ART[plan.parameters.worldTemplate?.id ?? ""]?.plantGeometryOverrides;
@@ -837,7 +946,7 @@ export class PlanningNaturalVegetationRuntime {
 
       const sourceLods = [0, 2, 3] as const;
       const sharedLoadCache = createProceduralPlantLoadCache();
-      const levelLoads = await Promise.all(
+      const settledLevels = await Promise.allSettled(
         sourceLods.map(async (lod, level) => {
           const prevLod = level > 0 ? sourceLods[level - 1] : -1;
           const distinctIds = new Set(
@@ -859,14 +968,30 @@ export class PlanningNaturalVegetationRuntime {
             assetIds: distinctIds,
             lod,
             ...(entryOverrides.size > 0 ? { entryOverrides } : {}),
-            sharedCache: sharedLoadCache
+            sharedCache: sharedLoadCache,
+            signal,
+            frameBudget: sharedFrameBudget
           });
           plants.setShadows(SEED_WORLD_POPULATION_RUNTIME_PROFILE.shadows.castShadows);
           return plants;
         })
       );
+      const firstRejectedLevel = settledLevels.find((res): res is PromiseRejectedResult => res.status === "rejected");
+      if (firstRejectedLevel || signal?.aborted || this.disposed) {
+        for (const res of settledLevels) {
+          if (res.status === "fulfilled") {
+            res.value?.destroy();
+          }
+        }
+        if (firstRejectedLevel) throw firstRejectedLevel.reason;
+        signal?.throwIfAborted();
+        return;
+      }
+
+      let proceduralMetaChanged = false;
       for (let level = 0; level < sourceLods.length; level++) {
-        const plants = levelLoads[level];
+        const res = settledLevels[level]!;
+        const plants = res.status === "fulfilled" ? res.value : undefined;
         if (plants) {
           this.libraries.push(plants);
           for (const source of plants.getPlacementSources(true)) {
@@ -879,7 +1004,7 @@ export class PlanningNaturalVegetationRuntime {
                   bounds: source.bounds,
                   lodCount: prevMeta?.lodCount ?? 1
                 });
-                metadataChanged = true;
+                proceduralMetaChanged = true;
               }
             }
           }
@@ -894,33 +1019,58 @@ export class PlanningNaturalVegetationRuntime {
         }
       }
       for (const id of pendingProcedural) this.loadedProceduralIds.add(id);
+      if (proceduralMetaChanged) {
+        this.plantAssets = this.buildPlantAssetsFromMetadata();
+      }
     })();
 
     const catalogTask = (async () => {
       if (!this.catalogSources) {
-        this.catalogSources = await PlantSpeciesSources.load(this.resourceRoot, [0, 2, 3], assetIds);
+        const createdCatalog = await PlantSpeciesSources.load(this.resourceRoot, [0, 2, 3], assetIds, {
+          signal,
+          frameBudget: sharedFrameBudget
+        });
+        if (this.disposed || signal?.aborted) {
+          createdCatalog.destroy();
+          signal?.throwIfAborted();
+          return;
+        }
+        this.catalogSources = createdCatalog;
       } else {
-        await this.catalogSources.ensureAssets(assetIds);
+        await this.catalogSources.ensureAssets(assetIds, {
+          signal,
+          frameBudget: sharedFrameBudget
+        });
       }
     })();
 
     const effectiveSignal = signal ?? this.rockSignal ?? new AbortController().signal;
     const companionRockTask = (async () => {
       if (needsCompanionRocks && !this.rockSources && this.rockSettings) {
-        this.rockSources = await createCompanionRockSources(
+        const createdRocks = await createCompanionRockSources(
           this.resourceRoot,
           this.library.stonePlacements,
           plan,
           this.rockSettings,
           effectiveSignal
         );
+        if (this.disposed || signal?.aborted) {
+          createdRocks?.dispose();
+          signal?.throwIfAborted();
+          return;
+        }
+        this.rockSources = createdRocks;
       }
     })();
 
-    await Promise.all([proceduralTask, catalogTask, companionRockTask]);
+    const taskResults = await Promise.allSettled([proceduralTask, catalogTask, companionRockTask]);
+    const firstTaskFailure = taskResults.find((res): res is PromiseRejectedResult => res.status === "rejected");
+    if (firstTaskFailure) throw firstTaskFailure.reason;
+    signal?.throwIfAborted();
+    if (this.disposed || !this.catalogSources) return;
 
     for (let level = 0; level < 3; level++) {
-      for (const [id, source] of this.catalogSources!.levels[level]) {
+      for (const [id, source] of this.catalogSources.levels[level]) {
         this.sources[level].set(id, source);
         if (level === 0) {
           const prevMeta = this.metadataSources.get(id);
@@ -1010,7 +1160,14 @@ export class PlanningNaturalVegetationRuntime {
         presentation,
         runtime.excludedAssetIds
       );
-      let editablePlants = planningEditablePlants(plan, height, initialAssets, population, runtime.excludedAssetIds);
+      let editablePlants = planningEditablePlants(
+        plan,
+        height,
+        initialAssets,
+        population,
+        runtime.excludedAssetIds,
+        runtime.planner.trees
+      );
       await runtime.ensureGpuAssetsForWorld(plan, runtime.planner, editablePlants, rocks.signal);
       if (runtime.plantAssets !== initialAssets) {
         runtime.planner = new PlanningNaturalVegetation(
@@ -1020,14 +1177,16 @@ export class PlanningNaturalVegetationRuntime {
           population,
           runtime.plantAssets,
           presentation,
-          runtime.excludedAssetIds
+          runtime.excludedAssetIds,
+          runtime.planner
         );
         editablePlants = planningEditablePlants(
           plan,
           height,
           runtime.plantAssets,
           population,
-          runtime.excludedAssetIds
+          runtime.excludedAssetIds,
+          runtime.planner.trees
         );
       }
 
@@ -1094,33 +1253,64 @@ export class PlanningNaturalVegetationRuntime {
       this.owner.engine,
       plantSpeciesResourceUrl("plant-species.json", this.owner.engine)
     );
+    signal?.throwIfAborted();
     if (this.populateMetadataFromCatalog(liveCatalog)) {
       this.plantAssets = this.buildPlantAssetsFromMetadata();
     }
-    let instances = planningEditablePlants(plan, this.height, this.plantAssets, this.population, this.excludedAssetIds);
+    const frameBudget = createSeedWorldFrameBudget(4.5);
+    let effectivePopulation = this.population;
+    if (!sameWoodyAreaAuthoring(this.plan.authoredResources, plan.authoredResources)) {
+      if (!cachedPlanningHeightmap(plan)) {
+        adoptPlanningHeightmap(plan, this.height);
+      }
+      effectivePopulation = {
+        ...this.population,
+        treeInstances: compilePlanningAuthoredTreeInstances(plan)
+      };
+      await frameBudget.yieldIfNeeded(signal);
+    }
     let nextPlanner = new PlanningNaturalVegetation(
       plan,
       this.height,
       this.groundingFields,
-      this.population,
+      effectivePopulation,
       this.plantAssets,
       this.presentation,
-      this.excludedAssetIds
+      this.excludedAssetIds,
+      this.planner
     );
+    let instances = planningEditablePlants(
+      plan,
+      this.height,
+      this.plantAssets,
+      effectivePopulation,
+      this.excludedAssetIds,
+      nextPlanner.trees
+    );
+    await frameBudget.yieldIfNeeded(signal);
     const prevAssets = this.plantAssets;
     await this.ensureGpuAssetsForWorld(plan, nextPlanner, instances, signal);
     signal?.throwIfAborted();
     if (this.plantAssets !== prevAssets) {
-      instances = planningEditablePlants(plan, this.height, this.plantAssets, this.population, this.excludedAssetIds);
       nextPlanner = new PlanningNaturalVegetation(
         plan,
         this.height,
         this.groundingFields,
-        this.population,
+        effectivePopulation,
         this.plantAssets,
         this.presentation,
-        this.excludedAssetIds
+        this.excludedAssetIds,
+        nextPlanner
       );
+      instances = planningEditablePlants(
+        plan,
+        this.height,
+        this.plantAssets,
+        effectivePopulation,
+        this.excludedAssetIds,
+        nextPlanner.trees
+      );
+      await frameBudget.yieldIfNeeded(signal);
     }
     let stagedRoot: Entity | undefined;
     const stage = () => {
@@ -1137,14 +1327,42 @@ export class PlanningNaturalVegetationRuntime {
     const affected = [...new Set([...oldAnchors.keys(), ...newAnchors.keys()])].flatMap((id) => {
       const before = oldAnchors.get(id),
         after = newAnchors.get(id);
-      if (JSON.stringify(before) === JSON.stringify(after)) return [];
+      if (sameCompanionAnchor(before, after)) return [];
       return [before, after]
-        .filter((anchor) => !!anchor)
+        .filter((anchor): anchor is VegetationCompanionAnchor => !!anchor)
         .map((anchor) => {
           const reach = companionAnchorReach(anchor.radius, NATURAL_VEGETATION_COMPANION_PATCHES);
           return { x: anchor.position[0], z: anchor.position[2], reach };
         });
     });
+    const oldFlowers = new Map((this.plan.flowerRegions ?? []).map((region) => [region.id, region]));
+    const newFlowers = new Map((plan.flowerRegions ?? []).map((region) => [region.id, region]));
+    const affectedFlowerBounds: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+    for (const id of new Set([...oldFlowers.keys(), ...newFlowers.keys()])) {
+      const beforeFlower = oldFlowers.get(id);
+      const afterFlower = newFlowers.get(id);
+      if (sameFlowerRegion(beforeFlower, afterFlower)) continue;
+      for (const region of [beforeFlower, afterFlower]) {
+        if (!region || region.outline.length === 0) continue;
+        let minX = Infinity,
+          maxX = -Infinity,
+          minZ = Infinity,
+          maxZ = -Infinity;
+        for (const pt of region.outline) {
+          if (pt.x < minX) minX = pt.x;
+          if (pt.x > maxX) maxX = pt.x;
+          if (pt.z < minZ) minZ = pt.z;
+          if (pt.z > maxZ) maxZ = pt.z;
+        }
+        const margin = 2;
+        affectedFlowerBounds.push({
+          minX: minX - margin,
+          maxX: maxX + margin,
+          minZ: minZ - margin,
+          maxZ: maxZ + margin
+        });
+      }
+    }
     const replacements = new Map<string, Cell>();
     const activeInstancedIds = new Set(this.treeRecords.map((rec) => rec.instance.id));
     const updates: {
@@ -1158,7 +1376,11 @@ export class PlanningNaturalVegetationRuntime {
     }[] = [];
     let createdInstancedCount = 0;
     try {
-      for (const instance of instances) {
+      for (let instanceIdx = 0; instanceIdx < instances.length; instanceIdx++) {
+        const instance = instances[instanceIdx]!;
+        if ((instanceIdx & 31) === 31) {
+          await frameBudget.yieldIfNeeded(signal);
+        }
         const isTree = instance.layerId === "乔木";
         const retainedInstanced = this.treeRecordPool.get(instance.id);
         const retainedPlant = this.treePool.get(instance.id);
@@ -1171,12 +1393,14 @@ export class PlanningNaturalVegetationRuntime {
             sameIdentity &&
             before!.yaw === instance.yaw &&
             before!.scale === instance.scale &&
-            !before!.position.some((value, index) => value !== instance.position[index]) &&
-            JSON.stringify(before!.scaleAxes) === JSON.stringify(instance.scaleAxes);
+            before!.position[0] === instance.position[0] &&
+            before!.position[1] === instance.position[1] &&
+            before!.position[2] === instance.position[2] &&
+            sameVec3Tuple(before!.scaleAxes, instance.scaleAxes);
           const unchangedAppearance =
             sameIdentity &&
             before!.scopeId === instance.scopeId &&
-            JSON.stringify(before!.appearance) === JSON.stringify(instance.appearance);
+            samePlantAppearance(before!.appearance, instance.appearance);
           const ground = unchangedTransform
             ? retainedInstanced!.groundHeight
             : this.plantGroundHeight(this.groundingFields, instance, this.sources[0].get(instance.assetId));
@@ -1218,8 +1442,10 @@ export class PlanningNaturalVegetationRuntime {
           plant !== retainedPlant ||
           before.yaw !== instance.yaw ||
           before.scale !== instance.scale ||
-          before.position.some((value, index) => value !== instance.position[index]) ||
-          JSON.stringify(before.scaleAxes) !== JSON.stringify(instance.scaleAxes);
+          before.position[0] !== instance.position[0] ||
+          before.position[1] !== instance.position[1] ||
+          before.position[2] !== instance.position[2] ||
+          !sameVec3Tuple(before.scaleAxes, instance.scaleAxes);
         const ground =
           transformed || !plant.root.isActive
             ? this.plantGroundHeight(this.groundingFields, instance, this.sources[0].get(instance.assetId))
@@ -1228,7 +1454,7 @@ export class PlanningNaturalVegetationRuntime {
         // Regional colour follows the edited location through the same native
         // bindings as initial publication. Stage uniforms; retain every renderer.
         const appearance =
-          JSON.stringify(before.appearance) !== JSON.stringify(instance.appearance) ||
+          !samePlantAppearance(before.appearance, instance.appearance) ||
           (this.localColors?.records.length &&
             (before.scopeId !== instance.scopeId ||
               before.position[0] !== instance.position[0] ||
@@ -1240,27 +1466,64 @@ export class PlanningNaturalVegetationRuntime {
               }))
             : undefined;
         updates.push({ plant, instance, transformed, ground, appearance });
+        if (plant !== retainedPlant) {
+          await frameBudget.yieldIfNeeded(signal);
+        }
       }
       const size = SEED_WORLD_POPULATION_RUNTIME_PROFILE.cellMetres;
       for (const key of this.cells.keys()) {
         const [x, z] = key.split("/").map(Number);
-        if (
-          !affected.some(
-            (a) =>
-              a.x + a.reach >= x * size &&
-              a.x - a.reach <= (x + 1) * size &&
-              a.z + a.reach >= z * size &&
-              a.z - a.reach <= (z + 1) * size
-          )
-        )
-          continue;
+        const cellMinX = x * size,
+          cellMaxX = (x + 1) * size,
+          cellMinZ = z * size,
+          cellMaxZ = (z + 1) * size;
+        const touchedByAnchor = affected.some(
+          (a) =>
+            a.x + a.reach >= cellMinX &&
+            a.x - a.reach <= cellMaxX &&
+            a.z + a.reach >= cellMinZ &&
+            a.z - a.reach <= cellMaxZ
+        );
+        const touchedByFlower =
+          !touchedByAnchor &&
+          affectedFlowerBounds.some(
+            (b) => b.maxX >= cellMinX && b.minX <= cellMaxX && b.maxZ >= cellMinZ && b.minZ <= cellMaxZ
+          );
+        if (!touchedByAnchor && !touchedByFlower) continue;
         signal?.throwIfAborted();
-        const result = nextPlanner.compileCell(x, z),
-          root = stage().createChild(`Natural cell ${key}`);
-        const cell = this.buildPopulatedCell(root, result);
+        const cell = await this.compileAndBuildCellStaged(
+          nextPlanner,
+          x,
+          z,
+          stage(),
+          key,
+          frameBudget,
+          signal,
+          this.groundingFields,
+          this.preparedRockGround ?? this.rockGround,
+          plan
+        );
         replacements.set(key, cell);
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
+      signal?.throwIfAborted();
+      const stagedInstancedRecords: InstancedUnderstoryRecord[] = [];
+      const effectPreviewInstances: Array<{ instance: LandscapePlantInstance; isTree: boolean }> = [];
+      for (const u of updates) {
+        if (u.instancedRecord && u.instancedEffect) {
+          stagedInstancedRecords.push(u.instancedRecord);
+          effectPreviewInstances.push({ instance: u.instance, isTree: u.instance.layerId === "乔木" });
+        }
+      }
+      for (const cell of replacements.values()) {
+        if (cell.instancedRecords) {
+          for (const rec of cell.instancedRecords) stagedInstancedRecords.push(rec);
+        }
+      }
+      const createdRoots = [
+        ...created.map((p) => p.root),
+        ...[...replacements.values()].flatMap((cell) => cell.plants.map((p) => p.root))
+      ];
+      await this.prewarmPendingVegetationVariants(createdRoots, stagedInstancedRecords, effectPreviewInstances, signal);
       signal?.throwIfAborted();
     } catch (error) {
       if (stagedRoot) destroyTree(stagedRoot);
@@ -1397,6 +1660,7 @@ export class PlanningNaturalVegetationRuntime {
           }
         }
         this.plan = plan;
+        this.population = effectivePopulation;
         this.planner = nextPlanner;
         this.lodMembershipDirty = true;
         this.streamX = NaN;
@@ -1515,7 +1779,7 @@ export class PlanningNaturalVegetationRuntime {
     const role = PLANT_SPECIES_MATERIALS[instance.assetId]?.[binding.materialId]?.role;
     let baseColor: [number, number, number] = [source.x, source.y, source.z];
     let appearance = instance.appearance;
-    if (palette?.length && (role === "leaf" || role === "shrub" || role === "flower")) {
+    if (palette?.length && (role === "leaf" || role === "shrub")) {
       let h = 2166136261 ^ (this.plan.parameters.seed | 0);
       for (let i = 0; i < instance.id.length; i++) {
         h ^= instance.id.charCodeAt(i);
@@ -1965,6 +2229,7 @@ export class PlanningNaturalVegetationRuntime {
   }
 
   private notifyStoneObstacles(cellKey: string, cell?: Cell): void {
+    if (!this.publishedStoneObstacleKeys || !this.stoneObstacleListeners) return;
     const active = this.activeStoneObstaclesForCell(cell);
     const hasActive = active.length > 0;
     const hadPublished = this.publishedStoneObstacleKeys.has(cellKey);
@@ -2040,6 +2305,227 @@ export class PlanningNaturalVegetationRuntime {
       entries.push({ record, obstacle, colliderEntity });
     }
     return entries;
+  }
+
+  private async compileAndBuildCellStaged(
+    planner: PlanningNaturalVegetation,
+    x: number,
+    z: number,
+    parentStage: Entity,
+    key: string,
+    budget: SeedWorldFrameBudget,
+    signal: AbortSignal | undefined,
+    fields = this.groundingFields,
+    rockSupport = this.preparedRockGround ?? this.rockGround,
+    plan: IslandPlan = this.plan
+  ): Promise<Cell> {
+    signal?.throwIfAborted();
+    let result: VegetationLandscapePlan;
+    const maybeSteps = (
+      planner as { compileCellSteps?: (cx: number, cz: number) => Generator<unknown, VegetationLandscapePlan> }
+    ).compileCellSteps;
+    if (typeof maybeSteps === "function") {
+      const steps = maybeSteps.call(planner, x, z);
+      for (;;) {
+        signal?.throwIfAborted();
+        const step = steps.next();
+        if (step.done) {
+          result = step.value;
+          break;
+        }
+        await budget.yieldIfNeeded(signal);
+      }
+    } else {
+      result = planner.compileCell(x, z);
+      await budget.yieldIfNeeded(signal);
+    }
+    signal?.throwIfAborted();
+    const root = parentStage.createChild(`Natural cell ${key}`);
+    const records: CellPlantRecord[] = [];
+    const instancedRecords: InstancedUnderstoryRecord[] = [];
+    for (let i = 0; i < result.instances.length; i++) {
+      const rec = this.createCellRecord(result.instances[i]!, fields, rockSupport);
+      records.push(rec);
+      if (rec.instanced) instancedRecords.push(rec.instanced);
+      if ((i & 31) === 31) {
+        await budget.yieldIfNeeded(signal);
+      }
+    }
+    const stoneColliders = this.attachCompanionStoneColliders(root, records, plan);
+    const plants: Plant[] = [];
+    const camPos = this.camera?.entity?.transform?.worldPosition;
+    if (camPos && records.length > 0) {
+      const camX = camPos.x ?? 0,
+        camY = camPos.y ?? 0,
+        camZ = camPos.z ?? 0;
+      const isOrtho = !!this.camera.isOrthographic;
+      const orthoSize = this.camera.orthographicSize ?? 10;
+      const tanHalfFov = Math.tan(((this.camera.fieldOfView ?? 45) * Math.PI) / 360);
+      const detailMaxDist = this.lodEnabled
+        ? SEED_WORLD_POPULATION_RUNTIME_PROFILE.detail.materialFade.maximumDistanceMetres
+        : Infinity;
+      for (const record of records) {
+        if (record.instanced) continue;
+        if (
+          this.isRecordWithinMaterializeRange(record, camX, camY, camZ, isOrtho, orthoSize, tanHalfFov, detailMaxDist)
+        ) {
+          record.plant = this.plant(root, record.instance, false, fields, rockSupport, record.groundHeight);
+          plants.push(record.plant);
+          await budget.yieldIfNeeded(signal);
+        }
+      }
+    }
+    return {
+      root,
+      plants,
+      records,
+      instancedRecords,
+      stoneColliders,
+      counts: result.diagnostics.layers,
+      populations: result.diagnostics.populations,
+      decorations: result.diagnostics.decorations,
+      visibilityRejected: result.diagnostics.rejected.visibility ?? 0
+    };
+  }
+
+  private plantEffectWarmupKey(assetId: string, isTree: boolean): string {
+    const source = this.sources[0]?.get(assetId);
+    if (!source) return `${assetId}:${isTree ? 1 : 0}`;
+    const maskParts = source.rendererBindings.map((binding) => {
+      const previewColor = this.previewColors.has(JSON.stringify([assetId, binding.materialId]));
+      const mask = previewColor
+        ? ([1, 1, 1] as const)
+        : plantMaterialColorOverrideMask(this.materialParameters, assetId, binding.materialId);
+      return `${binding.materialId}=${mask[0]}${mask[1]}${mask[2]}`;
+    });
+    return `${assetId}:${isTree ? 1 : 0}:${maskParts.join(",")}`;
+  }
+
+  private seedWarmedVegetationSpecsIfNeeded(): void {
+    if (this.warmedSpecsSeeded) return;
+    this.warmedSpecsSeeded = true;
+    const recordSpecs = (rec: InstancedUnderstoryRecord) => {
+      for (const lod of rec.lods) {
+        for (const part of lod.parts) {
+          this.warmedBucketSpecKeys.add(part.bucketSpec.key);
+        }
+      }
+    };
+    for (const rec of this.treeRecords) {
+      recordSpecs(rec);
+    }
+    for (const cell of this.cells.values()) {
+      for (const rec of cell.instancedRecords ?? []) {
+        recordSpecs(rec);
+      }
+      for (const plant of cell.plants) {
+        this.warmedPlantEffectKeys.add(this.plantEffectWarmupKey(plant.instance.assetId, false));
+      }
+    }
+    for (const plant of this.trees) {
+      this.warmedPlantEffectKeys.add(
+        this.plantEffectWarmupKey(plant.instance.assetId, plant.instance.layerId === "乔木")
+      );
+    }
+  }
+
+  private async prewarmPendingVegetationVariants(
+    stagedPlantRoots: readonly Entity[],
+    stagedInstancedRecords: readonly InstancedUnderstoryRecord[],
+    effectCandidates: readonly { instance: LandscapePlantInstance; isTree: boolean }[],
+    signal?: AbortSignal
+  ): Promise<void> {
+    if (
+      this.disposed ||
+      !this.owner?.scene ||
+      !(this.owner.engine as { _hardwareRenderer?: unknown } | undefined)?._hardwareRenderer
+    ) {
+      return;
+    }
+    this.seedWarmedVegetationSpecsIfNeeded();
+    const unseenSpecs = new Map<string, InstancedUnderstoryBucketSpec>();
+    for (const rec of stagedInstancedRecords) {
+      for (const lod of rec.lods) {
+        for (const part of lod.parts) {
+          const spec = part.bucketSpec;
+          if (!this.warmedBucketSpecKeys.has(spec.key) && !unseenSpecs.has(spec.key)) {
+            unseenSpecs.set(spec.key, spec);
+          }
+        }
+      }
+    }
+    const unseenEffects = new Map<string, { instance: LandscapePlantInstance; isTree: boolean }>();
+    for (const item of effectCandidates) {
+      const key = this.plantEffectWarmupKey(item.instance.assetId, item.isTree);
+      if (!this.warmedPlantEffectKeys.has(key) && !unseenEffects.has(key)) {
+        unseenEffects.set(key, item);
+      }
+    }
+    if (stagedPlantRoots.length === 0 && unseenSpecs.size === 0 && unseenEffects.size === 0) {
+      return;
+    }
+    let warmupRoot: Entity | undefined;
+    const disposables: Array<() => void> = [];
+    try {
+      if (unseenSpecs.size > 0 || unseenEffects.size > 0) {
+        warmupRoot = this.owner.createChild("PrecommitVegetationShaderWarmup");
+        warmupRoot.isActive = false;
+        for (const spec of unseenSpecs.values()) {
+          const child = warmupRoot.createChild(`WarmupBucket:${spec.key}`);
+          const renderer = child.addComponent(MeshRenderer);
+          const recordFloats = spec.usesGpuVariation
+            ? TREE_ASSEMBLY_GPU_VARIATION_INSTANCE_FLOATS
+            : TREE_ASSEMBLY_INSTANCE_FLOATS;
+          const storage = createTreeAssemblyInstanceStorage(this.owner.engine, 1, recordFloats);
+          const view = createTreeAssemblyInstancedMesh(
+            this.owner.engine,
+            spec.mesh,
+            1,
+            new BoundingBox(new Vector3(-1, -1, -1), new Vector3(1, 1, 1)),
+            child.name,
+            storage
+          );
+          view.mesh.instanceCount = 1;
+          renderer.mesh = view.mesh;
+          applyUnderstoryBucketSpecToRenderer(renderer, spec);
+          disposables.push(() => {
+            if (!renderer.destroyed) {
+              renderer.mesh = null!;
+              renderer.setMaterials([]);
+            }
+            view.mesh.destroy(true);
+            storage.instanceBuffer.destroy(true);
+          });
+        }
+        for (const { instance, isTree } of unseenEffects.values()) {
+          if (!this.sources[0]?.has(instance.assetId)) continue;
+          const tempPlant = this.plant(
+            warmupRoot,
+            instance,
+            isTree,
+            this.groundingFields,
+            this.preparedRockGround ?? this.rockGround,
+            0
+          );
+          for (const [renderer, casts] of tempPlant.lod.initialShadowCasters) {
+            if (casts && !renderer.destroyed) renderer.castShadows = true;
+          }
+        }
+      }
+      const roots = warmupRoot ? [warmupRoot, ...stagedPlantRoots] : stagedPlantRoots;
+      await warmupSeedWorldRendererVariants(this.owner.engine, this.owner.scene, this.camera, roots, {
+        includeInactiveEntities: true,
+        includeGenerationReveal: true,
+        frameBudgetMilliseconds: 4,
+        strict: false,
+        signal
+      });
+      for (const key of unseenSpecs.keys()) this.warmedBucketSpecKeys.add(key);
+      for (const key of unseenEffects.keys()) this.warmedPlantEffectKeys.add(key);
+    } finally {
+      for (const dispose of disposables) dispose();
+      if (warmupRoot && !warmupRoot.destroyed) destroyTree(warmupRoot);
+    }
   }
 
   private buildPopulatedCell(
@@ -2375,6 +2861,12 @@ export class PlanningNaturalVegetationRuntime {
     let warmupRoot: Entity | undefined;
     const extraRenderers: MeshRenderer[] = [];
     const warmupDisposables: Array<() => void> = [];
+    if (this.instancedTrees) {
+      warmupDisposables.push(this.instancedTrees.prepareWarmupBucketMeshes());
+    }
+    if (this.instancedUnderstory) {
+      warmupDisposables.push(this.instancedUnderstory.prepareWarmupBucketMeshes());
+    }
     if (unmaterializedIds.length > 0) {
       warmupRoot = this.owner.createChild("Vegetation shader warmup");
       warmupRoot.isActive = false;
@@ -2511,8 +3003,8 @@ export class PlanningNaturalVegetationRuntime {
         !this.materializePendingMore ||
         this.time - this.lastLodMembershipRebuildTime >= 0.25
       ) {
-        this.pendingAddedLodEntries.clear();
-        this.pendingRemovedLodEntries.clear();
+        this.pendingAddedLodEntries?.clear();
+        this.pendingRemovedLodEntries?.clear();
         const entries = this.trees.map((tree) => this.plantLodEntry(tree, false));
         for (const cell of this.cells.values())
           for (const plant of cell.plants) entries.push(this.plantLodEntry(plant, true));
@@ -2833,6 +3325,7 @@ export class PlanningNaturalVegetationRuntime {
     if (this.populateMetadataFromCatalog(liveCatalog)) {
       this.plantAssets = this.buildPlantAssetsFromMetadata();
     }
+    const frameBudget = createSeedWorldFrameBudget(4.5);
     let nextPlanner = new PlanningNaturalVegetation(
       plan,
       height,
@@ -2840,9 +3333,18 @@ export class PlanningNaturalVegetationRuntime {
       population,
       this.plantAssets,
       this.presentation,
-      this.excludedAssetIds
+      this.excludedAssetIds,
+      this.planner
     );
-    let desired = planningEditablePlants(plan, height, this.plantAssets, population, this.excludedAssetIds);
+    let desired = planningEditablePlants(
+      plan,
+      height,
+      this.plantAssets,
+      population,
+      this.excludedAssetIds,
+      nextPlanner.trees
+    );
+    await frameBudget.yieldIfNeeded(signal);
     const prevAssets = this.plantAssets;
     await this.ensureGpuAssetsForWorld(plan, nextPlanner, desired, signal);
     signal.throwIfAborted();
@@ -2854,9 +3356,18 @@ export class PlanningNaturalVegetationRuntime {
         population,
         this.plantAssets,
         this.presentation,
-        this.excludedAssetIds
+        this.excludedAssetIds,
+        nextPlanner
       );
-      desired = planningEditablePlants(plan, height, this.plantAssets, population, this.excludedAssetIds);
+      desired = planningEditablePlants(
+        plan,
+        height,
+        this.plantAssets,
+        population,
+        this.excludedAssetIds,
+        nextPlanner.trees
+      );
+      await frameBudget.yieldIfNeeded(signal);
     }
     nextPlanner.setGroundExclusions([...this.groundExclusions.values()].flat());
     const stage = this.owner.createChild("Prepared water vegetation");
@@ -2868,41 +3379,44 @@ export class PlanningNaturalVegetationRuntime {
       z <= bounds.maximumZ + margin;
     const nextTrees: Plant[] = [],
       nextTreeRecords: InstancedUnderstoryRecord[] = [],
-      created: Plant[] = [];
+      created: Plant[] = [],
+      newlyBuiltTreeRecords: InstancedUnderstoryRecord[] = [],
+      effectPreviewInstances: Array<{ instance: LandscapePlantInstance; isTree: boolean }> = [];
     const replacements = new Map<string, Cell>();
     const cellSize = SEED_WORLD_POPULATION_RUNTIME_PROFILE.cellMetres;
     try {
-      let treeSliceDeadline = performance.now() + 8;
-      for (const instance of desired) {
+      for (let i = 0; i < desired.length; i++) {
+        const instance = desired[i]!;
+        if ((i & 31) === 31) {
+          await frameBudget.yieldIfNeeded(signal);
+        }
         const isTree = instance.layerId === "乔木";
         const source = this.sources[0].get(instance.assetId);
         const ground = this.plantGroundHeight(fields, instance, source, rockSupport);
         const oldInstanced = this.treeRecordPool.get(instance.id);
         if (
           oldInstanced &&
-          JSON.stringify(oldInstanced.instance) === JSON.stringify(instance) &&
+          sameLandscapePlantInstance(oldInstanced.instance, instance) &&
           oldInstanced.groundHeight === ground
         ) {
           nextTreeRecords.push(oldInstanced);
           continue;
         }
         const old = this.treePool.get(instance.id);
-        if (old && JSON.stringify(old.instance) === JSON.stringify(instance) && old.groundHeight === ground) {
+        if (old && sameLandscapePlantInstance(old.instance, instance) && old.groundHeight === ground) {
           nextTrees.push(old);
           continue;
         }
         const instanced = this.createInstancedPlantRecord(instance, isTree, fields, rockSupport, ground);
         if (instanced) {
           nextTreeRecords.push(instanced);
+          newlyBuiltTreeRecords.push(instanced);
+          effectPreviewInstances.push({ instance, isTree });
         } else {
           const plant = this.plant(stage, instance, isTree, fields, rockSupport);
           created.push(plant);
           nextTrees.push(plant);
-          if (performance.now() >= treeSliceDeadline) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
-            signal.throwIfAborted();
-            treeSliceDeadline = performance.now() + 8;
-          }
+          await frameBudget.yieldIfNeeded(signal);
         }
       }
       const keys = new Set(this.cells.keys());
@@ -2924,11 +3438,32 @@ export class PlanningNaturalVegetationRuntime {
         const [x, z] = key.split("/").map(Number);
         if (!inside((x + 0.5) * cellSize, (z + 0.5) * cellSize, cellSize / 2)) continue;
         signal.throwIfAborted();
-        const result = nextPlanner.compileCell(x, z),
-          root = stage.createChild(`Natural cell ${key}`);
-        replacements.set(key, this.buildPopulatedCell(root, result, fields, rockSupport, plan));
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        const cell = await this.compileAndBuildCellStaged(
+          nextPlanner,
+          x,
+          z,
+          stage,
+          key,
+          frameBudget,
+          signal,
+          fields,
+          rockSupport,
+          plan
+        );
+        replacements.set(key, cell);
       }
+      signal.throwIfAborted();
+      const stagedInstancedRecords: InstancedUnderstoryRecord[] = [...newlyBuiltTreeRecords];
+      for (const cell of replacements.values()) {
+        if (cell.instancedRecords) {
+          for (const rec of cell.instancedRecords) stagedInstancedRecords.push(rec);
+        }
+      }
+      const createdRoots = [
+        ...created.map((p) => p.root),
+        ...[...replacements.values()].flatMap((cell) => cell.plants.map((p) => p.root))
+      ];
+      await this.prewarmPendingVegetationVariants(createdRoots, stagedInstancedRecords, effectPreviewInstances, signal);
       signal.throwIfAborted();
     } catch (error) {
       destroyTree(stage);
@@ -3072,8 +3607,8 @@ export class PlanningNaturalVegetationRuntime {
                 a.position[2] !== b.position[2] ||
                 a.yaw !== b.yaw ||
                 a.scale !== b.scale ||
-                JSON.stringify(a.scaleAxes) !== JSON.stringify(b.scaleAxes) ||
-                JSON.stringify(a.appearance) !== JSON.stringify(b.appearance);
+                !sameVec3Tuple(a.scaleAxes, b.scaleAxes) ||
+                !samePlantAppearance(a.appearance, b.appearance);
               if (structuralChanged) kind = "update";
             }
             if (kind && !this.groundExcluded(rec.instance)) {
@@ -3372,11 +3907,13 @@ export class PlanningNaturalVegetationRuntime {
       }
     };
   }
+  private lodDistanceScale = 1;
   /** Applies debug Mesh LOD toggle & distance scale to instanced trees and understory shrubs/stones. */
   setLodTuning(tuning: { readonly enabled: boolean; readonly distanceScale: number }): void {
     if (this.disposed) return;
     const enabledChanged = this.lodEnabled !== tuning.enabled;
     this.lodEnabled = tuning.enabled;
+    this.lodDistanceScale = tuning.distanceScale;
     this.instancedTrees?.setLodTuning(tuning.enabled, tuning.distanceScale);
     this.instancedUnderstory?.setLodTuning(tuning.enabled, tuning.distanceScale);
     for (const tree of this.trees) tree.lod.setTuning(tuning);
@@ -3389,6 +3926,9 @@ export class PlanningNaturalVegetationRuntime {
       this.materializeCamX = NaN;
       this.updateDetailStreaming();
     }
+  }
+  getLodTuning(): { enabled: boolean; distanceScale: number } {
+    return { enabled: this.lodEnabled, distanceScale: this.lodDistanceScale };
   }
   /** LOD visibility stays renderer-owned; descriptor identities survive every LOD transition. */
   visitPickBatches(visitor: SeedWorldPickVisitor): void {
@@ -3861,6 +4401,152 @@ function naturalPlantGroundHeight(
   if (height === undefined || !Number.isFinite(height)) throw new Error(`Invalid native plant ground: ${instance.id}`);
   return height;
 }
+function sameVec3Tuple(a?: readonly [number, number, number], b?: readonly [number, number, number]): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+}
+
+function samePlantColorSample(a?: PlantColorSample, b?: PlantColorSample): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.brightness !== b.brightness) return false;
+  if (a.tint === b.tint) return true;
+  if (!a.tint || !b.tint) return false;
+  return a.tint.influence === b.tint.influence && sameVec3Tuple(a.tint.color, b.tint.color);
+}
+
+function samePlantAppearance(a?: PlantAppearanceSample, b?: PlantAppearanceSample): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return samePlantColorSample(a.foliage, b.foliage) && samePlantColorSample(a.bark, b.bark);
+}
+
+function sameLandscapePlantInstance(a: LandscapePlantInstance, b: LandscapePlantInstance): boolean {
+  if (a === b) return true;
+  return (
+    a.id === b.id &&
+    a.assetId === b.assetId &&
+    a.layerId === b.layerId &&
+    a.clusterId === b.clusterId &&
+    a.scopeId === b.scopeId &&
+    a.companionAnchorId === b.companionAnchorId &&
+    a.yaw === b.yaw &&
+    a.scale === b.scale &&
+    a.radius === b.radius &&
+    a.height === b.height &&
+    a.groundingOffset === b.groundingOffset &&
+    a.position[0] === b.position[0] &&
+    a.position[1] === b.position[1] &&
+    a.position[2] === b.position[2] &&
+    sameVec3Tuple(a.scaleAxes, b.scaleAxes) &&
+    samePlantAppearance(a.appearance, b.appearance)
+  );
+}
+
+function sameCompanionAnchor(a?: VegetationCompanionAnchor, b?: VegetationCompanionAnchor): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.layerId === b.layerId &&
+    a.radius === b.radius &&
+    a.position[0] === b.position[0] &&
+    a.position[1] === b.position[1] &&
+    a.position[2] === b.position[2]
+  );
+}
+
+function sameFlowerRegion(a?: FlowerRegion, b?: FlowerRegion): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.id !== b.id ||
+    a.ownerId !== b.ownerId ||
+    Boolean(a.authored) !== Boolean(b.authored) ||
+    a.areaM2 !== b.areaM2 ||
+    a.eligibleAreaM2 !== b.eligibleAreaM2 ||
+    a.config.coverage !== b.config.coverage ||
+    a.config.densityPerM2 !== b.config.densityPerM2 ||
+    a.config.patchSizeM !== b.config.patchSizeM ||
+    a.config.maxSlopeDegrees !== b.config.maxSlopeDegrees ||
+    a.outlines.length !== b.outlines.length ||
+    a.outline.length !== b.outline.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.outline.length; i++) {
+    if (a.outline[i]!.x !== b.outline[i]!.x || a.outline[i]!.z !== b.outline[i]!.z) return false;
+  }
+  for (let r = 0; r < a.outlines.length; r++) {
+    const ra = a.outlines[r]!,
+      rb = b.outlines[r]!;
+    if (ra.length !== rb.length) return false;
+    for (let i = 0; i < ra.length; i++) {
+      if (ra[i]!.x !== rb[i]!.x || ra[i]!.z !== rb[i]!.z) return false;
+    }
+  }
+  const wa = a.config.assetWeights;
+  const wb = b.config.assetWeights;
+  if (wa === wb) return true;
+  if (!wa || !wb) return false;
+  const keysA = Object.keys(wa);
+  const keysB = Object.keys(wb);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    if ((wa as Record<string, unknown>)[k] !== (wb as Record<string, unknown>)[k]) return false;
+  }
+  return true;
+}
+
+function isRelevantWoodyAreaResource(resource: PlanningResource): boolean {
+  if (resource.resourceType === "object-removal") return true;
+  return (
+    resource.resourceType === "vegetation-brush" &&
+    resource.properties.distributionKind !== "single" &&
+    (resource.properties.category === "tree" || resource.properties.category === "shrub")
+  );
+}
+
+function sameWoodyAreaAuthoring(before?: readonly PlanningResource[], after?: readonly PlanningResource[]): boolean {
+  if (before === after) return true;
+  const listA = (before ?? []).filter(isRelevantWoodyAreaResource);
+  const listB = (after ?? []).filter(isRelevantWoodyAreaResource);
+  if (listA.length !== listB.length) return false;
+  if (listA.length === 0) return true;
+  // Compare only when there is at least one area/removal resource; order-independent by resourceId.
+  const mapA = new Map(listA.map((r) => [r.resourceId, r]));
+  if (mapA.size !== listB.length) return false;
+  for (const rb of listB) {
+    const ra = mapA.get(rb.resourceId);
+    if (!ra) return false;
+    if (ra === rb) continue;
+    if (ra.resourceType !== rb.resourceType) return false;
+    if (ra.resourceType === "object-removal" && rb.resourceType === "object-removal") {
+      if (ra.properties.objectId !== rb.properties.objectId) return false;
+      continue;
+    }
+    if (ra.resourceType === "vegetation-brush" && rb.resourceType === "vegetation-brush") {
+      const pa = ra.properties,
+        pb = rb.properties;
+      if (
+        pa.category !== pb.category ||
+        pa.plantKind !== pb.plantKind ||
+        pa.distributionKind !== pb.distributionKind ||
+        pa.x !== pb.x ||
+        pa.z !== pb.z ||
+        pa.radiusMetres !== pb.radiusMetres ||
+        pa.densityScale !== pb.densityScale ||
+        pa.requestedPlantCount !== pb.requestedPlantCount ||
+        pa.seed !== pb.seed
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 function applyPlantRendererColor(renderer: MeshRenderer, color: Vector4, proceduralLeaf: boolean): void {
   renderer.shaderData.setVector4("renderer_AssetAssemblyColor", color);
   if (proceduralLeaf) renderer.shaderData.setVector4("renderer_ProceduralTreeLeafColor", color);

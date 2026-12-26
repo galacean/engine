@@ -29,7 +29,7 @@ export const kernelSpatialRelationSchema = z.discriminatedUnion("kind", [
       .max(5_000)
       .optional()
       .describe(
-        `正前方的精确水平距离，单位为米；用户只说“面前”或“前方”时必须省略并使用默认 ${SEED_WORLD_FRONT_RELATION_DISTANCE_METRES} 米，用户明确距离时必须原样填写`
+        `正前方的精确水平距离，单位为米；仅当 anchor 为 viewer（玩家视野正前方）且用户只说“面前”或“前方”时必须省略并使用默认 ${SEED_WORLD_FRONT_RELATION_DISTANCE_METRES} 米。以具体场景对象为锚点时应显式填写 distanceMetres（若表示对象朝向玩家一侧的外缘近处，改用 near 关系并配合 origin: "bounds-nearest"）；用户明确距离时必须原样填写`
       )
   }),
   z.strictObject({

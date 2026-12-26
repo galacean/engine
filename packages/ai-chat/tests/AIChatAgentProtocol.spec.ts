@@ -45,6 +45,7 @@ describe("native Agent Tool Calling protocol", () => {
   it("keeps context evidence rules and places concrete usage in tool descriptions", () => {
     expect(AGENT_PROTOCOL).toContain("不得覆盖本轮指令");
     expect(AGENT_PROTOCOL).toContain("已有引用能唯一确定用户指代的对象时，复用该引用");
+    expect(AGENT_PROTOCOL).toContain("指令提交时用户面前的视野范围");
     expect(AGENT_PROTOCOL).toContain("不把历史成功当作当前状态");
     expect(AGENT_PROTOCOL).toContain("摘要中未出现不等于不存在");
     const [execute] = buildAgentToolDefinitions(definition);
@@ -174,6 +175,9 @@ describe("native Agent Tool Calling protocol", () => {
     const pickTool = tools.find(tool => tool.function.name === "pick");
     expect(snapshotTool).toBeDefined();
     expect(snapshotTool!.function.description).toContain("不需要为了“再看一眼”调用 snapshot");
+    expect(snapshotTool!.function.description).toContain("同时用户未要求观察画面或确认回执无法体现的视觉布局");
+    expect(snapshotTool!.function.description).toContain("若返回采集不可用（unavailable），本会话不再重试");
+    expect(AGENT_PROTOCOL).not.toContain("歧义大时先确认");
     expect(pickTool).toBeDefined();
     expect(Buffer.byteLength(JSON.stringify(pickTool), "utf8")).toBeLessThan(2400);
     expect(Buffer.byteLength(pickTool!.function.description, "utf8")).toBeLessThan(600);

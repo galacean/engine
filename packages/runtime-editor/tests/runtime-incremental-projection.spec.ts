@@ -939,3 +939,209 @@ it("validates inherited building definitions changed through a raw linked Prefab
   expect(f.project.projectPackage.contents[path]).toBe(content);
   expect(f.projection.requiresRecovery).toBe(false);
 });
+
+it("keeps incremental projection fast-path when untouched Prefab instances exist and sidecar assets change, and recovers atomically on apply failure", async () => {
+  const prefabFormat = {
+    validate(text: string) {
+      JSON.parse(text);
+    },
+    references() {
+      return [];
+    }
+  };
+  const sidecarFormat = {
+    validate(text: string) {
+      JSON.parse(text);
+    },
+    references() {
+      return [];
+    }
+  };
+  const f = await historyFixture(
+    new Map([
+      ["Prefab", prefabFormat],
+      ["SeedWorldEditor", sidecarFormat]
+    ])
+  );
+  cleanups.push(f.dispose);
+  vi.spyOn(f.scene.engine.resourceManager, "getResourceByRef").mockImplementation(
+    (() =>
+      Promise.resolve({
+        instantiateSceneRoot: () => new Entity(f.scene.engine, "Cabin")
+      })) as any
+  );
+
+  let ordinary = "";
+  let probeId = "";
+  let cabinInstance = "";
+  const seed = f.editor.beginEdit("seed-with-prefab", f.signal);
+  await seed.run(({ draft, edited }) => {
+    draft.create(
+      { virtualPath: "cabin.prefab", path: "cabin.prefab", type: "Prefab" },
+      JSON.stringify({
+        asset: { version: "2.0" },
+        root: "cabin-root",
+        entities: [{ id: "cabin-root", components: [] }],
+        components: []
+      })
+    );
+    const edit = new RuntimeSceneEdit(draft, scenePath);
+    ordinary = edit.create({ name: "Ordinary" }).id;
+    probeId = edit.addComponent(ordinary, { type: "IncrementalProbe", props: { value: 3 } }).id;
+    cabinInstance = edit.create({ name: "CabinInstance", prefab: "cabin.prefab" }).id;
+    edited();
+  });
+  await f.commit(seed);
+  const liveCabinBefore = f.editor.projection.entity(cabinInstance)!;
+
+  // Simultaneous non-instance Scene update + sidecar World/Editor.json creation must stay incremental!
+  const tx = f.editor.beginEdit("ordinary-plus-sidecar", f.signal);
+  await tx.run(({ draft, edited }) => {
+    draft.create(
+      { virtualPath: "World/Editor.json", path: "World/Editor.json", type: "SeedWorldEditor" },
+      JSON.stringify({ format: "seed-world-editor", version: 2, revision: 1 })
+    );
+    new RuntimeSceneEdit(draft, scenePath).updateComponent(probeId, { value: 42 });
+    edited();
+  });
+  await tx.prepare(f.signal);
+  const validate = vi.spyOn(f.editor.projection, "validate");
+  await tx.commit();
+  await tx.activate(f.signal);
+  expect(validate).not.toHaveBeenCalled();
+  expect((f.editor.projection.component(probeId) as Probe).value).toBe(42);
+  expect(f.editor.projection.entity(cabinInstance)).toBe(liveCabinBefore);
+
+  // If incremental apply throws on an ordinary component with a Prefab instance present, recovery restores clean state.
+  const failing = f.editor.beginEdit("fail-with-prefab", f.signal);
+  await failing.run(({ draft, edited }) => {
+    new RuntimeSceneEdit(draft, scenePath).updateComponent(probeId, { fail: true });
+    edited();
+  });
+  await failing.prepare(f.signal);
+  await failing.commit();
+  await expect(failing.activate(f.signal)).rejects.toThrow("probe failure");
+  expect(f.editor.projection.requiresRecovery).toBe(true);
+
+  const undo = f.editor.beginEdit("recover-with-prefab", f.signal);
+  await undo.moveHistory({ direction: "undo", transactionIds: ["fail-with-prefab"] });
+  await f.commit(undo);
+  expect(f.editor.projection.requiresRecovery).toBe(false);
+  expect((f.editor.projection.component(probeId) as Probe).value).toBe(42);
+  expect(f.editor.projection.entity(cabinInstance)).not.toBeUndefined();
+});
+
+it("reuses cached Scene validation across prepare and apply on full-projection Prefab edits without re-parsing Main.scene", async () => {
+  const prefabFormat = {
+    validate(text: string) {
+      JSON.parse(text);
+    },
+    references() {
+      return [];
+    }
+  };
+  const f = await historyFixture(new Map([["Prefab", prefabFormat]]));
+  cleanups.push(f.dispose);
+  vi.spyOn(f.scene.engine.resourceManager, "getResourceByRef").mockImplementation(
+    (() =>
+      Promise.resolve({
+        instantiateSceneRoot: () => new Entity(f.scene.engine, "Tower")
+      })) as any
+  );
+
+  const tx = f.editor.beginEdit("create-prefab-instance", f.signal);
+  await tx.run(({ draft, edited }) => {
+    draft.create(
+      { virtualPath: "tower.prefab", path: "tower.prefab", type: "Prefab" },
+      JSON.stringify({
+        asset: { version: "2.0" },
+        root: "tower-root",
+        entities: [{ id: "tower-root", components: [] }],
+        components: []
+      })
+    );
+    new RuntimeSceneEdit(draft, scenePath).create({ name: "TowerInstance", prefab: "tower.prefab" });
+    edited();
+  });
+  await tx.prepare(f.signal);
+  await tx.commit();
+  expect(tx.captureUndo().length).toBeGreaterThan(0);
+  const targetSceneString = f.project.projectPackage.contents[scenePath] as string;
+  const originalJsonParse = JSON.parse;
+  const mainSceneParseStacks: string[] = [];
+  const parseSpy = vi.spyOn(JSON, "parse").mockImplementation(((text: string, reviver?: any) => {
+    if (text === targetSceneString) mainSceneParseStacks.push(new Error("parse").stack ?? "");
+    return originalJsonParse(text, reviver);
+  }) as typeof JSON.parse);
+  try {
+    const validate = vi.spyOn(f.editor.projection, "validate");
+    await tx.activate(f.signal);
+    expect(validate).toHaveBeenCalledOnce();
+    expect(mainSceneParseStacks).toEqual([]);
+  } finally {
+    parseSpy.mockRestore();
+  }
+});
+
+it("skips NativeWaterHost preparation in O(1) on non-water edits even when Scene contains Prefab instances", async () => {
+  const prefabFormat = {
+    validate(text: string) {
+      JSON.parse(text);
+    },
+    references() {
+      return [];
+    }
+  };
+  const f = await historyFixture(new Map([["Prefab", prefabFormat]]));
+  cleanups.push(f.dispose);
+  vi.spyOn(f.scene.engine.resourceManager, "getResourceByRef").mockImplementation(
+    (() =>
+      Promise.resolve({
+        instantiateSceneRoot: () => new Entity(f.scene.engine, "Cabin")
+      })) as any
+  );
+
+  const system = {
+    bodies: [],
+    runtimeState: { effectiveEnabled: false },
+    observeRuntimeState: () => () => {},
+    beginInputUpdate: () => {},
+    endInputUpdate: () => {},
+    flushAuthoring: async () => {}
+  } as unknown as WaterSystem;
+  const host = new NativeWaterHost(f.project, f.editor.editor, system);
+  cleanups.push(() => host.dispose());
+
+  let node = "";
+  const seed = f.editor.beginEdit("seed-cabin", f.signal);
+  await seed.run(({ draft, edited }) => {
+    draft.create(
+      { virtualPath: "cabin.prefab", path: "cabin.prefab", type: "Prefab" },
+      JSON.stringify({
+        asset: { version: "2.0" },
+        root: "cabin-root",
+        entities: [{ id: "cabin-root", components: [] }],
+        components: []
+      })
+    );
+    const edit = new RuntimeSceneEdit(draft, scenePath);
+    node = edit.create({ name: "Node" }).id;
+    edit.create({ name: "Cabin", prefab: "cabin.prefab" });
+    edited();
+  });
+  await f.commit(seed);
+
+  const querySpy = vi.spyOn(RuntimeSceneEdit.prototype, "queryComponents");
+  const unrelatedEdit = f.editor.beginEdit("move-node", f.signal);
+  await unrelatedEdit.run(({ draft, edited }) => {
+    new RuntimeSceneEdit(draft, scenePath).update(node, { position: [10, 0, -5] });
+    edited();
+  });
+  querySpy.mockClear();
+  await f.commit(unrelatedEdit);
+  // NativeWaterHost's preparation calls scene.queryComponents({ type: "WaterBodyComponent" });
+  // because dependencies filter it out in O(1), queryComponents is never called for WaterBodyComponent!
+  expect(
+    querySpy.mock.calls.filter(([filter]) => (filter as { type?: string } | undefined)?.type === "WaterBodyComponent")
+  ).toHaveLength(0);
+});

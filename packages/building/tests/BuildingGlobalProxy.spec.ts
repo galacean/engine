@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { Camera, Entity, Logger, MeshRenderer, Scene, Script, Shader, ShaderFactory, ShaderLanguage, type Engine } from "@galacean/engine";
+import { Camera, Entity, Logger, MeshRenderer, Scene, Script, Shader, ShaderFactory, ShaderLanguage, ShaderMacro, type Engine, type Material } from "@galacean/engine";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { HeadlessEngine } from "../../rhi-null/src/HeadlessEngine";
 import { ShaderMacroProcessor } from "../../core/src/shader/ShaderMacroProcessor";
@@ -37,6 +37,7 @@ function createMockEngine(): Engine {
   return {
     _hardwareRenderer: mockRhi,
     _isDeviceLost: false,
+    time: { frameCount: 0 },
     _renderingStatistics: { _bufferMemory: 0 },
     canvas: { width: 800, height: 600 },
     resourceManager: {
@@ -864,5 +865,131 @@ describe("BuildingGlobalProxy shader & spatial bucketing contract", () => {
     expect(rebuildCount).toBe(2);
 
     for (const h of handles) h.destroy();
+  });
+
+  it("isolates live shared 64m bucket structMat macros during beginSceneBatch across flushOnLateUpdate/visitPickBatches and predicts staged plaster add/retire targets", () => {
+    installShaderCompiler();
+    const engine = createMockEngine();
+    const scene = createMockScene(engine);
+    activeScenes.push(scene);
+    const appearance = masonryAppearance(engine);
+    const plasterMacro = ShaderMacro.getByName("GLOBAL_PROXY_PLASTER");
+    const hasPlasterMacro = (mat: Material) =>
+      Boolean((mat.shaderData as unknown as { _macroCollection: { isEnable(m: ShaderMacro): boolean } })._macroCollection.isEnable(plasterMacro));
+
+    const proxy = BuildingGlobalProxy.forScene(scene);
+
+    // 1. Publish visible non-plaster Building A at (0, 0): active bucket.structMat has NO GLOBAL_PROXY_PLASTER.
+    const frameA = scene.createRootEntity("HouseA");
+    frameA.transform.setPosition(0, 0, 0);
+    const rootA = frameA.createChild("DistanceA");
+    const handleA = proxy.register({
+      root: rootA,
+      frame: frameA,
+      parts: [makeNonBoxWallPart("a")],
+      decorationParts: [],
+      colorOwners: [{ id: "a" }],
+      appearance,
+      hiddenOwners: new Set()
+    });
+    handleA.updateState(true, true, 1, false);
+    proxy.flushIfDirty();
+
+    const bucket = (proxy as any).buckets[0];
+    expect(bucket).toBeDefined();
+    expect(hasPlasterMacro(bucket.structMat)).toBe(false);
+
+    // 2. Open scene batch and register plaster Building B at (10, 10) (same 64m spatial cell).
+    BuildingGlobalProxy.beginSceneBatch(scene);
+    const frameB = scene.createRootEntity("HouseB");
+    frameB.transform.setPosition(10, 0, 10);
+    const rootB = frameB.createChild("DistanceB");
+    rootB.isActive = false;
+    const handleB = proxy.register({
+      root: rootB,
+      frame: frameB,
+      parts: [makeNonBoxWallPart("b"), makePlasterPart("b")],
+      decorationParts: [],
+      colorOwners: [{ id: "b" }],
+      appearance,
+      hiddenOwners: new Set()
+    });
+
+    // Neither flushOnLateUpdate, visitPickBatches, getWarmupExtraMaterials, nor createStagedWarmupTarget
+    // may rebuild the live bucket or flip active bucket.structMat's GLOBAL_PROXY_PLASTER macro early!
+    proxy.flushOnLateUpdate();
+    const visitedBatches: unknown[] = [];
+    proxy.visitPickBatches((b) => visitedBatches.push(b));
+    expect(visitedBatches.length).toBeGreaterThan(0);
+    proxy.getWarmupExtraMaterials();
+    expect(bucket.dirty).toBe(true);
+    expect(hasPlasterMacro(bucket.structMat)).toBe(false);
+
+    const stagedAdd = proxy.createStagedWarmupTarget();
+    expect(stagedAdd).toBeDefined();
+    expect(stagedAdd!.root.isActive).toBe(false);
+    expect(hasPlasterMacro(bucket.structMat)).toBe(false);
+
+    const stagedAddRenderers = stagedAdd!.root.getComponentsIncludeChildren(MeshRenderer, []);
+    expect(stagedAddRenderers.length).toBeGreaterThan(0);
+    expect(stagedAddRenderers.some((r) => hasPlasterMacro(r.getMaterial()!))).toBe(true);
+    const stagedAddMeshes = stagedAddRenderers.map((r) => r.mesh!);
+    const stagedAddMaterials = [
+      ...stagedAddRenderers.map((r) => r.getMaterial()!),
+      ...[...stagedAdd!.extraMaterials.values()].flat()
+    ];
+
+    stagedAdd!.dispose();
+    expect(stagedAdd!.root.destroyed).toBe(true);
+    for (const m of stagedAddMeshes) expect(m.destroyed).toBe(true);
+    for (const mat of stagedAddMaterials) expect(mat.destroyed).toBe(true);
+
+    // Commit batch -> live bucket now enables GLOBAL_PROXY_PLASTER.
+    rootB.isActive = true;
+    handleB.updateState(true, true, 1, false);
+    BuildingGlobalProxy.endSceneBatch(scene);
+    expect(hasPlasterMacro(bucket.structMat)).toBe(true);
+
+    // 3. Reverse edit: replace plaster Building B with non-plaster Building B2, passing retiringRoots = { rootB }.
+    BuildingGlobalProxy.beginSceneBatch(scene);
+    const rootB2 = frameB.createChild("DistanceB2");
+    rootB2.isActive = false;
+    const handleB2 = proxy.register({
+      root: rootB2,
+      frame: frameB,
+      parts: [makeNonBoxWallPart("b2")],
+      decorationParts: [],
+      colorOwners: [{ id: "b2" }],
+      appearance,
+      hiddenOwners: new Set()
+    });
+
+    // Live bucket still renders Building B with plaster during warmup, while createStagedWarmupTarget(retiringRoots)
+    // predicts the post-retire plaster-free macro state!
+    expect(hasPlasterMacro(bucket.structMat)).toBe(true);
+    const stagedRemovePlaster = proxy.createStagedWarmupTarget(new Set([rootB]));
+    expect(stagedRemovePlaster).toBeDefined();
+    const reverseRenderers = stagedRemovePlaster!.root.getComponentsIncludeChildren(MeshRenderer, []);
+    expect(reverseRenderers.length).toBeGreaterThan(0);
+    expect(reverseRenderers.every((r) => !hasPlasterMacro(r.getMaterial()!))).toBe(true);
+    const reverseMeshes = reverseRenderers.map((r) => r.mesh!);
+    const reverseMaterials = [
+      ...reverseRenderers.map((r) => r.getMaterial()!),
+      ...[...stagedRemovePlaster!.extraMaterials.values()].flat()
+    ];
+
+    stagedRemovePlaster!.dispose();
+    expect(stagedRemovePlaster!.root.destroyed).toBe(true);
+    for (const m of reverseMeshes) expect(m.destroyed).toBe(true);
+    for (const mat of reverseMaterials) expect(mat.destroyed).toBe(true);
+
+    handleB.destroy();
+    rootB2.isActive = true;
+    handleB2.updateState(true, true, 1, false);
+    BuildingGlobalProxy.endSceneBatch(scene);
+    expect(hasPlasterMacro(bucket.structMat)).toBe(false);
+
+    handleA.destroy();
+    handleB2.destroy();
   });
 });

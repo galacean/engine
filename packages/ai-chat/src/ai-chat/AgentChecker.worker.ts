@@ -3,9 +3,21 @@ import { agentTypecheckLibraries } from "../script-checking/typecheck-libraries"
 import type { AgentCheckRequest } from "./agent-worker-checker";
 
 const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
+let cachedDeclarations: AgentCheckRequest["declarations"] | undefined;
 globalThis.onmessage = ({ data }: MessageEvent<AgentCheckRequest>) => {
   try {
-    const result = checker.compile(data.source, data.declarations);
+    const declarations = data.declarationsCached ? cachedDeclarations : data.declarations;
+    if (!declarations) {
+      throw new Error("Agent checker declaration cache is not initialized");
+    }
+    if (data.warmup) {
+      checker.warmup(declarations);
+      if (!data.declarationsCached) cachedDeclarations = declarations;
+      globalThis.postMessage({ id: data.id });
+      return;
+    }
+    const result = checker.compile(data.source, declarations);
+    if (!data.declarationsCached) cachedDeclarations = declarations;
     globalThis.postMessage({ id: data.id, ...result });
   } catch (error) {
     globalThis.postMessage({

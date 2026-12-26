@@ -34,6 +34,7 @@ export class RuntimeProjectPersistence {
   private active: Promise<void> | undefined;
   private failure: { error: unknown; retryAt?: number } | undefined;
   private consecutiveFailures = 0;
+  private deferCount = 0;
   private disposed = false;
   private notificationPending = false;
   private readonly listeners = new Set<(status: RuntimeProjectPersistenceStatus) => void>();
@@ -128,6 +129,28 @@ export class RuntimeProjectPersistence {
     }
   }
 
+  /** Pause background autosave timers while foreground runtime activation is running.
+   * Status transitions and explicit flush() calls remain immediate. */
+  defer(): () => void {
+    if (this.disposed) return () => {};
+    this.deferCount++;
+    this.clearTimer();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (this.deferCount > 0) this.deferCount--;
+      if (this.deferCount === 0 && !this.disposed) {
+        if (!this.failure && this.firstDirtyAt !== undefined) {
+          const now = performance.now();
+          this.lastDirtyAt = now;
+          this.firstDirtyAt = now;
+        }
+        this.schedule();
+      }
+    };
+  }
+
   /** Discards pending autosave work. Hosts must await flush before a controlled close. */
   dispose(): void {
     this.disposed = true;
@@ -137,7 +160,7 @@ export class RuntimeProjectPersistence {
 
   private schedule(): void {
     this.clearTimer();
-    if (this.disposed || this.active) return;
+    if (this.disposed || this.active || this.deferCount > 0) return;
     const due = this.failure
       ? this.failure.retryAt
       : this.firstDirtyAt === undefined

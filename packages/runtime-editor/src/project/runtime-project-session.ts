@@ -18,6 +18,7 @@ import { RuntimeProjectScripts } from "../runtime-editor/scripts/runtime-project
 import {
   compileProjectResource,
   compileProjectResources,
+  compileProjectResourcesAsync,
   prepareProjectSources
 } from "@galacean/engine-project/runtime-editor/scene/runtime-project-compiler";
 import {
@@ -37,10 +38,11 @@ import {
 } from "@galacean/engine-project/runtime-editor/project/runtime-project";
 import { snapshotRuntimeProjectContent } from "@galacean/engine-project/runtime-editor/project/runtime-project-content";
 import { nativeAssetFormats } from "./runtime-native-formats.ts";
-import type {
-  RuntimeAssetFormat,
-  RuntimeProjectUndo,
-  RuntimeSceneChangeSet
+import {
+  peekRuntimeProjectRawContents,
+  type RuntimeAssetFormat,
+  type RuntimeProjectUndo,
+  type RuntimeSceneChangeSet
 } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit";
 import {
   RuntimeDependencyMaintenance,
@@ -188,7 +190,43 @@ export class RuntimeProjectSession {
   }
   validateCandidate(candidate: RuntimeProjectPackage, signal = this.lifetime.signal): void | Promise<void> {
     if (this.projectValidators.size === 0) return;
-    const detached = cloneRuntimeProjectPackage(candidate);
+    const rawContents = peekRuntimeProjectRawContents(candidate);
+    const detachedContents: RuntimeProjectPackage["contents"] = {};
+    for (const path in rawContents) {
+      if (!Object.hasOwn(rawContents, path)) continue;
+      const val = rawContents[path];
+      if (typeof val === "string" && path !== "__proto__") {
+        detachedContents[path] = val;
+      } else if (val instanceof Uint8Array && path !== "__proto__") {
+        let copy: Uint8Array | undefined;
+        Object.defineProperty(detachedContents, path, {
+          enumerable: true,
+          configurable: true,
+          get: () => (copy ??= new Uint8Array(val)),
+          set: (next: string | Uint8Array) => {
+            Object.defineProperty(detachedContents, path, {
+              value: next,
+              writable: true,
+              enumerable: true,
+              configurable: true
+            });
+          }
+        });
+      } else {
+        Object.defineProperty(detachedContents, path, {
+          value: cloneRuntimeProjectContent(val),
+          writable: true,
+          enumerable: true,
+          configurable: true
+        });
+      }
+    }
+    const detached: RuntimeProjectPackage = {
+      ...candidate,
+      project: cloneRuntimeProjectManifest(candidate.project),
+      contents: detachedContents,
+      ...(candidate.documents !== undefined ? { documents: { ...candidate.documents } } : {})
+    };
     let pending: Promise<void> | undefined;
     for (const validate of this.projectValidators) {
       const run = () => {
@@ -221,56 +259,59 @@ export class RuntimeProjectSession {
     signal: AbortSignal,
     adopt?: () => void | Promise<void>
   ): Promise<void> {
-    const task = this.activationTail.then(async () => {
-      const { signal: operation, dispose } = linkAbortSignals(signal, this.lifetime.signal);
-      try {
-        operation.throwIfAborted();
-        await adopt?.();
-        const entered: RuntimeActivationParticipant[] = [];
-        const errors: unknown[] = [];
+    const releaseAutosave = this.persistence.defer();
+    const task = this.activationTail
+      .then(async () => {
+        const { signal: operation, dispose } = linkAbortSignals(signal, this.lifetime.signal);
         try {
-          for (const participant of this.activationParticipants) {
-            entered.push(participant);
-            await participant.before(operation);
+          operation.throwIfAborted();
+          await adopt?.();
+          const entered: RuntimeActivationParticipant[] = [];
+          const errors: unknown[] = [];
+          try {
+            for (const participant of this.activationParticipants) {
+              entered.push(participant);
+              await participant.before(operation);
+              operation.throwIfAborted();
+            }
             operation.throwIfAborted();
+            await updateScene();
+            operation.throwIfAborted();
+            for (const participant of entered) {
+              await participant.apply?.(operation);
+              operation.throwIfAborted();
+            }
+          } catch (error) {
+            errors.push(error);
           }
-          operation.throwIfAborted();
-          await updateScene();
-          operation.throwIfAborted();
+          // Always release batching before awaiting completion, including partial Apply.
           for (const participant of entered) {
-            await participant.apply?.(operation);
-            operation.throwIfAborted();
+            try {
+              participant.finish?.();
+            } catch (error) {
+              errors.push(error);
+            }
           }
-        } catch (error) {
-          errors.push(error);
-        }
-        // Always release batching before awaiting completion, including partial Apply.
-        for (const participant of entered) {
-          try {
-            participant.finish?.();
-          } catch (error) {
-            errors.push(error);
+          for (const participant of entered) {
+            try {
+              operation.throwIfAborted();
+              await participant.after(operation);
+              operation.throwIfAborted();
+            } catch (error) {
+              errors.push(error);
+            }
           }
+          if (errors.length === 1) throw errors[0];
+          if (errors.length)
+            throw new AggregateError(
+              errors,
+              errors.map((error) => (error instanceof Error ? error.message : String(error))).join("\n")
+            );
+        } finally {
+          dispose();
         }
-        for (const participant of entered) {
-          try {
-            operation.throwIfAborted();
-            await participant.after(operation);
-            operation.throwIfAborted();
-          } catch (error) {
-            errors.push(error);
-          }
-        }
-        if (errors.length === 1) throw errors[0];
-        if (errors.length)
-          throw new AggregateError(
-            errors,
-            errors.map((error) => (error instanceof Error ? error.message : String(error))).join("\n")
-          );
-      } finally {
-        dispose();
-      }
-    });
+      })
+      .finally(releaseAutosave);
     this.activationTail = task.catch(() => undefined);
     return task;
   }
@@ -707,79 +748,115 @@ export class RuntimeProjectSession {
     }
   }
 
+  private resourceProjectionTail: Promise<unknown> = Promise.resolve();
+
   async resources(signal?: AbortSignal): Promise<RuntimeProjectManifest["files"]> {
+    const run = this.resourceProjectionTail.then(() => this.projectResourcesSerial(signal));
+    this.resourceProjectionTail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  private async projectResourcesSerial(signal?: AbortSignal): Promise<RuntimeProjectManifest["files"]> {
     const { signal: operation, dispose } = this.linkLifetime(signal);
     try {
-      operation.throwIfAborted();
-      const projection = this.projectPackage;
-      const editableHierarchyFiles = projection.project.files.filter(
-        (file) =>
-          file.params?.editableSource === true &&
-          /^(Scene|Prefab)$/i.test(file.type) &&
-          projection.contents[file.virtualPath] === undefined
-      );
-      if (editableHierarchyFiles.length > 0) {
-        await this.prepareFilesParallel(editableHierarchyFiles, signal);
-      }
-      const provider = this.fileProvider();
-      await prepareProjectSources(this.projectPackage, (path) => provider.prepare!(path, operation));
-      operation.throwIfAborted();
-      const affected = this.resourceChanges.affected(projection);
-      // Native Material/Prefab loaders resolve references once. Reissue their URL
-      // when a dependency changes, even when their own serialized text is unchanged.
-      const pendingDependentFiles = this.hasProjectedResources
-        ? projection.project.files.filter(
-            (file) =>
-              affected.has(file.virtualPath) &&
-              Boolean(file.dependencies?.length) &&
-              projection.contents[file.virtualPath] === undefined
-          )
-        : [];
-      if (pendingDependentFiles.length > 0) {
-        await this.prepareFilesParallel(pendingDependentFiles, signal);
-        for (const file of pendingDependentFiles) {
-          projection.contents[file.virtualPath] = this.projectPackage.contents[file.virtualPath];
+      for (let pass = 0; pass < 4; pass++) {
+        operation.throwIfAborted();
+        const editableHierarchyFiles = this.projectPackage.project.files.filter(
+          (file) =>
+            file.params?.editableSource === true &&
+            /^(Scene|Prefab)$/i.test(file.type) &&
+            this.projectPackage.contents[file.virtualPath] === undefined
+        );
+        if (editableHierarchyFiles.length > 0) {
+          await this.prepareFilesParallel(editableHierarchyFiles, signal);
         }
-      }
-      const compiled = compileProjectResources(
-        projection,
-        this.unavailableScripts.size ? (path) => this.unavailableScripts.has(path) : undefined
-      );
-      const active = new Set<string>();
-      const resources = this.projectPackage.project.files.map((file, index) => {
-        const content = compiled[index];
-        if (content === undefined) return { ...file };
-        active.add(file.virtualPath);
-        const previous = this.resourceUrls.get(file.virtualPath);
-        if (
-          !affected.has(file.virtualPath) &&
-          previous?.type === file.type &&
-          sameResourceContent(previous.content, content)
-        ) {
-          return { ...file, path: previous.path };
+        const provider = this.fileProvider();
+        await prepareProjectSources(this.projectPackage, (path) => provider.prepare!(path, operation));
+        operation.throwIfAborted();
+        const preSnapshotAffected = this.resourceChanges.affected(this.projectPackage);
+        // Native Material/Prefab loaders resolve references once. Reissue their URL
+        // when a dependency changes, even when their own serialized text is unchanged.
+        const pendingDependentFiles = this.hasProjectedResources
+          ? this.projectPackage.project.files.filter(
+              (file) =>
+                preSnapshotAffected.has(file.virtualPath) &&
+                Boolean(file.dependencies?.length) &&
+                this.projectPackage.contents[file.virtualPath] === undefined
+            )
+          : [];
+        if (pendingDependentFiles.length > 0) {
+          await this.prepareFilesParallel(pendingDependentFiles, signal);
         }
-        const snapshot = typeof content === "string" ? content : new Uint8Array(content);
-        const bytes = typeof snapshot === "string" ? snapshot : (snapshot.buffer as ArrayBuffer);
-        const type = /script/i.test(file.type)
-          ? "text/javascript"
-          : typeof content === "string"
-            ? "application/json"
-            : "application/octet-stream";
-        const path = URL.createObjectURL(new Blob([bytes], { type }));
-        this.urls.add(path);
-        this.resourceUrls.set(file.virtualPath, { content: snapshot, type: file.type, path });
-        if (previous) this.releaseResourceUrl(previous);
-        return { ...file, path };
-      });
-      for (const [path, resource] of this.resourceUrls) {
-        if (!active.has(path)) {
-          this.resourceUrls.delete(path);
-          this.releaseResourceUrl(resource);
+        operation.throwIfAborted();
+        // Detach an immutable snapshot of `project.files`, `contents`, and `unavailableScripts`
+        // before yielding across frames so concurrent `publicationTail` writes cannot skew indices
+        // or mark uncompiled edits as accepted in `resourceChanges`.
+        const snapshot: RuntimeProjectPackage = {
+          ...this.projectPackage,
+          project: {
+            ...this.projectPackage.project,
+            files: [...this.projectPackage.project.files]
+          },
+          contents: { ...this.projectPackage.contents }
+        };
+        const unavailableSnapshot = this.unavailableScripts.size ? new Set(this.unavailableScripts.keys()) : undefined;
+        const affected = this.resourceChanges.affected(snapshot);
+        const compileYield = runtimeEditWork();
+        const compiled = await compileProjectResourcesAsync(
+          snapshot,
+          () => compileYield(operation),
+          unavailableSnapshot ? (path) => unavailableSnapshot.has(path) : undefined
+        );
+        const active = new Set<string>();
+        const resources = snapshot.project.files.map((file, index) => {
+          const content = compiled[index];
+          if (content === undefined) return { ...file };
+          active.add(file.virtualPath);
+          const previous = this.resourceUrls.get(file.virtualPath);
+          if (
+            !affected.has(file.virtualPath) &&
+            previous?.type === file.type &&
+            sameResourceContent(previous.content, content)
+          ) {
+            return { ...file, path: previous.path };
+          }
+          const detached = typeof content === "string" ? content : new Uint8Array(content);
+          const bytes = typeof detached === "string" ? detached : (detached.buffer as ArrayBuffer);
+          const type = /script/i.test(file.type)
+            ? "text/javascript"
+            : typeof content === "string"
+              ? "application/json"
+              : "application/octet-stream";
+          const path = URL.createObjectURL(new Blob([bytes], { type }));
+          this.urls.add(path);
+          this.resourceUrls.set(file.virtualPath, { content: detached, type: file.type, path });
+          if (previous) this.releaseResourceUrl(previous);
+          return { ...file, path };
+        });
+        for (const [path, resource] of this.resourceUrls) {
+          if (!active.has(path)) {
+            this.resourceUrls.delete(path);
+            this.releaseResourceUrl(resource);
+          }
         }
+        this.resourceChanges.accept(snapshot);
+        this.hasProjectedResources = true;
+        const liveFiles = this.projectPackage.project.files;
+        const manifestStable =
+          liveFiles.length === snapshot.project.files.length &&
+          liveFiles.every((f, idx) => {
+            const s = snapshot.project.files[idx]!;
+            return f.virtualPath === s.virtualPath && f.type === s.type && f.path === s.path;
+          });
+        if (manifestStable && this.resourceChanges.affected(this.projectPackage).size === 0 && pass < 3) {
+          return resources;
+        }
+        if (pass === 3) return resources;
       }
-      this.resourceChanges.accept(projection);
-      this.hasProjectedResources = true;
-      return resources;
+      return [];
     } finally {
       dispose();
     }
@@ -1037,9 +1114,9 @@ export class RuntimeProjectSession {
     expectedRevision = this.publicationRevision,
     deletedAssets: readonly string[] = [],
     history?: { transactionId: string; move?: HistoryMove; sceneChanges?: Record<string, RuntimeSceneChangeSet> },
-    options?: { userEdit?: boolean }
+    options?: { userEdit?: boolean; detachedCandidate?: boolean }
   ): Promise<RuntimeProjectUndo> {
-    const snapshot = cloneRuntimeProjectPackage(candidate),
+    const snapshot = options?.detachedCandidate ? candidate : cloneRuntimeProjectPackage(candidate),
       removals = [...deletedAssets];
     return this.enqueuePublication(async () => {
       if (expectedRevision !== this.acceptedRevision)

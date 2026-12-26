@@ -1,4 +1,4 @@
-import { yieldSeedWorldPreparationTask } from "../../world/SeedWorldPreparationTask";
+import { createSeedWorldFrameBudget, DEFAULT_SEED_WORLD_FRAME_BUDGET_MS } from "../../world/SeedWorldPreparationTask";
 import { vegetationCoverage } from "../ecology/VegetationCoverage";
 import { FLOWER_DEFAULTS } from "../ecology/FlowerRegions";
 import {
@@ -193,9 +193,10 @@ export function planningEditablePlants(
   ground: Pick<PlanningHeightmap, "sample">,
   assets: readonly PlanningPlantAsset[],
   population?: Pick<SeedWorldPopulationPreview, "treeInstances">,
-  excludedAssetIds: ReadonlySet<string> = SEED_WORLD_NATURAL_VEGETATION_EXCLUDED_ASSET_IDS
+  excludedAssetIds: ReadonlySet<string> = SEED_WORLD_NATURAL_VEGETATION_EXCLUDED_ASSET_IDS,
+  cachedGeneratedTrees?: readonly LandscapePlantInstance[]
 ): LandscapePlantInstance[] {
-  const generated = planningNaturalTrees(plan, ground, assets, excludedAssetIds);
+  const generated = cachedGeneratedTrees ?? planningNaturalTrees(plan, ground, assets, excludedAssetIds);
   const allResources = plan.authoredResources ?? [];
   const removed = planningRemovedObjectIds(allResources);
   const singleResources = allResources.filter(
@@ -324,6 +325,117 @@ export function planningEditablePlants(
  * Stable cells bound construction; camera position only controls residency in the renderer.
  * The physical region stays the world, so cell boundaries do not create bare strips.
  */
+function sameReadonlySet<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const item of a) if (!b.has(item)) return false;
+  return true;
+}
+
+function sameArrayElements<T>(a: readonly T[], b: readonly T[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function sameVolumeEditsRecord(
+  a?: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  b?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+): boolean {
+  if (a === b) return true;
+  const aKeys = a ? Object.keys(a) : [];
+  const bKeys = b ? Object.keys(b) : [];
+  if (aKeys.length !== bKeys.length) return false;
+  for (let i = 0; i < aKeys.length; i++) {
+    const key = aKeys[i]!;
+    if (!b || !Object.prototype.hasOwnProperty.call(b, key)) return false;
+    const av = a![key]!;
+    const bv = b[key]!;
+    if (av === bv) continue;
+    const fKeysA = Object.keys(av);
+    const fKeysB = Object.keys(bv);
+    if (fKeysA.length !== fKeysB.length) return false;
+    for (let j = 0; j < fKeysA.length; j++) {
+      const fk = fKeysA[j]!;
+      if (av[fk] !== bv[fk]) return false;
+    }
+  }
+  return true;
+}
+
+interface CachedNaturalTreeRecord {
+  readonly specKey: string;
+  readonly instance: LandscapePlantInstance;
+}
+
+function naturalTreeCandidateSpecKey(tree: {
+  readonly assetId?: string;
+  readonly width: number;
+  readonly height: number;
+  readonly depth: number;
+  readonly treeHorizontalScale?: number;
+  readonly center: PlanPoint;
+  readonly yaw: number;
+}): string {
+  return `${tree.assetId ?? ""}|${tree.width}|${tree.height}|${tree.depth}|${tree.treeHorizontalScale ?? 1}|${tree.center.x}|${tree.center.z}|${tree.yaw}`;
+}
+
+function resolveNaturalTreesIncremental(
+  targetPlan: Omit<IslandPlan, "landscapes"> & {
+    landscapes?: readonly import("../../semantic-study/ContextLandscape").LandscapeCandidate[];
+  },
+  removed: ReadonlySet<string>,
+  height: Pick<PlanningHeightmap, "sample">,
+  assets: readonly PlanningPlantAsset[],
+  excludedAssetIds: ReadonlySet<string>,
+  treeCache: Map<string, CachedNaturalTreeRecord>,
+  sameHeightRef: boolean
+): { instances: LandscapePlantInstance[]; missedCount: number } {
+  const candidates = (targetPlan.landscapes ?? []).filter(
+    (p) => p.kind === "tree" && p.assetRenderMode !== "prefab" && !removed.has(p.id)
+  );
+  if (!candidates.length) return { instances: [], missedCount: 0 };
+  const instances = new Array<LandscapePlantInstance>(candidates.length);
+  const missingCandidates: typeof candidates = [];
+  const missingIndices: number[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const tree = candidates[i]!;
+    const specKey = naturalTreeCandidateSpecKey(tree);
+    const hit = treeCache.get(tree.id);
+    if (hit && hit.specKey === specKey) {
+      const prevInst = hit.instance;
+      const nextY = sameHeightRef ? prevInst.position[1] : height.sample(tree.center);
+      const inst =
+        nextY === prevInst.position[1]
+          ? prevInst
+          : { ...prevInst, position: [prevInst.position[0], nextY, prevInst.position[2]] as const };
+      instances[i] = inst;
+      if (inst !== prevInst) {
+        treeCache.set(tree.id, { specKey, instance: inst });
+      }
+    } else {
+      missingCandidates.push(tree);
+      missingIndices.push(i);
+    }
+  }
+  if (missingCandidates.length > 0) {
+    const computed = planningNaturalTrees(
+      { ...targetPlan, landscapes: missingCandidates, authoredResources: [] },
+      height,
+      assets,
+      excludedAssetIds
+    );
+    for (let k = 0; k < computed.length; k++) {
+      const idx = missingIndices[k]!;
+      const inst = computed[k]!;
+      instances[idx] = inst;
+      treeCache.set(inst.id, { specKey: naturalTreeCandidateSpecKey(missingCandidates[k]!), instance: inst });
+    }
+  }
+  return { instances, missedCount: missingCandidates.length };
+}
+
 export class PlanningNaturalVegetation {
   readonly trees: readonly LandscapePlantInstance[];
   private readonly associationTrees: readonly LandscapePlantInstance[];
@@ -343,6 +455,25 @@ export class PlanningNaturalVegetation {
     waters: readonly PlantingFootprint[];
     plazas: readonly PlantingFootprint[];
   };
+  private readonly excludedAssetIdsRef: ReadonlySet<string>;
+  private readonly landscapeIdSet: ReadonlySet<string>;
+  private readonly removedLandscapeKey: string;
+  private readonly hasSubstrateFlag: boolean;
+  private readonly _densityKey: string;
+  private readonly _naturalFlowersKey: string;
+  private readonly _assetsKey: string;
+  private readonly _treeEnvKey: string;
+  private readonly _treeInstanceCache: ReadonlyMap<string, CachedNaturalTreeRecord>;
+  private readonly _solidsFootprintKey: string;
+  private readonly _routesKey: string;
+  private readonly _watersFootprintKey: string;
+  private readonly _plazasKey: string;
+  readonly reusedCacheStats: {
+    readonly footprints: boolean;
+    readonly naturalTrees: boolean;
+    readonly flowerCoverage: boolean;
+    readonly densityField: boolean;
+  };
   private groundExclusions: readonly PlantingFootprint[] = [];
   setGroundExclusions(outlines: readonly (readonly PlanPoint[])[]): void {
     this.groundExclusions = outlines.map((outline, i) =>
@@ -359,15 +490,61 @@ export class PlanningNaturalVegetation {
     population: SeedWorldPopulationPreview,
     private readonly assets: readonly PlanningPlantAsset[],
     private readonly presentation?: ReturnType<typeof subjectViewLandscape>,
-    excludedAssetIds: ReadonlySet<string> = SEED_WORLD_NATURAL_VEGETATION_EXCLUDED_ASSET_IDS
+    excludedAssetIds: ReadonlySet<string> = SEED_WORLD_NATURAL_VEGETATION_EXCLUDED_ASSET_IDS,
+    previous?: PlanningNaturalVegetation
   ) {
-    this.densityAt = naturalVegetationAt(plan);
+    const validPrevious = previous && previous.plan ? previous : undefined;
+    this.excludedAssetIdsRef = excludedAssetIds;
+    const sameDensityRefs =
+      validPrevious !== undefined &&
+      validPrevious.plan.parameters === plan.parameters &&
+      validPrevious.plan.poiDistribution === plan.poiDistribution &&
+      validPrevious.plan.naturalVegetation === plan.naturalVegetation;
+    this._densityKey = sameDensityRefs
+      ? validPrevious._densityKey
+      : hashCanonicalKey(
+          JSON.stringify([
+            plan.parameters.width,
+            plan.parameters.depth,
+            plan.poiDistribution?.spacingM,
+            plan.poiDistribution?.domains,
+            plan.poiDistribution?.sites.map((s) => [s.id, s.center.x, s.center.z, s.domainId, s.weightM2, s.active]),
+            plan.naturalVegetation ?? publishNaturalVegetation(plan)
+          ])
+        );
+    const canReuseDensity =
+      validPrevious !== undefined && (sameDensityRefs || validPrevious._densityKey === this._densityKey);
+    this.densityAt = canReuseDensity ? validPrevious.densityAt : naturalVegetationAt(plan);
+
     const flowerRegions = plan.flowerRegions ?? [];
-    this.flowerRegions = flowerRegions.filter((region) => !region.authored);
-    this.flowerCoverage =
-      flowerRegions.length === this.flowerRegions.length
-        ? vegetationCoverage(plan)
-        : vegetationCoverage({ ...plan, flowerRegions: this.flowerRegions });
+    const naturalFlowerRegions = flowerRegions.filter((region) => !region.authored);
+    const sameNaturalFlowerRefs =
+      validPrevious !== undefined &&
+      validPrevious.plan.parameters.width === plan.parameters.width &&
+      validPrevious.plan.parameters.depth === plan.parameters.depth &&
+      sameArrayElements(validPrevious.flowerRegions, naturalFlowerRegions);
+    this._naturalFlowersKey = sameNaturalFlowerRefs
+      ? validPrevious._naturalFlowersKey
+      : hashCanonicalKey(
+          JSON.stringify([
+            plan.parameters.width,
+            plan.parameters.depth,
+            naturalFlowerRegions.map((f) => [f.id, f.ownerId, f.config, f.outlines])
+          ])
+        );
+    const canReuseFlowerCoverage =
+      validPrevious !== undefined &&
+      (sameNaturalFlowerRefs || validPrevious._naturalFlowersKey === this._naturalFlowersKey);
+    if (canReuseFlowerCoverage) {
+      this.flowerRegions = sameNaturalFlowerRefs ? validPrevious.flowerRegions : naturalFlowerRegions;
+      this.flowerCoverage = validPrevious.flowerCoverage;
+    } else {
+      this.flowerRegions = naturalFlowerRegions;
+      this.flowerCoverage =
+        flowerRegions.length === this.flowerRegions.length
+          ? vegetationCoverage(plan)
+          : vegetationCoverage({ ...plan, flowerRegions: this.flowerRegions });
+    }
     // Authored brushes add independent plants over the natural coverage and over one another.
     this.authoredFlowers = flowerRegions
       .filter((region) => region.authored)
@@ -394,48 +571,154 @@ export class PlanningNaturalVegetation {
         )
       ])
     );
-    this.trees = planningNaturalTrees(plan, height, assets, excludedAssetIds);
     const state = plan.spatialLayout,
       slots = state?.landscapeBase?.slots;
     const sources = state?.baselineLandscapes ?? plan.landscapes ?? [];
-    const slotIds = new Set(slots?.map((slot) => slot.id));
-    const associationPlan = {
-      ...plan,
-      landscapes: slots ? [...slots, ...sources.filter((item) => !slotIds.has(item.id))] : [...sources]
-    };
-    applyLandscapeEdits(associationPlan, state?.instanceEdits ?? {}, (point) => height.sample(point));
-    const landscapes = associationPlan.landscapes;
-    this.associationTrees = planningNaturalTrees(associationPlan, height, assets, excludedAssetIds);
-    this.solids = [...plan.buildings, ...plan.rocks, ...landscapes.filter((item) => item.kind === "rock")];
+    const sameLandscapeCatalogRefs =
+      validPrevious !== undefined &&
+      validPrevious.plan.landscapes === plan.landscapes &&
+      validPrevious.plan.spatialLayout?.baselineLandscapes === state?.baselineLandscapes &&
+      validPrevious.plan.spatialLayout?.landscapeBase?.slots === slots;
+    if (sameLandscapeCatalogRefs) {
+      this.landscapeIdSet = validPrevious.landscapeIdSet;
+    } else {
+      const ids = new Set<string>();
+      for (const item of plan.landscapes ?? []) ids.add(item.id);
+      for (const item of sources) ids.add(item.id);
+      for (const item of slots ?? []) ids.add(item.id);
+      this.landscapeIdSet = ids;
+    }
+    const removed = planningRemovedObjectIds(plan.authoredResources ?? []);
+    const removedLandscapeIds: string[] = [];
+    for (const id of removed) {
+      if (this.landscapeIdSet.has(id)) removedLandscapeIds.push(id);
+    }
+    removedLandscapeIds.sort();
+    this.removedLandscapeKey = removedLandscapeIds.join("\0");
+
+    this._assetsKey =
+      validPrevious !== undefined && validPrevious.assets === assets
+        ? validPrevious._assetsKey
+        : hashCanonicalKey(
+            JSON.stringify(
+              assets.map((a) => [a.id, a.height, a.radius, a.footprintArea, a.bounds, a.groundingOffset, a.kind])
+            )
+          );
+    const sameExcludedSet =
+      validPrevious !== undefined && sameReadonlySet(validPrevious.excludedAssetIdsRef, excludedAssetIds);
+    this._treeEnvKey =
+      validPrevious !== undefined &&
+      sameExcludedSet &&
+      validPrevious._assetsKey === this._assetsKey &&
+      validPrevious.plan.parameters.seed === plan.parameters.seed &&
+      (validPrevious.plan.parameters.worldTemplate?.id ?? "") === (plan.parameters.worldTemplate?.id ?? "")
+        ? validPrevious._treeEnvKey
+        : hashCanonicalKey(
+            JSON.stringify([
+              plan.parameters.seed,
+              plan.parameters.worldTemplate?.id ?? "",
+              [...excludedAssetIds].sort(),
+              this._assetsKey
+            ])
+          );
+    const sameTreeEnv = validPrevious !== undefined && validPrevious._treeEnvKey === this._treeEnvKey;
+    const sameGeometryBaseRefs =
+      sameLandscapeCatalogRefs &&
+      sameTreeEnv &&
+      validPrevious.height === height &&
+      validPrevious.plan.parameters === plan.parameters &&
+      validPrevious.plan.buildings === plan.buildings &&
+      validPrevious.plan.rocks === plan.rocks &&
+      sameVolumeEditsRecord(
+        validPrevious.plan.spatialLayout?.instanceEdits as
+          | Readonly<Record<string, Readonly<Record<string, unknown>>>>
+          | undefined,
+        state?.instanceEdits as Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined
+      );
     const stoneCompanionCfg = WORLD_TEMPLATE_ART[plan.parameters.worldTemplate?.id ?? ""]?.stoneCompanionPlanting;
     const stoneCompanion = Boolean(stoneCompanionCfg);
-    const maxMediumRockRadiusM =
-      typeof stoneCompanionCfg === "object" && stoneCompanionCfg.maxRockRadiusM !== undefined
-        ? stoneCompanionCfg.maxRockRadiusM
-        : 8;
-    const baselineRocks = plan.rocks;
-    const anchorTrees = stoneCompanion ? this.trees : this.associationTrees;
-    const anchorRocks = stoneCompanion
-      ? [...baselineRocks, ...(plan.landscapes ?? []).filter((p) => p.kind === "rock")]
-      : [...baselineRocks, ...landscapes.filter((p) => p.kind === "rock")];
-    this.anchors = [
-      ...anchorTrees,
-      ...anchorRocks.map((rock) => {
-        const radius = Math.hypot(rock.width, rock.depth) / 2;
-        return {
-          id: rock.id,
-          layerId: stoneCompanion && radius <= maxMediumRockRadiusM ? "中等石头" : "岩石",
-          position: [rock.center.x, height.sample(rock.center), rock.center.z] as const,
-          radius
-        };
-      })
-    ];
+    let canReuseNaturalTrees = false;
+    if (sameGeometryBaseRefs && validPrevious.removedLandscapeKey === this.removedLandscapeKey) {
+      this.trees = validPrevious.trees;
+      this.associationTrees = validPrevious.associationTrees;
+      this.solids = validPrevious.solids;
+      this.anchors = validPrevious.anchors;
+      this._treeInstanceCache = validPrevious._treeInstanceCache;
+      canReuseNaturalTrees = true;
+    } else {
+      const sameHeightRef = validPrevious !== undefined && validPrevious.height === height;
+      const treeCache = sameTreeEnv
+        ? new Map(validPrevious._treeInstanceCache)
+        : new Map<string, CachedNaturalTreeRecord>();
+      const primaryResolved = resolveNaturalTreesIncremental(
+        plan,
+        removed,
+        height,
+        assets,
+        excludedAssetIds,
+        treeCache,
+        sameHeightRef
+      );
+      this.trees = primaryResolved.instances;
+      const slotIds = new Set(slots?.map((slot) => slot.id));
+      const associationPlan = {
+        ...plan,
+        landscapes: slots ? [...slots, ...sources.filter((item) => !slotIds.has(item.id))] : [...sources]
+      };
+      const edits = state?.instanceEdits;
+      if (edits && Object.keys(edits).length > 0) {
+        applyLandscapeEdits(associationPlan, edits, (point) => height.sample(point));
+      }
+      const landscapes = associationPlan.landscapes;
+      const associationResolved = resolveNaturalTreesIncremental(
+        associationPlan,
+        removed,
+        height,
+        assets,
+        excludedAssetIds,
+        treeCache,
+        sameTreeEnv ? sameHeightRef : true
+      );
+      this.associationTrees = associationResolved.instances;
+      this._treeInstanceCache = treeCache;
+      canReuseNaturalTrees = sameTreeEnv && primaryResolved.missedCount === 0 && associationResolved.missedCount === 0;
+      this.solids = sameGeometryBaseRefs
+        ? validPrevious.solids
+        : [...plan.buildings, ...plan.rocks, ...landscapes.filter((item) => item.kind === "rock")];
+      const maxMediumRockRadiusM =
+        typeof stoneCompanionCfg === "object" && stoneCompanionCfg.maxRockRadiusM !== undefined
+          ? stoneCompanionCfg.maxRockRadiusM
+          : 8;
+      const baselineRocks = plan.rocks;
+      const anchorTrees = stoneCompanion ? this.trees : this.associationTrees;
+      const anchorRocks = stoneCompanion
+        ? [...baselineRocks, ...(plan.landscapes ?? []).filter((p) => p.kind === "rock")]
+        : [...baselineRocks, ...landscapes.filter((p) => p.kind === "rock")];
+      this.anchors = [
+        ...anchorTrees,
+        ...anchorRocks.map((rock) => {
+          const radius = Math.hypot(rock.width, rock.depth) / 2;
+          return {
+            id: rock.id,
+            layerId: stoneCompanion && radius <= maxMediumRockRadiusM ? "中等石头" : "岩石",
+            position: [rock.center.x, height.sample(rock.center), rock.center.z] as const,
+            radius
+          };
+        })
+      ];
+    }
     this.grass = population.detailDensityFields.find((field) => field.category === "grass")!.samples;
     // These layers multiply the same substrate field in sample(). A globally
     // zero field cannot accept any candidate, including fixed-basemap companions.
     // Prove that once before spending a cell's candidate budget; flowers and stones
     // have independent suitability and must retain their own generation rules.
-    const hasSubstrate = this.grass.some((value, index) => value > 0 && !fields.waterMask[index]);
+    const hasSubstrate =
+      validPrevious !== undefined &&
+      validPrevious.grass === this.grass &&
+      validPrevious.fields.waterMask === fields.waterMask
+        ? validPrevious.hasSubstrateFlag
+        : this.grass.some((value, index) => value > 0 && !fields.waterMask[index]);
+    this.hasSubstrateFlag = hasSubstrate;
     const distribution = plan.naturalVegetation ?? publishNaturalVegetation(plan);
     const hasPositiveLayerAbundance = (layerId: string) => {
       const key = NATURAL_VEGETATION_CONTROLS.find((control) => control.label === layerId)?.key;
@@ -505,25 +788,67 @@ export class PlanningNaturalVegetation {
         )
     ];
     // Published geometry is immutable for this planner; camera cells only query its prepared footprints.
-    this.footprints = {
-      solids: this.solids.map((solid) => plantingFootprint(solid.id, solid.outline)),
-      roads: plan.routes
-        .filter((route) => route.points.length > 1)
-        .map((route) =>
-          plantingFootprint(
-            route.id,
-            route.outline ??
-              ribbonOutline(
-                route.points,
-                route.widths ?? route.points.map(() => route.width),
-                route.caps,
-                true,
-                route.closed
-              )
-          )
-        ),
-      waters: plan.waters.map((water) => plantingFootprint(water.id, water.outline, water.lake?.holes)),
-      plazas: (plan.plazas ?? []).map((plaza) => plantingFootprint(plaza.id, plaza.outline))
+    this._solidsFootprintKey =
+      validPrevious !== undefined && validPrevious.solids === this.solids
+        ? validPrevious._solidsFootprintKey
+        : hashCanonicalKey(JSON.stringify(this.solids.map((s) => [s.id, s.outline])));
+    this._routesKey =
+      validPrevious !== undefined && validPrevious.plan.routes === plan.routes
+        ? validPrevious._routesKey
+        : hashCanonicalKey(
+            JSON.stringify(plan.routes.map((r) => [r.id, r.points, r.outline, r.widths, r.width, r.caps, r.closed]))
+          );
+    this._watersFootprintKey =
+      validPrevious !== undefined && validPrevious.plan.waters === plan.waters
+        ? validPrevious._watersFootprintKey
+        : hashCanonicalKey(JSON.stringify(plan.waters.map((w) => [w.id, w.outline, w.lake?.holes])));
+    this._plazasKey =
+      validPrevious !== undefined && validPrevious.plan.plazas === plan.plazas
+        ? validPrevious._plazasKey
+        : hashCanonicalKey(JSON.stringify((plan.plazas ?? []).map((p) => [p.id, p.outline])));
+    const reuseSolidsFootprint =
+      validPrevious !== undefined && validPrevious._solidsFootprintKey === this._solidsFootprintKey;
+    const reuseRoadsFootprint = validPrevious !== undefined && validPrevious._routesKey === this._routesKey;
+    const reuseWatersFootprint =
+      validPrevious !== undefined && validPrevious._watersFootprintKey === this._watersFootprintKey;
+    const reusePlazasFootprint = validPrevious !== undefined && validPrevious._plazasKey === this._plazasKey;
+    const canReuseFootprints =
+      reuseSolidsFootprint && reuseRoadsFootprint && reuseWatersFootprint && reusePlazasFootprint;
+    this.footprints = canReuseFootprints
+      ? validPrevious.footprints
+      : {
+          solids: reuseSolidsFootprint
+            ? validPrevious.footprints.solids
+            : this.solids.map((solid) => plantingFootprint(solid.id, solid.outline)),
+          roads: reuseRoadsFootprint
+            ? validPrevious.footprints.roads
+            : plan.routes
+                .filter((route) => route.points.length > 1)
+                .map((route) =>
+                  plantingFootprint(
+                    route.id,
+                    route.outline ??
+                      ribbonOutline(
+                        route.points,
+                        route.widths ?? route.points.map(() => route.width),
+                        route.caps,
+                        true,
+                        route.closed
+                      )
+                  )
+                ),
+          waters: reuseWatersFootprint
+            ? validPrevious.footprints.waters
+            : plan.waters.map((water) => plantingFootprint(water.id, water.outline, water.lake?.holes)),
+          plazas: reusePlazasFootprint
+            ? validPrevious.footprints.plazas
+            : (plan.plazas ?? []).map((plaza) => plantingFootprint(plaza.id, plaza.outline))
+        };
+    this.reusedCacheStats = {
+      footprints: canReuseFootprints,
+      naturalTrees: canReuseNaturalTrees,
+      flowerCoverage: canReuseFlowerCoverage,
+      densityField: canReuseDensity
     };
   }
   compileCell(x: number, z: number) {
@@ -767,16 +1092,29 @@ interface GroundProjection {
   source: SeedWorldPopulationPreview;
   result: SeedWorldPopulationPreview;
   signature: string;
+  roadSignature: string;
   flowers: string;
   roadEdges: ReadonlyMap<number, RoadEdgeEntry>;
 }
-// Weakly keyed by immutable source preview so retired projections are garbage-collected automatically.
+// Weakly keyed by both immutable source and projected result previews so retired projections are GC'd automatically.
 const groundProjections = new WeakMap<SeedWorldPopulationPreview, GroundProjection>();
-const GROUND_PREPARATION_SLICE_MILLISECONDS = 12;
 function hashGroundProjectionBlock(bytes: Uint8Array, start: number, hash: number): number {
   const end = Math.min(bytes.length, start + 65536);
   for (let i = start; i < end; i++) hash = Math.imul(hash ^ bytes[i], 16777619) >>> 0;
   return hash;
+}
+function groundRoadSignature(plan?: IslandPlan): string {
+  if (!plan) return "";
+  const settings = plan.naturalVegetation?.settings ?? NATURAL_VEGETATION_DEFAULTS;
+  return hashCanonicalKey(
+    JSON.stringify([
+      plan.parameters.width,
+      plan.parameters.depth,
+      settings.roadsideBandM,
+      settings.roadsideGrassHeightRatio,
+      plan.routes.map((route) => route.outline)
+    ])
+  );
 }
 function groundProjectionSignature(
   population: SeedWorldPopulationPreview,
@@ -802,7 +1140,6 @@ function groundProjectionSignature(
         site.sizeWeight ?? 1,
         site.weightM2
       ]),
-      plan.routes.map((route) => route.outline),
       population.detailDensityFields.map((field) =>
         field.category === "grass"
           ? [
@@ -811,7 +1148,7 @@ function groundProjectionSignature(
               field.assetProfileKey,
               field.resolution,
               field.maximumDensityPerSquareMetre,
-              field.candidateSeed ?? field.hash
+              field.candidateSeed ?? null
             ]
           : [field.category, field.resolution, field.samples.length]
       )
@@ -830,10 +1167,20 @@ function rememberGroundProjection(
   result: SeedWorldPopulationPreview,
   roadEdges: ReadonlyMap<number, RoadEdgeEntry>,
   signature?: string,
+  roadSignature = "",
   plan?: IslandPlan
 ): SeedWorldPopulationPreview {
   if (signature) {
-    groundProjections.set(source, { source, result, signature, flowers: groundFlowerSignature(plan), roadEdges });
+    const entry: GroundProjection = {
+      source,
+      result,
+      signature,
+      roadSignature,
+      flowers: groundFlowerSignature(plan),
+      roadEdges
+    };
+    groundProjections.set(source, entry);
+    groundProjections.set(result, entry);
   }
   return result;
 }
@@ -845,18 +1192,13 @@ export function planningNaturalGroundPopulation(
   plan?: IslandPlan,
   assets?: readonly PlanningPlantAsset[]
 ): SeedWorldPopulationPreview {
+  const signature = groundProjectionSignature(population, grassDensity, plan, assets);
+  const roadSignature = groundRoadSignature(plan);
   const roadEdges = new Map<number, RoadEdgeEntry>();
   const steps = planningNaturalGroundPopulationSteps(population, roadEdges, grassDensity, plan, assets);
   while (true) {
     const next = steps.next();
-    if (next.done)
-      return rememberGroundProjection(
-        population,
-        next.value,
-        roadEdges,
-        groundProjectionSignature(population, grassDensity, plan, assets),
-        plan
-      );
+    if (next.done) return rememberGroundProjection(population, next.value, roadEdges, signature, roadSignature, plan);
   }
 }
 
@@ -869,19 +1211,27 @@ export async function preparePlanningNaturalGroundPopulation(
   previous?: SeedWorldPopulationPreview
 ): Promise<SeedWorldPopulationPreview> {
   const signature = groundProjectionSignature(population, grassDensity, plan, assets);
+  const roadSignature = groundRoadSignature(plan);
   const cached = previous ? groundProjections.get(previous) : undefined;
   const reuse = cached?.signature === signature ? cached : undefined;
-  const roadEdges = new Map(reuse?.roadEdges);
-  const steps = planningNaturalGroundPopulationSteps(population, roadEdges, grassDensity, plan, assets, reuse);
-  let deadline = performance.now() + GROUND_PREPARATION_SLICE_MILLISECONDS;
+  const roadChanged = cached !== undefined && cached.roadSignature !== roadSignature;
+  const roadEdges = cached !== undefined && !roadChanged ? new Map(cached.roadEdges) : new Map<number, RoadEdgeEntry>();
+  const steps = planningNaturalGroundPopulationSteps(
+    population,
+    roadEdges,
+    grassDensity,
+    plan,
+    assets,
+    reuse,
+    roadChanged
+  );
+  const budget = createSeedWorldFrameBudget(DEFAULT_SEED_WORLD_FRAME_BUDGET_MS);
   while (true) {
     signal.throwIfAborted();
     const next = steps.next();
-    if (next.done) return rememberGroundProjection(population, next.value, roadEdges, signature, plan);
-    if (performance.now() >= deadline) {
-      await yieldSeedWorldPreparationTask();
-      signal.throwIfAborted();
-      deadline = performance.now() + GROUND_PREPARATION_SLICE_MILLISECONDS;
+    if (next.done) return rememberGroundProjection(population, next.value, roadEdges, signature, roadSignature, plan);
+    if (budget.shouldYield()) {
+      await budget.yieldIfNeeded(signal);
     }
   }
 }
@@ -892,7 +1242,8 @@ function* planningNaturalGroundPopulationSteps(
   grassDensity?: number,
   plan?: IslandPlan,
   assets?: readonly PlanningPlantAsset[],
-  previous?: GroundProjection
+  previous?: GroundProjection,
+  roadChanged = false
 ): Generator<void, SeedWorldPopulationPreview> {
   if (grassDensity !== undefined && (!Number.isFinite(grassDensity) || grassDensity < 0))
     throw new Error("Invalid natural ground-cover density");
@@ -948,6 +1299,7 @@ function* planningNaturalGroundPopulationSteps(
     const oldSource = previous?.source.detailDensityFields.find((old) => old.prototypeFamily === field.prototypeFamily);
     const oldField = previous?.result.detailDensityFields.find((old) => old.prototypeFamily === field.prototypeFamily);
     const cachedEdges = readRoadEdgeEntry(roadEdges.get(field.samples.length));
+    const oldEdges = roadChanged ? readRoadEdgeEntry(previous?.roadEdges.get(field.samples.length)) : cachedEdges;
     const grassRelHeight = settings.grassRelativeHeight;
     const lowerMult = 1 - settings.grassHeightVariation;
     const shrubHeight = heights?.shrubs ?? 0;
@@ -965,7 +1317,10 @@ function* planningNaturalGroundPopulationSteps(
       lowerMult > 0 &&
       lowerMult <= 1;
     const reusableBase =
-      oldSource && oldField?.heightRangeMetres && cachedEdges && oldField.samples.length === field.samples.length
+      oldSource &&
+      oldField?.heightRangeMetres &&
+      (!roadChanged || oldEdges !== undefined) &&
+      oldField.samples.length === field.samples.length
         ? oldField
         : undefined;
     const reusableHeight = reusableBase?.heightRangeMetres;
@@ -1001,6 +1356,7 @@ function* planningNaturalGroundPopulationSteps(
           const distances = new Float64Array(field.samples.length).fill(band);
           const routeOutlines = plan.routes.filter((route) => route.outline?.length);
           const pt = { x: 0, z: 0 };
+          let roadRasterPixels = 0;
           for (let r = 0; r < roads.length; r++) {
             const road = roads[r];
             const outline = routeOutlines[r].outline!;
@@ -1018,7 +1374,13 @@ function* planningNaturalGroundPopulationSteps(
             const col1 = Math.min(resolution - 1, Math.ceil(((maxX + band) / width) * (resolution - 1)));
             const row0 = Math.max(0, Math.floor(((minZ - band) / depth) * (resolution - 1)));
             const row1 = Math.min(resolution - 1, Math.ceil(((maxZ + band) / depth) * (resolution - 1)));
+            const rowSpan = Math.max(0, col1 - col0 + 1);
             for (let row = row0; row <= row1; row++) {
+              if (roadRasterPixels >= 4096) {
+                roadRasterPixels = 0;
+                yield;
+              }
+              roadRasterPixels += rowSpan;
               pt.z = row * invResMinus1 * depth;
               const rowOff = row * resolution;
               for (let col = col0; col <= col1; col++) {
@@ -1036,6 +1398,7 @@ function* planningNaturalGroundPopulationSteps(
           const ratioSpan = 1 - ratioBase;
           const invBand = 1 / band;
           for (let i = 0; i < distances.length; i++) {
+            if (i > 0 && (i & 65535) === 0) yield;
             const d = distances[i];
             if (d < band) {
               const t = d * invBand;
@@ -1066,6 +1429,7 @@ function* planningNaturalGroundPopulationSteps(
         if (
           reusable &&
           oldSrcSamples![index] === srcSamples[index] &&
+          (!roadChanged || oldEdges![index] === edges[index]) &&
           Boolean(oldFlowerSamples?.[index]) === Boolean(flowerSamples?.[index]) &&
           (!flowerContextChanged || !flowerSamples?.[index])
         ) {

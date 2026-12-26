@@ -145,6 +145,490 @@ import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/
 import { planningHeightmap } from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
 import { bridgeGround } from "@galacean/engine-world-planning/spatial/hydrology/RiverCrossings";
 import { createPlanningResourcePort, type PlanningResourcePortOptions } from "./SeedWorldPlanningResources.ts";
+import type { RuntimeProjectPackage } from "@galacean/engine-project/runtime-editor/project/runtime-project";
+import { DEFAULT_PLANT_PROJECT_RESOURCES, type PlantProjectResources } from "@galacean/engine-vegetation/asset-assembly/PlantSpeciesResources";
+
+export interface StagedProjectEditVerification {
+  readonly editorContent: string | undefined;
+  readonly hasPreparedPlanning: boolean;
+  readonly planningMatchesPrepared: boolean;
+  readonly sceneContent: string | Uint8Array | undefined;
+  readonly planningContent: string | Uint8Array | undefined;
+  readonly waterAuthoringDocument?: string;
+  readonly planningSourceDocument?: string;
+  readonly prefabContents?: ReadonlyArray<readonly [string, string | Uint8Array | undefined]>;
+}
+
+function prefabSnapshotsMatch(
+  pack: RuntimeProjectPackage,
+  expected: ReadonlyArray<readonly [string, string | Uint8Array | undefined]> | undefined
+): boolean {
+  if (!expected) return false;
+  let actualPrefabCount = 0;
+  for (const file of pack.project.files) {
+    if (file.type.toLowerCase() === "prefab") actualPrefabCount++;
+  }
+  if (actualPrefabCount !== expected.length) return false;
+  if (expected.length === 0) return true;
+  const expectedMap = new Map(expected);
+  if (expectedMap.size !== expected.length) return false;
+  for (const file of pack.project.files) {
+    if (file.type.toLowerCase() !== "prefab") continue;
+    if (!expectedMap.has(file.virtualPath)) return false;
+    if (pack.contents[file.virtualPath] !== expectedMap.get(file.virtualPath)) return false;
+  }
+  return true;
+}
+
+export function isDefaultSeedWorldEditorDocument(
+  document: ReturnType<SeedWorldAgentApplication["getEditorDocument"]>
+): boolean {
+  return (
+    Object.keys(document.settings).length === 0 &&
+    document.memory.semanticSerial === 0 &&
+    document.memory.tags.length === 0 &&
+    document.memory.namedSelections.length === 0
+  );
+}
+
+/** Zero-allocation structural JSON equality ignoring object keys named "revision". */
+export function sameSeedWorldComparableJson(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (typeof left === "number" && typeof right === "number") {
+    const ln = Number.isFinite(left) ? left : null;
+    const rn = Number.isFinite(right) ? right : null;
+    return ln === rn;
+  }
+  if (typeof left === "number" && !Number.isFinite(left) && right === null) return true;
+  if (typeof right === "number" && !Number.isFinite(right) && left === null) return true;
+  if (left === null || right === null || typeof left !== "object" || typeof right !== "object") {
+    return false;
+  }
+  const normLeft =
+    typeof (left as { toJSON?: () => unknown }).toJSON === "function"
+      ? (left as { toJSON: () => unknown }).toJSON()
+      : left;
+  const normRight =
+    typeof (right as { toJSON?: () => unknown }).toJSON === "function"
+      ? (right as { toJSON: () => unknown }).toJSON()
+      : right;
+  if (normLeft !== left || normRight !== right) {
+    return sameSeedWorldComparableJson(normLeft, normRight);
+  }
+  const leftIsArray = Array.isArray(left);
+  const rightIsArray = Array.isArray(right);
+  if (leftIsArray !== rightIsArray) return false;
+  if (leftIsArray && rightIsArray) {
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) {
+      const lv = left[i] === undefined || typeof left[i] === "function" || typeof left[i] === "symbol" ? null : left[i];
+      const rv =
+        right[i] === undefined || typeof right[i] === "function" || typeof right[i] === "symbol" ? null : right[i];
+      if (!sameSeedWorldComparableJson(lv, rv)) return false;
+    }
+    return true;
+  }
+  const lObj = left as Record<string, unknown>;
+  const rObj = right as Record<string, unknown>;
+  let rightCount = 0;
+  for (const key in rObj) {
+    if (!Object.hasOwn(rObj, key) || key === "revision") continue;
+    const val = rObj[key];
+    if (val === undefined || typeof val === "function" || typeof val === "symbol") continue;
+    rightCount++;
+  }
+  let leftCount = 0;
+  for (const key in lObj) {
+    if (!Object.hasOwn(lObj, key) || key === "revision") continue;
+    const lVal = lObj[key];
+    if (lVal === undefined || typeof lVal === "function" || typeof lVal === "symbol") continue;
+    leftCount++;
+    if (leftCount > rightCount || !Object.hasOwn(rObj, key)) return false;
+    const rVal = rObj[key];
+    if (rVal === undefined || typeof rVal === "function" || typeof rVal === "symbol") return false;
+    if (!sameSeedWorldComparableJson(lVal, rVal)) return false;
+  }
+  return leftCount === rightCount;
+}
+
+function isPlanningOrWaterType(type: unknown): boolean {
+  return typeof type === "string" && (type === "WaterBodyComponent" || type.startsWith("Planning"));
+}
+
+function visitInlineContainsPlanningOrWater(
+  inline: Record<string, any> | undefined,
+  outChildPrefabs: Set<string>
+): boolean {
+  if (!inline) return false;
+  let found = false;
+  if (inline.instance) {
+    if (typeof inline.instance.asset?.$ref === "string") outChildPrefabs.add(inline.instance.asset.$ref);
+    if (overridesContainPlanningOrWater(inline.instance.overrides, outChildPrefabs)) found = true;
+  }
+  for (const comp of inline.components ?? []) {
+    if (isPlanningOrWaterType(comp?.type)) found = true;
+  }
+  for (const child of inline.children ?? []) {
+    if (visitInlineContainsPlanningOrWater(child, outChildPrefabs)) found = true;
+  }
+  return found;
+}
+
+function overridesContainPlanningOrWater(
+  overrides: Record<string, any> | undefined,
+  outChildPrefabs: Set<string>
+): boolean {
+  if (!overrides) return false;
+  let found = false;
+  if (Array.isArray(overrides.addedComponents)) {
+    for (const added of overrides.addedComponents) {
+      if (isPlanningOrWaterType(added?.component?.type)) found = true;
+    }
+  }
+  if (Array.isArray(overrides.addedEntities)) {
+    for (const added of overrides.addedEntities) {
+      if (visitInlineContainsPlanningOrWater(added?.entity, outChildPrefabs)) found = true;
+    }
+  }
+  return found;
+}
+
+function nestedOverrideContainsPlanningOrWater(
+  entry: Record<string, any> | undefined,
+  outChildPrefabs: Set<string>
+): boolean {
+  if (!entry) return false;
+  let found = false;
+  if (typeof entry.assetId === "string") {
+    outChildPrefabs.add(entry.assetId);
+  }
+  const addedComponents = entry.overrides?.addedComponents;
+  if (addedComponents && typeof addedComponents === "object" && !Array.isArray(addedComponents)) {
+    for (const bucket of Object.values(addedComponents)) {
+      if (!bucket || typeof bucket !== "object") continue;
+      for (const comp of Object.values(bucket as Record<string, any>)) {
+        if (isPlanningOrWaterType(comp?.type)) found = true;
+      }
+    }
+  }
+  if (Array.isArray(entry.addedEntities)) {
+    for (const added of entry.addedEntities) {
+      if (visitInlineContainsPlanningOrWater(added?.entity, outChildPrefabs)) found = true;
+    }
+  }
+  return found;
+}
+
+interface WatchedPrefabEntry {
+  readonly path: string;
+  readonly fileRef: RuntimeProjectPackage["project"]["files"][number] | undefined;
+  readonly type: string | undefined;
+  readonly content: string | Uint8Array | undefined;
+}
+
+function inspectScenePlanningSlice(
+  pack: RuntimeProjectPackage,
+  prefabCache: Map<string, { hasPlanning: boolean; childPrefabs: string[] } | null>
+): {
+  fingerprint: string;
+  fastVegetationRefs?: PlantProjectResources | null;
+  watchedPrefabs: readonly WatchedPrefabEntry[];
+} {
+  const scenePath = pack.project.scene;
+  const legacyContent = pack.contents[PLANNING_PROJECT_PATH];
+  const legacyToken =
+    typeof legacyContent === "string"
+      ? legacyContent
+      : legacyContent instanceof Uint8Array
+        ? `u8:${legacyContent.byteLength}`
+        : null;
+  const waterDoc = pack.documents?.[`${scenePath}.water-authoring.json`] ?? null;
+  const planningDoc = pack.documents?.[`${scenePath}.planning-source.json`] ?? null;
+  const sceneText = pack.contents[scenePath];
+  if (typeof sceneText !== "string") {
+    return {
+      fingerprint: JSON.stringify([legacyToken, waterDoc, planningDoc, null]),
+      fastVegetationRefs: null,
+      watchedPrefabs: []
+    };
+  }
+  let source: Record<string, any>;
+  try {
+    source = JSON.parse(sceneText);
+  } catch {
+    return { fingerprint: `invalid:${sceneText.length}`, watchedPrefabs: [] };
+  }
+  const entities: Array<Record<string, any>> = Array.isArray(source.entities) ? source.entities : [];
+  const components: Array<Record<string, any>> = Array.isArray(source.components) ? source.components : [];
+  const filesByPath = new Map(pack.project.files.map((file) => [file.virtualPath, file]));
+
+  const getPrefabSummary = (
+    prefabPath: string
+  ): { hasPlanning: boolean; childPrefabs: string[] } | "glTF" | "unknown" => {
+    const file = filesByPath.get(prefabPath);
+    if (!file) return "unknown";
+    if (file.type === "glTF") return "glTF";
+    if (file.type.toLowerCase() !== "prefab") return "unknown";
+    const text = pack.contents[prefabPath];
+    if (typeof text !== "string") return "unknown";
+    let cached = prefabCache.get(text);
+    if (cached === undefined) {
+      try {
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed?.entities) || !Array.isArray(parsed?.components)) {
+          cached = null;
+        } else {
+          let has = parsed.components.some((c: Record<string, any>) => isPlanningOrWaterType(c?.type));
+          const childPrefabs = new Set<string>();
+          for (const ent of parsed.entities) {
+            if (ent?.instance) {
+              if (typeof ent.instance.asset?.$ref === "string") childPrefabs.add(ent.instance.asset.$ref);
+              if (overridesContainPlanningOrWater(ent.instance.overrides, childPrefabs)) has = true;
+            }
+          }
+          cached = { hasPlanning: has, childPrefabs: [...childPrefabs] };
+        }
+      } catch {
+        cached = null;
+      }
+      if (prefabCache.size > 512) prefabCache.clear();
+      prefabCache.set(text, cached);
+    }
+    return cached ?? "unknown";
+  };
+
+  const prefabHasPlanning = (
+    prefabPath: string,
+    activeStack: Set<string>,
+    memo: Map<string, boolean | "unknown">
+  ): boolean | "unknown" => {
+    if (activeStack.has(prefabPath)) return "unknown";
+    const memoized = memo.get(prefabPath);
+    if (memoized !== undefined) return memoized;
+    const summary = getPrefabSummary(prefabPath);
+    if (summary === "glTF") return false;
+    if (summary === "unknown") return "unknown";
+    if (summary.hasPlanning) {
+      memo.set(prefabPath, true);
+      return true;
+    }
+    activeStack.add(prefabPath);
+    try {
+      let outcome: boolean | "unknown" = false;
+      for (const child of summary.childPrefabs) {
+        const res = prefabHasPlanning(child, activeStack, memo);
+        if (res === "unknown") {
+          memo.set(prefabPath, "unknown");
+          return "unknown";
+        }
+        if (res === true) outcome = true;
+      }
+      memo.set(prefabPath, outcome);
+      return outcome;
+    } finally {
+      activeStack.delete(prefabPath);
+    }
+  };
+
+  const matchedComponents: Record<string, any>[] = [];
+  const matchedComponentIds = new Set<string>();
+  const projectAuthoringCompIds = new Set<string>();
+  const vegComps: Record<string, any>[] = [];
+  for (const comp of components) {
+    if (isPlanningOrWaterType(comp?.type)) {
+      matchedComponents.push(comp);
+      if (typeof comp.id === "string") matchedComponentIds.add(comp.id);
+      if (comp.type === "PlanningProjectAuthoring" && typeof comp.id === "string") {
+        projectAuthoringCompIds.add(comp.id);
+      }
+      if (comp.type === "PlanningVegetationResources") {
+        vegComps.push(comp);
+      }
+    }
+  }
+
+  const entityById = new Map<string, Record<string, any>>();
+  const parentById = new Map<string, string>();
+  const planningRootEntityIds: string[] = [];
+  const directOwnerEntityIds: string[] = [];
+
+  for (const ent of entities) {
+    if (typeof ent?.id !== "string") continue;
+    entityById.set(ent.id, ent);
+    for (const childId of ent.children ?? []) {
+      if (typeof childId === "string") parentById.set(childId, ent.id);
+    }
+    let ownsMatched = false;
+    for (const compId of ent.components ?? []) {
+      if (matchedComponentIds.has(compId)) ownsMatched = true;
+      if (projectAuthoringCompIds.has(compId)) planningRootEntityIds.push(ent.id);
+    }
+    if (ownsMatched) directOwnerEntityIds.push(ent.id);
+  }
+
+  const subtreeIds = new Set<string>();
+  const subtreeQueue = [...planningRootEntityIds];
+  while (subtreeQueue.length > 0) {
+    const id = subtreeQueue.pop()!;
+    if (subtreeIds.has(id)) continue;
+    subtreeIds.add(id);
+    const ent = entityById.get(id);
+    for (const childId of ent?.children ?? []) {
+      if (typeof childId === "string" && !subtreeIds.has(childId)) subtreeQueue.push(childId);
+    }
+  }
+
+  let hasPlanningInstance = false;
+  const planningInstancePrefabContents: Array<[string, string | null, string | null]> = [];
+  const planningInstanceEntityIds = new Set<string>();
+  const allWatchedPrefabPaths = new Set<string>();
+  const nestedOverrides: Array<Record<string, any>> = Array.isArray(source.prefab?.nestedOverrides)
+    ? source.prefab.nestedOverrides
+    : [];
+
+  const collectTransitivePrefabs = (seedPaths: Iterable<string>): string[] => {
+    const reachable: string[] = [];
+    const seen = new Set<string>();
+    const visit = (prefabPath: string): void => {
+      if (seen.has(prefabPath)) return;
+      seen.add(prefabPath);
+      reachable.push(prefabPath);
+      allWatchedPrefabPaths.add(prefabPath);
+      const summary = getPrefabSummary(prefabPath);
+      if (summary !== "glTF" && summary !== "unknown") {
+        for (const child of summary.childPrefabs) {
+          visit(child);
+        }
+      }
+    };
+    for (const seedPath of seedPaths) visit(seedPath);
+    return reachable;
+  };
+
+  for (const ent of entities) {
+    if (!ent?.instance || typeof ent.id !== "string") continue;
+    const childPrefabs = new Set<string>();
+    if (typeof ent.instance.asset?.$ref === "string") childPrefabs.add(ent.instance.asset.$ref);
+    let matches = subtreeIds.has(ent.id);
+    if (overridesContainPlanningOrWater(ent.instance.overrides, childPrefabs)) {
+      matches = true;
+    }
+    for (const entry of nestedOverrides) {
+      if (entry?.rootSceneEntityId === ent.id && nestedOverrideContainsPlanningOrWater(entry, childPrefabs)) {
+        matches = true;
+      }
+    }
+    const reachablePrefabs = collectTransitivePrefabs(childPrefabs);
+    if (!matches) {
+      const memo = new Map<string, boolean | "unknown">();
+      for (const prefabPath of childPrefabs) {
+        if (prefabHasPlanning(prefabPath, new Set(), memo) !== false) {
+          matches = true;
+          break;
+        }
+      }
+    }
+    if (matches) {
+      hasPlanningInstance = true;
+      planningInstanceEntityIds.add(ent.id);
+      directOwnerEntityIds.push(ent.id);
+      for (const prefabPath of reachablePrefabs) {
+        const file = filesByPath.get(prefabPath);
+        const raw = pack.contents[prefabPath];
+        planningInstancePrefabContents.push([
+          prefabPath,
+          file?.type ?? null,
+          typeof raw === "string" ? raw : raw instanceof Uint8Array ? `u8:${raw.byteLength}` : null
+        ]);
+      }
+    }
+  }
+
+  for (const entry of nestedOverrides) {
+    if (typeof entry?.rootSceneEntityId === "string" && entityById.get(entry.rootSceneEntityId)?.instance) continue;
+    const extraPrefabs = new Set<string>();
+    nestedOverrideContainsPlanningOrWater(entry, extraPrefabs);
+    if (extraPrefabs.size > 0) collectTransitivePrefabs(extraPrefabs);
+  }
+
+  const watchedPrefabs: WatchedPrefabEntry[] = [];
+  for (const prefabPath of allWatchedPrefabPaths) {
+    const fileRef = filesByPath.get(prefabPath);
+    watchedPrefabs.push({
+      path: prefabPath,
+      fileRef,
+      type: fileRef?.type,
+      content: pack.contents[prefabPath]
+    });
+  }
+
+  const watchedEntityIds = new Set<string>(subtreeIds);
+  const addWithAncestors = (startId: string) => {
+    const seen = new Set<string>();
+    for (let curr: string | undefined = startId; curr && !seen.has(curr); curr = parentById.get(curr)) {
+      seen.add(curr);
+      watchedEntityIds.add(curr);
+    }
+  };
+  for (const id of directOwnerEntityIds) addWithAncestors(id);
+
+  const entitySummaries: unknown[] = [];
+  for (const ent of entities) {
+    if (typeof ent?.id !== "string" || !watchedEntityIds.has(ent.id)) continue;
+    if (subtreeIds.has(ent.id) || planningInstanceEntityIds.has(ent.id)) {
+      entitySummaries.push(ent);
+    } else {
+      entitySummaries.push({
+        id: ent.id,
+        name: ent.name,
+        position: ent.position,
+        rotation: ent.rotation,
+        scale: ent.scale,
+        isActive: ent.isActive,
+        components: (ent.components ?? []).filter((cid: string) => matchedComponentIds.has(cid))
+      });
+    }
+  }
+
+  const relevantNested = planningInstanceEntityIds.size
+    ? nestedOverrides.filter((entry) => planningInstanceEntityIds.has(entry?.rootSceneEntityId))
+    : [];
+
+  let fastVegetationRefs: PlantProjectResources | null | undefined;
+  if (!hasPlanningInstance) {
+    if (vegComps.length === 0) {
+      fastVegetationRefs = null;
+    } else if (vegComps.length === 1) {
+      const props = vegComps[0].props ?? {};
+      const keys = Object.keys(DEFAULT_PLANT_PROJECT_RESOURCES);
+      const extracted: Record<string, string> = {};
+      let valid = true;
+      for (const key of keys) {
+        const ref = props[key];
+        if (!ref || typeof ref !== "object" || typeof ref.$ref !== "string") {
+          valid = false;
+          break;
+        }
+        extracted[key] = ref.$ref;
+      }
+      if (valid) fastVegetationRefs = extracted as unknown as PlantProjectResources;
+    }
+  }
+
+  return {
+    fingerprint: JSON.stringify([
+      legacyToken,
+      waterDoc,
+      planningDoc,
+      matchedComponents,
+      entitySummaries,
+      planningInstancePrefabContents,
+      relevantNested
+    ]),
+    fastVegetationRefs,
+    watchedPrefabs
+  };
+}
 export class SeedWorldAgentApplication {
   /** Host-owned view evidence; shared read-only by editor drafts, never persisted. */
   viewSnapshots?: SeedWorldViewSnapshots;
@@ -238,11 +722,20 @@ export class SeedWorldAgentApplication {
     editor: ReturnType<SeedWorldAgentApplication["getEditorDocument"]>;
     planning: import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument | undefined;
     edit: ReturnType<SeedWorldAgentApplication["beginEdit"]>;
+    verification?: StagedProjectEditVerification;
   };
 
-  stageProjectEdit(edit: ReturnType<SeedWorldAgentApplication["beginEdit"]>): () => void {
+  stageProjectEdit(
+    edit: ReturnType<SeedWorldAgentApplication["beginEdit"]>,
+    verification?: StagedProjectEditVerification
+  ): () => void {
     if (this._preparedAssetEdit) throw new Error("A world asset projection is already staged");
-    const prepared = { editor: edit.getPreparedDocument(), planning: edit.getPreparedPlanningDocument(), edit };
+    const prepared = {
+      editor: edit.getPreparedDocument(),
+      planning: edit.getPreparedPlanningDocument(),
+      edit,
+      verification
+    };
     this._preparedAssetEdit = prepared;
     return () => {
       if (this._preparedAssetEdit === prepared) this._preparedAssetEdit = undefined;
@@ -254,23 +747,93 @@ export class SeedWorldAgentApplication {
   connectProject(project: RuntimeProjectSession): () => void {
     const defaults = this._engine.readEditorDefaults?.() ?? {};
     const initialEditor = this.getEditorDocument();
-    const initialPlanning = this.planning?.document();
-    const comparable = (value: unknown) =>
-      JSON.stringify(value, (key, item) =>
-        key === "revision"
-          ? undefined
-          : item && typeof item === "object" && !Array.isArray(item)
-            ? Object.fromEntries(
-                Object.keys(item)
-                  .sort()
-                  .map((key) => [key, item[key]])
-              )
-            : item
-      );
+    let cachedInitialPlanning:
+      | import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument
+      | undefined;
+    let hasCachedInitialPlanning = false;
+    const getInitialPlanning = () => {
+      if (!hasCachedInitialPlanning) {
+        cachedInitialPlanning = this.planning?.document();
+        hasCachedInitialPlanning = true;
+      }
+      return cachedInitialPlanning;
+    };
     const resourceChanges = new RuntimeAssetChanges(project.projectPackage);
     const unobserve = project.observeAssetReads((file, content) => resourceChanges.recordRead(file, content));
-    let assetReferences = planningVegetationReferences(project.projectPackage);
-    let pending: { activate(signal: AbortSignal): Promise<void>; discard(): void } | undefined;
+    const prefabCache = new Map<string, { hasPlanning: boolean; childPrefabs: string[] } | null>();
+    let cachedSceneText: string | undefined;
+    let cachedSceneSlice: ReturnType<typeof inspectScenePlanningSlice> | undefined;
+    let cachedWaterDoc: string | undefined;
+    let cachedPlanningDoc: string | undefined;
+    let cachedFilesRef: RuntimeProjectPackage["project"]["files"] | undefined;
+    const watchedPrefabsUnchanged = (
+      pack: RuntimeProjectPackage,
+      watched: readonly WatchedPrefabEntry[]
+    ): boolean => {
+      if (watched.length === 0) return true;
+      const sameFilesArray = pack.project.files === cachedFilesRef;
+      let filesByPath: Map<string, RuntimeProjectPackage["project"]["files"][number]> | undefined;
+      for (let i = 0; i < watched.length; i++) {
+        const entry = watched[i];
+        if (pack.contents[entry.path] !== entry.content) return false;
+        if (sameFilesArray) {
+          if (entry.fileRef?.type !== entry.type) return false;
+        } else {
+          filesByPath ??= new Map(pack.project.files.map((file) => [file.virtualPath, file]));
+          if (filesByPath.get(entry.path)?.type !== entry.type) return false;
+        }
+      }
+      return true;
+    };
+    const inspectPackPlanning = (pack: RuntimeProjectPackage) => {
+      const scenePath = pack.project.scene;
+      const sceneText = pack.contents[scenePath];
+      if (
+        typeof sceneText === "string" &&
+        sceneText === cachedSceneText &&
+        cachedSceneSlice &&
+        pack.contents[PLANNING_PROJECT_PATH] === undefined &&
+        pack.documents?.[`${scenePath}.water-authoring.json`] === cachedWaterDoc &&
+        pack.documents?.[`${scenePath}.planning-source.json`] === cachedPlanningDoc &&
+        watchedPrefabsUnchanged(pack, cachedSceneSlice.watchedPrefabs)
+      ) {
+        return cachedSceneSlice;
+      }
+      const slice = inspectScenePlanningSlice(pack, prefabCache);
+      if (typeof sceneText === "string" && pack.contents[PLANNING_PROJECT_PATH] === undefined) {
+        cachedSceneText = sceneText;
+        cachedWaterDoc = pack.documents?.[`${scenePath}.water-authoring.json`];
+        cachedPlanningDoc = pack.documents?.[`${scenePath}.planning-source.json`];
+        cachedFilesRef = pack.project.files;
+        cachedSceneSlice = slice;
+      }
+      return slice;
+    };
+    const readVegetationRefsFast = (pack: RuntimeProjectPackage): PlantProjectResources | undefined => {
+      const slice = inspectPackPlanning(pack);
+      if (slice.fastVegetationRefs === null) return undefined;
+      if (slice.fastVegetationRefs !== undefined) return { ...slice.fastVegetationRefs };
+      return planningVegetationReferences(pack);
+    };
+
+    const initialPack = project.projectPackage;
+    let assetReferences = readVegetationRefsFast(initialPack);
+    let acceptedPlanningFingerprint: string | undefined = this.planning
+      ? inspectPackPlanning(initialPack).fingerprint
+      : undefined;
+    const initialEditorContent = initialPack.contents[SEED_WORLD_EDITOR_PATH];
+    let hasAcceptedEditorBaseline =
+      initialEditorContent === undefined && isDefaultSeedWorldEditorDocument(initialEditor);
+    let acceptedEditorContent: string | Uint8Array | undefined = hasAcceptedEditorBaseline
+      ? undefined
+      : undefined;
+    let acceptedEditorDocument: ReturnType<SeedWorldAgentApplication["getEditorDocument"]> | undefined =
+      hasAcceptedEditorBaseline ? initialEditor : undefined;
+    let pending: {
+      activate(signal: AbortSignal): Promise<void>;
+      discard(): void;
+      nextPlanningFingerprint?: string;
+    } | undefined;
     const effective = (settings: SeedWorldEditorSettings): SeedWorldEditorSettings => ({
       ...defaults,
       ...settings,
@@ -287,46 +850,196 @@ export class SeedWorldAgentApplication {
       before: async (signal) => {
         pending?.discard();
         pending = undefined;
-        const editorContent = project.projectPackage.contents[SEED_WORLD_EDITOR_PATH];
-        const planningContent = project.projectPackage.contents[PLANNING_PROJECT_PATH];
-        const editor = typeof editorContent === "string" ? JSON.parse(editorContent) : initialEditor;
-        const planning =
-          planningSourceDocument(project.projectPackage) ??
-          (typeof planningContent === "string" ? JSON.parse(planningContent) : initialPlanning);
-        const references = planningVegetationReferences(project.projectPackage);
-        const affected = resourceChanges.affected(project.projectPackage);
+        const pack = project.projectPackage;
+        const editorContent = pack.contents[SEED_WORLD_EDITOR_PATH];
+        const planningContent = pack.contents[PLANNING_PROJECT_PATH];
+        const slice = this.planning ? inspectPackPlanning(pack) : undefined;
+        const references =
+          slice === undefined
+            ? readVegetationRefsFast(pack)
+            : slice.fastVegetationRefs === null
+              ? undefined
+              : slice.fastVegetationRefs !== undefined
+                ? { ...slice.fastVegetationRefs }
+                : planningVegetationReferences(pack);
+        const affected = resourceChanges.affected(pack);
         const resourcesChanged =
           !!references &&
-          (JSON.stringify(references) !== JSON.stringify(assetReferences) ||
+          (!sameSeedWorldComparableJson(references, assetReferences) ||
             Object.values(references).some((path) => affected.has(path))) &&
           !!this.planning?.invalidateAssets(references);
         const prepared = this._preparedAssetEdit;
         this._preparedAssetEdit = undefined;
-        if (prepared && !resourcesChanged) {
-          if (
-            comparable(prepared.editor) === comparable(editor) &&
-            (!prepared.planning || comparable(prepared.planning) === comparable(planning))
-          ) {
-            pending = {
-              activate: (signal) => Promise.resolve(prepared.edit.activate!(signal)),
-              discard: () => prepared.edit.discard()
+        if (prepared) {
+          if (!hasCachedInitialPlanning && prepared.edit.beforePlanningDocument !== undefined) {
+            cachedInitialPlanning = prepared.edit.beforePlanningDocument;
+            hasCachedInitialPlanning = true;
+          }
+          const v = prepared.verification;
+          const editorVerifiedO1 = v !== undefined && editorContent === v.editorContent;
+          const editorMatches =
+            editorVerifiedO1 ||
+            sameSeedWorldComparableJson(
+              prepared.editor,
+              typeof editorContent === "string" ? JSON.parse(editorContent) : initialEditor
+            );
+          if (editorMatches) {
+            let packPlanningLoaded = false;
+            let packPlanning:
+              | import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument
+              | undefined;
+            const getPackPlanning = () => {
+              if (!packPlanningLoaded) {
+                packPlanning =
+                  planningSourceDocument(pack) ??
+                  (typeof planningContent === "string" ? JSON.parse(planningContent) : getInitialPlanning());
+                packPlanningLoaded = true;
+              }
+              return packPlanning;
             };
+
+            let planningMatches = false;
+            if (!resourcesChanged && !this._planningProjectionDirty) {
+              if (prepared.planning !== undefined) {
+                const scenePath = pack.project.scene;
+                const planningVerifiedO1 =
+                  v !== undefined &&
+                  v.hasPreparedPlanning &&
+                  v.planningMatchesPrepared &&
+                  pack.contents[scenePath] === v.sceneContent &&
+                  planningContent === v.planningContent &&
+                  pack.documents?.[`${scenePath}.water-authoring.json`] === v.waterAuthoringDocument &&
+                  pack.documents?.[`${scenePath}.planning-source.json`] === v.planningSourceDocument &&
+                  prefabSnapshotsMatch(pack, v.prefabContents);
+                planningMatches =
+                  planningVerifiedO1 || sameSeedWorldComparableJson(prepared.planning, getPackPlanning());
+              } else {
+                const fastNoPackPlanningChange =
+                  !this.planning ||
+                  (acceptedPlanningFingerprint !== undefined && slice?.fingerprint === acceptedPlanningFingerprint);
+                if (fastNoPackPlanningChange) {
+                  planningMatches = true;
+                } else {
+                  const candidatePlanning = getPackPlanning();
+                  planningMatches =
+                    !this.planning ||
+                    !candidatePlanning ||
+                    sameSeedWorldComparableJson(candidatePlanning, this.planning.document());
+                }
+              }
+            }
+
+            if (planningMatches) {
+              pending = {
+                activate: (activationSignal) => Promise.resolve(prepared.edit.activate!(activationSignal)),
+                discard: () => prepared.edit.discard(),
+                nextPlanningFingerprint: slice?.fingerprint
+              };
+              prepared.edit.commit();
+              this._editorProjectionDirty = true;
+              this._planningProjectionDirty ||= Boolean(prepared.planning);
+              return;
+            }
+
+            // Orthogonal activation: retain prepared.edit's transient Engine transitions, teleport commands,
+            // and unnamed session selections while syncing native/Prefab planning changes from `pack`.
+            prepared.edit.discardPlanning();
+            const candidatePlanning = this.planning ? getPackPlanning() : undefined;
+            const packPlanningEdit =
+              this.planning && (candidatePlanning || resourcesChanged) ? this.planning.beginEdit() : undefined;
+            if (resourcesChanged) packPlanningEdit?.invalidateResources();
+            let committed = false;
+            pending = {
+              nextPlanningFingerprint: slice?.fingerprint,
+              activate: async (activationSignal) => {
+                const errors: unknown[] = [];
+                if (packPlanningEdit) {
+                  try {
+                    await packPlanningEdit.activate(activationSignal);
+                    this._planningProjectionDirty = false;
+                  } catch (error) {
+                    this._planningProjectionDirty = true;
+                    errors.push(error);
+                  }
+                }
+                try {
+                  await prepared.edit.activate!(activationSignal);
+                } catch (error) {
+                  errors.push(error);
+                }
+                if (errors.length === 1) throw errors[0];
+                if (errors.length) throw new AggregateError(errors, errors.map(String).join("\n"));
+              },
+              discard: () => {
+                if (!committed) {
+                  void packPlanningEdit?.discard();
+                  prepared.edit.discard();
+                }
+              }
+            };
+            if (packPlanningEdit) {
+              if (candidatePlanning) {
+                const result = await packPlanningEdit.session.load(candidatePlanning, signal);
+                if (result.status !== "accepted") throw new Error(result.message ?? "Planning asset was rejected");
+              }
+              await packPlanningEdit.prepare(signal);
+            }
+            signal.throwIfAborted();
+            packPlanningEdit?.commit();
             prepared.edit.commit();
+            committed = true;
+            this._planningProjectionDirty ||= Boolean(packPlanningEdit);
             this._editorProjectionDirty = true;
-            this._planningProjectionDirty ||= Boolean(prepared.planning);
             return;
           }
           prepared.edit.discard();
         }
-        if (prepared && resourcesChanged) prepared.edit.discard();
+
+        const currentEditorDoc = this.getEditorDocument();
+        const editorFastUnchanged =
+          !this._editorProjectionDirty &&
+          hasAcceptedEditorBaseline &&
+          editorContent === acceptedEditorContent &&
+          sameSeedWorldComparableJson(acceptedEditorDocument, currentEditorDoc);
+        const editor = editorFastUnchanged
+          ? currentEditorDoc
+          : typeof editorContent === "string"
+            ? JSON.parse(editorContent)
+            : initialEditor;
         const editorChanged =
-          this._editorProjectionDirty || comparable(editor) !== comparable(this.getEditorDocument());
-        const planningChanged =
-          planning &&
-          (resourcesChanged ||
-            this._planningProjectionDirty ||
-            comparable(planning) !== comparable(this.planning?.document()));
-        if (!editorChanged && !planningChanged) return;
+          !editorFastUnchanged &&
+          (this._editorProjectionDirty || !sameSeedWorldComparableJson(editor, currentEditorDoc));
+
+        const planningFastUnchanged =
+          !resourcesChanged &&
+          !this._planningProjectionDirty &&
+          (!this.planning ||
+            (acceptedPlanningFingerprint !== undefined && slice?.fingerprint === acceptedPlanningFingerprint));
+
+        let planning:
+          | import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument
+          | undefined;
+        let planningChanged = false;
+        if (!planningFastUnchanged) {
+          planning =
+            planningSourceDocument(pack) ??
+            (typeof planningContent === "string" ? JSON.parse(planningContent) : getInitialPlanning());
+          planningChanged = Boolean(
+            planning &&
+              (resourcesChanged ||
+                this._planningProjectionDirty ||
+                !sameSeedWorldComparableJson(planning, this.planning?.document()))
+          );
+        }
+
+        if (!editorChanged && !planningChanged) {
+          // Record verified baseline so subsequent non-planning native edits short-circuit in O(1).
+          acceptedPlanningFingerprint = slice?.fingerprint;
+          hasAcceptedEditorBaseline = true;
+          acceptedEditorContent = editorContent;
+          acceptedEditorDocument = currentEditorDoc;
+          return;
+        }
         const engineEdit = editorChanged
           ? this._engine.beginEdit?.("project-assets", effective(this._editorSettings))
           : undefined;
@@ -334,6 +1047,7 @@ export class SeedWorldAgentApplication {
         if (resourcesChanged) planningEdit?.invalidateResources();
         let committed = false;
         pending = {
+          nextPlanningFingerprint: slice?.fingerprint,
           activate: async (activationSignal) => {
             const errors: unknown[] = [];
             try {
@@ -367,7 +1081,7 @@ export class SeedWorldAgentApplication {
           await engineEdit.prepare(signal);
         }
         if (planningEdit) {
-          const result = await planningEdit.session.load(planning, signal);
+          const result = await planningEdit.session.load(planning!, signal);
           if (result.status !== "accepted") throw new Error(result.message ?? "Planning asset was rejected");
           await planningEdit.prepare(signal);
         }
@@ -391,9 +1105,20 @@ export class SeedWorldAgentApplication {
         }
       },
       apply: async (signal) => {
-        await pending?.activate(signal);
+        const currentPending = pending;
+        await currentPending?.activate(signal);
         resourceChanges.accept(project.projectPackage);
-        assetReferences = planningVegetationReferences(project.projectPackage);
+        assetReferences = readVegetationRefsFast(project.projectPackage);
+        if (!this._planningProjectionDirty) {
+          acceptedPlanningFingerprint =
+            currentPending?.nextPlanningFingerprint ??
+            (this.planning ? inspectPackPlanning(project.projectPackage).fingerprint : undefined);
+        }
+        if (!this._editorProjectionDirty) {
+          hasAcceptedEditorBaseline = true;
+          acceptedEditorContent = project.projectPackage.contents[SEED_WORLD_EDITOR_PATH];
+          acceptedEditorDocument = this.getEditorDocument();
+        }
       },
       finish: () => {
         pending?.discard();
@@ -419,6 +1144,7 @@ export class SeedWorldAgentApplication {
     getPreparedPlanningResult():
       | import("@galacean/engine-world-planning/semantic-study/WorldPlanningContract").SemanticResult
       | undefined;
+    discardPlanning(): void;
     beforePlanningDocument?: import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument;
     runPlanning<T>(
       operation: (
@@ -442,30 +1168,33 @@ export class SeedWorldAgentApplication {
         },
         executionId
       );
-    const planningEdit = this.planning?.beginEdit();
+    let planningEdit = this.planning?.beginEdit();
+    let planningDiscarded = false;
     let navigation: { plan: IslandPlan; sample: ReturnType<typeof bridgeGround> } | undefined;
     if (planningEdit)
       engineEdit.setNavigationGround?.((x, z) => {
-        const plan = planningEdit.session.result!.plan;
+        const plan = planningEdit?.session.result?.plan;
+        if (!plan) return 0;
         // A draft can publish several snapshots before commit. Reuse only within
         // one snapshot, so subsequent moves observe edited terrain and bridges.
         if (navigation?.plan !== plan)
           navigation = { plan, sample: bridgeGround(plan, planningHeightmap(plan).sample) };
         return navigation.sample({ x, z });
       });
-    const resourcePort = planningEdit
-      ? createPlanningResourcePort(engineEdit.port, planningEdit.session, executionId, this.planningResources)
+    const activePlanningSession = planningEdit?.session;
+    const resourcePort = activePlanningSession
+      ? createPlanningResourcePort(engineEdit.port, activePlanningSession, executionId, this.planningResources)
       : engineEdit.port;
     const draft = new SeedWorldAgentApplication(
       resourcePort,
       planningEdit?.service,
-      planningEdit
+      activePlanningSession
         ? () => {
-            const plan = planningEdit.session.result?.plan;
+            const plan = activePlanningSession.result?.plan;
             return plan ? planningPickAssets(plan, this.planningResources?.templateCatalog?.(plan)) : [];
           }
         : this._additionalAssets,
-      planningEdit ? this.parameterAuthoring?.forSession?.(planningEdit.session) : undefined,
+      activePlanningSession ? this.parameterAuthoring?.forSession?.(activePlanningSession) : undefined,
       this.planningResources,
       this.animals,
       this.parameterReceipts
@@ -481,17 +1210,17 @@ export class SeedWorldAgentApplication {
     draft._lastTransactionId = this._lastTransactionId;
     let phase: "open" | "prepared" | "committed" | "discarded" = "open";
     let draftChanged = false;
+    let editorDocumentChanged = false;
+    const hasEditorChanges = () =>
+      Boolean(
+        engineEdit.changes.length ||
+          JSON.stringify({
+            memory: authoringMemory(draft._captureEditorMemory()),
+            settings: engineEdit.settings
+          }) !== initialState
+      );
     const hasChanges = () =>
-      phase === "open"
-        ? Boolean(
-            engineEdit.changes.length ||
-              planningEdit?.hasEdits() ||
-              JSON.stringify({
-                memory: authoringMemory(draft._captureEditorMemory()),
-                settings: engineEdit.settings
-              }) !== initialState
-          )
-        : draftChanged;
+      phase === "open" ? Boolean(planningEdit?.hasEdits() || hasEditorChanges()) : draftChanged;
     let publication: { memory: EditorMemory; settings: SeedWorldEditorSettings } | undefined;
     const check = () => {
       if (phase !== "open") throw new Error("Editor draft no longer accepts changes");
@@ -543,7 +1272,8 @@ export class SeedWorldAgentApplication {
         // All data copying is done before changing the live presentation.
         const memory = draft._captureEditorMemory();
         const settings = engineEdit.settings;
-        draftChanged = hasChanges();
+        editorDocumentChanged = hasEditorChanges();
+        draftChanged = Boolean(planningEdit?.hasEdits() || editorDocumentChanged);
         publication = { memory, settings };
         phase = "prepared";
       },
@@ -555,12 +1285,19 @@ export class SeedWorldAgentApplication {
         if (phase !== "prepared") throw new Error("Editor transaction was not prepared");
         return planningEdit?.session.result;
       },
+      discardPlanning: () => {
+        if (planningDiscarded) return;
+        planningDiscarded = true;
+        const current = planningEdit;
+        planningEdit = undefined;
+        void current?.discard();
+      },
       getPreparedDocument: () => {
         if (phase !== "prepared" || !publication) throw new Error("Editor transaction was not prepared");
         return structuredClone({
           format: "seed-world-editor",
           version: 2,
-          revision: this._editorRevision + Number(draftChanged),
+          revision: this._editorRevision + Number(editorDocumentChanged),
           settings: publication.settings,
           memory: authoringMemory(publication.memory)
         });
@@ -573,18 +1310,20 @@ export class SeedWorldAgentApplication {
         this._restoreEditorMemory(memory);
         this._editorSettings = settings;
         if (draftChanged) this._lastTransactionId = executionId;
-        if (draftChanged) this._editorRevision++;
+        if (editorDocumentChanged) this._editorRevision++;
         phase = "committed";
         return { transactionId: executionId, revision: this._editorRevision };
       },
       activate: async (activationSignal) => {
         const errors: unknown[] = [];
-        try {
-          await planningEdit?.activate(activationSignal);
-          this._planningProjectionDirty = false;
-        } catch (error) {
-          this._planningProjectionDirty = true;
-          errors.push(error);
+        if (!planningDiscarded) {
+          try {
+            await planningEdit?.activate(activationSignal);
+            this._planningProjectionDirty = false;
+          } catch (error) {
+            this._planningProjectionDirty = true;
+            errors.push(error);
+          }
         }
         try {
           await engineEdit.activate(activationSignal);
@@ -819,7 +1558,8 @@ export class SeedWorldAgentApplication {
           counts: freezeClone(state.population.residentAcceptedCounts)
         },
         decorations: freezeClone(state.decorations),
-        decorationsNote: "仅统计程序化装饰实例，不含世界模板自带的静态摆件；0 不代表画面中无此类物体。"
+        decorationsNote:
+          "仅统计程序化装饰计数；模板静态摆件不进入项目文件、规划配置或结构化查询且不可编辑，仅在画面观察（snapshot）可用时通过画面与 pick 识别。"
       })
     });
   }
@@ -1075,6 +1815,7 @@ export class SeedWorldAgentApplication {
         maximumRiverDistanceMetres?: number;
         maximumRoadDistanceMetres?: number;
       }>;
+      spatial?: SeedWorldSelector["spatial"];
       nearestTo?: Readonly<{ x: number; z: number }>;
       sort: "highest" | "lowest" | "flattest" | "steepest" | "wettest" | "driest" | "nearest";
       limit: number;
@@ -1082,11 +1823,24 @@ export class SeedWorldAgentApplication {
     }>
   ): unknown {
     const constraints = input.constraints ?? {};
+    const resolvedSpatialAnchor = input.spatial ? this._resolveSelectorAnchor(input.spatial.anchor) : undefined;
     const nearestTo =
       input.nearestTo ??
       (input.sort === "nearest"
-        ? { x: this._viewerCamera().position[0], z: this._viewerCamera().position[2] }
+        ? resolvedSpatialAnchor
+          ? { x: resolvedSpatialAnchor.position[0], z: resolvedSpatialAnchor.position[2] }
+          : { x: this._viewerCamera().position[0], z: this._viewerCamera().position[2] }
         : undefined);
+    const spatial =
+      input.spatial && resolvedSpatialAnchor
+        ? Object.freeze({
+            anchor: resolvedSpatialAnchor,
+            relation: input.spatial.relation,
+            minDistanceMetres: input.spatial.minDistanceMetres,
+            maxDistanceMetres: input.spatial.maxDistanceMetres,
+            maxViewAngleDegrees: input.spatial.maxViewAngleDegrees
+          })
+        : undefined;
     const order = spatialSearchOrder(input.sort);
     const raw = this._engine.queryWorldPoints({
       mode: "search",
@@ -1101,6 +1855,7 @@ export class SeedWorldAgentApplication {
         maximumRoadDistance: constraints.maximumRoadDistanceMetres,
         water: constraints.water
       },
+      ...(spatial ? { spatial } : {}),
       nearestTo,
       orderBy: [order],
       limit: input.limit,
@@ -1124,6 +1879,7 @@ export class SeedWorldAgentApplication {
       (raw.points ?? []).map((point) =>
         Object.freeze({
           position: Object.freeze({ x: point.position[0], y: point.position[1], z: point.position[2] }),
+          viewerRelation: this.viewerRelationFor(point.position),
           computedAtRevision: revision,
           surface: Object.freeze({
             elevationMetres: point.elevation,
@@ -1203,37 +1959,79 @@ export class SeedWorldAgentApplication {
     });
   }
 
-  /** Stage a local river in front of the instruction's frozen player pose. */
-  async digRiver(input: Readonly<{
-    distanceMetres?: number;
-    lengthMetres?: number;
-    widthMetres?: number;
-    depthMetres?: number;
-  }>, signal: AbortSignal) {
+  /** Stage a local river in front of the instruction's frozen player pose or at an explicit spatial target. */
+  async digRiver(
+    input: Readonly<{
+      target?: SeedWorldKernelSpatialTarget;
+      distanceMetres?: number;
+      lengthMetres?: number;
+      widthMetres?: number;
+      depthMetres?: number;
+    }>,
+    signal: AbortSignal
+  ) {
     signal.throwIfAborted();
     if (!this.planning) throw new Error("Planning editor is not mounted");
+    if (input.target !== undefined && input.distanceMetres !== undefined) {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message: "target 与 distanceMetres 不能同时提供；指定空间目标时请只传 target（距离写在 target.relation 中）。",
+        executed: false
+      });
+    }
     const { position, forward } = this._viewerCamera();
-    const [fx, fz] = normalizeHorizontal(forward);
+    const viewerForward = normalizeHorizontal(forward);
     const distance = input.distanceMetres ?? SEED_WORLD_FRONT_RELATION_DISTANCE_METRES;
     const length = input.lengthMetres ?? 32;
     const width = input.widthMetres ?? 6;
     const depth = input.depthMetres ?? 0.8;
-    const forwardDistances = input.distanceMetres === undefined ? [distance, 12, 28, 36, 48, 64, 80, 100, 120] : [distance];
-    const sidewaysDistances = input.distanceMetres === undefined ? [0, -10, 10, -20, 20, -32, 32, -48, 48, -64, 64] : [0];
-    const sites = forwardDistances.flatMap(along => sidewaysDistances
-      .filter(across => Math.abs(across) <= along)
-      .map(across => ({ along, across })))
-      .sort((a, b) => Math.hypot(a.along - distance, a.across) - Math.hypot(b.along - distance, b.across));
-    const isDry = (positions: { x: number; z: number }[]) =>
-      this.checkSpatial({ positions, constraints: { water: false } }).items.every(({ matches }) => matches);
+    const { targetCenter, normal: [fx, fz] } = this._resolveWaterPlacementTarget(
+      input.target,
+      position,
+      viewerForward
+    );
+    const candidateCenters = targetCenter
+      ? [targetCenter]
+      : (() => {
+          const forwardDistances =
+            input.distanceMetres === undefined ? [distance, 12, 28, 36, 48, 64, 80, 100, 120] : [distance];
+          const sidewaysDistances =
+            input.distanceMetres === undefined ? [0, -10, 10, -20, 20, -32, 32, -48, 48, -64, 64] : [0];
+          return forwardDistances
+            .flatMap((along) =>
+              sidewaysDistances.filter((across) => Math.abs(across) <= along).map((across) => ({ along, across }))
+            )
+            .sort((a, b) => Math.hypot(a.along - distance, a.across) - Math.hypot(b.along - distance, b.across))
+            .map(({ along, across }) => ({
+              x: position[0] + fx * along - fz * across,
+              z: position[2] + fz * along + fx * across
+            }));
+        })();
+    const isDry = (positions: { x: number; z: number }[]) => {
+      for (let i = 0; i < positions.length; i += 32) {
+        if (
+          !this.checkSpatial({ positions: positions.slice(i, i + 32), constraints: { water: false } }).items.every(
+            ({ matches }) => matches
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
     const fitsPlan = this.planning.riverPlacementTest();
-    const seed = this._requireState().world.rootSeed;
+    const state = this._requireState();
+    const seed = state.world.rootSeed;
     let centerline: { x: number; z: number }[] | undefined;
-    placement: for (const { along, across } of sites) {
+    placement: for (const center of candidateCenters) {
       signal.throwIfAborted();
-      const center = { x: position[0] + fx * along - fz * across, z: position[2] + fz * along + fx * across };
       for (const positions of seedWorldRiverCenterlines(seed, center, [fx, fz], length)) {
-        const outline = ribbonOutline(positions, positions.map(() => width), undefined, true);
+        const outline = ribbonOutline(
+          positions,
+          positions.map(() => width),
+          undefined,
+          true
+        );
         if (!fitsPlan(outline) || !isDry(positions) || !isDry(outline)) continue;
         centerline = positions;
         break placement;
@@ -1241,15 +2039,21 @@ export class SeedWorldAgentApplication {
     }
     if (!centerline) {
       // Player/LLM intent overrides natural placement avoidance: fall back directly to the
-      // requested spot in front of the viewer, shifting the whole curve inward so it stays inside
-      // physical world bounds without flattening points against a boundary wall.
-      const size = this._requireState().world.sizeMetres;
+      // requested spot, shifting the whole curve inward so it stays inside physical world bounds
+      // without flattening points against a boundary wall.
+      const size = state.world.sizeMetres;
+      const { minWorld, maxWorld } = this._planningWorldBounds(size);
       const margin = Math.max(8, width);
       const centerMargin = Math.min(size * 0.45, Math.max(margin, length * 0.5 + width));
-      const clampCenter = (value: number) => Math.max(centerMargin, Math.min(size - centerMargin, value));
+      const clampCenter = (value: number) =>
+        Math.max(minWorld + centerMargin, Math.min(maxWorld - centerMargin, value));
+      const requested = targetCenter ?? {
+        x: position[0] + fx * distance,
+        z: position[2] + fz * distance
+      };
       const directCenter = {
-        x: clampCenter(position[0] + fx * distance),
-        z: clampCenter(position[2] + fz * distance)
+        x: clampCenter(requested.x),
+        z: clampCenter(requested.z)
       };
       const directCandidate = seedWorldRiverCenterlines(seed, directCenter, [fx, fz], length).next().value;
       if (directCandidate?.length) {
@@ -1263,20 +2067,32 @@ export class SeedWorldAgentApplication {
           if (pt.z < minZ) minZ = pt.z;
           if (pt.z > maxZ) maxZ = pt.z;
         }
-        const shiftX = minX < margin ? margin - minX : maxX > size - margin ? size - margin - maxX : 0;
-        const shiftZ = minZ < margin ? margin - minZ : maxZ > size - margin ? size - margin - maxZ : 0;
-        const clampCoord = (value: number) => Math.max(margin, Math.min(size - margin, value));
+        const shiftX =
+          minX < minWorld + margin
+            ? minWorld + margin - minX
+            : maxX > maxWorld - margin
+              ? maxWorld - margin - maxX
+              : 0;
+        const shiftZ =
+          minZ < minWorld + margin
+            ? minWorld + margin - minZ
+            : maxZ > maxWorld - margin
+              ? maxWorld - margin - maxZ
+              : 0;
+        const clampCoord = (value: number) => Math.max(minWorld + margin, Math.min(maxWorld - margin, value));
         centerline = (directCandidate as { x: number; z: number }[]).map((point) => ({
           x: clampCoord(point.x + shiftX),
           z: clampCoord(point.z + shiftZ)
         }));
       }
     }
-    if (!centerline) throw new AgentToolExecutionError({
-      code: "INVALID_ARGUMENT",
-      message: "玩家前方河道坐标超出世界物理边界。",
-      executed: false
-    });
+    if (!centerline) {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message: input.target ? "目标河道坐标超出世界物理边界。" : "玩家前方河道坐标超出世界物理边界。",
+        executed: false
+      });
+    }
     const id = `river:authored:${crypto.randomUUID()}`;
     const receipt = await this.planning.createWater({
       kind: "river",
@@ -1290,6 +2106,187 @@ export class SeedWorldAgentApplication {
     signal.throwIfAborted();
     if (receipt.status !== "accepted") throw new Error(receipt.message ?? "River edit was rejected");
     return { id, centerline };
+  }
+
+  /** Stage a local lake or pond in front of the instruction's frozen player pose or at an explicit spatial target. */
+  async digLake(
+    input: Readonly<{
+      target?: SeedWorldKernelSpatialTarget;
+      distanceMetres?: number;
+      lengthMetres?: number;
+      widthMetres?: number;
+      depthMetres?: number;
+    }>,
+    signal: AbortSignal
+  ) {
+    signal.throwIfAborted();
+    if (!this.planning) throw new Error("Planning editor is not mounted");
+    if (input.target !== undefined && input.distanceMetres !== undefined) {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message: "target 与 distanceMetres 不能同时提供；指定空间目标时请只传 target（距离写在 target.relation 中）。",
+        executed: false
+      });
+    }
+    const { position, forward } = this._viewerCamera();
+    const viewerForward = normalizeHorizontal(forward);
+    const distance = input.distanceMetres ?? SEED_WORLD_FRONT_RELATION_DISTANCE_METRES;
+    const length = input.lengthMetres ?? 24;
+    const width = input.widthMetres ?? 18;
+    const depth = input.depthMetres ?? 1.8;
+    const bankWidthM = Math.max(2.5, Math.min(length, width) * 0.18);
+    const state = this._requireState();
+    const seed = state.world.rootSeed;
+    const size = state.world.sizeMetres;
+    const { targetCenter, normal: [fx, fz] } = this._resolveWaterPlacementTarget(
+      input.target,
+      position,
+      viewerForward
+    );
+    const isDry = (positions: { x: number; z: number }[]) => {
+      for (let i = 0; i < positions.length; i += 32) {
+        if (
+          !this.checkSpatial({ positions: positions.slice(i, i + 32), constraints: { water: false } }).items.every(
+            ({ matches }) => matches
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+    const fallbackTest = this.planning.riverPlacementTest();
+    const planner =
+      typeof this.planning.lakePlacementPlanner === "function"
+        ? this.planning.lakePlacementPlanner()
+        : {
+            fitsPlan: (outline: { x: number; z: number }[]) => fallbackTest(outline),
+            referenceLevel: (outline: { x: number; z: number }[]) => {
+              const heights = this.checkSpatial({ positions: outline }).items.map(
+                (item) => item.surface?.elevationMetres ?? 0
+              );
+              return Math.fround(Math.min(...heights) - 0.1);
+            }
+          };
+    const buildShoreline = (center: { x: number; z: number }, scale = 1) => {
+      const halfAcross = Math.max(2.5, length * 0.5 * scale);
+      const halfAlong = Math.max(2.5, width * 0.5 * scale);
+      const phase = ((seed >>> 0) % 360) * (Math.PI / 180);
+      return Array.from({ length: 24 }, (_, i) => {
+        const angle = (i / 24) * Math.PI * 2;
+        const wobble = 1 + 0.06 * Math.sin(angle * 3 + phase) + 0.03 * Math.cos(angle * 5 - phase);
+        const localAcross = Math.cos(angle) * halfAcross * wobble;
+        const localAlong = Math.sin(angle) * halfAlong * wobble;
+        return {
+          x: center.x + fx * localAlong - fz * localAcross,
+          z: center.z + fz * localAlong + fx * localAcross
+        };
+      });
+    };
+    const candidateCenters = targetCenter
+      ? [targetCenter]
+      : (() => {
+          const forwardDistances =
+            input.distanceMetres === undefined ? [distance, 14, 28, 36, 48, 64, 80, 100, 120] : [distance];
+          const sidewaysDistances =
+            input.distanceMetres === undefined ? [0, -10, 10, -20, 20, -32, 32, -48, 48, -64, 64] : [0];
+          return forwardDistances
+            .flatMap((along) =>
+              sidewaysDistances.filter((across) => Math.abs(across) <= along).map((across) => ({ along, across }))
+            )
+            .sort((a, b) => Math.hypot(a.along - distance, a.across) - Math.hypot(b.along - distance, b.across))
+            .map(({ along, across }) => ({
+              x: position[0] + fx * along - fz * across,
+              z: position[2] + fz * along + fx * across
+            }));
+        })();
+    let chosen:
+      | { center: { x: number; z: number }; outline: { x: number; z: number }[]; referenceLevel: number; scale: number }
+      | undefined;
+    for (const center of candidateCenters) {
+      signal.throwIfAborted();
+      const outline = buildShoreline(center, 1);
+      if (!planner.fitsPlan(outline, bankWidthM) || !isDry([center]) || !isDry(outline)) continue;
+      const referenceLevel = planner.referenceLevel(outline);
+      if (!Number.isFinite(referenceLevel) || referenceLevel <= 0.1) continue;
+      chosen = { center, outline, referenceLevel, scale: 1 };
+      break;
+    }
+    if (!chosen) {
+      const { minWorld, maxWorld } = this._planningWorldBounds(size);
+      const margin = Math.max(8, bankWidthM + 2);
+      const fallbackCenters = targetCenter
+        ? [
+            { along: 0, across: 0 },
+            { along: 0, across: -10 },
+            { along: 0, across: 10 },
+            { along: -8, across: 0 },
+            { along: 12, across: 0 }
+          ].map(({ along, across }) => ({
+            x: targetCenter.x + fx * along - fz * across,
+            z: targetCenter.z + fz * along + fx * across
+          }))
+        : [
+            { along: distance, across: 0 },
+            { along: distance, across: -10 },
+            { along: distance, across: 10 },
+            { along: Math.max(10, distance - 8), across: 0 },
+            { along: distance + 12, across: 0 }
+          ].map(({ along, across }) => ({
+            x: position[0] + fx * along - fz * across,
+            z: position[2] + fz * along + fx * across
+          }));
+      fallback: for (const scale of [1, 0.75]) {
+        const radius = Math.max(length, width) * 0.5 * scale * 1.1 + margin;
+        const centerMargin = Math.min(size * 0.45, radius);
+        const clampCenter = (value: number) =>
+          Math.max(minWorld + centerMargin, Math.min(maxWorld - centerMargin, value));
+        for (const rawCenter of fallbackCenters) {
+          signal.throwIfAborted();
+          const center = {
+            x: clampCenter(rawCenter.x),
+            z: clampCenter(rawCenter.z)
+          };
+          const outline = buildShoreline(center, scale);
+          if (!planner.fitsPlan(outline, bankWidthM, { allowFootprintOverlap: true }) || !isDry(outline)) continue;
+          const referenceLevel = planner.referenceLevel(outline);
+          if (!Number.isFinite(referenceLevel) || referenceLevel <= 0.1) continue;
+          chosen = { center, outline, referenceLevel, scale };
+          break fallback;
+        }
+      }
+    }
+    if (!chosen) {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message: input.target
+          ? "目标位置可用陆地不足或与现有水体冲突，无法在该位置开挖湖泊。"
+          : "玩家前方可用陆地不足或与现有水体冲突，无法在该位置开挖湖泊。",
+        executed: false
+      });
+    }
+    const id = `lake:authored:${crypto.randomUUID()}`;
+    const receipt = await this.planning.createWater({
+      kind: "lake",
+      id,
+      parameters: {
+        shoreline: chosen.outline.map((point, index) => ({ id: `s${index}`, ring: "shore", x: point.x, z: point.z })),
+        referenceLevel: chosen.referenceLevel,
+        levelOffsetM: 0,
+        depthM: depth,
+        bankWidthM,
+        radiusM: Math.max(length, width) * 0.5 * chosen.scale,
+        allowCarving: true
+      }
+    });
+    signal.throwIfAborted();
+    if (receipt.status !== "accepted") throw new Error(receipt.message ?? "Lake edit was rejected");
+    return {
+      id,
+      center: chosen.center,
+      waterLevel: chosen.referenceLevel,
+      shoreline: chosen.outline
+    };
   }
 
   async applyTerrainPatch(
@@ -1306,11 +2303,14 @@ export class SeedWorldAgentApplication {
     const constraints = this._engine.readTerrainPatchConstraints();
     const radiusMetres = input.radiusMetres ?? constraints.minimumRadiusMetres;
     if (radiusMetres + Number.EPSILON < constraints.minimumRadiusMetres) {
-      throw new RangeError(
-        `terrain.patch radiusMetres=${radiusMetres} cannot preserve its requested centre height on the current ` +
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENTS",
+        message:
+          `terrain.patch radiusMetres=${radiusMetres} cannot preserve its requested centre height on the current ` +
           `${constraints.heightSampleSpacingMetres}-metre Heightmap lattice; use radiusMetres >= ` +
-          `${constraints.minimumRadiusMetres}.`
-      );
+          `${constraints.minimumRadiusMetres}.`,
+        executed: false
+      });
     }
     const placement = this._resolveAreaPlacement(input.target, radiusMetres);
     const magnitude =
@@ -2199,7 +3199,15 @@ export class SeedWorldAgentApplication {
         orderBy: [{ field: "distance", direction: "asc" }],
         limit: 1
       }).objects[0];
-      if (collision) throw new Error("目标位置与现有世界对象冲突");
+      if (collision) {
+        throw new AgentToolExecutionError({
+          code: "TOOL_EXECUTION_FAILED",
+          message:
+            `目标位置与现有世界对象冲突：(${x.toFixed(1)}, ${z.toFixed(1)}) 距离现有 ${collision.objectKind} ` +
+            `(${collision.position[0].toFixed(1)}, ${collision.position[2].toFixed(1)}) 小于 1.5 米`,
+          executed: false
+        });
+      }
     }
     if (!placement.requireWater && !placement.avoidWater && placement.maxSlope === undefined) return;
     const sample = this._engine.queryWorldPoints({
@@ -2214,6 +3222,58 @@ export class SeedWorldAgentApplication {
     if (placement.maxSlope !== undefined && (point.slope ?? 0) > placement.maxSlope) {
       throw new Error(`目标坡度 ${(point.slope ?? 0).toFixed(1)} 超过 ${placement.maxSlope}`);
     }
+  }
+
+  private _resolveWaterPlacementTarget(
+    target: Readonly<SeedWorldKernelSpatialTarget> | undefined,
+    viewerPosition: readonly [number, number, number],
+    viewerForward: readonly [number, number]
+  ): Readonly<{
+    targetCenter?: Readonly<{ x: number; z: number }>;
+    normal: readonly [number, number];
+  }> {
+    if (!target) return Object.freeze({ normal: viewerForward });
+    if (target.relation.kind === "around") {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message:
+          "water.digRiver 与 water.digLake 的 target 表示水体中心点，不支持圆形区域关系 around；要放在锚点旁请使用 near、left、right、front、behind 或 offset。",
+        executed: false
+      });
+    }
+    const resolved = this._resolveSpatialTarget(target);
+    const targetCenter = Object.freeze({ x: resolved.position[0], z: resolved.position[2] });
+    const anchor = this._resolveKernelAnchor(target.anchor, target.origin ?? "surface");
+    const dxAnchor = targetCenter.x - anchor.position[0];
+    const dzAnchor = targetCenter.z - anchor.position[2];
+    const anchorDist = Math.hypot(dxAnchor, dzAnchor);
+    if (anchorDist >= 1e-3) {
+      return Object.freeze({
+        targetCenter,
+        normal: Object.freeze([dxAnchor / anchorDist, dzAnchor / anchorDist] as const)
+      });
+    }
+    const dxViewer = targetCenter.x - viewerPosition[0];
+    const dzViewer = targetCenter.z - viewerPosition[2];
+    const viewerDist = Math.hypot(dxViewer, dzViewer);
+    return Object.freeze({
+      targetCenter,
+      normal:
+        viewerDist >= 1e-3 ? Object.freeze([dxViewer / viewerDist, dzViewer / viewerDist] as const) : viewerForward
+    });
+  }
+
+  private _planningWorldBounds(size: number): Readonly<{ minWorld: number; maxWorld: number }> {
+    const land =
+      typeof this.planning?.document === "function"
+        ? (this.planning.document() as { plan?: { land?: readonly { x: number; z: number }[] } } | undefined)?.plan
+            ?.land
+        : undefined;
+    const centeredOrigin = Boolean(land?.some((pt) => pt.x < 0 || pt.z < 0));
+    return Object.freeze({
+      minWorld: centeredOrigin ? -size * 0.5 : 0,
+      maxWorld: centeredOrigin ? size * 0.5 : size
+    });
   }
 
   private _resolveAreaPlacement(

@@ -1,7 +1,12 @@
 import { PLANNING_PROJECT_TYPE, PLANNING_PROJECT_PATH } from "../src/planning/spatial/runtime/PlanningProjectStorage.ts";
 import type { AgentEditTransaction } from "@galacean/engine-ai-chat/ai-chat/agent-types";
 import type { RuntimeNativeEditor } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-native-editor";
-import type { SeedWorldAgentApplication } from "./SeedWorldAgentApplication.ts";
+import {
+  isDefaultSeedWorldEditorDocument,
+  sameSeedWorldComparableJson,
+  type SeedWorldAgentApplication,
+  type StagedProjectEditVerification
+} from "./SeedWorldAgentApplication.ts";
 
 import { SEED_WORLD_EDITOR_PATH } from "../SeedWorldProjectFormats.ts";
 import { planningSourceDocument, mergePlanningAuthoring, writePlanningProjectSource } from "../src/planning/spatial/runtime/PlanningProjectSource.ts";
@@ -14,8 +19,24 @@ export function beginSeedWorldProjectEdit(
   signal: AbortSignal
 ): AgentEditTransaction & Required<Pick<AgentEditTransaction, "activate">> &
   Pick<ReturnType<SeedWorldAgentApplication["beginEdit"]>, "runPlanning"> {
+  let editorAssetExists = false;
+  let existingEditorContent: string | undefined;
+  let contributedEditorContent: string | undefined;
+  let hasPreparedPlanningEdit = false;
+  let stagedVerification: StagedProjectEditVerification | undefined;
+
   const native = editor.beginEdit(executionId, signal, () => {
     if (!world.hasChanges()) return [];
+    const preparedDocument = world.getPreparedDocument();
+    if (hasPreparedPlanningEdit && !editorAssetExists && isDefaultSeedWorldEditorDocument(preparedDocument)) {
+      contributedEditorContent = undefined;
+      return [];
+    }
+    const content = JSON.stringify(preparedDocument);
+    contributedEditorContent = content;
+    if (hasPreparedPlanningEdit && editorAssetExists && existingEditorContent === content) {
+      return [];
+    }
     return [
       {
         file: {
@@ -23,8 +44,8 @@ export function beginSeedWorldProjectEdit(
           path: "runtime-world:editor",
           type: "SeedWorldEditor"
         },
-        content: JSON.stringify(world.getPreparedDocument())
-      },
+        content
+      }
     ];
   });
   const world = application.beginEdit(executionId, signal);
@@ -49,22 +70,71 @@ export function beginSeedWorldProjectEdit(
     prepare: async (prepareSignal) => {
       await tail;
       await world.prepare(prepareSignal);
+      stagedVerification = undefined;
+      contributedEditorContent = undefined;
       const planning = world.getPreparedPlanningDocument();
-      if (world.hasChanges() && planning) await native.run(({ draft, edited }) => {
-        const current = planningSourceDocument(draft.preview());
-        if (current) {
-          let next = mergePlanningAuthoring(world.beforePlanningDocument ?? current, current, planning);
-          const result = world.getPreparedPlanningResult();
-          if (result) next = initializePlanningWater(draft, next, result.plan);
-          writePlanningProjectSource(draft, draft.preview().project.scene, next);
-        } else {
-          const content = JSON.stringify(planning);
-          if (draft.list().some(file => file.virtualPath === PLANNING_PROJECT_PATH)) draft.update(PLANNING_PROJECT_PATH, content);
-          else draft.create({ virtualPath: PLANNING_PROJECT_PATH, path: "runtime-world:planning", type: PLANNING_PROJECT_TYPE }, content);
-        }
-        edited();
-      });
-      await native.prepare(prepareSignal);
+      const hasPreparedPlanning = planning !== undefined;
+      hasPreparedPlanningEdit = hasPreparedPlanning;
+      if (world.hasChanges()) {
+        let expectedSceneContent: string | Uint8Array | undefined;
+        let expectedPlanningContent: string | Uint8Array | undefined;
+        let expectedWaterDoc: string | undefined;
+        let expectedPlanningDoc: string | undefined;
+        let expectedPrefabContents: ReadonlyArray<readonly [string, string | Uint8Array | undefined]> = [];
+        let planningMatchesPrepared = false;
+        await native.run(
+          ({ draft, edited }) => {
+            const peeked = draft.peek();
+            editorAssetExists = peeked.project.files.some((file) => file.virtualPath === SEED_WORLD_EDITOR_PATH);
+            const rawEditor = peeked.contents[SEED_WORLD_EDITOR_PATH];
+            existingEditorContent = typeof rawEditor === "string" ? rawEditor : undefined;
+            if (planning) {
+              const current = planningSourceDocument(draft.preview());
+              if (current) {
+                let next = mergePlanningAuthoring(world.beforePlanningDocument ?? current, current, planning);
+                const result = world.getPreparedPlanningResult();
+                if (result) next = initializePlanningWater(draft, next, result.plan);
+                planningMatchesPrepared = sameSeedWorldComparableJson(planning, next);
+                writePlanningProjectSource(draft, draft.peek().project.scene, next);
+              } else {
+                const content = JSON.stringify(planning);
+                if (draft.peek().project.files.some((file) => file.virtualPath === PLANNING_PROJECT_PATH))
+                  draft.update(PLANNING_PROJECT_PATH, content);
+                else
+                  draft.create(
+                    { virtualPath: PLANNING_PROJECT_PATH, path: "runtime-world:planning", type: PLANNING_PROJECT_TYPE },
+                    content
+                  );
+                planningMatchesPrepared = true;
+              }
+              edited();
+            }
+            const afterWorld = draft.peek();
+            const scenePath = afterWorld.project.scene;
+            expectedSceneContent = afterWorld.contents[scenePath];
+            expectedPlanningContent = afterWorld.contents[PLANNING_PROJECT_PATH];
+            expectedWaterDoc = afterWorld.documents?.[`${scenePath}.water-authoring.json`];
+            expectedPlanningDoc = afterWorld.documents?.[`${scenePath}.planning-source.json`];
+            expectedPrefabContents = afterWorld.project.files
+              .filter((file) => file.type.toLowerCase() === "prefab")
+              .map((file) => [file.virtualPath, afterWorld.contents[file.virtualPath]] as const);
+          },
+          !planning
+        );
+        await native.prepare(prepareSignal);
+        stagedVerification = {
+          editorContent: contributedEditorContent ?? existingEditorContent,
+          hasPreparedPlanning,
+          planningMatchesPrepared,
+          sceneContent: expectedSceneContent,
+          planningContent: expectedPlanningContent,
+          waterAuthoringDocument: expectedWaterDoc,
+          planningSourceDocument: expectedPlanningDoc,
+          prefabContents: expectedPrefabContents
+        };
+      } else {
+        await native.prepare(prepareSignal);
+      }
     },
     commit: async () => {
       signal.throwIfAborted();
@@ -76,7 +146,10 @@ export function beginSeedWorldProjectEdit(
     },
     activate: async (activationSignal) => {
       activationSignal.throwIfAborted();
-      const release = world.hasChanges() && !suppliedProjection ? application.stageProjectEdit(world) : () => {};
+      const release =
+        world.hasChanges() && !suppliedProjection
+          ? application.stageProjectEdit(world, stagedVerification)
+          : () => {};
       suppliedProjection = true;
       if (!world.hasChanges()) world.discard();
       try { await native.activate(activationSignal); }

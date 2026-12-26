@@ -51,6 +51,11 @@ import { ASSET_ASSEMBLY_ENTRANCE_DURATION_MS } from "@galacean/engine-vegetation
 import type { AssetAssemblySourceLibrary } from "@galacean/engine-vegetation/asset-assembly/AssetAssemblySourceLibrary";
 import type { ProceduralTreeRuntimeAuthoringProfile } from "@galacean/engine-vegetation/asset-assembly/ProceduralTreeAuthoringState";
 import { TerrainClipmap } from "@galacean/engine-terrain/terrain/clipmap/TerrainClipmap";
+import type {
+  PreparedTerrainRegionUpdate,
+  TerrainPreparedHeightDirtyRect
+} from "@galacean/engine-terrain/terrain/clipmap/TerrainClipmapMaterial";
+import { createSeedWorldFrameBudget, type SeedWorldFrameBudget } from "../world/SeedWorldPreparationTask";
 import { seedWorldRenderWeights } from "../world/SeedWorldRenderWeights.ts";
 import type {
   TerrainLayerResidencyRegionSource,
@@ -114,7 +119,10 @@ const MATERIAL_GRASS_COLOR_FIELD_VISTA_BLEND = ShaderProperty.getByName("materia
 const MATERIAL_TERRAIN_ROAD_COLOR = ShaderProperty.getByName("material_TerrainRoadColor");
 const MATERIAL_TERRAIN_FAR_LOD = ShaderProperty.getByName("material_TerrainFarLod");
 const SEED_WORLD_TERRAIN_PREFERRED_FAR_LOD = 2;
-const ENTRANCE_WAVE_DIRECTION = new Vector3(1, 0, 0);
+let _entranceWaveDirection: Vector3 | undefined;
+function getEntranceWaveDirection(): Vector3 {
+  return (_entranceWaveDirection ??= new Vector3(1, 0, 0));
+}
 /** Default linear road colour used by the Seed surface palette. */
 export const SEED_WORLD_ROAD_COLOR_DEFAULT = Object.freeze([
   0.5520114015120001, 0.44520119451622786, 0.2831487404299921
@@ -297,6 +305,12 @@ export class SeedWorldTerrainRuntime {
   private _clearTerrainEditWave?: () => void;
   private _settleLocalHeightTransition?: () => void;
   private _localHeightTweenFields?: SeedWorldFields;
+  private _residentHeightSamples?: Uint16Array;
+  private _lastCommittedHeightDirty?: {
+    readonly fromSamples: Uint16Array;
+    readonly toSamples: Uint16Array;
+    readonly rect: TerrainPreparedHeightDirtyRect | null;
+  };
 
   /** Applies the current weather demand to the runtime-owned near material, including replacements. */
   setSurfaceWaterSsrEnabled(enabled: boolean): void {
@@ -683,7 +697,7 @@ export class SeedWorldTerrainRuntime {
           terrainOcclusion
         );
         signal?.throwIfAborted();
-        return new SeedWorldTerrainRuntime(
+        const runtime = new SeedWorldTerrainRuntime(
           engine,
           camera,
           root,
@@ -697,6 +711,8 @@ export class SeedWorldTerrainRuntime {
           terrainMaterialState,
           surfaceRelief
         );
+        runtime._residentHeightSamples = fields.heightSamples;
+        return runtime;
       } catch (error) {
         population?.destroy();
         exactPrefabs?.destroy();
@@ -946,7 +962,7 @@ export class SeedWorldTerrainRuntime {
         return;
       }
       sceneData.setVector3("scene_EntranceWaveCenter", waveRegion.center);
-      sceneData.setVector3("scene_EntranceWaveDirection", ENTRANCE_WAVE_DIRECTION);
+      sceneData.setVector3("scene_EntranceWaveDirection", getEntranceWaveDirection());
       sceneData.setFloat("scene_EntranceWaveBand", waveRegion.band);
       sceneData.setFloat("scene_EntranceWaveSweep", (waveRegion.radius + waveRegion.band) * eased);
       sceneData.setFloat("scene_EntranceWaveLift", 0);
@@ -1089,17 +1105,72 @@ export class SeedWorldTerrainRuntime {
       this._terrainMaterialState.soilTexture,
       this._terrainMaterialState.surface
     );
-    const terrain = this.clipmap.prepareRegionUpdate({
-      sources: source,
-      alphamaps: layers.flatMap((region) =>
-        region.alphamaps.map((map, mapIndex) => ({
-          regionId: region.id,
-          mapIndex,
-          sampleSize: map.sampleSize,
-          pixels: map.weights
-        }))
-      )
-    });
+    const terrain = this.clipmap.prepareRegionUpdate(
+      {
+        sources: source,
+        alphamaps: layers.flatMap((region) =>
+          region.alphamaps.map((map, mapIndex) => ({
+            regionId: region.id,
+            mapIndex,
+            sampleSize: map.sampleSize,
+            pixels: map.weights
+          }))
+        )
+      },
+      { reuseDerivedAtlases: true }
+    );
+    return this._finalizePreparedWaterTerrain(fields, intent, preparedRelief, terrain);
+  }
+
+  /** Time-sliced asynchronous counterpart to {@link prepareWaterTerrain} yielding on ~4.5ms frame budget. */
+  async prepareWaterTerrainAsync(
+    fields: SeedWorldFields,
+    intent: SeedWorldSurfaceMaterialIntent,
+    settings: SeedWorldTerrainGenerationSettings,
+    normals: Uint8Array,
+    preparedRelief?: PreparedSurfaceReliefMask,
+    options?: { signal?: AbortSignal; frameBudget?: SeedWorldFrameBudget }
+  ): Promise<PreparedTerrainUpdate> {
+    if (this._destroyed || this._heightTransition) throw Error("Terrain is not available for a local water edit");
+    options?.signal?.throwIfAborted();
+    this.settleLocalHeightTransition();
+    const budget = options?.frameBudget ?? createSeedWorldFrameBudget(4.5);
+    const source = buildTerrainSources(fields, settings, normals);
+    const layers = buildLayerSources(
+      fields,
+      intent,
+      this._terrainMaterialState.soilTexture,
+      this._terrainMaterialState.surface
+    );
+    await budget.yieldIfNeeded(options?.signal);
+    if (this._destroyed || this._heightTransition) throw Error("Terrain is not available for a local water edit");
+    const terrain = await this.clipmap.prepareRegionUpdateAsync(
+      {
+        sources: source,
+        alphamaps: layers.flatMap((region) =>
+          region.alphamaps.map((map, mapIndex) => ({
+            regionId: region.id,
+            mapIndex,
+            sampleSize: map.sampleSize,
+            pixels: map.weights
+          }))
+        )
+      },
+      { signal: options?.signal, frameBudget: budget, reuseDerivedAtlases: true }
+    );
+    if (this._destroyed || this._heightTransition) {
+      terrain.discard();
+      throw Error("Terrain is not available for a local water edit");
+    }
+    return this._finalizePreparedWaterTerrain(fields, intent, preparedRelief, terrain);
+  }
+
+  private _finalizePreparedWaterTerrain(
+    fields: SeedWorldFields,
+    intent: SeedWorldSurfaceMaterialIntent,
+    preparedRelief: PreparedSurfaceReliefMask | undefined,
+    terrain: PreparedTerrainRegionUpdate
+  ): PreparedTerrainUpdate {
     let relief: PreparedTerrainUpdate;
     try {
       relief = this.surfaceRelief.prepareFields(fields, intent, preparedRelief);
@@ -1131,13 +1202,31 @@ export class SeedWorldTerrainRuntime {
         }
       };
     });
+    const prevResidentSamples = this._residentHeightSamples;
+    const prevDirtyRecord = this._lastCommittedHeightDirty;
+    const dirtyRect =
+      terrain.heightsChanged === false ? null : (terrain.heightDirtyRects?.get(SEED_WORLD_REGION_ID) ?? undefined);
     const transaction = reversibleTerrainSteps([terrain, relief, ...grass]);
     return {
       commit: () => {
         transaction.commit();
+        if (prevResidentSamples && dirtyRect !== undefined) {
+          this._lastCommittedHeightDirty = {
+            fromSamples: prevResidentSamples,
+            toSamples: fields.heightSamples,
+            rect: dirtyRect
+          };
+        } else {
+          this._lastCommittedHeightDirty = undefined;
+        }
+        this._residentHeightSamples = fields.heightSamples;
         this.terrainOcclusion.invalidate();
       },
-      rollback: () => transaction.rollback(),
+      rollback: () => {
+        transaction.rollback();
+        this._residentHeightSamples = prevResidentSamples;
+        this._lastCommittedHeightDirty = prevDirtyRecord;
+      },
       finalize: () => {
         terrain.finalize();
         relief.finalize();
@@ -1171,7 +1260,8 @@ export class SeedWorldTerrainRuntime {
     bounds: SeedWorldRuntimeBounds,
     durationSeconds?: number,
     onFrame?: (fields: SeedWorldFields) => void,
-    onComplete?: () => void
+    onComplete?: () => void,
+    dirtySampleRect?: TerrainPreparedHeightDirtyRect
   ): void {
     if (this._destroyed || this._heightTransition) {
       onComplete?.();
@@ -1196,6 +1286,24 @@ export class SeedWorldTerrainRuntime {
     });
     const prevEnc = encoding(fromFields);
     const nextEnc = encoding(next);
+    const cachedDirty =
+      !dirtySampleRect &&
+      fromFields === previous &&
+      prevEnc.offset === nextEnc.offset &&
+      prevEnc.scale === nextEnc.scale &&
+      this._lastCommittedHeightDirty?.fromSamples === fromFields.heightSamples &&
+      this._lastCommittedHeightDirty?.toSamples === next.heightSamples
+        ? this._lastCommittedHeightDirty
+        : undefined;
+    if (cachedDirty && cachedDirty.rect === null) {
+      onComplete?.();
+      return;
+    }
+    const activeRect = dirtySampleRect ?? cachedDirty?.rect ?? undefined;
+    const scanRowMin = activeRect ? Math.max(0, activeRect.z) : 0;
+    const scanRowMax = activeRect ? Math.min(res - 1, activeRect.z + activeRect.height - 1) : res - 1;
+    const scanColMin = activeRect ? Math.max(0, activeRect.x) : 0;
+    const scanColMax = activeRect ? Math.min(res - 1, activeRect.x + activeRect.width - 1) : res - 1;
     const originX = seedWorldOriginX(next);
     const originZ = seedWorldOriginZ(next);
     const step = next.sizeMetres / (res - 1);
@@ -1210,10 +1318,10 @@ export class SeedWorldTerrainRuntime {
       maxX = -Infinity,
       minZ = Infinity,
       maxZ = -Infinity;
-    for (let row = 0; row < res; row++) {
+    for (let row = scanRowMin; row <= scanRowMax; row++) {
       const z = originZ + row * step;
       const rowOff = row * res;
-      for (let col = 0; col < res; col++) {
+      for (let col = scanColMin; col <= scanColMax; col++) {
         const i = rowOff + col;
         const prevH = prevEnc.offset + (prevEnc.samples[i]! / 65535) * prevEnc.scale;
         const nextH = nextEnc.offset + (nextEnc.samples[i]! / 65535) * nextEnc.scale;
@@ -1237,7 +1345,7 @@ export class SeedWorldTerrainRuntime {
       return;
     }
     if (duration <= 0) {
-      this.playTerrainEditWave(fromFields, next);
+      this.playTerrainEditWave(fromFields, next, undefined, activeRect);
       onComplete?.();
       return;
     }
@@ -1267,45 +1375,77 @@ export class SeedWorldTerrainRuntime {
       return dirtyScratch;
     };
     const exactSameEncoding = prevEnc.offset === nextEnc.offset && prevEnc.scale === nextEnc.scale;
-    const transition = exactSameEncoding
-      ? (() => {
-          // Sparse dirty-rect transition: avoids allocating ~23 MB of full-grid Float64/Uint32
-          // working buffers when the global height range is unchanged (the common local-edit case).
-          const dirtyArea = dirtyWidth * dirtyHeight;
-          const changedIdx = new Uint32Array(dirtyArea);
-          const changedFrom = new Uint16Array(dirtyArea);
-          const changedDelta = new Int32Array(dirtyArea);
-          const samples = prevEnc.samples.slice();
-          let changedCount = 0;
-          for (let localZ = 0; localZ < dirtyHeight; localZ++) {
-            const rowBase = (dirtyOriginZ + localZ) * res + dirtyOriginX;
-            for (let localX = 0; localX < dirtyWidth; localX++) {
-              const i = rowBase + localX;
-              const a = prevEnc.samples[i]!;
-              const b = finalHeightSamples[i]!;
-              if (a !== b) {
-                changedIdx[changedCount] = i;
-                changedFrom[changedCount] = a;
-                changedDelta[changedCount] = b - a;
-                changedCount++;
-              }
-            }
+    const prevMin = prevEnc.offset;
+    const prevMax = prevEnc.offset + prevEnc.scale;
+    const nextMin = nextEnc.offset;
+    const nextMax = nextEnc.offset + nextEnc.scale;
+    const nextContainsPrev = exactSameEncoding || (nextMin <= prevMin && nextMax >= prevMax);
+    const transitionOffset = nextContainsPrev ? nextEnc.offset : Math.min(prevMin, nextMin);
+    const transitionScale = nextContainsPrev
+      ? nextEnc.scale
+      : Math.max(1e-6, Math.max(prevMax, nextMax) - transitionOffset);
+    const transition = (() => {
+      // Unified sparse dirty-rect transition: avoids allocating ~23 MB of full-grid Float64/Uint32
+      // working buffers in all cases. When `nextEnc` already covers `prevEnc` (e.g. a +18m hill or
+      // carved lake expanding the height range), `transition` stays directly in `nextEnc` (`sameDecode === true`)
+      // so frame 0, every mid-tween frame, and completion upload ONLY `dirtyPatch`. When the height
+      // range shrank, `samples` is initialized once in the union decode so frame 0 / completion satisfy
+      // `resolveTerrainHeightFrameDecode` while every mid-tween frame still updates only `dirtyPatch`.
+      const dirtyArea = dirtyWidth * dirtyHeight;
+      const changedIdx = new Uint32Array(dirtyArea);
+      const changedFrom = new Uint16Array(dirtyArea);
+      const changedDelta = new Int32Array(dirtyArea);
+      const invTransScale = transitionScale > 0 ? 65535 / transitionScale : 0;
+      let samples: Uint16Array;
+      if (nextContainsPrev) {
+        samples = finalHeightSamples.slice();
+      } else {
+        samples = new Uint16Array(finalHeightSamples.length);
+        const nextScaleFactor = nextEnc.scale / 65535;
+        const offsetShift = nextEnc.offset - transitionOffset;
+        for (let i = 0; i < finalHeightSamples.length; i++) {
+          const nextH = offsetShift + finalHeightSamples[i]! * nextScaleFactor;
+          const raw = Math.round(nextH * invTransScale);
+          samples[i] = raw < 0 ? 0 : raw > 65535 ? 65535 : raw;
+        }
+      }
+      let changedCount = 0;
+      for (let localZ = 0; localZ < dirtyHeight; localZ++) {
+        const rowBase = (dirtyOriginZ + localZ) * res + dirtyOriginX;
+        for (let localX = 0; localX < dirtyWidth; localX++) {
+          const i = rowBase + localX;
+          const b = samples[i]!;
+          let fromCode: number;
+          if (exactSameEncoding) {
+            fromCode = prevEnc.samples[i]!;
+          } else {
+            const prevH = prevEnc.offset + (prevEnc.samples[i]! / 65535) * prevEnc.scale;
+            const raw = Math.round((prevH - transitionOffset) * invTransScale);
+            fromCode = raw < 0 ? 0 : raw > 65535 ? 65535 : raw;
           }
-          return {
-            offset: nextEnc.offset,
-            scale: nextEnc.scale,
-            frame(progress: number): Uint16Array {
-              const p = Math.max(0, Math.min(1, progress));
-              const eased = p * p * (3 - 2 * p);
-              for (let k = 0; k < changedCount; k++) {
-                const v = Math.round(changedFrom[k]! + changedDelta[k]! * eased);
-                samples[changedIdx[k]!] = v < 0 ? 0 : v > 65535 ? 65535 : v;
-              }
-              return samples;
-            }
-          };
-        })()
-      : createSeedWorldTerrainHeightTransition(prevEnc, nextEnc);
+          if (fromCode !== b) {
+            changedIdx[changedCount] = i;
+            changedFrom[changedCount] = fromCode;
+            changedDelta[changedCount] = b - fromCode;
+            samples[i] = fromCode;
+            changedCount++;
+          }
+        }
+      }
+      return {
+        offset: transitionOffset,
+        scale: transitionScale,
+        frame(progress: number): Uint16Array {
+          const p = Math.max(0, Math.min(1, progress));
+          const eased = p * p * (3 - 2 * p);
+          for (let k = 0; k < changedCount; k++) {
+            const v = Math.round(changedFrom[k]! + changedDelta[k]! * eased);
+            samples[changedIdx[k]!] = v < 0 ? 0 : v > 65535 ? 65535 : v;
+          }
+          return samples;
+        }
+      };
+    })();
     const sameDecode =
       Math.fround(transition.offset) === Math.fround(nextEnc.offset) &&
       Math.fround(transition.scale) === Math.fround(nextEnc.scale);
@@ -1354,7 +1494,7 @@ export class SeedWorldTerrainRuntime {
         return;
       }
       sceneData.setVector3("scene_EntranceWaveCenter", center);
-      sceneData.setVector3("scene_EntranceWaveDirection", ENTRANCE_WAVE_DIRECTION);
+      sceneData.setVector3("scene_EntranceWaveDirection", getEntranceWaveDirection());
       sceneData.setFloat("scene_EntranceWaveBand", band);
       sceneData.setFloat("scene_EntranceWaveSweep", (radius + band) * eased);
       sceneData.setFloat("scene_EntranceWaveLift", 0);
@@ -1398,6 +1538,7 @@ export class SeedWorldTerrainRuntime {
         }
         view.heightSamples = finalHeightSamples;
         view.heightDecode = finalFields.heightDecode;
+        this._residentHeightSamples = next.heightSamples;
         this.applyAuthoringHeightPatch(finalFields, worldBounds);
         onFrame?.(finalFields);
         clear();
@@ -1461,7 +1602,12 @@ export class SeedWorldTerrainRuntime {
   }
 
   /** Plays a non-clipping radial rainbow wave over the terrain region modified by a local edit. */
-  playTerrainEditWave(previous: SeedWorldFields, next: SeedWorldFields, durationMs = 1850): void {
+  playTerrainEditWave(
+    previous: SeedWorldFields,
+    next: SeedWorldFields,
+    durationMs = 1850,
+    dirtySampleRect?: TerrainPreparedHeightDirtyRect
+  ): void {
     if (this._destroyed || this._heightTransition) return;
     this._clearTerrainEditWave?.();
     const duration = Math.max(0, durationMs) / 1000;
@@ -1474,6 +1620,20 @@ export class SeedWorldTerrainRuntime {
     const originX = seedWorldOriginX(next);
     const originZ = seedWorldOriginZ(next);
     const step = next.sizeMetres / (res - 1);
+    const cachedWaveDirty =
+      !dirtySampleRect &&
+      prevOff === nextOff &&
+      prevScale === nextScale &&
+      this._lastCommittedHeightDirty?.fromSamples === previous.heightSamples &&
+      this._lastCommittedHeightDirty?.toSamples === next.heightSamples
+        ? this._lastCommittedHeightDirty
+        : undefined;
+    if (cachedWaveDirty && cachedWaveDirty.rect === null) return;
+    const waveRect = dirtySampleRect ?? cachedWaveDirty?.rect ?? undefined;
+    const rowMin = waveRect ? Math.max(0, waveRect.z) : 0;
+    const rowMax = waveRect ? Math.min(res - 1, waveRect.z + waveRect.height - 1) : res - 1;
+    const colMin = waveRect ? Math.max(0, waveRect.x) : 0;
+    const colMax = waveRect ? Math.min(res - 1, waveRect.x + waveRect.width - 1) : res - 1;
     let sumX = 0,
       sumZ = 0,
       count = 0,
@@ -1481,10 +1641,10 @@ export class SeedWorldTerrainRuntime {
       maxX = -Infinity,
       minZ = Infinity,
       maxZ = -Infinity;
-    for (let row = 0; row < res; row++) {
+    for (let row = rowMin; row <= rowMax; row++) {
       const z = originZ + row * step;
       const rowOff = row * res;
-      for (let col = 0; col < res; col++) {
+      for (let col = colMin; col <= colMax; col++) {
         const i = rowOff + col;
         const prevH = prevOff + (previous.heightSamples[i]! / 65535) * prevScale;
         const nextH = nextOff + (next.heightSamples[i]! / 65535) * nextScale;
@@ -1529,7 +1689,7 @@ export class SeedWorldTerrainRuntime {
         return;
       }
       sceneData.setVector3("scene_EntranceWaveCenter", center);
-      sceneData.setVector3("scene_EntranceWaveDirection", ENTRANCE_WAVE_DIRECTION);
+      sceneData.setVector3("scene_EntranceWaveDirection", getEntranceWaveDirection());
       sceneData.setFloat("scene_EntranceWaveBand", band);
       sceneData.setFloat("scene_EntranceWaveSweep", (radius + band) * eased);
       sceneData.setFloat("scene_EntranceWaveLift", 0);

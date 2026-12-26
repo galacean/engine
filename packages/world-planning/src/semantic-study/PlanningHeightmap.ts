@@ -293,9 +293,22 @@ export function cachedPlanningHeightmap(plan: IslandPlan): PlanningHeightmap | u
  * @returns Whether a local query surface or a complete raster was available to inherit.
  */
 export function inheritPlanningHeightmap(plan: IslandPlan, previous: IslandPlan): boolean {
-  const key = snapshotKeys.get(previous),
-    surface = surfaceSnapshots.get(previous),
-    map = snapshots.get(previous) ?? (key ? terrains.get(key) : undefined);
+  let key = snapshotKeys.get(previous);
+  let surface = surfaceSnapshots.get(previous);
+  let map = snapshots.get(previous) ?? (key ? terrains.get(key) : undefined);
+  if (!key && (surface || map || terrains.size > 0 || groundSurfaces.size > 0)) {
+    const candidateKey = heightKey(previous, profile.world.heightmapResolution);
+    const matchedMap = map ?? terrains.get(candidateKey);
+    const matchedSurface = surface ?? groundSurfaces.get(candidateKey);
+    if (matchedMap || matchedSurface) {
+      key = candidateKey;
+      map = matchedMap;
+      surface = matchedSurface;
+      snapshotKeys.set(previous, key);
+      if (map) snapshots.set(previous, map);
+      if (surface) surfaceSnapshots.set(previous, surface);
+    }
+  }
   if (!key || (!surface && !map)) return false;
   snapshotKeys.set(plan, key);
   if (surface) surfaceSnapshots.set(plan, surface);

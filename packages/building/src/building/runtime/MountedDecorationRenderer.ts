@@ -1,4 +1,4 @@
-import { BoolUpdateFlag, BoundingBox, Entity, Matrix, MeshRenderer } from "@galacean/engine";
+import { BoolUpdateFlag, BoundingBox, Entity, Loader, Matrix, MeshRenderer } from "@galacean/engine";
 import type { RigidDecorationBinding } from "./RigidDecorationRenderer";
 
 /** Native frame draws already contain one attachment. Keep their original shader
@@ -76,3 +76,4 @@ export class MountedDecorationRenderer extends MeshRenderer {
     super._onDestroy();
   }
 }
+Loader.registerClass("MountedDecorationRenderer", MountedDecorationRenderer);

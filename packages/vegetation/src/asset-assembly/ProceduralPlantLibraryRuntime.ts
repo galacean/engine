@@ -48,6 +48,75 @@ import {
   type PlantPoint
 } from "./ProceduralPlantGeometry";
 
+export interface PlantLibraryFrameBudget {
+  yieldIfNeeded(signal?: AbortSignal): Promise<unknown>;
+}
+
+function createLocalPlantLibraryFrameBudget(budgetMs = 4.5): PlantLibraryFrameBudget {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  let sliceStartedAt = now();
+  let pending: Promise<void> | undefined;
+  const yieldOnce = (): Promise<void> => {
+    if (
+      typeof requestAnimationFrame === "function" &&
+      typeof document !== "undefined" &&
+      document.visibilityState === "visible"
+    ) {
+      return new Promise<void>((resolve) => {
+        let done = false;
+        let rafId: number | undefined;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (rafId !== undefined && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+          clearTimeout(timerId);
+          resolve();
+        };
+        const timerId = setTimeout(finish, 24);
+        rafId = requestAnimationFrame(() => finish());
+      });
+    }
+    if (typeof MessageChannel !== "undefined") {
+      return new Promise<void>((resolve, reject) => {
+        const channel = new MessageChannel();
+        const close = () => {
+          channel.port1.onmessage = null;
+          channel.port1.close();
+          channel.port2.close();
+        };
+        channel.port1.onmessage = () => {
+          close();
+          resolve();
+        };
+        try {
+          channel.port2.postMessage(null);
+        } catch (error) {
+          close();
+          reject(error);
+        }
+      });
+    }
+    return new Promise<void>((resolve) => setTimeout(resolve, 0));
+  };
+  return {
+    async yieldIfNeeded(signal?: AbortSignal): Promise<boolean> {
+      signal?.throwIfAborted();
+      if (pending !== undefined || now() - sliceStartedAt >= budgetMs) {
+        if (!pending) {
+          pending = yieldOnce().finally(() => {
+            pending = undefined;
+            sliceStartedAt = now();
+          });
+        }
+        await pending;
+        signal?.throwIfAborted();
+        return true;
+      }
+      return false;
+    }
+  };
+}
+
 export interface PlantExhibitionStand {
   readonly entry: ProceduralPlantLibraryEntry;
   getBounds(): AssetAssemblyStandBounds;
@@ -229,8 +298,15 @@ export class ProceduralPlantLibraryRuntime {
     populationOnly?: boolean;
     /** Optional shared cache across concurrent LOD loads to avoid duplicate JSON fetches and LOD0 compilation. */
     sharedCache?: ProceduralPlantLoadCache;
+    /** Optional cancellation signal for incremental runtime preparation. */
+    signal?: AbortSignal;
+    /** Optional shared frame budget (~4.5ms) so concurrent LOD loads do not stack synchronous work in one frame. */
+    frameBudget?: PlantLibraryFrameBudget;
     onProgress?: (loaded: number, total: number) => void;
   }): Promise<ProceduralPlantLibraryRuntime> {
+    const signal = options.signal;
+    signal?.throwIfAborted();
+    const budget = options.frameBudget ?? createLocalPlantLibraryFrameBudget(4.5);
     const runtime = new ProceduralPlantLibraryRuntime(
       options.owner.createChild("Procedural plant library"),
       options.normalMapped ?? false,
@@ -287,8 +363,8 @@ export class ProceduralPlantLibraryRuntime {
       );
       const compiledCache =
         sharedCache?.compiledCache ?? new Map<ProceduralPlantAsset, Map<string, ReturnType<typeof compileSpecimen>>>();
-      let sliceStartedAt = performance.now();
       for (const { entry, source } of resolvedEntries) {
+        signal?.throwIfAborted();
         const asset = loadedAssets.get(source.id)!;
         validatePlantGeometryInstances(entry, asset);
         validatePlantInstanceVariation(entry);
@@ -330,7 +406,10 @@ export class ProceduralPlantLibraryRuntime {
             placementBounds = instantiateSpecimen(base, entry).localBounds;
             sharedCache?.placementBounds.set(entry.id, placementBounds);
           }
-          geometry = instantiateSpecimen(getCompiledSpecimenCached(compiledCache, asset, lod, effectiveRetention), entry);
+          geometry = instantiateSpecimen(
+            getCompiledSpecimenCached(compiledCache, asset, lod, effectiveRetention),
+            entry
+          );
         }
         runtime._specimens.push({
           entry: { ...entry, parameterFile: source.parameterFile },
@@ -350,11 +429,8 @@ export class ProceduralPlantLibraryRuntime {
           placementBounds
         });
         options.onProgress?.(runtime._specimens.length, available.length);
-        // Time-budgeted yield so 200+ specimens do not incur 200 serial timer clamps.
-        if (performance.now() - sliceStartedAt >= 8) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          sliceStartedAt = performance.now();
-        }
+        // Time-budgeted yield (~4.5ms) shared across concurrent LOD loads.
+        await budget.yieldIfNeeded(signal);
       }
       if (options.addSizeVariants) {
         const groups = new Map<string, Specimen[]>();
@@ -384,8 +460,13 @@ export class ProceduralPlantLibraryRuntime {
           }
       }
       if (options.populationOnly) {
-        runtime._replaceBatches(runtime._specimens, "");
+        await runtime._replaceBatchesAsync(runtime._specimens, "", budget, signal);
         for (const item of runtime._specimens) {
+          signal?.throwIfAborted();
+          if (!item.entry.sourceAssetId && item.canCompactStatic) {
+            runtime._populationSource(item);
+            await budget.yieldIfNeeded(signal);
+          }
           item.asset = undefined;
           if (!item.canCompactStatic) item.geometry = [];
         }
@@ -713,6 +794,144 @@ export class ProceduralPlantLibraryRuntime {
     this._meshes?.destroy();
     this._batches.length = 0;
     this._specimens.length = 0;
+  }
+
+  private async _replaceBatchesAsync(
+    specimens: readonly Specimen[],
+    category: string,
+    budget: PlantLibraryFrameBudget,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const geometry: PlantPartMesh[] = [];
+    const shared = new Map<string, number>();
+    const instances: { item: Specimen; part: PlantRenderPart; meshIndex: number }[] = [];
+    for (const item of specimens) {
+      signal?.throwIfAborted();
+      if (category && item.entry.category !== category) continue;
+      for (const part of item.geometry) {
+        if (!part.mesh.indices.length) continue;
+        const key = plantMeshGeometryKey(part.mesh, this._normalMapped);
+        let meshIndex = shared.get(key);
+        if (meshIndex === undefined) {
+          meshIndex = geometry.length;
+          shared.set(key, meshIndex);
+          geometry.push({
+            ...part,
+            mesh: {
+              ...part.mesh,
+              bounds: plantRenderBounds(
+                part.mesh,
+                item.entry,
+                part.instance,
+                item.asset ? isFlowerSpecimen(item.asset) : false
+              )
+            }
+          });
+        } else if (part.mesh.leafFrames || part.mesh.windFrames) {
+          const current = geometry[meshIndex];
+          const bounds = plantRenderBounds(
+            part.mesh,
+            item.entry,
+            part.instance,
+            item.asset ? isFlowerSpecimen(item.asset) : false
+          );
+          geometry[meshIndex] = {
+            ...current,
+            mesh: {
+              ...current.mesh,
+              bounds: [
+                current.mesh.bounds[0].map((v, axis) => Math.min(v, bounds[0][axis])) as unknown as PlantPoint,
+                current.mesh.bounds[1].map((v, axis) => Math.max(v, bounds[1][axis])) as unknown as PlantPoint
+              ]
+            }
+          };
+        }
+        instances.push({ item, part, meshIndex });
+      }
+      await budget.yieldIfNeeded(signal);
+    }
+    const entities = new Map<string, Entity[]>();
+    const root = this._root.createChild("Plant GPU instances");
+    root.isActive = false;
+    let meshes: ProceduralPlantMeshes | undefined;
+    const groups = new Map<
+      string,
+      { material: Material; assetIds: Set<string>; triangleCount: number; renderers: MeshRenderer[] }
+    >();
+    const owners: { assetId: string; renderer: MeshRenderer; materialId: string }[] = [];
+    try {
+      signal?.throwIfAborted();
+      meshes = uploadProceduralPlantGeometry(root.engine, geometry, { normalMapped: this._normalMapped });
+      await budget.yieldIfNeeded(signal);
+      for (const { item, part, meshIndex } of instances) {
+        signal?.throwIfAborted();
+        const material = item.materials.get(part.materialId)!;
+        let parent = entities.get(item.entry.id)?.[0];
+        if (!parent) {
+          parent = root.createChild(item.entry.id);
+          entities.set(item.entry.id, [parent]);
+          parent.transform.setPosition(...item.position);
+          parent.transform.setRotation(0, item.entry.instanceVariation?.yawDegrees ?? 0, 0);
+          const scale = item.entry.instanceScale ?? [1, 1, 1];
+          parent.transform.setScale(
+            scale[0] * VEGETATION_AUTHORING_REFERENCE_SCALE,
+            scale[1] * VEGETATION_AUTHORING_REFERENCE_SCALE,
+            scale[2] * VEGETATION_AUTHORING_REFERENCE_SCALE
+          );
+        }
+        const entity = parent.createChild(part.partId);
+        if (part.instance) entity.transform.localMatrix = new Matrix().copyFromArray(part.instance.transform);
+        const renderer = entity.addComponent(MeshRenderer);
+        renderer.mesh = meshes.parts[meshIndex].mesh;
+        renderer.setMaterial(material);
+        configureAssetAssemblyRendererInstance(renderer);
+        if (part.mesh.canopyOpticalDepths)
+          renderer.shaderData.enableMacro("RENDERER_PROCEDURAL_PLANT_CANOPY_OCCLUSION");
+        const variation = item.entry.instanceVariation;
+        let color = part.instance?.color ?? item.colors.get(part.materialId)!;
+        if (part.mesh.leafFrames) {
+          color = variation?.leafColor ?? color;
+          renderer.shaderData.enableMacro("RENDERER_PROCEDURAL_TREE_GPU_VARIATION");
+          renderer.shaderData.setVector4(
+            "renderer_ProceduralTreeVariation",
+            new Vector4(1, variation?.leafDensity ?? 1, variation?.leafSize ?? 1, 0)
+          );
+          renderer.shaderData.setVector4("renderer_ProceduralTreeBranchShape", new Vector4(0, 1, 1, 0));
+          renderer.shaderData.setVector4("renderer_ProceduralTreeLeafColor", new Vector4(...color, 1));
+        } else if (variation && /^(bark|wood)([_.]\d+)?$/i.test(item.materialSlots[part.materialId])) {
+          color = color.map((v, axis) => v * variation.barkTint[axis]) as unknown as PlantPoint;
+        }
+        renderer.shaderData.setVector4("renderer_AssetAssemblyColor", new Vector4(...color, 1));
+        renderer.castShadows = this._shadows;
+        renderer.receiveShadows = true;
+        owners.push({
+          assetId: item.entry.id,
+          renderer,
+          materialId: item.entry.materialAliases?.[part.materialId] ?? part.materialId
+        });
+        const id = `mesh-${meshIndex}/material-${material.instanceId}`;
+        let group = groups.get(id);
+        if (!group) groups.set(id, (group = { material, assetIds: new Set(), triangleCount: 0, renderers: [] }));
+        group.assetIds.add(item.entry.id);
+        group.triangleCount += part.mesh.triangleCount;
+        group.renderers.push(renderer);
+        await budget.yieldIfNeeded(signal);
+      }
+    } catch (error) {
+      root.destroy();
+      meshes?.destroy();
+      throw error;
+    }
+    this._clearPopulationSources();
+    this._batchRoot?.destroy();
+    this._meshes?.destroy();
+    this._batchRoot = root;
+    this._instanceEntities = entities;
+    this._meshes = meshes;
+    this._batches = [...groups].map(([id, group]) => ({ ...group, id, assetIds: [...group.assetIds] }));
+    this._owners = owners;
+    this._syncDrawCallTargets();
+    root.isActive = true;
   }
 
   private _replaceBatches(specimens: readonly Specimen[], category: string): void {

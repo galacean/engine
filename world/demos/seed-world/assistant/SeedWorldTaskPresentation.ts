@@ -1,6 +1,19 @@
 import { MODEL_REQUEST_STATUS, recoveryStatus } from "@galacean/engine-ai-chat/ai-chat/model-recovery";
 import type { AgentSessionSnapshot } from "@galacean/engine-ai-chat/ai-chat/index";
 
+const CJK_CHARACTER_PATTERN = /[\u3400-\u9fff]/;
+const ASCII_LETTER_PATTERN = /[A-Za-z]/g;
+
+function sanitizeTaskCommentary(raw: string | undefined, userInput: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  if (CJK_CHARACTER_PATTERN.test(userInput) && !CJK_CHARACTER_PATTERN.test(trimmed)) {
+    const asciiLetters = trimmed.match(ASCII_LETTER_PATTERN)?.length ?? 0;
+    if (asciiLetters >= 8) return undefined;
+  }
+  return trimmed;
+}
+
 /** Pure projection: remounting a HUD gives the same text without replaying events. */
 export function projectSeedWorldTask(snapshot: AgentSessionSnapshot): { text?: string; details: string } {
   const task = snapshot.current;
@@ -14,7 +27,7 @@ export function projectSeedWorldTask(snapshot: AgentSessionSnapshot): { text?: s
       case "recovery": commentary = undefined; text = recoveryStatus(event.recovery); break;
       case "model":
         if (!event.decision) { commentary = undefined; text = MODEL_REQUEST_STATUS; break; }
-        commentary = event.decision === "final" ? undefined : event.commentary;
+        commentary = event.decision === "final" ? undefined : sanitizeTaskCommentary(event.commentary, task.input);
         { const next = commentary ?? (event.decision === "read_tool" ? "查阅相关操作说明"
           : event.decision === "list_tool" ? "查找相关资料和资源"
           : event.decision === "search_tool" ? "搜索相关文件内容"

@@ -792,3 +792,70 @@ it("merges pick entityPath chains into a single pruned entityTree, caps default 
 
   views.dispose();
 });
+
+it("samples region estimatedPosition from an actual visible pixel of each object even when its centroid is occluded", async () => {
+  // 3x3 buffer: outer 8 pixels are terrain (id=1), center pixel (1,1) is an occluding house (id=2).
+  // Terrain's centroid is (1,1), which belongs to the house; queryRegion must sample an actual terrain pixel.
+  const grid = [
+    1, 1, 1,
+    1, 2, 1,
+    1, 1, 1
+  ];
+  const refs = [
+    { entityId: 101, componentId: 201, componentType: "TerrainRenderer" },
+    { entityId: 102, componentId: 202, componentType: "MeshRenderer" }
+  ];
+  const frame: ViewFrame = {
+    image: {
+      texture: {} as import("@galacean/engine").Texture2D,
+      width: 30,
+      height: 30,
+      dispose: vi.fn(),
+      export: vi.fn(async () => ({ width: 30, height: 30, blob: new Blob(["img"], { type: "image/jpeg" }) }))
+    },
+    width: 3,
+    height: 3,
+    identities: {
+      identityBits: 14,
+      estimatedPosition: (pixels, offset, x, y) => [pixels[offset]!, x, y],
+      byteLength: 36,
+      read: (x, y, w, h) => {
+        const out = new Uint8Array(w * h * 4);
+        for (let iy = 0; iy < h; iy++)
+          for (let ix = 0; ix < w; ix++) out[(iy * w + ix) * 4] = grid[(y + iy) * 3 + (x + ix)]!;
+        return out;
+      },
+      resolve: (id) => refs[id - 1],
+      dispose: vi.fn()
+    }
+  };
+  const views = new SeedWorldViewSnapshots(() => frame, () => "a");
+  const shot = await views.snapshot(new AbortController().signal);
+  const res = views.pick({
+    file_path: shot.imagePath!,
+    region: {
+      kind: "polygon",
+      points: [
+        { x: 0, y: 0 },
+        { x: 30, y: 0 },
+        { x: 30, y: 30 },
+        { x: 0, y: 30 }
+      ]
+    }
+  }) as {
+    items: Array<{
+      ref: { entityId: number };
+      visiblePixels: number;
+      estimatedPosition?: [number, number, number];
+    }>;
+  };
+  expect(res.items).toHaveLength(2);
+  const terrainItem = res.items.find((i) => i.ref.entityId === 101)!;
+  const houseItem = res.items.find((i) => i.ref.entityId === 102)!;
+  expect(terrainItem.visiblePixels).toBe(8);
+  expect(terrainItem.estimatedPosition?.[0]).toBe(1);
+  expect(terrainItem.estimatedPosition?.slice(1)).not.toEqual([1, 1]);
+  expect(houseItem.visiblePixels).toBe(1);
+  expect(houseItem.estimatedPosition).toEqual([2, 1, 1]);
+  views.dispose();
+});

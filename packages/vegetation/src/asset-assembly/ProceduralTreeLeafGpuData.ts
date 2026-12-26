@@ -119,7 +119,7 @@ export class ProceduralTreeLeafGpuData {
   }
 
   destroy(): void {
-    this.texture.destroy();
+    this.texture.destroy(true);
   }
 }
 

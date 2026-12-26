@@ -1,7 +1,10 @@
 import type { IslandPlan, PlanLandscape, PlanPoint, PlanRock } from "../../semantic-study/IslandPlanModel";
 import { envelope } from "../../semantic-study/IslandPlanAtoms";
 import { inheritPlanningHeightmap, planningGroundSurface } from "../../semantic-study/PlanningHeightmap";
-import type { SemanticResult } from "../../semantic-study/WorldPlanningContract";
+import { ringArea } from "../../semantic-study/WorldPlanningGeometry";
+import { SEMANTIC_DEFAULTS, type SemanticResult } from "../../semantic-study/WorldPlanningContract";
+import { resolveGeneratedFlowerAssetWeights } from "../../planning-data/FlowerAssetWeights";
+import { FLOWER_DEFAULTS, type FlowerInput, type FlowerRegion } from "../ecology/FlowerRegions";
 import { exportPlanningRecipe, type PlanningDocument } from "../PlanningDocument";
 import { PLANNING_COMPONENTS, planningRegistry } from "../PlanningComponents";
 import { resolveComponent } from "../SpatialDocument";
@@ -33,9 +36,7 @@ function instanceInputs(document: PlanningDocument): string {
   return JSON.stringify(
     canonical({
       ...other,
-      authoredResources: (authoredResources ?? []).filter(
-        (resource) => !isInstanceResource(resource) && resource.resourceType !== "vegetation-color"
-      ),
+      authoredResources: (authoredResources ?? []).filter((resource) => !isInstanceResource(resource)),
       entities: Object.fromEntries(
         Object.entries(entities).flatMap(([id, entity]) => {
           const components = canonical(
@@ -69,13 +70,49 @@ function instanceInputs(document: PlanningDocument): string {
     })
   );
 }
-function isInstanceResource(resource: PlanningResource): boolean {
+export function isInstanceResource(resource: PlanningResource): boolean {
   return (
     resource.resourceType === "object-removal" ||
-    (resource.resourceType === "vegetation-brush" &&
-      resource.properties.distributionKind === "single" &&
-      ["tree", "shrub"].includes(resource.properties.category))
+    resource.resourceType === "vegetation-color" ||
+    (resource.resourceType === "vegetation-brush" && ["tree", "shrub", "flower"].includes(resource.properties.category))
   );
+}
+
+export function buildAuthoredFlowerRegion(
+  plan: Pick<IslandPlan, "parameters">,
+  resource: Extract<PlanningResource, { resourceType: "vegetation-brush" }>,
+  config?: FlowerInput
+): FlowerRegion {
+  const owner = resource.resourceId;
+  const { x, z, radiusMetres, densityScale } = resource.properties;
+  const ring = Array.from({ length: 24 }, (_, i) => {
+    const a = (i * 2 * Math.PI) / 24;
+    return { x: x + Math.cos(a) * radiusMetres, z: z + Math.sin(a) * radiusMetres };
+  });
+  const areaM2 = ringArea(ring);
+  return {
+    id: "flowers:" + owner,
+    ownerId: owner,
+    label: "花刷区域",
+    authored: true,
+    config: {
+      coverage: Math.max(0.05, Math.min(1, densityScale)),
+      densityPerM2: Math.max(config?.densityPerM2 ?? FLOWER_DEFAULTS.densityPerM2, 2.5),
+      patchSizeM: config?.patchSizeM ?? FLOWER_DEFAULTS.patchSizeM,
+      maxSlopeDegrees: config?.maxSlopeDegrees ?? FLOWER_DEFAULTS.maxSlopeDegrees,
+      assetWeights: resolveGeneratedFlowerAssetWeights(plan.parameters.seed, owner, config?.assetWeights)
+    },
+    outlines: [ring],
+    patches: [ring],
+    areaM2,
+    eligibleAreaM2: areaM2,
+    outline: [
+      { x: x - radiusMetres, z: z - radiusMetres },
+      { x: x + radiusMetres, z: z - radiusMetres },
+      { x: x + radiusMetres, z: z + radiusMetres },
+      { x: x - radiusMetres, z: z + radiusMetres }
+    ]
+  };
 }
 /** Session may materialize native authoring after the spatial solve. Refresh only
  * this input key on the detached publication candidate, before committing it. */
@@ -444,36 +481,45 @@ export function tryEditSpatialInstances(
   const edits = instanceEdits(document),
     before = state.instanceEdits ?? {};
   const changedInstances = [...new Set([...Object.keys(before), ...Object.keys(edits)])].filter(
-    (id) => JSON.stringify(canonical(before[id])) !== JSON.stringify(canonical(edits[id]))
+    (id) => before[id] !== edits[id] && JSON.stringify(canonical(before[id])) !== JSON.stringify(canonical(edits[id]))
   );
   const oldResources = new Map(
-    (previous.plan.authoredResources ?? [])
-      .filter((resource) => resource.resourceType !== "vegetation-color")
-      .map((resource) => [resource.resourceId, resource])
+    (previous.plan.authoredResources ?? []).map((resource) => [resource.resourceId, resource])
   );
-  const newResources = new Map(
-    (document.authoredResources ?? [])
-      .filter((resource) => resource.resourceType !== "vegetation-color")
-      .map((resource) => [resource.resourceId, resource])
-  );
-  const resourceChanges = [...new Set([...oldResources.keys(), ...newResources.keys()])].filter(
-    (id) => JSON.stringify(canonical(oldResources.get(id))) !== JSON.stringify(canonical(newResources.get(id)))
-  );
+  const newResources = new Map((document.authoredResources ?? []).map((resource) => [resource.resourceId, resource]));
+  const resourceChanges = [...new Set([...oldResources.keys(), ...newResources.keys()])].filter((id) => {
+    const prevRes = oldResources.get(id),
+      nextRes = newResources.get(id);
+    return prevRes !== nextRes && JSON.stringify(canonical(prevRes)) !== JSON.stringify(canonical(nextRes));
+  });
   if (
     resourceChanges.some((id) =>
       [oldResources.get(id), newResources.get(id)].some((resource) => resource && !isInstanceResource(resource))
     )
   )
     return;
-  if (!changedInstances.length && !resourceChanges.length) return;
+  const spatialResourceChanges = resourceChanges.filter((id) =>
+    [oldResources.get(id), newResources.get(id)].some(
+      (resource) => resource && resource.resourceType !== "vegetation-color"
+    )
+  );
+  if (!changedInstances.length && !spatialResourceChanges.length) return;
   const index = lookup(previous.plan),
     landscapes = landscapeLookup(state.baselineLandscapes),
     guidance = guidanceLookup(state.baselineGuidanceRocks);
   if (changedInstances.some((id) => !index.volumes.has(id) && !landscapes.has(id) && !guidance.has(id))) return;
+  const isFlowerBrush = (
+    resource?: PlanningResource
+  ): resource is Extract<PlanningResource, { resourceType: "vegetation-brush" }> =>
+    resource?.resourceType === "vegetation-brush" && resource.properties.category === "flower";
+  const changedFlowerBrushIds = resourceChanges.filter(
+    (id) => isFlowerBrush(oldResources.get(id)) || isFlowerBrush(newResources.get(id))
+  );
   const changedIds = [
     ...new Set([
       ...changedInstances,
       ...resourceChanges,
+      ...changedFlowerBrushIds.map((id) => "flowers:" + id),
       ...resourceChanges.flatMap((id) =>
         [oldResources.get(id), newResources.get(id)].flatMap((resource) =>
           resource?.resourceType === "object-removal" ? [resource.properties.objectId] : []
@@ -482,14 +528,28 @@ export function tryEditSpatialInstances(
     ])
   ];
   const started = performance.now();
+  const exportedRecipe = exportPlanningRecipe(document);
+  const flowerConfig = { ...SEMANTIC_DEFAULTS, ...exportedRecipe.parameters }.flowers;
+  const nextFlowerRegions =
+    changedFlowerBrushIds.length > 0
+      ? !previous.plan.poiDistribution
+        ? []
+        : [
+            ...(previous.plan.flowerRegions ?? []).filter((region) => !region.authored),
+            ...(document.authoredResources ?? [])
+              .filter(isFlowerBrush)
+              .map((resource) => buildAuthoredFlowerRegion(previous.plan, resource, flowerConfig))
+          ].sort((a, b) => a.id.localeCompare(b.id))
+      : previous.plan.flowerRegions;
   const plan: IslandPlan = {
     ...previous.plan,
+    flowerRegions: nextFlowerRegions,
     spatialLayout: {
       ...state,
       groups: [...state.groups],
       instanceEdits: edits,
       authoredRoadPaths: Object.fromEntries(
-        Object.entries(exportPlanningRecipe(document).edits).flatMap(([id, edit]) =>
+        Object.entries(exportedRecipe.edits).flatMap(([id, edit]) =>
           edit.road?.keypoints?.length ? [[id, edit.road.keypoints]] : []
         )
       ),
@@ -516,7 +576,7 @@ export function tryEditSpatialInstances(
     ...previous,
     plan,
     checks,
-    recipe: exportPlanningRecipe(document),
+    recipe: exportedRecipe,
     changedIds,
     parameterCorrections: undefined,
     timings: { "instance.edit": performance.now() - started, total: performance.now() - started },

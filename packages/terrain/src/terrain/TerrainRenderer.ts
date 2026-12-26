@@ -1,4 +1,4 @@
-import { BoundingBox, MeshRenderer, RendererUpdateFlags, ShaderProperty } from "@galacean/engine";
+import { BoundingBox, Loader, MeshRenderer, RendererUpdateFlags, ShaderProperty } from "@galacean/engine";
 
 /** Clipmap segment renderer containing only segment-specific shader state. */
 export class TerrainRenderer extends MeshRenderer {
@@ -57,3 +57,4 @@ export class TerrainRenderer extends MeshRenderer {
     this.shaderData.setFloat(TerrainRenderer._clipmapMeshSize, meshSize);
   }
 }
+Loader.registerClass("TerrainRenderer", TerrainRenderer);

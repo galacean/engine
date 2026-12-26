@@ -209,6 +209,16 @@ export function stripSeedWorldChatDisplayEmoji(text: string): string {
   return displayText;
 }
 
+/** Formats assistant text for Galacean's plain-text HUD renderer by stripping emoji and raw Markdown syntax delimiters. */
+export function formatSeedWorldChatDisplayText(text: string): string {
+  return stripSeedWorldChatDisplayEmoji(text)
+    .replace(/```[a-zA-Z0-9_-]*\n?/g, "")
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/(?<!\w)__([^_\n]+)__(?!\w)/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1");
+}
+
 export interface SeedWorldChatPanelOptions {
   readonly editorExtensions?: readonly AgentEditorExtension[];
   readonly loadEditorExtensions?: () => Promise<readonly AgentEditorExtension[]>;
@@ -439,6 +449,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
   };
   private readonly _onWindowFocus = () => this._handlePageLifecycleEvent("window.focus", false);
   private readonly _onVisibilityChange = () => {
+    if (typeof document === "undefined") return;
     const hidden = document.visibilityState !== "visible";
     if (hidden) { this._view.controlButton.cancelGesture(); this._view.layout.cancelReading(); }
     this._handlePageLifecycleEvent(hidden ? "document.hidden" : "document.visible", hidden);
@@ -479,9 +490,13 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     this._unsubscribeAsrDiagnostics = this._asrClient.subscribeDiagnostics((diagnostics) => {
       if (this._tracedVoiceAttempt) this._updateAsrTrace(this._tracedVoiceAttempt, diagnostics);
     });
-    window.addEventListener("blur", this._onWindowBlur);
-    window.addEventListener("focus", this._onWindowFocus);
-    document.addEventListener("visibilitychange", this._onVisibilityChange);
+    if (typeof window !== "undefined") {
+      window.addEventListener("blur", this._onWindowBlur);
+      window.addEventListener("focus", this._onWindowFocus);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this._onVisibilityChange);
+    }
     view.controlButton.begin = () => this.beginTaskControlGesture();
     view.controlButton.release = () => {
       this._taskOwnsWorldInput = false;
@@ -764,6 +779,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
   ): Promise<void> {
     const task = text.trim();
     if (!task || this._destroyed) return;
+    void this.session.prefetchAgent();
     const viewer = this.application.getViewerSnapshot();
     const attachment = this.application.viewSnapshots?.acquireAttachments();
     let attachmentsAccepted = false;
@@ -832,7 +848,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
       this._view.layout.resetPanelPosition();
     }
     const presentation = projectSeedWorldTask(snapshot);
-    this._view.layout.setTranscriptDetails(stripSeedWorldChatDisplayEmoji(presentation.details));
+    this._view.layout.setTranscriptDetails(formatSeedWorldChatDisplayText(presentation.details));
     if (this._state.kind !== "voice" && this._pressPointerId === undefined) {
       const state = this._agentPresentation ?? { kind: "idle" as const };
       if (state.kind !== "idle" || this._state.kind !== "idle") this._transition(state);
@@ -914,9 +930,13 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     this._destroyed = true;
     this._unmountScreenshot?.();
     this._unmountScreenshot = this._screenshotLayout = undefined;
-    window.removeEventListener("blur", this._onWindowBlur);
-    window.removeEventListener("focus", this._onWindowFocus);
-    document.removeEventListener("visibilitychange", this._onVisibilityChange);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("blur", this._onWindowBlur);
+      window.removeEventListener("focus", this._onWindowFocus);
+    }
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this._onVisibilityChange);
+    }
     this._clearResultTimer();
     this._unsubscribeSession();
     this._unsubscribeAsrDiagnostics();
@@ -950,6 +970,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
       return;
     }
     triggerVoiceHaptic("press");
+    void this.session.prefetchAgent();
     this._view.layout.cancelReading();
     this._pressPointerId = pointerId;
     this._clearResultTimer();
@@ -1300,6 +1321,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
     details: Partial<Pick<VoiceInteractionTraceEvent, "pointerId" | "fromState" | "toState">> = {},
     attempt?: VoiceAttempt
   ): void {
+    if (typeof document === "undefined") return;
     interaction.events.push({
       elapsedMilliseconds: Math.max(0, performance.now() - interaction.startedAtMilliseconds),
       type,
@@ -1488,7 +1510,7 @@ export class SeedWorldVoiceHudController implements SeedWorldChatPanel {
   }
 
   private _setTranscript(text: string, tone: VoiceHudTextTone = "system"): void {
-    this._view.layout.setTranscript(stripSeedWorldChatDisplayEmoji(text));
+    this._view.layout.setTranscript(formatSeedWorldChatDisplayText(text));
     this._view.layout.setTranscriptColor(tone === "content" ? CONTENT_TEXT_COLOR : SYSTEM_TEXT_COLOR);
   }
 

@@ -4,6 +4,7 @@ import {
   type Entity,
   Matrix,
   MeshRenderer,
+  ParticleRenderer,
   PointLight,
   Renderer,
   RenderQueueType,
@@ -18,6 +19,7 @@ import {
 } from "@galacean/engine";
 import {
   collectSeedWorldRendererVariants,
+  filterUncompiledSeedWorldShaderVariants,
   warmupSeedWorldShaderVariants,
   withSeedWorldGenerationRevealVariants
 } from "@galacean/engine-world-planning/world/SeedWorldShaderWarmup";
@@ -2569,5 +2571,219 @@ describe("renderer warmup scope", () => {
     expect(raymarchUber[0]!.macros.some((m) => m.n === "ENABLE_EFFECT_VOLUMETRIC_LIGHT")).toBe(true);
     expect(raymarchUber[0]!.macros.some((m) => m.n === "VOLUMETRIC_LIGHT_RAYMARCH")).toBe(true);
     expect(raymarchPrimary.some((v) => v.shader === "PostProcess/OilPaint")).toBe(false);
+
+    // Full/background/transition warmup in raymarch mode warms BOTH Uber WITH and WITHOUT
+    // ENABLE_EFFECT_VOLUMETRIC_LIGHT so crossing sunset/horizon or storm attenuation never hits cold compile.
+    const raymarchFull = collectSeedWorldRendererVariants(engine, behindSunScene, camera, [], {
+      onlyFrustumVisible: false,
+      postProcessState: {
+        ...lowState,
+        volumetricLightQuality: VolumetricLightQuality.High,
+        volumetricLightHeightFog: true
+      }
+    });
+    const raymarchFullUber = raymarchFull.filter((v) => v.shader === "PostProcess/Uber");
+    expect(
+      raymarchFullUber.some(
+        (v) =>
+          v.macros.some((m) => m.n === "ENABLE_EFFECT_VOLUMETRIC_LIGHT") &&
+          v.macros.some((m) => m.n === "VOLUMETRIC_LIGHT_RAYMARCH")
+      )
+    ).toBe(true);
+    expect(raymarchFullUber.some((v) => !v.macros.some((m) => m.n === "ENABLE_EFFECT_VOLUMETRIC_LIGHT"))).toBe(true);
+  });
+
+  it("forces inactive particleWindRenderers and detects inactive generator TransformFeedback requirements", () => {
+    const feedbackShader = {
+      name: "Effect/ParticleFeedback",
+      destroyed: false,
+      subShaders: [{ passes: [{ name: "TransformFeedback", getTagValue: () => undefined }] }]
+    };
+    const rainShader = {
+      name: "Terrain/PrecipitationOverlay",
+      destroyed: false,
+      subShaders: [{ passes: [{ getTagValue: () => "Forward" }] }]
+    };
+    const findSpy = vi
+      .spyOn(Shader, "find")
+      .mockImplementation((name: string) =>
+        name === "Effect/ParticleFeedback"
+          ? (feedbackShader as any)
+          : name === "Terrain/PrecipitationOverlay"
+            ? (rainShader as any)
+            : null
+      );
+    try {
+      const hiddenRain = Object.create(ParticleRenderer.prototype);
+      const macros = new ShaderMacroCollection();
+      Object.defineProperties(hiddenRain, {
+        destroyed: { value: false },
+        enabled: { value: false },
+        castShadows: { value: false },
+        entity: { value: { destroyed: false, isActiveInHierarchy: false } },
+        shaderData: { value: { _macroCollection: macros } },
+        generator: {
+          value: {
+            velocityOverLifetime: { _needTransformFeedback: () => true },
+            _updateShaderData: () => {}
+          }
+        },
+        getMaterials: {
+          value: () => [
+            {
+              destroyed: false,
+              shader: rainShader,
+              shaderData: { _macroCollection: new ShaderMacroCollection() }
+            }
+          ]
+        }
+      });
+      const engine = {
+        _macroCollection: new ShaderMacroCollection(),
+        _hardwareRenderer: { supportsRendering: true }
+      } as any;
+      const scene = {
+        shaderData: { _macroCollection: new ShaderMacroCollection() },
+        background: { mode: 0 },
+        castShadows: false,
+        shadowDistance: 50
+      } as any;
+      const camera = {
+        _updateShaderData() {},
+        depthTextureMode: DepthTextureMode.None,
+        enablePostProcess: false,
+        renderTarget: null,
+        shaderData: { _macroCollection: new ShaderMacroCollection() }
+      } as any;
+
+      const variants = collectSeedWorldRendererVariants(engine, scene, camera, [], {
+        includeInactiveEntities: false,
+        onlyEnabledRenderers: true,
+        particleWindRenderers: [hiddenRain]
+      });
+
+      const forward = variants.filter((v) => v.shader === "Terrain/PrecipitationOverlay");
+      const feedback = variants.filter((v) => v.shader === "Effect/ParticleFeedback");
+      expect(forward.length).toBeGreaterThanOrEqual(2);
+      expect(
+        forward.some(
+          (v) =>
+            v.macros.some((m) => m.n === "RENDERER_TRANSFORM_FEEDBACK") &&
+            !v.macros.some((m) => m.n === "RENDERER_WOL_MODULE_ENABLED")
+        )
+      ).toBe(true);
+      expect(
+        forward.some(
+          (v) =>
+            v.macros.some((m) => m.n === "RENDERER_TRANSFORM_FEEDBACK") &&
+            v.macros.some((m) => m.n === "RENDERER_WOL_MODULE_ENABLED")
+        )
+      ).toBe(true);
+      expect(feedback.length).toBeGreaterThanOrEqual(2);
+      expect(feedback.some((v) => v.macros.some((m) => m.n === "RENDERER_WOL_MODULE_ENABLED"))).toBe(true);
+    } finally {
+      findSpy.mockRestore();
+    }
+  });
+
+  it("filters already-settled program-map entries and fast-paths pure cache hits without burning cooldown frames", async () => {
+    const settledProgram = {
+      isValid: true,
+      _pendingCompilation: false,
+      activeTextureCount: 2,
+      _pollReady: () => true
+    };
+    let pendingReady = false;
+    const coldProgram = {
+      isValid: true,
+      get _pendingCompilation() {
+        return !pendingReady;
+      },
+      activeTextureCount: 2,
+      _pollReady: () => {
+        pendingReady = true;
+        return true;
+      }
+    };
+    const ownedPrograms = new Set<unknown>([settledProgram]);
+    const passMap = {
+      _ownedPrograms: ownedPrograms,
+      get: (macros: ShaderMacroCollection) =>
+        macros.isEnable(ShaderMacro.getByName("ALREADY_WARMED")) ? settledProgram : null
+    };
+    const pass = {
+      _shaderPassId: 7,
+      _getShaderProgram: vi.fn((_engine: unknown, macros: ShaderMacroCollection) => {
+        if (macros.isEnable(ShaderMacro.getByName("ALREADY_WARMED"))) return settledProgram;
+        ownedPrograms.add(coldProgram);
+        return coldProgram;
+      })
+    };
+    const mockShader = {
+      name: "Terrain/CacheDiffMock",
+      destroyed: false,
+      subShaders: [{ passes: [pass] }]
+    };
+    const findSpy = vi
+      .spyOn(Shader, "find")
+      .mockImplementation((name: string) => (name === "Terrain/CacheDiffMock" ? (mockShader as any) : null));
+    let rafCallbacks: Array<() => void> = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: () => void) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    try {
+      const engine = {
+        _shaderProgramMaps: (() => {
+          const arr: unknown[] = [];
+          arr[7] = passMap;
+          return arr;
+        })(),
+        _hardwareRenderer: { capability: { maxFragmentTextureUnits: 16 } }
+      } as any;
+      const entries = [
+        { shader: "Terrain/CacheDiffMock", si: 0, pi: 0, macros: [{ n: "ALREADY_WARMED" }] },
+        { shader: "Terrain/CacheDiffMock", si: 0, pi: 0, macros: [{ n: "COLD_VARIANT" }] }
+      ];
+
+      const missing = filterUncompiledSeedWorldShaderVariants(engine, entries);
+      expect(missing).toEqual([
+        { shader: "Terrain/CacheDiffMock", si: 0, pi: 0, macros: [{ n: "COLD_VARIANT" }] }
+      ]);
+
+      // Even if both entries are passed to bgWarmup with maxSettledPerFrame: 1 and cooldownFrames: 2,
+      // the settled cache hit must not consume maxSettledPerFrame or trigger cooldown frames before COLD_VARIANT submits.
+      let dynamicMaxPendingCalls = 0;
+      let dynamicBudgetCalls = 0;
+      const warmupPromise = warmupSeedWorldShaderVariants(engine, entries, {
+        preserveOrder: true,
+        maxSettledPerFrame: 1,
+        cooldownFrames: 2,
+        pollIntervalMilliseconds: 0,
+        resolveFrameBudgetMilliseconds: () => {
+          dynamicBudgetCalls++;
+          return 100;
+        },
+        resolveMaximumPendingPrograms: () => {
+          dynamicMaxPendingCalls++;
+          return 4;
+        }
+      });
+      // Both _getShaderProgram calls happen in frame 0 without waiting 2 cooldown frames after ALREADY_WARMED!
+      expect(pass._getShaderProgram).toHaveBeenCalledTimes(2);
+      while (rafCallbacks.length > 0) {
+        const batch = rafCallbacks;
+        rafCallbacks = [];
+        for (const cb of batch) cb();
+        await Promise.resolve();
+      }
+      const report = await warmupPromise;
+      expect(report.compiled).toBe(2);
+      expect(dynamicBudgetCalls).toBeGreaterThan(0);
+      expect(dynamicMaxPendingCalls).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllGlobals();
+      findSpy.mockRestore();
+    }
   });
 });

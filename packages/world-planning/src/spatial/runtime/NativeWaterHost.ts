@@ -196,7 +196,10 @@ export class NativeWaterHost {
             }
             return materials;
           });
-          for (const { id, path } of materials)
+          const validatedMaterials = new Set<string>();
+          for (const { id, path } of materials) {
+            if (validatedMaterials.has(path)) continue;
+            validatedMaterials.add(path);
             await edit.withAsset<Material, void>(path, async ({ resource }) => {
               try {
                 await prepareWaterMaterial(resource);
@@ -205,8 +208,19 @@ export class NativeWaterHost {
                 throw new Error(`Water '${id}'.material '${path}': ${String(error)}`);
               }
             });
+          }
         },
-        { rootTypes: ["Scene"] }
+        {
+          name: "native-water",
+          dependencies: {
+            scene: {
+              componentTypes: ["WaterBodyComponent"],
+              hierarchy: true
+            },
+            assets: "referenced",
+            ignoreAssetDescriptions: true
+          }
+        }
       )
     ];
   }

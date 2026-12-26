@@ -1,6 +1,9 @@
 import { RUNTIME_PROJECT_SAVE_VERSION } from "@galacean/engine-project/runtime-editor/project/runtime-project.ts";
 import { expect, it } from "vitest";
-import { RuntimeProjectEdit } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit.ts";
+import {
+  RuntimeProjectEdit,
+  peekRuntimeProjectRawContents
+} from "@galacean/engine-project/runtime-editor/project/runtime-project-edit.ts";
 import type { RuntimeProjectPackage } from "@galacean/engine-project/runtime-editor/project/runtime-project.ts";
 import { nativeToolSchemas, executeNativeProjectTool } from "../src/runtime-editor-agent/runtime-native-tools";
 
@@ -106,4 +109,113 @@ it("isolates mutable bytes, metadata and documents across source, preview and fi
   expect(result.contents["mesh.bin"]).toEqual(new Uint8Array([2,3]));
   expect(result.project.files[2].params).toEqual({nested:{value:1}});
   expect(result.documents).toEqual({"notes.md":"before"});
+});
+
+it("shares untouched binary buffers across repeated preview() calls with structuredClone-safe copy-on-write", () => {
+  const original = source();
+  original.project.files.push({
+    virtualPath: "mesh.bin",
+    path: "mesh.bin",
+    type: "Mesh",
+    dependencies: [],
+    params: { lod: 0 }
+  });
+  original.contents["mesh.bin"] = new Uint8Array([10, 20, 30, 40]);
+  const edit = new RuntimeProjectEdit(original, formats);
+  edit.update("red.mat", '{"color":"green"}');
+
+  const previewA = edit.preview();
+  const previewB = edit.preview();
+  // Untouched raw contents share the exact backing Uint8Array without eager byte cloning.
+  expect(peekRuntimeProjectRawContents(previewA)["mesh.bin"]).toBe(
+    peekRuntimeProjectRawContents(previewB)["mesh.bin"]
+  );
+  expect(peekRuntimeProjectRawContents(previewA)["mesh.bin"]).toBe(edit.peek().contents["mesh.bin"]);
+  // Plain object CoW properties remain 100% compatible with structuredClone (no Proxy DataCloneError).
+  const cloned = structuredClone(previewA);
+  expect(cloned.contents["mesh.bin"]).toEqual(new Uint8Array([10, 20, 30, 40]));
+
+  // Reading and mutating bytes on previewA detaches locally without poisoning previewB or the draft.
+  (previewA.contents["mesh.bin"] as Uint8Array)[0] = 99;
+  expect((previewB.contents["mesh.bin"] as Uint8Array)[0]).toBe(10);
+  expect((edit.peek().contents["mesh.bin"] as Uint8Array)[0]).toBe(10);
+  expect((edit.finish().contents["mesh.bin"] as Uint8Array)[0]).toBe(10);
+});
+
+it("keeps peekRuntimeProjectRawContents and sub-drafts consistent after text edits, additions, deletions, and Object.assign on preview()", () => {
+  const original = source();
+  original.project.files.push(
+    { virtualPath: "mesh.bin", path: "mesh.bin", type: "Mesh", dependencies: [] },
+    { virtualPath: "extra.bin", path: "extra.bin", type: "Mesh", dependencies: [] }
+  );
+  original.contents["mesh.bin"] = new Uint8Array([1, 2, 3]);
+  original.contents["extra.bin"] = new Uint8Array([4, 5, 6]);
+  const meshFormat = { validate: (v: unknown) => { if (!(v instanceof Uint8Array)) throw new Error("expected binary"); }, references: () => [] as string[] };
+  const allFormats = new Map([...formats, ["Mesh", meshFormat]]);
+
+  const edit = new RuntimeProjectEdit(original, allFormats);
+  const p = edit.preview();
+
+  // Mutate text key, add new asset key, and delete existing binary key directly on preview package.
+  p.contents["red.mat"] = '{"color":"yellow"}';
+  p.project.files.push({ virtualPath: "added.mat", path: "added.mat", type: "Material", dependencies: [] });
+  p.contents["added.mat"] = '{"added":1}';
+  p.project.files = p.project.files.filter((file) => file.virtualPath !== "extra.bin");
+  delete p.contents["extra.bin"];
+
+  const raw = peekRuntimeProjectRawContents(p);
+  expect(raw["red.mat"]).toBe('{"color":"yellow"}');
+  expect(raw["added.mat"]).toBe('{"added":1}');
+  expect("extra.bin" in raw).toBe(false);
+  // Untouched mesh.bin is still zero-copy shared with edit's internal backing buffer!
+  expect(raw["mesh.bin"]).toBe(edit.peek().contents["mesh.bin"]);
+
+  const subFromPreview = new RuntimeProjectEdit(p, allFormats);
+  expect(subFromPreview.read("red.mat")).toBe('{"color":"yellow"}');
+  expect(subFromPreview.read("added.mat")).toBe('{"added":1}');
+  expect(subFromPreview.list().some((f) => f.virtualPath === "extra.bin")).toBe(false);
+  expect(subFromPreview.peek().contents["mesh.bin"]).toBe(edit.peek().contents["mesh.bin"]);
+
+  // Object.assign materializes plain data properties cleanly with no stale keys.
+  const assignedContents = Object.assign({}, p.contents);
+  expect(assignedContents["red.mat"]).toBe('{"color":"yellow"}');
+  expect(assignedContents["added.mat"]).toBe('{"added":1}');
+  expect("extra.bin" in assignedContents).toBe(false);
+  expect(assignedContents["mesh.bin"]).toEqual(new Uint8Array([1, 2, 3]));
+});
+
+it("avoids binary materialization in new RuntimeProjectEdit(preview) and createBundle, while detaching finish() exports from live sub-drafts", () => {
+  const original = source();
+  original.project.files.push({ virtualPath: "mesh.bin", path: "mesh.bin", type: "Mesh", dependencies: [] });
+  original.contents["mesh.bin"] = new Uint8Array([7, 8, 9]);
+  const meshFormat = { validate: (v: unknown) => { if (!(v instanceof Uint8Array)) throw new Error("expected binary"); }, references: () => [] as string[] };
+  const allFormats = new Map([...formats, ["Mesh", meshFormat]]);
+
+  const edit = new RuntimeProjectEdit(original, allFormats);
+  const backingBeforeBundle = edit.peek().contents["mesh.bin"];
+
+  edit.createBundle(
+    [
+      {
+        file: { virtualPath: "bundle.mat", path: "bundle.mat", type: "Material" },
+        content: '{"bundled":true}',
+        metadata: { summary: "bundled" }
+      }
+    ],
+    {}
+  );
+  // createBundle must not replace or re-clone existing untouched binary buffers.
+  expect(edit.peek().contents["mesh.bin"]).toBe(backingBeforeBundle);
+
+  const preview = edit.preview();
+  const sub = new RuntimeProjectEdit(preview, allFormats);
+  // Sub-draft shares the exact uncopied backing Uint8Array without materializing preview's CoW getter.
+  expect(Object.getOwnPropertyDescriptor(preview.contents, "mesh.bin")?.get).toBeTypeOf("function");
+  expect(sub.peek().contents["mesh.bin"]).toBe(edit.peek().contents["mesh.bin"]);
+
+  // Finishing `edit` detaches shared CoW buffers so mutating exported bytes never poisons `sub` or `preview`.
+  const finished = edit.finish();
+  (finished.contents["mesh.bin"] as Uint8Array)[0] = 250;
+  expect(sub.read("mesh.bin")).toEqual(new Uint8Array([7, 8, 9]));
+  expect(preview.contents["mesh.bin"]).toEqual(new Uint8Array([7, 8, 9]));
 });

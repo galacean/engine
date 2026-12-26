@@ -17,11 +17,15 @@ import {
 import type { HistoryMove } from "../project/runtime-project-history.ts";
 import { prepareAssetInputs, withPreparedAsset, type RuntimePreparedAsset } from "../project/runtime-prepared-asset.ts";
 import { RuntimeResourceProjection } from "../project/runtime-resource-projection.ts";
-import { Shader, type EngineObject, type Scene } from "@galacean/engine";
+import { type EngineObject, type Scene } from "@galacean/engine";
 import type { EditTransaction } from "@galacean/engine-project/edit-transaction";
 import { installRuntimeProjectScripts } from "./scripts/runtime-engine-scripts";
+import { projectComponentScripts } from "./scripts/runtime-project-scripts";
 import { editableAssetTypes, nativeAssetFormats } from "../project/runtime-native-formats.ts";
-import { compileProjectResourcesAsync } from "@galacean/engine-project/runtime-editor/scene/runtime-project-compiler";
+import {
+  compileProjectResourcesAsync,
+  prepareProjectSources
+} from "@galacean/engine-project/runtime-editor/scene/runtime-project-compiler";
 import {
   RuntimeProjectEdit,
   type RuntimeAssetFormat,
@@ -34,7 +38,11 @@ import type {
   RuntimeProjectManifest,
   RuntimeProjectPackage
 } from "@galacean/engine-project/runtime-editor/project/runtime-project";
-import { RuntimeSceneProjection, type RuntimeScenePreparation } from "./scene/runtime-scene-projection";
+import {
+  RuntimeSceneProjection,
+  assertRegisteredMaterialShader,
+  type RuntimeScenePreparation
+} from "./scene/runtime-scene-projection";
 
 export interface RuntimeActivationHooks {
   /** Authoring is committed; prepare dependent runtime state before Scene projection. */
@@ -360,16 +368,16 @@ export class RuntimeEditor {
             draft!.refreshDependencies(true);
             await checkpoint(preparationSignal);
             assertOpen();
-            const preview = draft!.preview();
+            const preview = draft!.peek();
+            await prepareProjectSources(preview, async () => {});
+            projectComponentScripts(preview);
             await compileProjectResourcesAsync(preview, () => checkpoint(preparationSignal));
             assertOpen();
             for (const file of preview.project.files) {
               if (file.type === "Material") {
-                const material = JSON.parse(preview.contents[file.virtualPath] as string);
-                if (!Shader.find(material.shader) && !material.shaderRef) {
-                  throw new Error(
-                    `Material '${file.virtualPath}' references unregistered shader '${material.shader}' without a shaderRef`
-                  );
+                const content = preview.contents[file.virtualPath];
+                if (typeof content === "string") {
+                  assertRegisteredMaterialShader(file.virtualPath, content);
                 }
               }
             }
@@ -409,9 +417,12 @@ export class RuntimeEditor {
             committedUndo =
               options?.userEdit === false
                 ? await this.project.publish(candidate, baseRevision, draft?.deletedAssetPaths(), history, {
-                    userEdit: false
+                    userEdit: false,
+                    detachedCandidate: true
                   })
-                : await this.project.publish(candidate, baseRevision, draft?.deletedAssetPaths(), history);
+                : await this.project.publish(candidate, baseRevision, draft?.deletedAssetPaths(), history, {
+                    detachedCandidate: true
+                  });
           }
         } catch (error) {
           phase = "prepared";

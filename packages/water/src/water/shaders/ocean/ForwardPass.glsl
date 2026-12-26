@@ -331,6 +331,7 @@
           : waterSurfaceDerivedSceneRayDepth(effectiveDeepDepth, waterSurface_macroNormalWS, fieldViewDirection);
         vec3 opaquePosition = input.worldPosition - vec3(0.0, effectiveDeepDepth, 0.0);
         float surfaceNormalDepth = effectiveDeepDepth;
+        float seabedDepthAvailable = 1.0;
 #ifdef MATERIAL_OCEAN_CAMERA_FEATURES
         if (!deepOpaqueWater) {
           #ifdef MATERIAL_WATER_REFRACTION
@@ -375,6 +376,7 @@
             centeredSceneColor = texture2D(camera_OpaqueTexture, screenUv).rgb;
             refractedSceneColor = centeredSceneColor;
           #endif
+          seabedDepthAvailable = max(centeredDepthAvailable, displacedDepthAvailable);
           float fallbackViewDepth = mix(verticalDepth, centeredViewDepth, centeredDepthAvailable);
           viewDepth = mix(
             fallbackViewDepth,
@@ -534,10 +536,13 @@
         float edgeFade = clamp(surfaceNormalDepth / 0.187, 0.0, 1.0);
         vec3 caustics = vec3(0.0);
 #ifdef MATERIAL_OCEAN_CAUSTICS_TEXTURE
-        float causticsDepthFade = deepOpaqueWater ? 0.0 : (1.0 - smoothstep(4.0, 6.0, surfaceNormalDepth));
+        float causticsDepthFade = (deepOpaqueWater || seabedDepthAvailable < 0.5)
+          ? 0.0
+          : (smoothstep(0.04, 0.28, surfaceNormalDepth) * (1.0 - smoothstep(4.0, 6.0, surfaceNormalDepth)));
         float causticsDistanceFade = 1.0 - smoothstep(56.0, 96.0, pixelDistance);
+        float causticsTransmission = min(1.0 - waterFog, 0.06 / max(waterFog, 0.08));
         float causticsMask = clamp(
-          (1.0 - waterFog) - intersection - surfaceFoam,
+          causticsTransmission - intersection - surfaceFoam,
           0.0,
           1.0
         ) * coverage * causticsDepthFade * causticsDistanceFade * nearScale;
@@ -607,7 +612,8 @@
           farBaseColor,
           farFieldWeight
         );
-        closureInput.depthFactor = mix(appearanceDepthTintFactor, 1.0, farFieldWeight);
+        float effectiveDepthFactor = mix(1.0, appearanceDepthTintFactor, seabedDepthAvailable);
+        closureInput.depthFactor = mix(effectiveDepthFactor, 1.0, farFieldWeight);
         closureInput.diffuseLighting = diffuseLighting;
         closureInput.reflectionRadiance = resolvedReflectionRadiance;
         closureInput.fresnelF0 = iorRatio * iorRatio;
@@ -636,7 +642,8 @@
         float deepOpacityRamp = (material_AppearanceV2DepthDeepColor.a >= 0.95 && deepOpticalExponent >= 4.0)
           ? smoothstep(4.5, 6.0, effectiveDeepDepth) * smoothstep(4.0, 5.0, deepOpticalExponent)
           : 0.0;
-        float resolvedDepthOpacity = mix(baseColor.a, 1.0, max(deepOpacityRamp, farFieldWeight));
+        float abyssalOpacityFloor = 1.0 - seabedDepthAvailable;
+        float resolvedDepthOpacity = mix(baseColor.a, 1.0, max(max(deepOpacityRamp, farFieldWeight), abyssalOpacityFloor));
         vec4 resolvedWaterClosure = waterSurfaceEvaluateFinalClosureV2(
           closureInput,
           closureInput.foamWeight,

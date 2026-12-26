@@ -11,6 +11,7 @@ import {
   applyWaterSurfaceDepthResponseV2Uniforms,
   applyWaterSurfaceLightingV2Uniforms
 } from "../surface/WaterSurfaceAppearanceV2UniformBinding";
+import { OCEAN_LOOK } from "../../authoring/ocean/presets/OceanLook";
 import { assertSupportedOceanRenderContract } from "./OceanRenderContract";
 
 const OCEAN_FOAM_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_FOAM");
@@ -53,8 +54,25 @@ export function bindOceanRenderContractUniforms(
   const foamRgb = Number.parseInt(contract.look.foam.color.replace("#", ""), 16);
   shaderData.setVector4(
     "material_OceanSurfaceFoamColor",
-    new Vector4(((foamRgb >> 16) & 255) / 255, ((foamRgb >> 8) & 255) / 255, (foamRgb & 255) / 255, 1)
+    new Vector4(
+      ((foamRgb >> 16) & 255) / 255,
+      ((foamRgb >> 8) & 255) / 255,
+      (foamRgb & 255) / 255,
+      OCEAN_LOOK.surfaceFoam.color[3]
+    )
   );
+  if (contract.optics.caustics !== undefined) {
+    const existingCaustics = shaderData.getVector4("material_OceanCausticsParameters");
+    shaderData.setVector4(
+      "material_OceanCausticsParameters",
+      new Vector4(
+        contract.optics.caustics ? 1 : 0,
+        existingCaustics?.y ?? OCEAN_LOOK.caustics.brightness,
+        existingCaustics?.z ?? OCEAN_LOOK.caustics.chromance,
+        existingCaustics?.w ?? OCEAN_LOOK.caustics.distortion
+      )
+    );
+  }
 }
 
 export interface OceanNearshoreBinding {

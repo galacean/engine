@@ -103,6 +103,12 @@ it("describes cancellation with task-wide outcomes instead of counting rejected 
   ]);
   expect(describeTaskFailure("cancel", partial, "cancelled", false))
     .toBe("任务已停止。\n已完成的修改已保留。\n未提交的修改已撤销。");
+  const cleanAbort = summarizeExecutions([
+    { executionId: "read-only-fail", status: "aborted", draftRolledBack: false }
+  ]);
+  expect(cleanAbort.rolledBack).toEqual([]);
+  expect(describeTaskFailure("read threw", cleanAbort, "tool", false))
+    .toBe("任务未完成：处理过程中遇到了问题。\n本次任务没有保存新的修改。");
   const uncertain = summarizeExecutions([{ executionId: "unknown", status: "publication_failed" }]);
   expect(describeTaskFailure("cancel", uncertain, "cancelled", false))
     .toBe("任务已停止。\n部分操作的结果尚未确认，需要检查当前状态。");

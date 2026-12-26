@@ -26,7 +26,7 @@ function buildFullKnowledgeCatalog() {
   );
   const waterKnowledge = createSeedWorldWaterAgentKnowledge(
     WATER_QUERY_CONTRACTS.map((item) => item.name),
-    { includeDigRiver: true }
+    { includeDigRiver: true, includeDigLake: true }
   );
   const documentsByPath = new Map<string, string>();
   for (const doc of base.documents ?? []) documentsByPath.set(doc.path, doc.content);
@@ -110,29 +110,39 @@ describe("Seed World Agent Knowledge Static Audit (Offline CI Gate)", () => {
     expect(unreachable).toEqual([]);
   });
 
-  it("exposes water.digRiver in water/SKILL.md API_INDEX and links every world tool declaration", () => {
+  it("exposes water.digRiver and water.digLake in water/SKILL.md API_INDEX and links every world tool declaration", () => {
+    const queryWaterNames = SEED_WORLD_API_NAMES.filter(
+      (name) => name.startsWith("water.") && name !== "water.digRiver" && name !== "water.digLake"
+    );
     const withDigRiver = createSeedWorldWaterAgentKnowledge(
-      SEED_WORLD_API_NAMES.filter((name) => name.startsWith("water.") && name !== "water.digRiver"),
-      { includeDigRiver: true }
+      queryWaterNames,
+      { includeDigRiver: true, includeDigLake: true }
     );
     const withIndex = withDigRiver.skills[0]?.content.split("## 接口索引")[1] ?? "";
     expect(withIndex).toContain("[tools.water.digRiver](declare/editor/world/tools/water.digRiver.d.ts)");
+    expect(withIndex).toContain("[tools.water.digLake](declare/editor/world/tools/water.digLake.d.ts)");
     expect(withDigRiver.modules.some((m) => m.id === "declare/world/tools/water.digRiver.d.ts")).toBe(false);
+    expect(withDigRiver.modules.some((m) => m.id === "declare/world/tools/water.digLake.d.ts")).toBe(false);
     expect(withDigRiver.modules.some((m) => m.id === "declare/world/common/AgentTools.d.ts")).toBe(false);
     expect(withDigRiver.entries.some((e) => e.name === "water.digRiver")).toBe(false);
+    expect(withDigRiver.entries.some((e) => e.name === "water.digLake")).toBe(false);
 
     const withoutDigRiver = createSeedWorldWaterAgentKnowledge(
-      SEED_WORLD_API_NAMES.filter((name) => name.startsWith("water.") && name !== "water.digRiver"),
-      { includeDigRiver: false }
+      queryWaterNames,
+      { includeDigRiver: false, includeDigLake: false }
     );
     const withoutIndex = withoutDigRiver.skills[0]?.content.split("## 接口索引")[1] ?? "";
     expect(withoutIndex).not.toContain("[tools.water.digRiver]");
+    expect(withoutIndex).not.toContain("[tools.water.digLake]");
     expect(withoutDigRiver.modules.some((m) => m.id === "declare/world/tools/water.digRiver.d.ts")).toBe(false);
+    expect(withoutDigRiver.modules.some((m) => m.id === "declare/world/tools/water.digLake.d.ts")).toBe(false);
     expect(withoutDigRiver.modules.some((m) => m.id === "declare/world/common/AgentTools.d.ts")).toBe(false);
 
     const waterSkill = files.read("skills/water/SKILL.md");
     expect(waterSkill).toContain("tools.water.digRiver");
+    expect(waterSkill).toContain("tools.water.digLake");
     expect(waterSkill).toContain("declare/editor/world/tools/water.digRiver.d.ts");
+    expect(waterSkill).toContain("declare/editor/world/tools/water.digLake.d.ts");
 
     const allSkillText = skillMarkdowns.map((p) => files.read(p)).join("\n");
     const worldToolDeclares = allPaths.filter(

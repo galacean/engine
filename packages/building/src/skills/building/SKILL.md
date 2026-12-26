@@ -16,7 +16,7 @@ execute 不能导入游戏 Script 模块，也不能调用运行时方法。
 - **新建：** 用 [tools.building.generate](declare/editor/world/tools/building.generate.d.ts) 生成，把结果的 `content` 交给 `editor.asset.create` 保存为 Prefab，再用 `editor.entity.create` 实例化（签名见[原生编辑 API](declare/editor/native/api.d.ts)）。普通小房子直接用[流程](skills/building/references/planning.md)中的示例。需要门窗等构件时先按[墙](skills/building/references/wall.md)检查安装参数。
 - **修改已有建筑：** 通过[原生编辑 API](declare/editor/native/api.d.ts) 查看和编辑原生 Source，保留目标实例的 frame 和引用。改墙面、屋顶或木材颜色时，按[流程](skills/building/references/planning.md)中的配色表和“修改已有建筑的墙面颜色”一节操作；任意抹灰颜色（如白墙）用 `plaster.colorRgb`。
 - **构件世界位置：** 程序化建筑的构件几何烘焙在体量局部网格内，运行时子实体 `position` 为 `[0,0,0]`（装饰合批在 `RigidDecorationRenderer` 下无独立子节点）；需要获取构件在画面中的世界位置时，用 `snapshot + pick` 或结合组节点变换与作者参数计算，不要靠 `tools.runtime.entity.children/inspect` 读取。
-- **检查结果：** 提交后，用运行时查询读取场景 BuildingManager 的 `buildStatus`，方法见[流程](skills/building/references/planning.md)；确认 `pending === false` 且 `errors.length === 0` 即建造完成，直接汇报，不要再调 `snapshot` 或逐个拆查底层组件。
+- **检查结果：** 外层 `execute` 激活阶段已同步等待 `BuildingManager.flush()` 并将编译诊断汇总到回执；当 `execute` 返回 `committed` 且无 `runtimeErrors` 时，建造已完成发布，直接向用户汇报，不要额外发起一轮查询 `buildStatus`、`snapshot` 或逐个拆查底层组件。仅在出现 `runtimeErrors` 或用户明确要求排查建筑编译状态时，才按[流程](skills/building/references/planning.md)读取 `BuildingManager.buildStatus`。
 
 ## 在游戏 Script 中
 

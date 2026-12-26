@@ -192,10 +192,27 @@ function destroyView(view: View): void {
   view.fine?.destroy();
   view.view.destroy();
 }
+function canAllowDuringFlush(overrideFn: (() => boolean) | undefined, host: BuildingRuntimeHost | undefined): boolean {
+  return Boolean(overrideFn?.() ?? host?.canYieldAndPrecompileDuringFlush?.());
+}
+
+function shouldYieldAndPrecompile(
+  flushDepth: number | undefined,
+  overrideFn: (() => boolean) | undefined,
+  host: BuildingRuntimeHost | undefined
+): boolean {
+  return (flushDepth ?? 0) === 0 || canAllowDuringFlush(overrideFn, host);
+}
+
 function showView(view: View, visible: boolean): void {
   viewRoot(view).isActive = visible;
   if (view.fine) view.fine.runtime.root.isActive = visible;
 }
+export interface BuildingDetailPrecompileOptions {
+  readonly extraRoots?: readonly Entity[];
+  readonly extraMaterials?: ReadonlyMap<MeshRenderer, readonly Material[]>;
+}
+
 export interface BuildingRuntimeHost {
   camera: Camera;
   terrain?: ConstructionTerrainSource;
@@ -212,11 +229,17 @@ export interface BuildingRuntimeHost {
     members: Iterable<Component>,
     terrain?: ConstructionTerrainSource
   ): BuildingRuntimeInput;
-  /** Optional async shader precompile gate invoked while the building stays on LOD2 before fine LOD1/LOD0 commit. */
+  /**
+   * Optional predicate allowing `requestAnimationFrame` yielding and async shader precompilation
+   * even while `flush()` is active (`flushDepth > 0`), e.g. post-ready live authoring with a visible camera.
+   */
+  canYieldAndPrecompileDuringFlush?(): boolean;
+  /** Optional async shader precompile gate invoked while the building stays hidden/LOD2 before geometry commits. */
   precompileDetailRenderers?(
     root: Entity,
     signal: AbortSignal,
-    pointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean; readonly budget?: number }
+    pointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean; readonly budget?: number },
+    options?: BuildingDetailPrecompileOptions
   ): Promise<void>;
 }
 type Build = {
@@ -365,20 +388,25 @@ export class BuildingRuntime extends Script {
   };
   private residency?: MasonryResidency<ProfileView>;
   protected host?: BuildingRuntimeHost;
+  /** Optional host-level override enabling rAF yielding and shader precompilation during post-ready `flush()`. */
+  canYieldAndPrecompileDuringFlush?: () => boolean;
   private pending?: Promise<void>;
   private detailPending?: Promise<void>;
   private readonly activeBuilds = new Set<Build>();
   private detailBuild?: Build;
   private flushDepth = 0;
   private yieldDetailFrame(): Promise<void> {
-    if (this.flushDepth > 0 || typeof requestAnimationFrame !== "function") {
+    if (
+      !shouldYieldAndPrecompile(this.flushDepth, this.canYieldAndPrecompileDuringFlush, this.host) ||
+      typeof requestAnimationFrame !== "function"
+    ) {
       return new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     return new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         globalThis.cancelAnimationFrame?.(frame);
         resolve();
-      }, 32);
+      }, 24);
       const frame = requestAnimationFrame(() => {
         clearTimeout(timer);
         resolve();
@@ -811,7 +839,11 @@ export class BuildingRuntime extends Script {
       const frameList = [...this.frames().keys()];
       const effectiveSignal = signal ?? new AbortController().signal;
       const scene = this.entity?.scene;
-      if (scene) BuildingGlobalProxy.beginSceneBatch(scene);
+      let sceneBatchOpen = false;
+      if (scene) {
+        BuildingGlobalProxy.beginSceneBatch(scene);
+        sceneBatchOpen = true;
+      }
       const concurrency = Math.max(1, (this.compiler?.workerLimit ?? 3) + 1);
       let views: Array<{ view: View; signature: string }>;
       try {
@@ -835,8 +867,24 @@ export class BuildingRuntime extends Script {
           }
           return { view, signature: input.signature };
         });
+        if (
+          scene &&
+          sceneBatchOpen &&
+          shouldYieldAndPrecompile(this.flushDepth, this.canYieldAndPrecompileDuringFlush, this.host) &&
+          BuildingGlobalProxy.existing(scene)
+        ) {
+          const yieldFrame = () =>
+            typeof this.yieldDetailFrame === "function" ? this.yieldDetailFrame() : Promise.resolve();
+          await yieldFrame();
+          check();
+          sceneBatchOpen = false;
+          await BuildingGlobalProxy.endSceneBatchAsync(scene, yieldFrame);
+        }
       } finally {
-        if (scene) BuildingGlobalProxy.endSceneBatch(scene);
+        if (scene && sceneBatchOpen) {
+          sceneBatchOpen = false;
+          BuildingGlobalProxy.endSceneBatch(scene);
+        }
       }
       check();
       prepared.length = 0;
@@ -1198,7 +1246,22 @@ export class BuildingRuntime extends Script {
           pendingFrames.push({ frame, input, old });
         }
         if (pendingFrames.length > 0) {
-          if (scene) BuildingGlobalProxy.beginSceneBatch(scene);
+          const deferInitialRevealForWarmup =
+            canAllowDuringFlush(this.canYieldAndPrecompileDuringFlush, this.host) &&
+            Boolean(this.host?.precompileDetailRenderers) &&
+            this.shown;
+          type StagedBatchItem = {
+            frame: Entity;
+            candidate: View;
+            old?: View;
+          };
+          const stagedBatch: StagedBatchItem[] = [];
+          let proxyWarmup: ReturnType<BuildingGlobalProxy["createStagedWarmupTarget"]> | undefined;
+          let sceneBatchOpen = false;
+          if (scene) {
+            BuildingGlobalProxy.beginSceneBatch(scene);
+            sceneBatchOpen = true;
+          }
           const concurrency = Math.max(1, (this.compiler?.workerLimit ?? 3) + 1);
           try {
             await runWithConcurrency(pendingFrames, concurrency, async ({ frame, input, old }) => {
@@ -1226,6 +1289,12 @@ export class BuildingRuntime extends Script {
                 );
                 if (this.closed || this.inputUpdates || build.controller.signal.aborted) {
                   destroyView(candidate);
+                  candidate = undefined;
+                  return;
+                }
+                if (deferInitialRevealForWarmup) {
+                  showView(candidate, false);
+                  stagedBatch.push({ frame, candidate, old });
                   candidate = undefined;
                   return;
                 }
@@ -1260,8 +1329,149 @@ export class BuildingRuntime extends Script {
                 this.activeBuilds.delete(build);
               }
             });
+
+            if (deferInitialRevealForWarmup && stagedBatch.length > 0) {
+              const frameOrder = new Map(pendingFrames.map((item, idx) => [item.frame, idx] as const));
+              stagedBatch.sort((a, b) => (frameOrder.get(a.frame) ?? 0) - (frameOrder.get(b.frame) ?? 0));
+
+              const itemAborted = new Set<StagedBatchItem>();
+              const precompileBuilds: Build[] = [];
+              const precompileBatchAbort = new AbortController();
+              if (!this.closed && !this.inputUpdates && !hasBatchError && this.host?.precompileDetailRenderers) {
+                const proxy = scene ? BuildingGlobalProxy.existing(scene) : undefined;
+                const retiringRoots = new Set<Entity>();
+                for (const item of stagedBatch) {
+                  const existingOld = this.views.get(item.frame);
+                  if (existingOld && !existingOld.view.root.destroyed) {
+                    retiringRoots.add(existingOld.view.root);
+                  }
+                  // Stage detached entrance preview on hidden candidate materials (without registering into
+                  // `this.entrance`) so `withSeedWorldMasonryEntranceVariants` warms both entrance-ON and steady-state OFF.
+                  if (this.entranceEnabled && this.entranceStarted && item.candidate.view.entranceRanges?.size) {
+                    const previewStates = new Map<string, { progress: number; minimumY: number; height: number }>();
+                    for (const [id, range] of item.candidate.view.entranceRanges) {
+                      previewStates.set(id, {
+                        progress: 0,
+                        minimumY: range.min,
+                        height: Math.max(0.001, range.max - range.min)
+                      });
+                    }
+                    item.candidate.view.setEntrance?.(previewStates);
+                  }
+                }
+                proxyWarmup = proxy?.createStagedWarmupTarget(retiringRoots, {
+                  includeEntrance: Boolean(this.entranceEnabled && this.entranceStarted)
+                });
+
+                let remainingActiveItems = stagedBatch.length;
+                for (const item of stagedBatch) {
+                  const itemController = new AbortController();
+                  itemController.signal.addEventListener(
+                    "abort",
+                    () => {
+                      if (itemAborted.has(item)) return;
+                      itemAborted.add(item);
+                      remainingActiveItems--;
+                      if (remainingActiveItems <= 0 || this.closed || this.inputUpdates > 0) {
+                        precompileBatchAbort.abort(itemController.signal.reason);
+                      }
+                    },
+                    { once: true }
+                  );
+                  const precompileBuild: Build = {
+                    frame: item.frame,
+                    bodies: item.candidate.bodies,
+                    signature: item.candidate.signature,
+                    controller: itemController,
+                    checkedRevision: this.revision
+                  };
+                  precompileBuilds.push(precompileBuild);
+                  this.activeBuilds.add(precompileBuild);
+                }
+
+                this.readTransforms();
+                this.validateBuild(true);
+
+                try {
+                  if (!precompileBatchAbort.signal.aborted && !this.closed && !this.inputUpdates) {
+                    const hasLights =
+                      this.lightDescriptors.length > 0 ||
+                      [...this.views.values()].some((v) => v.lights.length > 0) ||
+                      stagedBatch.some((s) => s.candidate.lights.length > 0);
+                    const extraRoots: Entity[] = [
+                      ...stagedBatch.slice(1).map((s) => s.candidate.view.root),
+                      ...(proxyWarmup ? [proxyWarmup.root] : [])
+                    ];
+                    await this.host.precompileDetailRenderers(
+                      stagedBatch[0]!.candidate.view.root,
+                      precompileBatchAbort.signal,
+                      hasLights
+                        ? {
+                            hasLights: true,
+                            poolRoot: this.lights?.root,
+                            budget: this.lights?.metrics.allocated ?? DEFAULT_DECORATION_LIGHT_BUDGET
+                          }
+                        : undefined,
+                      {
+                        extraRoots: extraRoots.length > 0 ? extraRoots : undefined,
+                        extraMaterials: proxyWarmup?.extraMaterials
+                      }
+                    );
+                  }
+                } catch (precompileError) {
+                  if (!precompileBatchAbort.signal.aborted) throw precompileError;
+                } finally {
+                  for (const b of precompileBuilds) this.activeBuilds.delete(b);
+                  precompileBuilds.length = 0;
+                  proxyWarmup?.dispose();
+                  proxyWarmup = undefined;
+                }
+              }
+
+              this.readTransforms();
+              const liveFrames = !this.closed && !this.inputUpdates && !hasBatchError ? this.frames() : undefined;
+              const batchToInstall = stagedBatch.splice(0);
+              for (const item of batchToInstall) {
+                const { frame, candidate, old } = item;
+                let stillValid = false;
+                if (liveFrames && !itemAborted.has(item) && liveFrames.has(frame)) {
+                  try {
+                    stillValid = this.input(frame).signature === candidate.signature;
+                  } catch {
+                    stillValid = false;
+                  }
+                }
+                if (!stillValid) {
+                  destroyView(candidate);
+                  continue;
+                }
+                const currentOld = this.views.get(frame);
+                this.acceptEntrance(candidate, currentOld ?? old);
+                if (!currentOld || !currentOld.occupancy.hasSameGeometry(candidate.occupancy)) this.surfaceRevision++;
+                if (currentOld) this.retire(currentOld, false);
+                this.views.set(frame, candidate);
+                this.lightsDirty = true;
+                if (candidate.kind === "profile") this.entries.push(candidate);
+                this.refreshProbe(candidate);
+                showView(candidate, this.shown);
+                this.generationSerial++;
+                this.residency!.selectionDirty = true;
+                this.residency!.invalidate();
+                this.detailDirty = true;
+              }
+            }
           } finally {
-            if (scene) BuildingGlobalProxy.endSceneBatch(scene);
+            proxyWarmup?.dispose();
+            proxyWarmup = undefined;
+            if (stagedBatch.length > 0) {
+              for (const leftover of stagedBatch.splice(0)) {
+                destroyView(leftover.candidate);
+              }
+            }
+            if (scene && sceneBatchOpen) {
+              sceneBatchOpen = false;
+              BuildingGlobalProxy.endSceneBatch(scene);
+            }
           }
         }
       } catch (error) {
@@ -1391,13 +1601,21 @@ export class BuildingRuntime extends Script {
           signal: build.controller.signal,
           terrainGrid: detailTerrain?.grid,
           rigidDecorations: rigidBindings(detailBindings),
-          yieldFrame: this.flushDepth === 0 ? () => this.yieldDetailFrame() : undefined
+          yieldFrame: () => this.yieldDetailFrame()
         });
         markGeneratedBuildingOutput(fine.runtime.root);
         fine.runtime.setEntrance(view.entranceStates);
-        if (this.flushDepth === 0 && this.host?.precompileDetailRenderers) {
+        if (
+          shouldYieldAndPrecompile(this.flushDepth, this.canYieldAndPrecompileDuringFlush, this.host) &&
+          this.host?.precompileDetailRenderers
+        ) {
           const hasLights =
             this.lightDescriptors.length > 0 || [...this.views.values()].some((v) => v.lights.length > 0);
+          const proxy = this.entity?.scene ? BuildingGlobalProxy.existing(this.entity.scene) : undefined;
+          const extraRoots: Entity[] = [
+            ...(view.view.root.destroyed ? [] : [view.view.root]),
+            ...(proxy && !proxy.root.destroyed ? [proxy.root] : [])
+          ];
           await this.host.precompileDetailRenderers(
             fine.runtime.root,
             build.controller.signal,
@@ -1407,7 +1625,11 @@ export class BuildingRuntime extends Script {
                   poolRoot: this.lights?.root,
                   budget: this.lights?.metrics.allocated ?? DEFAULT_DECORATION_LIGHT_BUDGET
                 }
-              : undefined
+              : undefined,
+            {
+              extraRoots: extraRoots.length > 0 ? extraRoots : undefined,
+              extraMaterials: proxy?.getWarmupExtraMaterials()
+            }
           );
         }
         this.readTransforms();

@@ -315,9 +315,35 @@ it("submits render-view-culled renderers with enabled=false during captureIdenti
 
   expect(observedPositionAtRender).toMatchObject({ x: 10, y: 5, z: 20 });
   expect(observedCulledRenderers).toEqual([disabledInstancedBatch]);
-  expect(populated.metadata?.viewer.position).toEqual([10, 5, 20]);
-  expect(populated.metadata?.viewer.forward).toEqual([0, 0, -1]);
+  expect(colorFrame.metadata.viewer).toEqual({
+    position: [10, 5, 20],
+    forward: [0, 0, -1],
+    verticalFovDegrees: 60,
+    horizontalFovDegrees: 75.18
+  });
+  expect(populated.metadata?.viewer).toEqual({
+    position: [10, 5, 20],
+    forward: [0, 0, -1],
+    verticalFovDegrees: 60,
+    horizontalFovDegrees: 75.18
+  });
   expect(identityCamera.entity.transform.worldPosition).toMatchObject({ x: 10, y: 5, z: 20 });
   populated.identities.dispose();
+
+  // Portrait mobile perspective FOV (50° vFOV at 394x768 -> 26.91° hFOV) & orthographic omission
+  mainCamera.fieldOfView = 50;
+  mainCamera.aspectRatio = 394 / 768;
+  const portraitFrame = await picker.captureColorOnly();
+  expect(portraitFrame.metadata.viewer).toMatchObject({
+    verticalFovDegrees: 50,
+    horizontalFovDegrees: 26.91
+  });
+
+  mainCamera.isOrthographic = true;
+  const orthoFrame = await picker.captureColorOnly();
+  expect(orthoFrame.metadata.viewer).toEqual({
+    position: [10, 5, 20],
+    forward: [0, 0, -1]
+  });
   picker.dispose();
 });

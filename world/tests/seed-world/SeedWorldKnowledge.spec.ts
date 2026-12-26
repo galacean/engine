@@ -25,7 +25,7 @@ describe("Seed World progressive knowledge", () => {
       expect(declaration).toContain("不是图片拍摄位姿");
       expect(declaration).not.toContain("使用当前玩家位置和朝向");
     }
-    for (const name of ["tools/vegetation.query.d.ts", "tools/terrain.query.d.ts"]) {
+    for (const name of ["tools/vegetation.query.d.ts", "tools/terrain.query.d.ts", "tools/spatial.search.d.ts"]) {
       const path = files.list().find(path => path.endsWith("/" + name))!;
       const declaration = files.read(path);
       expect(declaration).toContain('import type { SpatialFilter } from "../common/SpatialFilter"');
@@ -201,6 +201,8 @@ it("injects the active project scene path into hostNotes instead of hardcoding a
   });
   expect(withProductionScene.hostNotes).toContain('当前默认主场景虚拟路径为 "Scene/SeedWorld.scene"');
   expect(withProductionScene.hostNotes).not.toContain("Scenes/Main.scene");
+  expect(withProductionScene.hostNotes).toContain("当前交互界面为纯文本语音气泡");
+  expect(withProductionScene.hostNotes).toContain("不使用 Markdown 格式标记");
 
   // Water extension knowledge must not re-emit fallback hostNotes that contradict base defaultScenePath.
   const waterExtension = createSeedWorldWaterAgentKnowledge(["water.capabilities"], { includeDigRiver: true });

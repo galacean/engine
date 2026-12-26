@@ -1,4 +1,4 @@
-import { Camera, Material, Script, Texture2D } from "@galacean/engine";
+import { Camera, Loader, Material, Script, Texture2D } from "@galacean/engine";
 import { TerrainClipmap } from "./clipmap/TerrainClipmap";
 import type { TerrainFarMaterialOptions } from "./clipmap/TerrainClipmapMaterial";
 import type { TerrainLayerResolvedSource } from "./clipmap/TerrainLayerResidency";
@@ -125,6 +125,7 @@ export class TerrainMapComponent extends Script {
     this._clipmap = this._root = undefined;
   }
 }
+Loader.registerClass("TerrainMapComponent", TerrainMapComponent);
 
 /** Reads RGBA8 source pixels into a caller-owned buffer. */
 export function readTerrainMapPixels(texture: Texture2D): Uint8Array {

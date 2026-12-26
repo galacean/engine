@@ -107,6 +107,7 @@ function buildHostNotes(
     "execute 中的世界系统接口都在各自系统命名空间 `tools.<system>.*` 下，例如 `await tools.vegetation.query(...)`、`await tools.animals.config.get(...)`、`await tools.spatial.resolve(...)`。组件扩展使用 `await editor.component.query(...)` 和返回代理上声明的方法。按方法声明中打印的完整写法调用；Skill 目录只是主题，不是额外前缀。",
     `区分三层身份，切勿混传：① \`tools.vegetation.*\` / \`tools.terrain.*\` 用资产 Ref（复用 \`item.ref\`，勿手拼），规划配置走 \`tools.<system>.config.{get,update,reset}\`；② \`editor.*\` 用 Source 身份（\`entity.read/component.read\` 用 \`{scene, ids: string[]}\`，其余用 \`{scene, id: string}\`）${sceneHint}；③ \`tools.runtime.*\` 用数字 \`entityId\`/\`componentId\`。三层列表/查询统一返回 \`{ items }\`。`,
     "execute 支持可擦除 TypeScript 语法或 JS，运行前严格类型检查：字段名以声明为准，可空字段先判空，字面量/元组可内联或加类型注解。仅可调用 declare/editor/ 声明的接口。read 返回 `next` 时先续读再用。",
+    "当前交互界面为纯文本语音气泡，最终回复与过程说明直接输出自然纯文本，不使用 Markdown 格式标记（如加粗、标题、反引号或代码块）。",
     ...(routingTable ? [routingTable] : [])
   ].join("\n\n");
 }
@@ -193,15 +194,17 @@ export function createSeedWorldKnowledge(
   return { hostNotes: buildHostNotes(available, skillNames, options.defaultScenePath), skills, documents, ...api };
 }
 
-/** Compose Water extension knowledge, keeping host-owned `water.digRiver` and `water.config.*` visible in water SKILL.md without duplicating modules owned by the base World catalog. */
+/** Compose Water extension knowledge, keeping host-owned `water.digRiver`, `water.digLake`, and `water.config.*` visible in water SKILL.md without duplicating modules owned by the base World catalog. */
 export function createSeedWorldWaterAgentKnowledge(
   queryToolNames: readonly string[],
-  options: { includeDigRiver?: boolean; includeConfig?: boolean } = {}
+  options: { includeDigRiver?: boolean; includeDigLake?: boolean; includeConfig?: boolean } = {}
 ) {
   const includeDigRiver = Boolean(options.includeDigRiver);
-  const includeConfig = options.includeConfig ?? includeDigRiver;
+  const includeDigLake = options.includeDigLake ?? includeDigRiver;
+  const includeConfig = options.includeConfig ?? (includeDigRiver || includeDigLake);
   const hostOwnedNames = [
     ...(includeDigRiver ? ["water.digRiver"] : []),
+    ...(includeDigLake ? ["water.digLake"] : []),
     ...(includeConfig ? ["water.config.get", "water.config.update", "water.config.reset"] : [])
   ];
   const withHostIndex = createSeedWorldKnowledge([...hostOwnedNames, ...queryToolNames]);
