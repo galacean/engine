@@ -470,3 +470,74 @@ it("shares initialization during synchronous loader re-entry and isolates a subs
     await ClothRuntime.initialize();
   }
 });
+
+it("keeps the allocation dimensions when a caller reuses its descriptor", async () => {
+  await ClothRuntime.initialize();
+  const backend = ClothRuntime.backend!;
+  const desc = {
+    particleCount: 4,
+    vertexCount: 4,
+    simTriangleCount: 2,
+    renderTriangleCount: 2,
+    stretchEdgeCount: 5,
+    bendEdgeCount: 1,
+    hasTangents: false,
+    hasProxy: false
+  };
+  const fabric = backend.createFabric(desc);
+  const instance = backend.createInstance(desc);
+  try {
+    desc.particleCount = desc.vertexCount = 300;
+    desc.hasProxy = true;
+    for (const topology of [fabric.acquireTopology(), instance.acquireTopology()!]) {
+      expect(topology.rest.length).toBe(12);
+      expect(topology.renderMap.length).toBe(4);
+    }
+  } finally {
+    instance.destroy();
+    fabric.destroy();
+  }
+});
+
+it("preserves motion when changing baked constraints without altering a shared sibling", async () => {
+  await ClothRuntime.initialize();
+  let clock = 1000;
+  const timer = vi.spyOn(performance, "now").mockImplementation(() => clock);
+  const engine = await HeadlessEngine.create();
+  try {
+    const mesh = patch(engine, 0);
+    const bind = () => {
+      const entity = engine.sceneManager.activeScene!.createRootEntity();
+      entity.addComponent(MeshRenderer).mesh = mesh;
+      const c = entity.addComponent(Cloth);
+      c.setPins([{ vertex: 0 }]);
+      return c;
+    };
+    const edited = bind();
+    const sibling = bind();
+    const tick = () => {
+      clock += 1000 / 60;
+      engine.update();
+    };
+    const y = (cloth: Cloth, vertex: number) => {
+      const p = new Vector3();
+      expect(cloth.readVertex(vertex, p)).toBe(true);
+      return p.y;
+    };
+    for (let i = 0; i < 8; i++) tick();
+    const before = y(edited, 3);
+    expect(before).toBeLessThan(-0.05);
+    edited.setPins([]);
+    expect(y(edited, 3)).toBe(before);
+    edited.shearCompliance = 0.1;
+    edited.setSkinnedConstraints(null);
+    expect(y(edited, 3)).toBe(before);
+    tick();
+    expect(y(edited, 3)).toBeLessThan(before - 0.01);
+    expect(y(edited, 0)).toBeLessThan(0);
+    expect(y(sibling, 0)).toBe(0);
+  } finally {
+    engine.destroy();
+    timer.mockRestore();
+  }
+});

@@ -3,7 +3,8 @@ import type { Cloth } from "./Cloth";
 import * as AbiLayout from "./ClothAbiLayout";
 import type { ClothStepViews, ClothTopologyBuffers } from "./ClothBackend";
 import { bindProxy } from "./ClothBaking";
-import { ClothSimFrame, lerpSimFrame, mulAdj3, skinBoneToSimMatrix, writeDir, writeEntityPoint } from "./ClothFrame";
+import type { ClothSimFrame } from "./ClothFrame";
+import { lerpSimFrame, mulAdj3, samplePointMatrix, skinBoneToSimMatrix, writeDir, writePoint } from "./ClothFrame";
 import type { ClothSurface, ClothTopology } from "./TopologyBaker";
 
 export type BoundPin = {
@@ -200,6 +201,9 @@ export function samplePins(
   reference?: MovingReference
 ): boolean {
   const { pins: floats, pinsU32: words } = views;
+  let lastTarget: Entity | undefined;
+  let world!: ArrayLike<number>;
+  let pinFrame = frame;
   let moved = false;
   for (let i = 0, n = pins.length, off = 0; i < n; i++, off += AbiLayout.STRIDE_PIN) {
     const pin = pins[i];
@@ -211,7 +215,12 @@ export function samplePins(
     if (!missing || snap) {
       const target = missing ? ownerEntity : pin.target;
       const local = missing ? _point.copyFromArray(localPos, pin.particle * 3) : pin.local;
-      writeEntityPoint(target, local, anchorFrame(target, frame, reference), floats, off + AbiLayout.PIN_CURRENT);
+      if (target !== lastTarget) {
+        lastTarget = target;
+        pinFrame = anchorFrame(target, frame, reference);
+        world = samplePointMatrix(target, pinFrame);
+      }
+      writePoint(world, local, pinFrame, floats, off + AbiLayout.PIN_CURRENT);
     }
     if (syncFloats(floats, off + AbiLayout.PIN_PREVIOUS, off + AbiLayout.PIN_CURRENT, 3, snap)) moved = true;
   }

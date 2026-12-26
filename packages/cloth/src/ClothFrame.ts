@@ -142,6 +142,13 @@ export function skinBoneToSimMatrix(bone: Entity | null, bind: Matrix, frame: Cl
   mulMat64(_matA, bind.elements, out.elements);
 }
 
+/** Borrowed until the next transform sample. Local simulation needs a double-precision origin. */
+export function samplePointMatrix(entity: Entity, frame: ClothSimFrame | null): ArrayLike<number> {
+  if (!frame) return entity.transform.worldMatrix.elements;
+  composeWorldMatrix64(entity, _world64);
+  return _world64;
+}
+
 export function writeEntityPoint(
   entity: Entity,
   local: Readonly<Vector3>,
@@ -149,11 +156,16 @@ export function writeEntityPoint(
   out: Float32Array,
   offset: number
 ): void {
-  let w: ArrayLike<number>;
-  if (frame) {
-    composeWorldMatrix64(entity, _world64);
-    w = _world64;
-  } else w = entity.transform.worldMatrix.elements;
+  writePoint(samplePointMatrix(entity, frame), local, frame, out, offset);
+}
+
+export function writePoint(
+  w: ArrayLike<number>,
+  local: Readonly<Vector3>,
+  frame: ClothSimFrame | null,
+  out: Float32Array,
+  offset: number
+): void {
   const zero = local.x === 0 && local.y === 0 && local.z === 0;
   const x = (zero ? w[12] : local.x * w[0] + local.y * w[4] + local.z * w[8] + w[12]) - (frame ? frame[0] : 0);
   const y = (zero ? w[13] : local.x * w[1] + local.y * w[5] + local.z * w[9] + w[13]) - (frame ? frame[1] : 0);

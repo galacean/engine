@@ -593,12 +593,23 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     pCloth.inertiaReference = carrier;
     pCloth.sleepWhenCulled = false;
     pCloth.gravity.set(0, 0, 0);
-    pCloth.setPins([{ vertex: 0, weight: 1, target: attached, localPosition: new Vector3(0, 1, 0) }]);
-    stepScene(1 / 60);
+    pCloth.setPins([
+      { vertex: 0, target: attached, localPosition: new Vector3(0, 1, 0) },
+      { vertex: 1, target: attached, localPosition: new Vector3(1, 1, 0) },
+      { vertex: 2, target: carrier, localPosition: new Vector3(0, 1, 0) },
+      { vertex: 3, target: attached, localPosition: new Vector3(0, 2, 0) }
+    ]);
+    stepScene();
     const out = new Vector3();
-    expect(pCloth.readVertex(0, out)).toBe(true);
-    expect(out.x).toBeCloseTo(0.5, 4);
-    expect(out.y).toBeCloseTo(1, 4);
+    for (const dx of [0, 0.25]) {
+      carrier.transform.position.x = dx;
+      stepScene();
+      for (const [i, x] of [0.5, 1.5, 0, 1].entries()) {
+        expect(pCloth.readVertex(i, out)).toBe(true);
+        expect(out.x).toBeCloseTo(x + dx, 4);
+        expect(out.y).toBeCloseTo(i === 3 ? 2 : 1, 4);
+      }
+    }
   });
 
   it("catches advancing sphere and capsule CCD after natural skin contact and lets back-side cloth detach", () => {

@@ -1,10 +1,10 @@
-import { SystemInfo } from "@galacean/engine";
+import { type MeshRenderer, SystemInfo } from "@galacean/engine";
 import * as AbiLayout from "./ClothAbiLayout";
 import type { IClothBackend } from "./ClothBackend";
 import type { ClothSession } from "./ClothSession";
 import { WasmClothBackend, WasmClothKernel } from "./WasmClothBackend";
 
-export const liveSessions = new Set<ClothSession>();
+export const liveSessions = new Map<MeshRenderer, ClothSession>();
 
 export type ClothRuntimeOptions =
   | { wasmBinary: BufferSource; wasmUrl?: never; wasmSIMDUrl?: never }

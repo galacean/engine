@@ -83,8 +83,7 @@ export class ClothSession extends ContentRestorer<Buffer> {
     readonly instance: IClothInstance,
     prepared: PreparedSurface,
     readonly simFrame: ClothSimFrame | null,
-    readonly sharedFabric: SharedFabricEntry | null,
-    readonly tetherKey: string
+    public sharedFabric: SharedFabricEntry | null
   ) {
     super(buffer);
     this.renderer = prepared.renderer;
@@ -182,13 +181,18 @@ export function configureTargets(
 ): void {
   const wantFull = wantsFullBlendTargets(session);
   const { targets, constrainedCount } = buildTargetList(session.renderer, session.topology, config, pins, wantFull);
+  if (targets.length) session.instance.reserve("targets", targets.length);
+  if (pins !== session.pins) {
+    if (pins.length) session.instance.reserve("pins", pins.length);
+    if (session.sharedFabric) updateSessionFabric(session, pins, session.owner.shearCompliance >= 0);
+    session.pins = pins;
+  }
   session.targetConfig = config;
   session.targets = targets;
   session.constrainedTargetCount = constrainedCount;
   session.fullBlendTargets = wantFull;
-  if (!targets.length) return;
-  session.instance.reserve("targets", targets.length);
-  writeTargetConfigs(session.instance.acquireViews(), targets, session.topology, config, writeFrom, constrainedCount);
+  if (targets.length)
+    writeTargetConfigs(session.instance.acquireViews(), targets, session.topology, config, writeFrom, constrainedCount);
 }
 
 function syncBlendTargets(session: ClothSession): boolean {
@@ -256,10 +260,23 @@ export function wakeSession(session: ClothSession): void {
   session.wakeRemaining = Math.max(session.wakeRemaining ?? 0, 1 / session.owner.solverFrequency);
 }
 
-export function setSessionShearSplit(session: ClothSession, customShear: boolean): boolean {
-  if (session.sharedFabric) return false;
-  writeShearSplit(session.instance.acquireViews(), session.topology, customShear);
-  return true;
+/** Changing baked constraints must not reset the instance's position or velocity. */
+export function updateSessionFabric(session: ClothSession, pins: BoundPin[], customShear: boolean): void {
+  const current = session.sharedFabric;
+  if (!current) {
+    writeShearSplit(session.instance.acquireViews(), session.topology, customShear);
+    return;
+  }
+  const next = acquireSharedFabric(session.backend, session.owner, session, pins, current.scale, customShear, current);
+  if (next === current) return;
+  try {
+    session.instance.setFabric(next.fabric);
+  } catch (error) {
+    releaseFabric(next);
+    throw error;
+  }
+  session.sharedFabric = next;
+  releaseFabric(current);
 }
 
 export function createSession(
@@ -269,31 +286,37 @@ export function createSession(
   constraints: ClothTargetSamples | null
 ): ClothSession {
   const { renderer, mesh, topology, render } = prepared;
+  const previous = liveSessions.get(renderer);
+  if (previous) {
+    if (previous.owner.scene === renderer.scene)
+      throw new Error("A MeshRenderer can only be driven by one active Cloth.");
+    previous.owner._invalidateSession();
+  }
   const backend = ClothRuntime._requireBackend;
   const skin = renderer instanceof SkinnedMeshRenderer ? renderer.skin : null;
-  const desc = buildFabricDescriptor(prepared, !!owner.proxyMesh);
+  const hasTangents = !!render.tangents;
   const simFrame = owner.simulationSpace === ClothSimulationSpace.Local ? createSimFrame() : null;
   if (simFrame) sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), simFrame);
-  const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame, desc.hasTangents) : null;
-  const customShear = owner.shearCompliance >= 0 && topology.shearStart < topology.stretch.length / 2;
+  const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame, hasTangents) : null;
+  const customShear = owner.shearCompliance >= 0;
 
   let sharedFabric: SharedFabricEntry | null = null;
-  let tetherKey = "";
   let instance: IClothInstance | undefined;
   let primitive: Primitive | undefined;
   let buffer: Buffer | undefined;
   let ownsBuffer = false;
   try {
     if (decomp) {
-      ({ sharedFabric, tetherKey } = acquireSharedFabric(backend, owner, prepared, desc, pins, decomp, customShear));
+      sharedFabric = acquireSharedFabric(backend, owner, prepared, pins, decomp.scale, customShear);
       instance = backend.createInstanceFromFabric(sharedFabric.fabric, pins.length);
     } else {
+      const desc = buildFabricDescriptor(prepared, !!owner.proxyMesh);
       instance = backend.createInstance(desc);
       if (pins.length) instance.reserve("pins", pins.length);
       writeTopologyBuffers(instance.acquireTopology()!, topology, render, desc.hasProxy);
       if (customShear) writeShearSplit(instance.acquireViews(), topology, true);
     }
-    const stride = desc.hasTangents ? 10 : 6;
+    const stride = hasTangents ? 10 : 6;
     if (instance.gpuVertexBuffer) {
       buffer = instance.gpuVertexBuffer;
     } else {
@@ -305,7 +328,7 @@ export function createSession(
       );
       ownsBuffer = true;
     }
-    primitive = buildOutputPrimitive(owner.engine, mesh, buffer, stride, desc.hasTangents);
+    primitive = buildOutputPrimitive(owner.engine, mesh, buffer, stride, hasTangents);
     const session = new ClothSession(
       buffer,
       ownsBuffer,
@@ -315,8 +338,7 @@ export function createSession(
       instance,
       prepared,
       simFrame,
-      sharedFabric,
-      tetherKey
+      sharedFabric
     );
     session.pins = pins;
     if (simFrame) {
@@ -326,7 +348,7 @@ export function createSession(
     configureTargets(session, constraints);
     applyPoseInit(session, decomp, false);
     if (ownsBuffer) owner.engine.resourceManager.addContentRestorer(session);
-    liveSessions.add(session);
+    liveSessions.set(renderer, session);
     return session;
   } catch (e) {
     primitive?.destroy();
@@ -351,14 +373,12 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
   const scene = owner.scene!;
   const frameCount = owner.engine.time.frameCount;
   if (!canRender) session.cullFrame = -1;
+  else if (session.cullFrame === -1) session.cullFrame = frameCount;
   const culled =
     owner.sleepWhenCulled &&
-    (renderer.isCulled ||
-      (renderer._renderFrameCount === undefined &&
-        canRender &&
-        session.cullFrame !== -1 &&
-        session.cullFrame < frameCount));
-  if (canRender && session.cullFrame === -1) session.cullFrame = frameCount;
+    session.cullFrame !== -1 &&
+    session.cullFrame < frameCount &&
+    (renderer.isCulled || renderer._renderFrameCount === undefined);
   const simFrame = session.simFrame;
   if (simFrame) {
     sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), simFrame);
@@ -412,7 +432,8 @@ export function stepSession(session: ClothSession, dt: number, canRender: boolea
 }
 
 export function releaseSession(session: ClothSession): void {
-  if (!liveSessions.delete(session)) return;
+  if (liveSessions.get(session.renderer) !== session) return;
+  liveSessions.delete(session.renderer);
   session.renderer._setRenderOverride(null, null);
   session.primitive.destroy();
   if (session.ownsBuffer) session.resource.destroy();

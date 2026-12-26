@@ -6,7 +6,6 @@ import {
   decomposeSurfaceRest,
   hasCustomInertia,
   resolveFrameEntity,
-  sortedRigidPinIds,
   updateSlotTethers
 } from "./ClothFabric";
 import { sampleSimFrame, simFramesEqual, worldDirToSim, worldPointToSim } from "./ClothFrame";
@@ -96,11 +95,8 @@ export function configureSessionTargets(
   constraints: ClothTargetSamples | null,
   pins = session.pins
 ): void {
+  if (pins !== session.pins && samePins(session.pins, pins)) return;
   configureTargets(session, constraints, pins);
-  if (pins !== session.pins) {
-    session.pins = pins;
-    if (pins.length) session.instance.reserve("pins", pins.length);
-  }
   // A binding can change between updates. Keep prevFrame at the last consumed substep.
   if (session.simFrame)
     sampleSimFrame(resolveFrameEntity(session.renderer, session.owner.inertiaReference), session.simFrame);
@@ -117,13 +113,6 @@ function samePins(a: BoundPin[], b: BoundPin[]): boolean {
     if (x.particle !== y.particle || x.target !== y.target || x.weight !== y.weight) return false;
     if (x.local.x !== y.local.x || x.local.y !== y.local.y || x.local.z !== y.local.z) return false;
   }
-  return true;
-}
-
-export function updateSessionPins(session: ClothSession, resolved: BoundPin[]): boolean {
-  if (samePins(session.pins, resolved)) return true;
-  if (session.sharedFabric && sortedRigidPinIds(resolved).join(",") !== session.tetherKey) return false;
-  configureSessionTargets(session, session.targetConfig, resolved);
   return true;
 }
 

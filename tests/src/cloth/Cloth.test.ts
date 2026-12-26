@@ -3,10 +3,12 @@ import {
   BufferBindFlag,
   BufferUsage,
   Camera,
+  Color,
   MeshRenderer,
   MeshTopology,
   ModelMesh,
   PrimitiveMesh,
+  Scene,
   SkinnedMeshRenderer,
   Vector2,
   Vector3,
@@ -458,22 +460,105 @@ it("uses the current layout and GPU data when the same buffer backs multiple liv
   expect(bind(12)).toEqual(data);
 });
 
-it("resolves new pins against the rebuilt weld map after a mesh upload", () => {
+it.each([false, true])("rebuilds welded particles on same-size upload (prepared proxy %s)", (proxy) => {
   const m = new ModelMesh(engine);
   const points = [0, 1, 2, 3, 4, 5].map((x) => new Vector3(x, x % 3 === 2 ? 1 : 0, 0));
   m.setPositions(points);
   m.addSubMesh(0, 6);
   m.uploadData(false);
-  const { component } = cloth(m);
-  component.addImpulse(new Vector3());
+  const { component } = cloth(proxy ? mesh(points.map(({ x, y, z }) => [x, y, z])) : m);
+  if (proxy) {
+    component.proxyMesh = m;
+    component.setPins([{ vertex: 5 }]);
+  } else component.addImpulse(new Vector3());
   points[3].copyFrom(points[1]);
   m.setPositions(points);
   m.uploadData(false);
-  component.setPins([{ vertex: 5 }]);
+  if (proxy) tick();
+  else component.setPins([{ vertex: 5, weight: 0.5 }]);
   expect(component.particleCount).toBe(5);
   const pos = new Vector3();
   expect(component.readVertex(5, pos)).toBe(true);
   expect(pos.x).toBe(5);
+});
+
+it("preserves ongoing motion when only colors and secondary UVs are animated", () => {
+  const m = new ModelMesh(engine);
+  const colors = [new Color(), new Color(), new Color()];
+  const uv = [new Vector2(), new Vector2(), new Vector2()];
+  m.setPositions([new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+  m.setColors(colors);
+  m.setUVs(uv, 1);
+  m.addSubMesh(0, 3);
+  m.uploadData(false);
+  const { component } = cloth(m);
+  component.gravity.y = -9.81;
+  const pos = new Vector3();
+  for (let i = 0; i < 10; i++) {
+    colors[0].g = uv[0].x = i / 10;
+    m.setColors(colors);
+    m.setUVs(uv, 1);
+    m.uploadData(false);
+    tick();
+  }
+  expect(component.readVertex(0, pos)).toBe(true);
+  expect(pos.y).toBeLessThan(-0.005);
+});
+
+it.each([false, true])("samples the latest uploaded colorRed on setPins (proxy %s)", (proxy) => {
+  const m = new ModelMesh(engine);
+  const points = [new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 0, 1)];
+  const colors = (pin: number) => points.map((_, i) => new Color(i === pin ? 1 : 0, 0, 0));
+  m.setPositions(points);
+  m.setColors(colors(0));
+  m.addSubMesh(0, 3);
+  m.uploadData(false);
+  const { component } = cloth(proxy ? mesh(points.map(({ x, y, z }) => [x, y, z])) : m);
+  if (proxy) component.proxyMesh = m;
+  tick();
+  m.setColors(colors(1));
+  m.uploadData(false);
+  component.setPins([], "colorRed");
+  component.gravity.y = -9.81;
+  for (let i = 0; i < 10; i++) tick();
+  const pos = new Vector3();
+  expect(component.readVertex(0, pos)).toBe(true);
+  expect(pos.y).toBeLessThan(-0.005);
+  expect(component.readVertex(1, pos)).toBe(true);
+  expect(pos.y).toBeCloseTo(0, 6);
+});
+
+it("transfers renderer ownership before the previous scene updates", () => {
+  const { root, renderer, component } = cloth(PrimitiveMesh.createPlane(engine, 1, 1));
+  component.enabled = false;
+  const other = entity();
+  other.addComponent(MeshRenderer);
+  other.addComponent(Cloth).renderer = renderer;
+  tick();
+  const next = new Scene(engine);
+  engine.sceneManager.addScene(0, next);
+  next.addRootEntity(root);
+  component.enabled = true;
+  tick();
+  expect(component.readVertex(0, new Vector3())).toBe(true);
+});
+
+it("updates both simulation and draw indices when the uploaded index buffer grows", () => {
+  const m = new ModelMesh(engine);
+  m.setPositions([new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(1, 1, 0)]);
+  m.setIndices(Uint16Array.of(0, 1, 2));
+  m.addSubMesh(0, 3);
+  m.uploadData(false);
+  const { renderer, component } = cloth(m);
+  tick();
+  m.setIndices(Uint16Array.of(0, 1, 2, 1, 3, 2));
+  m.subMeshes[0].count = 6;
+  m.uploadData(false);
+  component.reset();
+  expect(component.readVertex(0, new Vector3())).toBe(true);
+  tick();
+  expect(component.getConstraintEdges()).toContain(3);
+  expect(renderer["_overridePrimitive"]!.indexBufferBinding).toBe(m._primitive.indexBufferBinding);
 });
 
 it("decodes signed-normalized positions, non-indexed triangles and separate colorRed soft weights", () => {
@@ -501,6 +586,9 @@ it("decodes signed-normalized positions, non-indexed triangles and separate colo
   const { root, component, renderer } = cloth(m);
   component.stretchCompliance = 1e12;
   component.tetherSlack = 100;
+  const readColors = vi.spyOn(m.vertexBufferBindings[1]!.buffer, "getData");
+  expect(component.particleCount).toBe(3);
+  expect(readColors).not.toHaveBeenCalled();
   component.setPins([], "colorRed");
   tick();
   expect(vertices(renderer)[0]).toBe(-1);
@@ -510,6 +598,7 @@ it("decodes signed-normalized positions, non-indexed triangles and separate colo
   expect(output[0]).toBeCloseTo(0, 5);
   expect(output[6]).toBeCloseTo(1 + 128 / 255, 5);
   expect(output[12]).toBeCloseTo(0, 5);
+  expect(readColors).toHaveBeenCalledTimes(1);
 });
 
 it("selects hard anchors by world-space geodesic length instead of hop count", () => {

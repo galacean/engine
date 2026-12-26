@@ -3,7 +3,7 @@ import type { Buffer } from "@galacean/engine";
 /** Dynamic growable slot kind on a cloth simulation instance. */
 export type ClothDynamicSlot = "pins" | "colliders" | "targets";
 
-/** Static topology descriptor used to allocate a fabric or standalone cloth instance. */
+/** Topology dimensions and layout. The backend snapshots these values on creation. */
 export interface ClothFabricDescriptor {
   readonly particleCount: number;
   readonly vertexCount: number;
@@ -22,9 +22,9 @@ export interface ClothFabricDescriptor {
 export interface ClothTopologyBuffers {
   /** Length: `particleCount * 3`. */
   readonly rest: Float32Array;
-  /** Non-proxy length: `vertexCount`; proxy length: `vertexCount * 4` (`[triIndex, b0, b1, b2]`). */
+  /** Non-proxy length: `vertexCount`; proxy length: `vertexCount * 4` (`[triIndex, u, v, h]`). */
   readonly renderMap: Uint32Array;
-  /** Alias of `renderMap`'s backing buffer for writing proxy barycentric floats. */
+  /** Float alias for proxy coordinates. Reconstruct as A + u(B − A) + v(C − A) + hN, with signed height h along the winding-adjusted unit normal N. */
   readonly renderMapF32: Float32Array;
   /** Length: `vertexCount`. */
   readonly normalGroups: Uint32Array;
@@ -91,6 +91,8 @@ export interface IClothFabric {
 export interface IClothInstance {
   /** Optional GPU-resident interleaved vertex buffer for zero-readback GPU backends. */
   readonly gpuVertexBuffer?: Buffer;
+  /** Switch a shared instance to cooked constraints with the same particle order and render layout, preserving motion. */
+  setFabric(fabric: IClothFabric): void;
   /** Returns writable topology buffers for standalone instances, or `null` for shared-fabric instances. */
   acquireTopology(): ClothTopologyBuffers | null;
   /** Returns the persistent borrowed hot-path views object (zero allocations in steady state). */

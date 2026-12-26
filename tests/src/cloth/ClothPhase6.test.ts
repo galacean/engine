@@ -292,6 +292,7 @@ describe("Cloth Phase 6 & 1.0 Backend Contracts", () => {
         gpuBuffers.push(gpuBuf);
         return {
           gpuVertexBuffer: gpuBuf,
+          setFabric: () => {},
           acquireTopology: () => null,
           acquireViews: () => views,
           reserve: () => {},
@@ -481,7 +482,7 @@ describe("Cloth Phase 6 & 1.0 Backend Contracts", () => {
     expect(locked.y).toBeCloseTo(0, 3);
   });
 
-  it("simulates only subMeshIndex while keeping other subMeshes intact", () => {
+  it.each([false, true])("keeps weighted pins and impulses inside subMeshIndex (skinned=%s)", (skinned) => {
     const m = new ModelMesh(engine);
     // SubMesh 0 (rigid top triangle at y=2), SubMesh 1 (loose bottom triangle starting at y=0, z=1).
     m.setPositions([
@@ -495,20 +496,36 @@ describe("Cloth Phase 6 & 1.0 Backend Contracts", () => {
     m.setIndices(new Uint16Array([0, 1, 2, 3, 4, 5]));
     m.addSubMesh(0, 3);
     m.addSubMesh(3, 3);
+    const entity = root.createChild();
+    const bone = root.createChild();
+    const renderer = skinned ? entity.addComponent(SkinnedMeshRenderer) : entity.addComponent(MeshRenderer);
+    if (renderer instanceof SkinnedMeshRenderer) {
+      m.setBoneIndices(new Array(6).fill(new Vector4()));
+      m.setBoneWeights(new Array(6).fill(new Vector4(1, 0, 0, 0)));
+      const skin = new Skin("skin");
+      skin.bones = [bone];
+      skin.inverseBindMatrices = [new Matrix()];
+      renderer.skin = skin;
+    }
     m.uploadData(true);
 
-    const { cloth } = createCloth(m);
+    renderer.mesh = m;
+    const cloth = entity.addComponent(Cloth);
     cloth.subMeshIndex = 1;
     cloth.gravity.set(0, -10, 0);
-    cloth.setPins([{ vertex: 3 }, { vertex: 4 }]);
+    cloth.setPins([{ vertex: 1, weight: 0 }], Float32Array.of(0.1, 0.1, 0, 1, 1, 0));
+    stepScene();
+    bone.transform.position.y = 0.5;
+    cloth.addImpulse(new Vector3(0, 0.001, 0));
     for (let i = 0; i < 20; i++) stepScene(1 / 60);
 
-    const rigid = new Vector3();
-    const simFree = new Vector3();
-    cloth.readVertex(0, rigid);
-    cloth.readVertex(5, simFree);
-    expect(rigid.y).toBeCloseTo(2, 5);
-    expect(simFree.y).toBeLessThan(-0.3);
+    const point = new Vector3();
+    for (let i = 0; i < 3; i++) {
+      expect(cloth.readVertex(i, point)).toBe(true);
+      expect(point.y).toBeCloseTo(skinned ? 2.5 : 2, 5);
+    }
+    cloth.readVertex(5, point);
+    expect(point.y).toBeLessThan(-0.3);
   });
 
   it("Three.js webgpu_compute_cloth & webgl_animation_cloth parity: sheen, wind, moving sphere, wireframe & runtime drag", () => {

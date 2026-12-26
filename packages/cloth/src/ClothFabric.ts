@@ -34,7 +34,7 @@ import {
   entityToSimMatrix64,
   sampleSimFrame
 } from "./ClothFrame";
-import type { ClothSurface, ClothTopology } from "./TopologyBaker";
+import { ClothSurface, ClothTopology, readMeshAttribute } from "./TopologyBaker";
 
 export type ClothSamples = readonly number[] | Float32Array;
 export type ClothWeights = ClothSamples | "colorRed" | null;
@@ -167,34 +167,33 @@ export function acquireSharedFabric(
   backend: IClothBackend,
   owner: Cloth,
   prepared: PreparedSurface,
-  desc: ClothFabricDescriptor,
   pins: BoundPin[],
-  decomp: DecomposedRest,
-  customShear: boolean
-): { sharedFabric: SharedFabricEntry; tetherKey: string } {
+  scale: Vector3,
+  customShear: boolean,
+  current?: SharedFabricEntry
+): SharedFabricEntry {
   const { topology, render } = prepared;
-  const sources = sortedRigidPinIds(pins);
-  const tetherKey = sources.join(",");
-  const { x, y, z } = decomp.scale;
-  const key = `${prepared.mesh.instanceId}:${owner.proxyMesh?.instanceId}:${owner.subMeshIndex}:${owner.weldVertices}|${customShear ? topology.shearStart : -1}:${x},${y},${z}:${tetherKey}`;
+  const sources = rigidPinIds(pins).sort((a, b) => a - b);
+  const { x, y, z } = scale;
+  const split = customShear ? topology.shearStart : topology.stretch.length / 2;
+  const key = `${prepared.mesh.instanceId}:${owner.proxyMesh?.instanceId}:${owner.subMeshIndex}:${owner.weldVertices}|${split}:${x},${y},${z}:${sources}`;
+  if (current?.key === key) return current;
+  const hasProxy = !!owner.proxyMesh;
   const cache = fabricCaches.get(backend) ?? fabricCaches.set(backend, new Map()).get(backend)!;
   const existing = cache.get(key);
-  if (
-    existing &&
-    sameSurface(topology, existing.topology) &&
-    (!desc.hasProxy || sameSurface(render, existing.render))
-  ) {
+  if (existing && sameSurface(topology, existing.topology) && (!hasProxy || sameSurface(render, existing.render))) {
     existing.refCount++;
-    return { sharedFabric: existing, tetherKey };
+    return existing;
   }
-  const fabric = backend.createFabric(desc);
+  const winding = x < 0 ? -1 : 1;
+  const fabric = backend.createFabric(buildFabricDescriptor(prepared, hasProxy));
   try {
     const topo = fabric.acquireTopology();
-    writeTopologyBuffers(topo, topology, render, desc.hasProxy);
-    Matrix.scaling(decomp.scale, _scaleMatrix);
-    writeRestPose(topo, topology, render, null, [], _scaleMatrix, decomp.winding, desc.hasProxy);
+    writeTopologyBuffers(topo, topology, render, hasProxy);
+    Matrix.scaling(scale, _scaleMatrix);
+    writeRestPose(topo, topology, render, null, [], _scaleMatrix, winding, hasProxy);
     bakeTethers(topo.rest, topo.stretchEdges, sources, topo.anchors, topo.tetherLengths);
-    fabric.cook(decomp.winding, customShear ? topology.shearStart : undefined);
+    fabric.cook(winding, split);
   } catch (e) {
     fabric.destroy();
     throw e;
@@ -205,11 +204,11 @@ export function acquireSharedFabric(
     key,
     topology,
     render,
-    scale: decomp.scale,
+    scale,
     refCount: 1
   };
   cache.set(key, sharedFabric);
-  return { sharedFabric, tetherKey };
+  return sharedFabric;
 }
 
 /** A live cloth keeps its cooked rest pose until reset, even while the skeleton animates. */
@@ -259,10 +258,6 @@ function rigidPinIds(pins: readonly BoundPin[]): number[] {
   const sources: number[] = [];
   for (let i = 0; i < pins.length; i++) if (pins[i].weight === 1) sources.push(pins[i].particle);
   return sources;
-}
-
-export function sortedRigidPinIds(pins: readonly BoundPin[]): number[] {
-  return rigidPinIds(pins).sort((a, b) => a - b);
 }
 
 /** Borrowed until the next rest or pin calculation. */
@@ -344,20 +339,26 @@ export function resolveClothPins(
   binding: PreparedSurface & { instance?: IClothInstance },
   pins: readonly { vertex: number; weight?: number; target?: Entity; localPosition?: Vector3 }[],
   weights: ClothWeights,
-  hasProxy: boolean
+  proxy: ModelMesh | null,
+  cache?: Map<Buffer, Uint8Array>
 ): BoundPin[] {
   const rest = binding.topology;
   const map = rest.renderMap;
   const count = map.length;
   const owner = binding.renderer.entity;
-  const vertices = binding.instance && !hasProxy ? binding.instance.acquireViews().vertices : null;
-  const painted = weights === "colorRed" ? rest.red : weights;
+  const vertices = binding.instance && !proxy ? binding.instance.acquireViews().vertices : null;
+  const painted =
+    weights === "colorRed" ? readMeshAttribute(proxy ?? binding.mesh, VertexAttribute.Color, 1, cache) : weights;
   if (weights === "colorRed" && !painted) throw new Error("Cloth colorRed weights require COLOR_0.");
   if (painted && painted.length !== count)
     throw new Error("Cloth weights must match the simulation mesh vertex count.");
+  const active = rest.activeMask;
+  const acceptsPin = (particle: number, weight: number) => {
+    if (!(weight >= 0 && weight <= 1)) throw new Error("Cloth pin weights must be in [0, 1].");
+    return active?.[particle] !== 0;
+  };
   const byParticle = new Map<number, BoundPin>();
   const upsert = (particle: number, weight: number, target: Entity, local: Vector3) => {
-    if (!(weight >= 0 && weight <= 1)) throw new Error("Cloth pin weights must be in [0, 1].");
     const cur = byParticle.get(particle);
     if (!cur) byParticle.set(particle, { particle, weight, target, local });
     else {
@@ -371,6 +372,8 @@ export function resolveClothPins(
     const v = pin.vertex;
     if (!Number.isInteger(v) || v < 0 || v >= count) throw new Error("Cloth pin vertex is outside the mesh.");
     const particle = map[v];
+    const weight = pin.weight ?? painted?.[v] ?? 1;
+    if (!acceptsPin(particle, weight)) continue;
     const target = pin.target ?? owner;
     const local = new Vector3();
     if (pin.localPosition) local.copyFrom(pin.localPosition);
@@ -385,32 +388,29 @@ export function resolveClothPins(
       }
       pin.localPosition = local;
     } else local.copyFromArray(rest.localPositions, particle * 3);
-    upsert(particle, pin.weight ?? painted?.[v] ?? 1, target, local);
+    upsert(particle, weight, target, local);
   }
   if (painted) {
     const explicit = new Set(byParticle.keys());
     for (let i = 0; i < count; i++) {
       const weight = painted[i];
       const particle = map[i];
-      if (!weight || explicit.has(particle)) {
-        if (!(weight >= 0 && weight <= 1)) throw new Error("Cloth pin weights must be in [0, 1].");
-        continue;
-      }
+      if (!acceptsPin(particle, weight) || !weight || explicit.has(particle)) continue;
       upsert(particle, weight, owner, new Vector3().copyFromArray(rest.localPositions, 3 * particle));
-    }
-  }
-  const isSkinned = binding.renderer instanceof SkinnedMeshRenderer && !!binding.renderer.skin;
-  const active = rest.activeMask;
-  if (active && !isSkinned) {
-    for (let p = 0; p < active.length; p++) {
-      if (!active[p] && !byParticle.has(p))
-        upsert(p, 1, owner, new Vector3().copyFromArray(rest.localPositions, 3 * p));
     }
   }
   const resolved: BoundPin[] = [];
   byParticle.forEach((pin) => {
     if (pin.weight > 0) resolved.push(pin);
   });
+  // Inactive particles follow the skin via buildTargetList or the mesh via rigid pins.
+  if (active && !(binding.renderer instanceof SkinnedMeshRenderer && binding.renderer.skin)) {
+    for (let p = 0; p < active.length; p++) {
+      if (active[p]) continue;
+      const local = new Vector3().copyFromArray(rest.localPositions, 3 * p);
+      resolved.push({ particle: p, weight: 1, target: owner, local });
+    }
+  }
   return resolved;
 }
 

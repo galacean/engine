@@ -41,17 +41,10 @@ export interface WasmClothKernel {
   cloth_reserve_slot(handle: number, slot: number, count: number): void;
   cloth_step(handle: number, dt: number, pins: number, colliders: number, targets: number): number;
   cloth_destroy(handle: number): void;
-  cloth_fabric_create(
-    particleCount: number,
-    vertexCount: number,
-    simTriCount: number,
-    renderTriCount: number,
-    stretchEdgeCount: number,
-    bendEdgeCount: number,
-    flags: number
-  ): number;
+  cloth_fabric_create: WasmClothKernel["cloth_create"];
   cloth_fabric_cook(fabric: number, winding: number): void;
   cloth_create_from_fabric(fabric: number, pinCapacity: number): number;
+  cloth_set_fabric(handle: number, fabric: number): number;
   cloth_fabric_destroy(fabric: number): void;
   cloth_apply_impulse(
     handle: number,
@@ -85,8 +78,30 @@ const DIRTY_TARGETS = 4;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-function toFlags(desc: ClothFabricDescriptor): number {
-  return (desc.hasTangents ? AbiLayout.FLAG_TANGENTS : 0) | (desc.hasProxy ? AbiLayout.FLAG_PROXY : 0);
+function allocateTopology(create: WasmClothKernel["cloth_create"], input: ClothFabricDescriptor) {
+  // Use the exact dimensions that were passed to WASM even if the caller reuses input.
+  const desc: ClothFabricDescriptor = {
+    particleCount: input.particleCount,
+    vertexCount: input.vertexCount,
+    simTriangleCount: input.simTriangleCount,
+    renderTriangleCount: input.renderTriangleCount,
+    stretchEdgeCount: input.stretchEdgeCount,
+    bendEdgeCount: input.bendEdgeCount,
+    hasTangents: input.hasTangents,
+    hasProxy: input.hasProxy
+  };
+  const flags = (desc.hasTangents ? AbiLayout.FLAG_TANGENTS : 0) | (desc.hasProxy ? AbiLayout.FLAG_PROXY : 0);
+  const handle = create(
+    desc.particleCount,
+    desc.vertexCount,
+    desc.simTriangleCount,
+    desc.renderTriangleCount,
+    desc.stretchEdgeCount,
+    desc.bendEdgeCount,
+    flags
+  );
+  if (!handle) throw new RangeError("Cloth mesh exceeds WASM capacity.");
+  return { handle, desc };
 }
 
 function buildTopologyBuffers(buffer: ArrayBuffer, handle: number, desc: ClothFabricDescriptor): ClothTopologyBuffers {
@@ -210,6 +225,13 @@ class WasmClothInstance implements IClothInstance {
     this._desc = desc;
     this._vertexFloats = vertexFloats;
     this._pinCap = initialPinCap;
+  }
+
+  setFabric(fabric: IClothFabric): void {
+    this._assertAlive();
+    const backend = this._backend;
+    if (!backend._kernel.cloth_set_fabric(this._handle, backend._requireFabric(fabric)._handle))
+      throw new Error("Expected a shared cloth instance and a compatible cooked fabric.");
   }
 
   acquireTopology(): ClothTopologyBuffers | null {
@@ -351,46 +373,35 @@ export class WasmClothBackend implements IClothBackend {
     this._kernel = kernel;
   }
 
-  createFabric(desc: ClothFabricDescriptor): IClothFabric {
+  createFabric(input: ClothFabricDescriptor): IClothFabric {
     if (this._disposed) throw new Error("Cloth backend has been disposed.");
-    const handle = this._kernel.cloth_fabric_create(
-      desc.particleCount,
-      desc.vertexCount,
-      desc.simTriangleCount,
-      desc.renderTriangleCount,
-      desc.stretchEdgeCount,
-      desc.bendEdgeCount,
-      toFlags(desc)
-    );
-    if (!handle) throw new RangeError("Cloth mesh exceeds WASM fabric capacity.");
+    const { handle, desc } = allocateTopology(this._kernel.cloth_fabric_create, input);
     return new WasmClothFabric(this, handle, desc);
   }
 
-  createInstance(desc: ClothFabricDescriptor): IClothInstance {
+  createInstance(input: ClothFabricDescriptor): IClothInstance {
     if (this._disposed) throw new Error("Cloth backend has been disposed.");
-    const handle = this._kernel.cloth_create(
-      desc.particleCount,
-      desc.vertexCount,
-      desc.simTriangleCount,
-      desc.renderTriangleCount,
-      desc.stretchEdgeCount,
-      desc.bendEdgeCount,
-      toFlags(desc)
-    );
-    if (!handle) throw new RangeError("Cloth mesh exceeds WASM solver capacity.");
+    const { handle, desc } = allocateTopology(this._kernel.cloth_create, input);
     const stride = desc.hasTangents ? 10 : 6;
     return new WasmClothInstance(this, handle, desc, desc.vertexCount * stride, desc.particleCount);
   }
 
-  createInstanceFromFabric(fabric: IClothFabric, pinCapacity: number): IClothInstance {
-    if (this._disposed) throw new Error("Cloth backend has been disposed.");
-    if (!(fabric instanceof WasmClothFabric) || fabric._backend !== this)
-      throw new Error("Cloth fabric does not belong to this WasmClothBackend.");
-    fabric._assertAlive();
+  createInstanceFromFabric(input: IClothFabric, pinCapacity: number): IClothInstance {
+    const fabric = this._requireFabric(input);
     const handle = this._kernel.cloth_create_from_fabric(fabric._handle, pinCapacity);
     if (!handle) throw new Error("Failed to create cloth from cooked fabric.");
     const stride = fabric._desc.hasTangents ? 10 : 6;
     return new WasmClothInstance(this, handle, null, fabric._desc.vertexCount * stride, pinCapacity);
+  }
+
+  /**
+   * @internal
+   */
+  _requireFabric(fabric: IClothFabric): WasmClothFabric {
+    if (!(fabric instanceof WasmClothFabric) || fabric._backend !== this)
+      throw new Error("Cloth fabric does not belong to this WasmClothBackend.");
+    fabric._assertAlive();
+    return fabric;
   }
 
   dispose(): void {

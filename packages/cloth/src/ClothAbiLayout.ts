@@ -10,6 +10,7 @@ export const CLOTH_WASM_EXPORTS = [
   "cloth_fabric_destroy",
   "cloth_reserve_slot",
   "cloth_reset",
+  "cloth_set_fabric",
   "cloth_set_particle",
   "cloth_step",
   "cloth_transport",

@@ -1,6 +1,7 @@
 import { Buffer, MeshTopology, ModelMesh, Vector3, VertexAttribute } from "@galacean/engine";
 
 export interface ClothSurface {
+  geometryVersion: number;
   localPositions: number[];
   renderMap: Uint32Array;
   normalGroups: Uint32Array;
@@ -9,7 +10,6 @@ export interface ClothSurface {
   activeTriangleEnd: number;
   uv: Float32Array | null;
   tangents: Float32Array | null;
-  red: Float32Array | null;
   joints: Float32Array | null;
   weights: Float32Array | null;
   normals: Float32Array | null;
@@ -40,11 +40,11 @@ function readBufferBytes(buf: Buffer, cache: Map<Buffer, Uint8Array>): Uint8Arra
   return bytes;
 }
 
-function readMeshAttribute(
+export function readMeshAttribute(
   mesh: ModelMesh,
   name: VertexAttribute,
   comps: number,
-  cache: Map<Buffer, Uint8Array>
+  cache = new Map<Buffer, Uint8Array>()
 ): Float32Array | null {
   const el = mesh.getVertexElement(name);
   const count = mesh.vertexCount;
@@ -83,12 +83,12 @@ export function bakeSurface(
   weld: boolean,
   skinned = false,
   backstop = false,
-  subMeshIndex = -1
+  subMeshIndex = -1,
+  cache = new Map<Buffer, Uint8Array>()
 ): ClothSurface {
   if (subMeshIndex >= mesh.subMeshes.length || subMeshIndex < -1)
     throw new RangeError(`Cloth subMeshIndex ${subMeshIndex} is out of bounds.`);
   const count = mesh.vertexCount;
-  const cache = new Map<Buffer, Uint8Array>();
   const attr = (n: VertexAttribute, c: number) => readMeshAttribute(mesh, n, c, cache);
   const pos = attr(VertexAttribute.Position, 3);
   if (!pos) throw new Error("Cloth requires an uploaded ModelMesh with POSITION vertices.");
@@ -136,7 +136,6 @@ export function bakeSurface(
   const idx = readMeshIndices(mesh, cache);
   const tangents = attr(VertexAttribute.Tangent, 4);
   const uv = tangents ? attr(VertexAttribute.UV, 2) : null;
-  const red = attr(VertexAttribute.Color, 1);
   const triangles: number[] = [];
   let activeTriangleStart = 0,
     activeTriangleEnd = 0;
@@ -179,6 +178,7 @@ export function bakeSurface(
     }
   }
   return {
+    geometryVersion: mesh._geometryVersion,
     localPositions,
     renderMap,
     normalGroups,
@@ -189,8 +189,7 @@ export function bakeSurface(
     tangents,
     joints,
     weights,
-    normals,
-    red
+    normals
   };
 }
 
@@ -199,9 +198,10 @@ export function bakeTopology(
   weld: boolean,
   skinned = false,
   backstop = false,
-  subMeshIndex = -1
+  subMeshIndex = -1,
+  cache?: Map<Buffer, Uint8Array>
 ): ClothTopology {
-  const surface = bakeSurface(mesh, weld, skinned, backstop, subMeshIndex);
+  const surface = bakeSurface(mesh, weld, skinned, backstop, subMeshIndex, cache);
   const { localPositions, renderMap, triangles, activeTriangleStart, activeTriangleEnd } = surface;
   const pCount = localPositions.length / 3;
   const stretch: number[] = [];

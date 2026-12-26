@@ -1,4 +1,5 @@
 import {
+  Buffer,
   Component,
   DependentMode,
   Entity,
@@ -27,8 +28,8 @@ import {
   isSessionSleeping,
   publishSession,
   releaseSession,
-  setSessionShearSplit,
   stepSession,
+  updateSessionFabric,
   wakeSession
 } from "./ClothSession";
 import {
@@ -39,8 +40,7 @@ import {
   readSessionVertices,
   resetSession,
   setSessionVertex,
-  teleportSession,
-  updateSessionPins
+  teleportSession
 } from "./ClothSessionOps";
 import { bakeSurface, bakeTopology } from "./TopologyBaker";
 
@@ -99,6 +99,7 @@ export class Cloth extends Component {
   @ignoreClone
   private _binding: PreparedSurface | ClothSession | null = null;
 
+  /** Only one active Cloth can drive a given renderer, including when subMeshIndex is set. */
   get renderer(): MeshRenderer | null {
     if (this._renderer) return this._renderer;
     if (this._binding && !this._binding.renderer.destroyed) return this._binding.renderer;
@@ -159,10 +160,11 @@ export class Cloth extends Component {
   set shearCompliance(value: number) {
     const prev = this._shearCompliance >= 0;
     const next = value >= 0;
+    if (prev !== next) {
+      const session = this._session;
+      if (session) updateSessionFabric(session, session.pins, next);
+    }
     this._shearCompliance = value;
-    if (prev === next) return;
-    const session = this._session;
-    if (session && !setSessionShearSplit(session, next)) this._invalidateSession();
   }
   get subMeshIndex(): number {
     return this._subMeshIndex;
@@ -207,9 +209,9 @@ export class Cloth extends Component {
     const binding = this._binding;
     if (!binding) return null;
     const { renderer, mesh, render, topology } = binding;
-    if (renderer.mesh !== mesh || mesh.destroyed || mesh.vertexCount !== render.renderMap.length) return null;
+    if (renderer.mesh !== mesh || mesh.destroyed || mesh._geometryVersion !== render.geometryVersion) return null;
     const proxy = this._proxyMesh;
-    if (proxy && (proxy.destroyed || proxy.vertexCount !== topology.renderMap.length)) return null;
+    if (proxy && (proxy.destroyed || proxy._geometryVersion !== topology.geometryVersion)) return null;
     return binding;
   }
   private get _session(): ClothSession | null {
@@ -218,6 +220,7 @@ export class Cloth extends Component {
   }
 
   setSkinnedConstraints(value: ClothSkinnedConstraints | null): void {
+    if (!value && !this._constraints) return;
     const next = value && {
       maxDistances: value.maxDistances?.slice(),
       backstopDistances: value.backstopDistances?.slice(),
@@ -271,19 +274,27 @@ export class Cloth extends Component {
       target,
       localPosition: localPosition && new Vector3().copyFrom(localPosition)
     }));
-    const binding = this._activeOrPrepared(this.renderer);
+    const wasLive = this._binding instanceof ClothSession;
+    // An interleaved buffer needs just one read when this call also bakes the topology.
+    const cache = weights === "colorRed" ? new Map<Buffer, Uint8Array>() : undefined;
+    const binding = this._activeOrPrepared(this.renderer, cache);
     if (binding) {
-      const resolved = resolveClothPins(binding, owned, weights, !!this._proxyMesh);
-      if (binding instanceof ClothSession) {
-        if (!updateSessionPins(binding, resolved)) this._recreate(binding.renderer, owned, weights);
-      } else binding.pins = resolved;
+      const resolved = resolveClothPins(binding, owned, weights, this._proxyMesh, cache);
+      if (binding instanceof ClothSession) configureSessionTargets(binding, binding.targetConfig, resolved);
+      else {
+        binding.pins = resolved;
+        if (wasLive) this._publishInitialPose();
+      }
     }
     this._pins = owned;
     this._weights = typeof weights === "string" ? weights : (weights?.slice() ?? null);
   }
   reset(): void {
-    const s = this._session;
-    if (s && !resetSession(s)) this._recreate(s.renderer);
+    if (!(this._binding instanceof ClothSession)) return;
+    const session = this._session;
+    if (session && resetSession(session)) return;
+    this._invalidateSession();
+    this._publishInitialPose();
   }
   clearInertia(): void {
     const session = this._session;
@@ -352,14 +363,12 @@ export class Cloth extends Component {
     this._renderer = this._weights = this._constraints = this.inertiaReference = null;
     this._colliders.length = this._pins.length = 0;
   }
-  private _recreate(renderer: MeshRenderer, pins = this._pins, weights = this._weights): void {
-    this._invalidateSession();
-    if (!renderer.enabled || !renderer.entity.isActiveInHierarchy) return;
-    const prepared = this._prepare(renderer);
-    prepared.pins = resolveClothPins(prepared, pins, weights, !!this._proxyMesh);
-    const next = this._createSession(prepared);
-    next.wakeRemaining = 1 / this.solverFrequency;
-    publishSession(next);
+  private _publishInitialPose(): void {
+    const session = this._ensureSession();
+    if (session) {
+      session.wakeRemaining = 1 / this.solverFrequency;
+      publishSession(session);
+    }
   }
   private _resolveRenderer(): MeshRenderer | null {
     const renderer = this.renderer;
@@ -367,7 +376,10 @@ export class Cloth extends Component {
       throw new Error("Multiple MeshRenderers on this entity. Set Cloth.renderer explicitly.");
     return renderer;
   }
-  private _activeOrPrepared(renderer = this._resolveRenderer()): PreparedSurface | ClothSession | null {
+  private _activeOrPrepared(
+    renderer = this._resolveRenderer(),
+    cache?: Map<Buffer, Uint8Array>
+  ): PreparedSurface | ClothSession | null {
     if (
       this.entity._templateOwner ||
       !(renderer?.mesh instanceof ModelMesh) ||
@@ -375,7 +387,7 @@ export class Cloth extends Component {
       this._proxyMesh?.destroyed
     )
       return null;
-    return this._prepare(renderer);
+    return this._bindingFor(renderer) ?? this._prepare(renderer, cache);
   }
   private _canRender(): boolean {
     if (!this.engine._hardwareRenderer.supportsRendering) return false;
@@ -386,14 +398,17 @@ export class Cloth extends Component {
     }
     return false;
   }
-  private _prepare(renderer: MeshRenderer): PreparedSurface | ClothSession {
+  private _bindingFor(renderer: MeshRenderer): PreparedSurface | ClothSession | null {
     const mesh = renderer.mesh;
     if (mesh instanceof ModelMesh && (mesh.blendShapeCount || this._proxyMesh?.blendShapeCount)) {
       this._invalidateSession();
       throw new Error("Cloth does not support ModelMesh with BlendShapes.");
     }
     const binding = this._currentBinding;
-    if (binding?.renderer === renderer) return binding;
+    return binding?.renderer === renderer ? binding : null;
+  }
+  private _prepare(renderer: MeshRenderer, cache?: Map<Buffer, Uint8Array>): PreparedSurface {
+    const mesh = renderer.mesh;
     this._invalidateSession();
     if (!(mesh instanceof ModelMesh)) throw new Error("Cloth requires an uploaded ModelMesh.");
     const sim = this._proxyMesh ?? mesh;
@@ -403,7 +418,8 @@ export class Cloth extends Component {
       this._weldVertices,
       renderer instanceof SkinnedMeshRenderer,
       backstop,
-      this._subMeshIndex
+      this._subMeshIndex,
+      cache
     );
     const render = sim === mesh ? topology : bakeSurface(mesh, this._weldVertices);
     return (this._binding = { renderer, mesh, topology, render });
@@ -422,11 +438,11 @@ export class Cloth extends Component {
       return null;
     }
     if (!renderer.enabled || !renderer.entity.isActiveInHierarchy) return null;
-    const binding = this._prepare(renderer);
-    return binding instanceof ClothSession ? binding : this._createSession(binding);
-  }
-  private _createSession(prepared: PreparedSurface): ClothSession {
-    const pins = prepared.pins ?? resolveClothPins(prepared, this._pins, this._weights, !!this._proxyMesh);
+    const binding = this._bindingFor(renderer);
+    if (binding instanceof ClothSession) return binding;
+    const cache = binding ? undefined : new Map<Buffer, Uint8Array>();
+    const prepared = binding ?? this._prepare(renderer, cache);
+    const pins = prepared.pins ?? resolveClothPins(prepared, this._pins, this._weights, this._proxyMesh, cache);
     const s = createSession(this, prepared, pins, this._constraints);
     this._addResourceReferCount(s.primitive, 1);
     return (this._binding = s);

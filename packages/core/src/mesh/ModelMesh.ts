@@ -24,6 +24,8 @@ export class ModelMesh extends Mesh {
   _blendShapeManager: BlendShapeManager;
   /** @internal */
   _internalVertexBufferIndex: number = -1;
+  /** @internal */
+  _geometryVersion = 0;
 
   private _vertexCount: number = 0;
   private _vertexCountDirty: boolean = false;
@@ -415,9 +417,9 @@ export class ModelMesh extends Mesh {
 
   /**
    * Set indices for the mesh.
-   * @param indices - The indices for the mesh
+   * @param indices - The indices for the mesh, or null to remove them
    */
-  setIndices(indices: Uint8Array | Uint16Array | Uint32Array): void {
+  setIndices(indices: Uint8Array | Uint16Array | Uint32Array | null): void {
     if (this._indices !== indices) {
       this._indices = indices;
       if (indices instanceof Uint8Array) {
@@ -450,6 +452,7 @@ export class ModelMesh extends Mesh {
    * Call this method will clear the vertex data set by the setPositions(), setNormals(), setColors(), setBoneWeights(), setBoneIndices(), setTangents(), setUVs() methods.
    */
   setVertexElements(elements: VertexElement[]): void {
+    this._geometryVersion++;
     this._clearVertexElements();
 
     const count = elements.length;
@@ -617,19 +620,20 @@ export class ModelMesh extends Mesh {
     // Update internal vertex buffer if needed
     this._updateInternalVertexBuffer(releaseData);
 
-    // Update advanced vertex data to buffer
-    if (this._advancedDataUpdateFlag & VertexElementFlags.All) {
+    // Track mesh edits separately from GPU content restoration, which rewrites buffers in place.
+    const updateVertices = this._advancedDataUpdateFlag & VertexElementFlags.All;
+    if (updateVertices & VertexElementFlags.Position || this._indicesChangeFlag) this._geometryVersion++;
+    if (updateVertices) {
       this._updateAdvancedVertices();
 
       const vertexBufferInfos = this._vertexBufferInfos;
       const vertexBufferBindings = this._primitive.vertexBufferBindings;
       for (let i = 0, n = vertexBufferBindings.length; i < n; i++) {
-        const vertexBufferInfo = vertexBufferInfos[i];
-        // VertexBufferInfo maybe undefined
-        if (vertexBufferInfo?.uploadAdvancedData) {
-          const buffer = vertexBufferBindings[i]?.buffer;
-          buffer!.setData(buffer!.data!);
-          vertexBufferInfo.uploadAdvancedData = false;
+        const offsets = vertexBufferInfos[i]?.changedOffsets;
+        if (offsets?.length) {
+          const buffer = vertexBufferBindings[i]!.buffer;
+          buffer._setData(buffer.data!, offsets);
+          offsets.length = 0;
         }
       }
     }
@@ -708,6 +712,7 @@ export class ModelMesh extends Mesh {
     }
 
     super._setVertexBufferBinding(index, binding);
+    this._geometryVersion++;
 
     if (previousBuffer && index === this._internalVertexBufferCreatedInfo.z && previousBuffer !== binding?.buffer) {
       previousBuffer._disassociationSuperResource(this);
@@ -717,15 +722,19 @@ export class ModelMesh extends Mesh {
 
     if (binding) {
       if (!updateInfo) {
-        updateInfo = updateInfos[index] = new BufferUpdateInfo(() => {
-          if (!this._advancedDataSyncToBuffer) {
-            updateInfos[index].dataVersion = this._dataVersionCounter++;
+        updateInfo = updateInfos[index] = new BufferUpdateInfo((_, offsets) => {
+          if (this._advancedDataSyncToBuffer) return;
+          updateInfos[index].dataVersion = this._dataVersionCounter++;
+          // The same bytes can represent different attributes in another mesh.
+          const pos = this._primitive._vertexElementMap[VertexAttribute.Position];
+          if (pos?.bindingIndex === index && (!offsets || offsets.includes(pos.offset))) {
+            this._geometryVersion++;
           }
         });
       }
       binding.buffer._dataUpdateManager.addListener(updateInfo.onBufferChanged);
-      updateInfo.reset();
-      updateInfo.onBufferChanged();
+      updateInfo.changedOffsets.length = 0;
+      updateInfo.onBufferChanged(undefined, updateInfo.changedOffsets);
     } else if (index + 1 == vertexBufferBindings.length) {
       vertexBufferBindings.length--;
     }
@@ -1109,7 +1118,7 @@ export class ModelMesh extends Mesh {
           }
         }
       }
-      vertexBufferInfo.uploadAdvancedData = true;
+      vertexBufferInfo.changedOffsets.push(byteOffset);
     }
   }
 
@@ -1284,13 +1293,9 @@ export class ModelMesh extends Mesh {
 
 class BufferUpdateInfo {
   dataVersion: number = -1;
-  uploadAdvancedData: boolean = false;
+  readonly changedOffsets: number[] = [];
 
-  constructor(readonly onBufferChanged: () => void) {}
-
-  reset(): void {
-    this.uploadAdvancedData = false;
-  }
+  constructor(readonly onBufferChanged: (type?: number, offsets?: readonly number[]) => void) {}
 }
 
 enum VertexElementFlags {

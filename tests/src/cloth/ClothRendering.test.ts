@@ -397,3 +397,32 @@ it("wakes offscreen cloth when its inertia reference moves into view", () => {
   expect(upload).toHaveBeenCalledTimes(1);
   expect(Math.max(...pixel())).toBeGreaterThan(100);
 });
+
+it("keeps a visible cloth moving when the last camera stops rendering", () => {
+  const { renderer, cloth } = makeCloth();
+  cloth.gravity.y = -8;
+  tick();
+  expect(Math.max(...pixel())).toBeGreaterThan(100);
+  camera.enabled = false;
+  tick();
+  const y = renderer.bounds.min.y;
+  tick();
+  expect(renderer.bounds.min.y).toBeLessThan(y);
+  camera.enabled = true;
+  tick();
+  expect(cloth.isSleeping).toBe(false);
+});
+
+it("allows only one active cloth to own a renderer at a time", () => {
+  const { entity, renderer, cloth } = makeCloth();
+  tick();
+  const original = buffer(renderer);
+  const other = entity.addComponent(Cloth);
+  expect(() => other.addImpulse(other.gravity)).toThrow(/one active Cloth/);
+  other.enabled = false;
+  expect(buffer(renderer)).toBe(original);
+  cloth.enabled = false;
+  other.enabled = true;
+  tick();
+  expect(buffer(renderer)).not.toBe(original);
+});
