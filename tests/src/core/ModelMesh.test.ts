@@ -156,27 +156,11 @@ describe("ModelMesh Test", async function () {
     expect(() => {
       modelMesh.setUVs(falsyUV);
     }).throw("The array provided needs to be the same size as vertex count.");
-    expect(() => {
-      modelMesh.setUVs(falsyUV);
-    }).throw("The array provided needs to be the same size as vertex count.");
-    expect(() => {
-      modelMesh.setUVs(falsyUV);
-    }).throw("The array provided needs to be the same size as vertex count.");
-    expect(() => {
-      modelMesh.setUVs(falsyUV);
-    }).throw("The array provided needs to be the same size as vertex count.");
-    expect(() => {
-      modelMesh.setUVs(falsyUV);
-    }).throw("The array provided needs to be the same size as vertex count.");
-    expect(() => {
-      modelMesh.setUVs(falsyUV);
-    }).throw("The array provided needs to be the same size as vertex count.");
-    expect(() => {
-      modelMesh.setUVs(falsyUV);
-    }).throw("The array provided needs to be the same size as vertex count.");
-    expect(() => {
-      modelMesh.setUVs(falsyUV);
-    }).throw("The array provided needs to be the same size as vertex count.");
+    for (let channel = 1; channel < 8; channel++) {
+      expect(() => modelMesh.setUVs(falsyUV, channel)).throw(
+        "The array provided needs to be the same size as vertex count."
+      );
+    }
   });
 
   it("upload data with no longer used", () => {
