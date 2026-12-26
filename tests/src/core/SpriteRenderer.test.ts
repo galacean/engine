@@ -12,7 +12,7 @@ import {
 import { Color, Rect, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { debug } from "console";
-import { assert, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 describe("SpriteRenderer", async () => {
   const canvas = document.createElement("canvas");
@@ -183,7 +183,7 @@ describe("SpriteRenderer", async () => {
     "fits bounds to the indexed vertices of a transformed, trimmed sprite in draw mode %i",
     (mode) => {
       const root = scene?.getRootEntity();
-      assert.isDefined(root);
+      if (!root) throw new Error("Missing sprite test root");
       const entity = root.createChild("trimmed");
       entity.transform.setRotation(20, 10, 30);
       const renderer = entity.addComponent(SpriteRenderer);
