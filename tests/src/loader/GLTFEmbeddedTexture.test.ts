@@ -308,6 +308,33 @@ describe("glTF embedded texture ownership", () => {
     }
   );
 
+  it.each(["single", "duplicate", "cached sibling"])(
+    "keeps the last shared batch input live at handoff (%s)",
+    async (kind) => {
+      const pixels = Promise.withResolvers<void>();
+      const { manager, model } = await loadModel(undefined, undefined, pixels.promise);
+      if (kind === "cached sibling") await manager.load("normal.png");
+      const url = "model.gltf?q=textures[0]";
+      const paths = kind === "single" ? [url] : kind === "duplicate" ? [url, url] : ["normal.png", url];
+      model.catch(() => manager.gc());
+      const preview = async () => {
+        const texture = await manager.load<Texture2D>(url);
+        model.cancel();
+        return texture;
+      };
+      const first = preview();
+      pixels.resolve();
+      const batch = await manager.load<Texture2D[]>(paths);
+      const last = batch[batch.length - 1];
+      expectPixel(last);
+      expectPixel(batch[0], kind === "cached sibling" ? [0, 255, 0, 255] : undefined);
+      expect(last).toBe(await first);
+      await expect(model).rejects.toBe("canceled");
+      manager.gc();
+      for (const texture of batch) expect(texture.destroyed).toBe(true);
+    }
+  );
+
   async function expectSceneAfterRetry(manager: ResourceManager, cached: Material) {
     const retry = await manager.load<GLTFResource>("model.gltf");
     const scene = retry.instantiateSceneRoot();

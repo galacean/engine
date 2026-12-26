@@ -43,7 +43,7 @@ export class ResourceManager {
   baseUrl: string | null = null;
 
   private readonly _loadingPromises = new Map<string, Set<AssetPromise<any>>>();
-  private readonly _subAssetDeliveries = new Set<{ resource: ReferResource }>();
+  private readonly _deliveries = new Set<readonly unknown[]>();
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -104,7 +104,13 @@ export class ResourceManager {
     const { retain, release } = this._createDependencyScope();
     for (const promise of promises) promise.then(retain, release);
     const batch = AssetPromise.all(promises);
-    batch.then(release, release);
+    batch.then(async (assets) => {
+      // The batch has settled, but an earlier query can trigger gc() before the awaiting caller resumes.
+      this._deliveries.add(assets);
+      release();
+      await Promise.resolve();
+      this._deliveries.delete(assets);
+    }, release);
     return batch;
   }
 
@@ -254,13 +260,13 @@ export class ResourceManager {
   private async _holdSubAssetForDelivery(value: unknown, ready?: AssetPromise<unknown>): Promise<void> {
     if (value instanceof ReferResource) {
       // Forwarded queries can overlap. Track each delivery independently, without changing public refCount.
-      const delivery = { resource: value };
-      this._subAssetDeliveries.add(delivery);
+      const delivery = [value];
+      this._deliveries.add(delivery);
       // resolve() has queued existing subscribers. For a late query, observe the ready promise
       // alongside callers subscribing on return. Awaiting a thenable resumes after its then callback.
       await ready;
       await Promise.resolve();
-      this._subAssetDeliveries.delete(delivery);
+      this._deliveries.delete(delivery);
     }
   }
 
@@ -533,10 +539,12 @@ export class ResourceManager {
 
     // Temporarily pin zero-ref roots via _addReferCount so downstream references survive gc()
     const pinned: ReferResource[] = [];
-    for (const { resource } of this._subAssetDeliveries) {
-      if (resource._getReferCount() === 0) {
-        resource._addReferCount(1);
-        pinned.push(resource);
+    for (const assets of this._deliveries) {
+      for (const resource of assets) {
+        if (resource instanceof ReferResource && resource._getReferCount() === 0) {
+          resource._addReferCount(1);
+          pinned.push(resource);
+        }
       }
     }
     let added: boolean;
