@@ -156,16 +156,16 @@ it("preserves externally written stencil on a caller-provided WebGL canvas", asy
   const gl = device.gl;
   const full = new Vector4(0, 0, 1, 1);
   device.activeRenderTarget(null, full, false);
+  expect(gl.getParameter(gl.STENCIL_BITS)).toBeGreaterThanOrEqual(8);
   gl.clearStencil(1);
   gl.clear(gl.STENCIL_BUFFER_BIT);
   gl.clearStencil(0);
 
-  // The default framebuffer capability must be independent of the binding during state initialization.
+  // Reset with a different target bound before compositing onto the caller's framebuffer.
   const color = new Texture2D(engine, 16, 16);
   const colorOnly = new RenderTarget(engine, 16, 16, color, null);
   device.activeRenderTarget(colorOnly, full, false);
   device.resetState();
-  expect(device.getMainFrameBufferStencilBits()).toBeGreaterThanOrEqual(8);
 
   const outer = setSpriteMask(addMask(f.ui, 60, 60), f.sprite);
   const inner = setSpriteMask(addMask(outer.entity, 60, 60), f.sprite);

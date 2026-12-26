@@ -1,7 +1,8 @@
 import { Utils } from "../Utils";
-import { RenderQueueType } from "../shader";
+import { RenderQueueType, ShaderData } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
+import { prepareMaterialStencil } from "./MaskManager";
 import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
@@ -30,6 +31,7 @@ export class RenderQueue {
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
   private readonly _compileMacros = new ShaderMacroCollection();
+  private readonly _passMacros = new ShaderMacroCollection();
 
   constructor(public renderQueueType: RenderQueueType) {}
 
@@ -61,7 +63,7 @@ export class RenderQueue {
     const rhi = engine._hardwareRenderer;
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
-    let previousMaskKey: object | undefined;
+    let previousMask: ShaderData | undefined;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -104,25 +106,32 @@ export class RenderQueue {
           }
         }
 
-        const mask = overrideStates
-          ? undefined
-          : maskManager.prepareMask(context, pipelineStageTagValue, curElement, shaderPass, j);
-        if (mask === false) continue;
+        const result = overrideStates ?? maskManager._drawMask(context, pipelineStageTagValue, curElement, shaderPass);
+        if (result === false) continue;
+        let states: RenderStateElementMap | undefined;
+        let passData: ShaderData | undefined;
+        let macros = compileMacros;
+        if (result instanceof ShaderData) {
+          passData = result;
+          // The renderer already includes the macros of a pre-bound mask.
+          if (passData !== curElement.shaderData) {
+            macros = this._passMacros;
+            ShaderMacroCollection.unionCollection(compileMacros, passData._macroCollection, macros);
+          }
+        } else {
+          states = result;
+        }
+        prepareMaterialStencil(context, pipelineStageTagValue, shaderPass, materialData, states);
 
-        const maskMacro = mask?.shaderMacro;
-        const addedMaskMacro = maskMacro != null && !compileMacros.isEnable(maskMacro);
-        if (addedMaskMacro) compileMacros.enable(maskMacro);
-        const program = shaderPass._getShaderProgram(engine, compileMacros);
-        if (addedMaskMacro) compileMacros.disable(maskMacro);
+        const program = shaderPass._getShaderProgram(engine, macros);
         if (!program.isValid) {
           continue;
         }
 
-        const maskData = mask?.shaderData;
-        const renderElementShaderData = curElement.shaderData ?? maskData;
-        const maskFallback = curElement.shaderData && maskData;
-        const maskKey = curElement.shaderData ? undefined : mask?.uniformKey;
-
+        const renderElementShaderData = curElement.shaderData ?? passData;
+        // Reuse mask-only uploads across batches. Glyphs still need their own element data.
+        const sharedMask = renderElementShaderData === passData ? passData : undefined;
+        const fallback = sharedMask ? undefined : passData;
         const switchProgram = program.bind();
         const switchRenderCount = renderCount !== program._uploadRenderCount;
 
@@ -136,7 +145,7 @@ export class RenderQueue {
           program.uploadAll(program.rendererUniformBlock, rendererData);
           program._uploadRendererId = isInstanced ? -1 : rendererId;
           program.uploadAll(program.materialUniformBlock, materialData);
-          renderElementShaderData && program.uploadRenderElement(renderElementShaderData, maskFallback);
+          renderElementShaderData && program.uploadRenderElement(renderElementShaderData, fallback);
           // UnGroup textures should upload default value, texture uint maybe change by logic of texture bind
           program.uploadUnGroupTextures();
           program._uploadSceneId = sceneId;
@@ -176,8 +185,8 @@ export class RenderQueue {
             program.uploadTextures(program.materialUniformBlock, materialData);
           }
 
-          if (renderElementShaderData && (!maskKey || maskKey !== previousMaskKey || switchProgram)) {
-            program.uploadRenderElement(renderElementShaderData, maskFallback);
+          if (renderElementShaderData && (!sharedMask || sharedMask !== previousMask || switchProgram)) {
+            program.uploadRenderElement(renderElementShaderData, fallback);
           }
 
           // We only consider switchProgram case, because UnGroup texture's value is always default
@@ -185,14 +194,14 @@ export class RenderQueue {
             program.uploadUnGroupTextures();
           }
         }
-        previousMaskKey = maskKey;
+        previousMask = sharedMask;
         program.uploadMultiGroupUniforms(
           sceneData,
           cameraData,
           rendererData,
           materialData,
           renderElementShaderData,
-          maskFallback
+          fallback
         );
 
         // Apply render state
@@ -201,7 +210,7 @@ export class RenderQueue {
           component._isFrontFaceInvert(),
           shaderPass._renderStateDataMap,
           material.shaderData,
-          overrideStates ?? mask?.stencilStates,
+          states,
           curElement.shaderData
         );
         // Draw

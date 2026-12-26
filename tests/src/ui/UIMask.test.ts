@@ -15,7 +15,7 @@ import {
   Texture2D,
   TextureFilterMode
 } from "@galacean/engine-core";
-import { Matrix, Ray, Vector4 } from "@galacean/engine-math";
+import { Matrix, Ray, Rect, Vector4 } from "@galacean/engine-math";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskMode, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -118,6 +118,39 @@ describe("UIMask core", () => {
     }
   });
 
+  it("shares mask uniforms across materials and switches between bounds and a rotated matrix", async () => {
+    const f = await createFixture();
+    const mask = addMask(f.ui, 64, 64);
+    addImage(f, mask.entity, 128, 128);
+    const other = addImage(f, mask.entity, 128, 128);
+    other.setMaterial(other.getMaterial()!.clone());
+    render(f);
+    expect(f.ui.getComponent(UICanvas)!._batchedRenderElements).toHaveLength(2);
+    const data = mask._shaderData!;
+    expect(data.getVector4("renderElement_UIMaskBounds")).toEqual(new Vector4(32, 32, 96, 96));
+    expect(pixel(f, 90, 90)[0]).toBe(255);
+
+    const upload = vi.spyOn(f.engine._hardwareRenderer.gl, "uniformMatrix4fv");
+    try {
+      mask.entity.transform.setRotation(0, 0, 45);
+      render(f);
+      expect(data.getVector4("renderElement_UIMaskBounds")).toBeNull();
+      const matrix = data.getMatrix("renderElement_UIMaskRect0").elements;
+      expect(upload.mock.calls.filter((call) => call[2] === matrix)).toHaveLength(1);
+      expect(pixel(f, 90, 90)[0]).toBe(0);
+
+      mask.entity.transform.setRotation(0, 0, 0);
+      upload.mockClear();
+      render(f);
+      expect(data.getMatrix("renderElement_UIMaskRect0")).toBeNull();
+      expect(data.getVector4("renderElement_UIMaskBounds")).toEqual(new Vector4(32, 32, 96, 96));
+      expect(upload.mock.calls.some((call) => call[2] === matrix)).toBe(false);
+      expect(pixel(f, 90, 90)[0]).toBe(255);
+    } finally {
+      upload.mockRestore();
+    }
+  });
+
   it("handles up to 3 rotated Rects in Shader and falls back to Stencil on the 4th or 2nd Sprite", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace);
     const angles = [10, 25, 40, 55];
@@ -143,14 +176,26 @@ describe("UIMask core", () => {
     expectVisible(f, image, 64, 64, true);
     expectVisible(f, image, 10, 64, false);
 
-    // 2 Sprite masks -> Stencil fallback.
+    // Switch the active Sprite slot from the inner to the outer mask through Stencil.
     masks[2].enabled = masks[3].enabled = false;
-    setSpriteMask(masks[0], f.sprite);
     setSpriteMask(masks[1], makeHalfAlphaSprite(f));
     render(f);
+    const uniforms = masks[1]._shaderData!;
+    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBe(masks[1].sprite!.texture);
+
+    setSpriteMask(masks[0], f.sprite);
+    render(f);
     expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
+    expect(masks[1]._shaderData).toBeNull();
+    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBeNull();
     expect(pixel(f, 54, 64)[0]).toBeGreaterThan(220);
     expect(pixel(f, 74, 64)[0]).toBe(0);
+
+    masks[1].shape = UIMaskShape.Rect;
+    render(f);
+    expect(masks[1]._shaderData).toBe(uniforms);
+    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBe(f.sprite.texture);
+    expect(pixel(f, 74, 64)[0]).toBeGreaterThan(220);
   });
 
   it("uses the same handler for independent Shader and Stencil masks in one camera view", async () => {
@@ -165,7 +210,7 @@ describe("UIMask core", () => {
 
     const masks = f.root.scene!._maskManager;
     const handler = masks.getMaskHandler(MaskType.UI) as UIMaskHandler;
-    const stencil = vi.spyOn(handler, "drawStencil");
+    const stencil = vi.spyOn(handler, "drawMask");
     render(f);
     expect(stencil).toHaveBeenCalledTimes(1);
     expect(pixel(f, 32, 64)[0]).toBe(255);
@@ -221,7 +266,7 @@ describe("UIMask core", () => {
       sr.priority = priority;
       drawSpy.mockClear();
       render(f);
-      const quadDraws = drawSpy.mock.calls.filter(([prim]) => prim === stencil.quad._primitive).length;
+      const quadDraws = drawSpy.mock.calls.filter(([prim]) => prim === stencil.quadMesh._primitive).length;
       // Outer (1) + left (1) + right (1) = 3 quad draws (outer prefix reused!).
       expect(quadDraws).toBe(3);
       expect(pixel(f, 44, 64)[0]).toBeGreaterThan(220);
@@ -251,16 +296,19 @@ describe("UIMask core", () => {
     text.color.set(0, 1, 0, 1);
 
     render(f);
-    const clip = image._maskChain;
+    expect(image._mask).toBe(mask);
+    expect(text._mask).toBe(mask);
     expect(image._maskType).toBe(MaskType.UI);
-    expect(clip.shaderData?.getTexture("renderElement_UIMaskTexture")).toBe(sprite.texture);
+    const spriteMatrix = mask._shaderData!.getMatrix("renderElement_UIMaskSprite");
+    expect(mask._shaderData?.getTexture("renderElement_UIMaskTexture")).toBe(sprite.texture);
 
-    // Switch back to Rect -> stale texture reference cleared on both plane and shaderData,
+    // Switch back to Rect -> stale texture reference cleared on both mask and shaderData,
     // and Text glyphs render strictly inside the 40x40 mask ([44..84]).
     mask.shape = UIMaskShape.Rect;
     render(f);
-    expect(clip.shaderData?.getTexture("renderElement_UIMaskTexture")).toBeNull();
-    expect(clip.planes[0].sprite).toBeNull();
+    expect(mask._shaderData?.getTexture("renderElement_UIMaskTexture")).toBeNull();
+    expect(mask._shaderData?.getMatrix("renderElement_UIMaskSprite")).toBeNull();
+    expect(mask._maskTexture).toBeNull();
     const frame = new Uint8Array(128 * 128 * 4);
     const gl = f.engine._hardwareRenderer.gl;
     gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, frame);
@@ -288,13 +336,115 @@ describe("UIMask core", () => {
 
     // Clone retains sprite reference; reparenting out of mask unclips immediately.
     setSpriteMask(mask, sprite);
+    render(f);
+    expect(mask._shaderData!.getMatrix("renderElement_UIMaskSprite")).toBe(spriteMatrix);
+    mask.mode = UIMaskMode.VisibleOutside;
     const cloned = mask.entity.clone().getComponent(UIMask)!;
+    expect(cloned.mode).toBe(UIMaskMode.VisibleOutside);
     expect(cloned.sprite).toBe(sprite);
+    expect(cloned._masks).toHaveLength(0);
+    expect(cloned._shaderData).toBeNull();
     expect(cloned.entity.findByName("image")!.getComponent(Image)!._maskType).toBe(MaskType.None);
     cloned.entity.destroy();
     image.entity.parent = f.ui;
     expectVisible(f, image, 10, 64, true);
+    expect(image._mask).toBeNull();
     expect(image._maskType).toBe(MaskType.None);
+  });
+
+  it("uploads a shared mask matrix once across consecutive image batches", async () => {
+    const f = await createFixture();
+    const mask = addMask(f.ui, 80, 80);
+    mask.entity.transform.setRotation(0, 0, 30);
+    addImage(f, mask.entity, 32, 32, -16);
+    addImage(f, mask.entity, 32, 32, 16).sprite = makeHalfAlphaSprite(f, 255, 255);
+    render(f);
+    expect(f.ui.getComponent(UICanvas)!._batchedRenderElements).toHaveLength(2);
+
+    const matrix = mask._shaderData!.getMatrix("renderElement_UIMaskRect0")!;
+    const uploads = vi.spyOn(f.engine._hardwareRenderer.gl, "uniformMatrix4fv");
+    render(f);
+    const calls = uploads.mock.calls.filter(([, , data]) => data === matrix.elements);
+    uploads.mockRestore();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("refreshes a nested mask when only its ancestor's sampling, size or mode changes", async () => {
+    const f = await createFixture();
+    const sprite = makeHalfAlphaSprite(f, 255, 153);
+    sprite.texture!.filterMode = TextureFilterMode.Point;
+    const outer = setSpriteMask(addMask(f.ui, 80, 80), sprite);
+    const inner = addMask(outer.entity, 64, 64);
+    const image = addImage(f, inner.entity, 128, 128);
+    render(f);
+    expect(pixel(f, 84, 64)[0]).toBe(255);
+
+    const positions = vi.spyOn(sprite, "_getPositions");
+    const matrices = vi.spyOn(inner._shaderData!, "setMatrix");
+    render(f);
+    outer.alphaThreshold = 0.8;
+    render(f);
+    expect(pixel(f, 84, 64)[0]).toBe(0);
+    sprite.atlasRegion = new Rect(0, 0, 0.5, 1);
+    render(f);
+    expect(pixel(f, 84, 64)[0]).toBe(255);
+    expect(positions).not.toHaveBeenCalled();
+    expect(matrices).not.toHaveBeenCalled();
+    positions.mockRestore();
+    matrices.mockRestore();
+
+    sprite.atlasRegion = new Rect(0, 0, 1, 1);
+    render(f);
+    expect(pixel(f, 84, 64)[0]).toBe(0);
+    sprite.texture = f.sprite.texture;
+    expectVisible(f, image, 84, 64, true);
+    (outer.entity.transform as UITransform).size.x = 24;
+    expectVisible(f, image, 84, 64, false);
+    outer.mode = UIMaskMode.VisibleOutside;
+    expectVisible(f, image, 84, 64, true);
+  });
+
+  it("refreshes geometry on re-enable and listens to subsequent transform changes", async () => {
+    const f = await createFixture();
+    const mask = addMask(f.ui, 64, 64);
+    const image = addImage(f, mask.entity, 128, 128);
+    expectVisible(f, image, 84, 64, true);
+    mask.enabled = false;
+    (mask.entity.transform as UITransform).size.x = 16;
+    mask.enabled = true;
+    expectVisible(f, image, 84, 64, false);
+    mask.entity.transform.setPosition(20, 0, 0);
+    expectVisible(f, image, 84, 64, true);
+  });
+
+  it("reprojects a static WorldSpace mask when the camera projection changes", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace);
+    const camera = f.root.findByName("camera")!.getComponent(Camera)!;
+    const mask = addMask(f.ui, 32, 32);
+    const image = addImage(f, mask.entity, 128, 128);
+    expectVisible(f, image, 88, 64, false);
+    camera.orthographicSize = 32;
+    expectVisible(f, image, 88, 64, true);
+    camera.orthographicSize = 64;
+    expectVisible(f, image, 88, 64, false);
+  });
+
+  it("updates descendant clipping and picking when a nested mask changes parents", async () => {
+    const f = await createFixture();
+    const vertical = addMask(f.ui, 24, 96);
+    const outer = addMask(f.ui, 100, 100);
+    const horizontal = addMask(outer.entity, 96, 24);
+    const branch = addMask(vertical.entity, 80, 80);
+    const inner = addMask(branch.entity, 60, 60);
+    const image = addImage(f, inner.entity, 128, 128);
+
+    expectVisible(f, image, 44, 64, false);
+    expectVisible(f, image, 64, 44, true);
+    expect(inner._depth).toBe(3);
+    branch.entity.parent = horizontal.entity;
+    expectVisible(f, image, 44, 64, true);
+    expectVisible(f, image, 64, 44, false);
+    expect(inner._depth).toBe(4);
   });
 
   it.each([0, 90, 180, 45])("partitions a shared edge rotated by %i degrees identically in Shader and Stencil", async (angle) => {
@@ -408,7 +558,7 @@ describe("UIMask core", () => {
     const image = addImage(f, farOutside.entity, 60, 60);
     image.entity.transform.setPosition(0, 0, 16); // world z = -9 (axial depth 19 < far 20)
     render(f);
-    expect(image._maskChain.planes).toHaveLength(1);
+    expect(farOutside._masks).toHaveLength(1);
     expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
     expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);
 
@@ -430,13 +580,12 @@ describe("UIMask core", () => {
     image.entity.parent = child.entity;
     image.entity.transform.setPosition(0, 0, 0);
     render(f);
-    const clip = image._maskChain;
-    const uniforms = clip.shaderData!;
+    const uniforms = child._shaderData!;
     expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBe(f.sprite.texture);
     (child.entity.transform as UITransform).size.set(0, 0);
     render(f);
-    expect(image._maskChain).toBe(clip);
-    expect(clip.shaderData).toBeNull();
+    expect(image._mask).toBe(child);
+    expect(child._shaderData).toBeNull();
     expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBeNull();
   });
 });

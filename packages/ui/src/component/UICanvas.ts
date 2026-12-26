@@ -18,7 +18,6 @@ import {
   RenderElement,
   Vector2,
   Vector3,
-  Vector4,
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
@@ -30,8 +29,13 @@ import { ResolutionAdaptationMode } from "../enums/ResolutionAdaptationMode";
 import { UIHitResult } from "../input/UIHitResult";
 import { IElement } from "../interface/IElement";
 import { IGroupAble } from "../interface/IGroupAble";
-import { UIMaskChain } from "./advanced/mask/UIMaskChain";
-import { maxUIMaskDepth, prepareUIMask } from "./advanced/mask/UIMaskPassPlan";
+import {
+  getEffectiveMask,
+  getMaskPassPlan,
+  getOverlayMaskPlan,
+  maxUIMaskDepth,
+  UIMaskPassPlan
+} from "./advanced/mask/UIMaskPassPlan";
 import { UIMask } from "./advanced/UIMask";
 import { getAxisAlignedFrustumBounds, isBehindEye, preservesWorldXYOverlap, projectBounds } from "./UIBounds";
 import { UIGroup } from "./UIGroup";
@@ -106,6 +110,10 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   private _referenceResolutionPerUnit: number = 100;
   @ignoreClone
   private _hierarchyVersion: number = -1;
+  @ignoreClone
+  private _maskView?: Matrix | Vector2;
+  @ignoreClone
+  private _maskViewVersion = 0;
   @ignoreClone
   private _hasMaskDepthOverflow = false;
   @ignoreClone
@@ -276,6 +284,26 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     return UICanvas._overlayOrigin.set(position.x - width * 0.5, position.y - height * 0.5);
   }
 
+  // Both picking and rendering reuse mutable matrices. Compare once per canvas, including subpixel changes.
+  private _getMaskViewVersion(version: number, view?: Matrix | Vector2): number {
+    const previous = this._maskView;
+    if (view instanceof Matrix && previous instanceof Matrix) {
+      const a = previous.elements,
+        b = view.elements;
+      let i = 0;
+      while (i < 16 && a[i] === b[i]) i++;
+      if (i === 16) return this._maskViewVersion;
+      previous.copyFrom(view);
+    } else if (view instanceof Vector2 && previous instanceof Vector2) {
+      if (previous.x === view.x && previous.y === view.y) return this._maskViewVersion;
+      previous.copyFrom(view);
+    } else {
+      this._maskView = view?.clone();
+    }
+    this._maskViewVersion = version;
+    return version;
+  }
+
   /**
    * @internal
    */
@@ -296,10 +324,13 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     }
     const renderers = this._getRenderers();
     const clipVersion = ++UICanvas._clipVersion;
+    let viewVersion = 0;
     for (let i = renderers.length - 1; i >= 0; i--) {
       const element = renderers[i];
       if (element._getRootCanvas() === this && (cullingMask & element.entity.layer) !== 0 && element.raycastEnabled) {
-        if (element._raycast(ray, out, distance, minDistance, vp, camera, overlayOrigin, clipVersion)) return true;
+        if (element._mask) viewVersion ||= this._getMaskViewVersion(clipVersion, vp ?? overlayOrigin);
+        if (element._raycast(ray, out, distance, minDistance, vp, camera, overlayOrigin, clipVersion, viewVersion))
+          return true;
       }
     }
     out.component = null;
@@ -439,6 +470,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
 
   private _collectOverlay(context, clipVersion: number): void {
     const origin = this._getOverlayOrigin();
+    let viewVersion = 0;
     const { width, height } = this.engine.canvas;
     const { frameCount } = this.engine.time;
     const { cullingMask, enableFrustumCulling } = context.camera;
@@ -446,12 +478,12 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     for (let i = 0, n = renderers.length; i < n; i++) {
       const renderer = renderers[i];
       if (!(cullingMask & renderer.entity.layer) || renderer._getRootCanvas() !== this) continue;
-      const chain = renderer._maskChain;
-      if (chain.depth) {
-        chain.resolve(null, clipVersion, origin);
-        const b = chain.insideBounds;
-        if (b.x > b.z || b.y > b.w) {
-          i = Math.max(i, chain.culledEnd - 1);
+      const mask = renderer._mask;
+      if (mask) {
+        viewVersion ||= this._getMaskViewVersion(clipVersion, origin);
+        mask._resolve(null, clipVersion, viewVersion, origin);
+        if (mask._culledEnd) {
+          i = mask._culledEnd - 1;
           continue;
         }
       }
@@ -462,31 +494,23 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       if (subShader && VertexMergeBatcher.disablesBatching(subShader)) {
         bounds.set(0, 0, width, height);
       } else {
-        const left = box.min.x - origin.x,
+        let left = box.min.x - origin.x,
           bottom = box.min.y - origin.y;
-        const right = box.max.x - origin.x,
+        let right = box.max.x - origin.x,
           top = box.max.y - origin.y;
         if (enableFrustumCulling && (left > width || right < 0 || bottom > height || top < 0)) continue;
-        const b = chain.insideBounds;
+        if (mask) {
+          const b = mask._insideBounds;
+          left = Math.max(left, b.x);
+          bottom = Math.max(bottom, b.y);
+          right = Math.min(right, b.z);
+          top = Math.min(top, b.w);
+        }
         if (enableFrustumCulling) {
-          if (chain.depth) {
-            const x = Math.max(left, b.x),
-              y = Math.max(bottom, b.y);
-            const z = Math.min(right, b.z),
-              w = Math.min(top, b.w);
-            if (x > z || y > w) continue;
-            bounds.set(x, y, z, w);
-          } else {
-            if (left > right || bottom > top) continue;
-            bounds.set(left, bottom, right, top);
-          }
+          if (left > right || bottom > top) continue;
+          bounds.set(left, bottom, right, top);
         } else {
-          bounds.set(
-            Math.max(0, left, b.x),
-            Math.max(0, bottom, b.y),
-            Math.min(width, right, b.z),
-            Math.min(height, top, b.w)
-          );
+          bounds.set(Math.max(0, left), Math.max(0, bottom), Math.min(width, right), Math.min(height, top));
         }
       }
       this._submitRenderer(context, renderer, null, false);
@@ -495,6 +519,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   }
 
   private _collectCamera(context, clipVersion: number): void {
+    let viewVersion = 0;
     const { camera } = context;
     const { enableFrustumCulling, cullingMask, _frustum: frustum } = camera;
     const { frameCount } = this.engine.time;
@@ -516,16 +541,17 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       if (!(cullingMask & renderer.entity.layer) || renderer._getRootCanvas() !== this) {
         continue;
       }
-      const maskChain = renderer._maskChain;
+      const mask = renderer._mask;
       // 【Mask】 step 03 · 绘制准备时按当前视图解析祖先遮罩。
-      const inside = maskChain.depth ? maskChain.insideBounds : null;
-      if (inside) {
-        maskChain.resolve(vp, clipVersion);
-        if (inside.x > inside.z || inside.y > inside.w) {
-          i = Math.max(i, maskChain.culledEnd - 1);
+      if (mask) {
+        viewVersion ||= this._getMaskViewVersion(clipVersion, vp);
+        mask._resolve(vp, clipVersion, viewVersion);
+        if (mask._culledEnd) {
+          i = mask._culledEnd - 1;
           continue;
         }
       }
+      const inside = mask?._insideBounds;
       const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
       if (!worldBounds) continue;
       const bounds = renderer._projectedBounds;
@@ -573,7 +599,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           }
         } else if (!enableFrustumCulling) {
           projectBounds(worldBounds, vp, bounds);
-          const inside = maskChain.insideBounds;
           bounds.set(
             Math.max(-1, inside.x, bounds.x),
             Math.max(-1, inside.y, bounds.y),
@@ -611,7 +636,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   private _submitRenderer(context, renderer: UIRenderer, camera: Camera | null, replacement: boolean): void {
     const elements = this._renderElements;
     const start = elements.length;
-    const chain = renderer._maskChain;
     renderer._prepareRender(context, this);
     let next = start;
     for (let i = start; i < elements.length; i++) {
@@ -622,20 +646,37 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         element.subShader = selected;
         elements[next] = element;
       }
-      element._mask = chain.depth ? prepareUIMask(element, chain, !camera) : undefined;
       element.priority = this.sortOrder;
       element.distanceForSort = this._sortDistance;
       next++;
     }
     if (replacement) elements.length = next;
+
+    // Glyphs own their element data. A camera with multiple passes chooses clipping per pass.
+    const mask = renderer._mask;
+    if (!mask?._shaderData || next !== start + 1) return;
+    const element = elements[start];
+    const { passes } = element.subShader;
+    if (element.shaderData || (camera && passes.length !== 1)) return;
+    const plan = camera ? getMaskPassPlan(passes[0], mask) : getOverlayMaskPlan(element);
+    if (plan === UIMaskPassPlan.Shader) {
+      element.shaderData = mask._shaderData;
+      renderer._globalShaderMacro.unionCollection(element.shaderData._macroCollection);
+    }
   }
 
   private _needsBatchSort(): boolean {
     const elements = this._renderElements;
+    if (elements.length < 2) return false;
     const first = elements[0];
+    const firstMask = getEffectiveMask(first);
     for (let i = 1, n = elements.length; i < n; i++) {
       const element = elements[i];
-      if (element.material !== first.material || element.texture !== first.texture || element._mask !== first._mask)
+      if (
+        element.material !== first.material ||
+        element.texture !== first.texture ||
+        getEffectiveMask(element) !== firstMask
+      )
         return true;
     }
     return false;
@@ -732,19 +773,18 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     transform.size.set(curWidth / expectX, curHeight / expectY);
   }
 
-  // 【Mask】 step 03a · 当前节点的 Renderer 使用传入的遮罩链。节点自身的遮罩加入传给子节点的链。
-  // 【Mask】 Stencil 导读 02 · 走进 A 时把它接到空遮罩链，走进 B 时把它接到 A。
+  // 【Mask】 step 03a · 当前节点的 Renderer 继承祖先遮罩，当前节点的遮罩只影响子节点。
   private _walk(
     entity: Entity,
     renderers: UIRenderer[],
     depth = 0,
     group: UIGroup | null = null,
-    maskChain = UIMaskChain.empty
+    mask: UIMask | null = null
   ): number {
     // @ts-ignore
     const components: Component[] = entity._components;
     const tempGroupAbleList = UICanvas._tempGroupAbleList;
-    let childMaskChain = maskChain;
+    let childMask = mask;
     let groupAbleCount = 0;
     for (let i = 0, n = components.length; i < n; i++) {
       const component = components[i];
@@ -756,15 +796,17 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         if (component._isGroupDirty) {
           tempGroupAbleList[groupAbleCount++] = component;
         }
-        component._setMaskChain(maskChain);
+        component._setMask(mask);
       } else if (component instanceof UIInteractive) {
         component._isRootCanvasDirty && Utils.setRootCanvas(component, this);
         if (component._isGroupDirty) {
           tempGroupAbleList[groupAbleCount++] = component;
         }
       } else if (component instanceof UIMask) {
-        if (childMaskChain.depth < maxUIMaskDepth) {
-          childMaskChain = component._getMaskChain(childMaskChain);
+        const maskDepth = (childMask?._depth ?? 0) + 1;
+        if (maskDepth <= maxUIMaskDepth) {
+          component._setParentMask(childMask, maskDepth);
+          childMask = component;
         } else {
           this._hasMaskDepthOverflow = true;
         }
@@ -780,9 +822,10 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const children = entity.children;
     for (let i = 0, n = children.length; i < n; i++) {
       const child = children[i];
-      if (child.isActive) depth = this._walk(child, renderers, depth, group, childMaskChain);
+      if (child.isActive) depth = this._walk(child, renderers, depth, group, childMask);
     }
-    for (let chain = childMaskChain; chain !== maskChain; chain = chain.parent!) chain.subtreeEnd = depth;
+    for (let current = childMask; current && current !== mask; current = current._parentMask)
+      current._subtreeEnd = depth;
     return depth;
   }
 

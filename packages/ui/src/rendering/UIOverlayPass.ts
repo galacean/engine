@@ -12,12 +12,12 @@ import {
   RenderBufferStoreAction,
   RenderQueue,
   RenderQueueType,
-  RenderTarget,
+  type RenderTarget,
   ShaderData,
   ShaderDataGroup,
   ShaderMacro,
   ShaderMacroCollection,
-  Texture2D,
+  type Texture2D,
   TextureFilterMode,
   TextureFormat,
   TextureWrapMode,
@@ -26,14 +26,9 @@ import {
 } from "@galacean/engine";
 import type { Camera, DisorderedArray, Scene } from "@galacean/engine";
 import type { UICanvas } from "../component/UICanvas";
-import { getForwardMaskPlan, type UIMaskDraw, UIMaskPassPlan } from "../component/advanced/mask/UIMaskPassPlan";
+import { getOverlayMaskPlan, UIMaskPassPlan } from "../component/advanced/mask/UIMaskPassPlan";
 
 type RenderContext = Engine["_renderContext"];
-interface OverlayLayer {
-  target: RenderTarget;
-  material: Material;
-  lastUsedFrame: number;
-}
 
 export class UIOverlayPass {
   private static readonly _shouldSRGBCorrect = ShaderMacro.getByName("ENGINE_SHOULD_SRGB_CORRECT");
@@ -43,7 +38,7 @@ export class UIOverlayPass {
   private readonly _renderQueue = new RenderQueue(RenderQueueType.Transparent);
   private readonly _virtualCamera = new VirtualCamera();
   private readonly _camera: OverlayCamera;
-  private _layer?: OverlayLayer;
+  private _compositeMaterial?: Material;
 
   constructor(private readonly _engine: Engine) {
     this._camera = new OverlayCamera(_engine);
@@ -51,21 +46,18 @@ export class UIOverlayPass {
 
   render(scene: Scene, canvases: DisorderedArray<UICanvas>): void {
     const engine = this._engine;
-    const { _hardwareRenderer: rhi, _renderContext: context, _macroCollection: macros } = engine;
+    const { _renderContext: context, _macroCollection: macros } = engine;
     scene._componentsManager.sortOverlayUICanvases();
     this._camera.scene = scene;
     context.camera = this._camera as unknown as Camera;
     context.flipProjection = false;
-    context.setRenderTarget(null, UIOverlayPass._viewport);
-    const { z: width, w: height } = context.pixelViewport;
-    const cachedTarget = this._layer?.target;
-    if (cachedTarget && (cachedTarget.width > width || cachedTarget.height > height)) {
-      this.releaseResources();
-    }
-
     const wasSRGBCorrect = macros.isEnable(UIOverlayPass._shouldSRGBCorrect);
-    macros.enable(UIOverlayPass._shouldSRGBCorrect);
-    if (width && height) {
+    let layer: RenderTarget | undefined;
+    try {
+      context.setRenderTarget(null, UIOverlayPass._viewport);
+      macros.enable(UIOverlayPass._shouldSRGBCorrect);
+      const { z: width, w: height } = context.pixelViewport;
+      if (!width || !height) return;
       for (let i = 0; i < canvases.length; i++) {
         const ui = canvases.get(i);
         this._setCanvasView(context, ui);
@@ -74,57 +66,59 @@ export class UIOverlayPass {
       // Different canvases can append indices to the same chunk.
       engine._batcherManager.uploadBuffer();
 
-      let layer: OverlayLayer | undefined;
-      const composite = context.stencilBits < 8 && (context.targetSamples || 1) === 1;
+      let inLayer = false;
       for (let i = 0; i < canvases.length; i++) {
         const ui = canvases.get(i);
         this._setCanvasView(context, ui);
         const elements = ui._batchedRenderElements;
         for (let j = 0; j < elements.length; j++) {
           const element = elements[j];
-          let mode = getForwardMaskPlan(element);
-          if (mode === UIMaskPassPlan.PreferStencil && !composite) {
-            const draw = element._mask as UIMaskDraw;
-            element._mask = draw.clip.forForward(UIMaskPassPlan.Extended);
-            mode = UIMaskPassPlan.Extended;
-          }
+          const mode = getOverlayMaskPlan(element);
           if (mode === UIMaskPassPlan.Skip) continue;
-          // Only built-in SourceOver draws can be composited on transparent black.
-          // Direct draws must see every preceding group's result in the main framebuffer.
-          const needsLayer = composite && mode === UIMaskPassPlan.PreferStencil;
-          if (needsLayer !== !!layer) {
+          const needsLayer = mode === UIMaskPassPlan.Stencil;
+          if (needsLayer !== inLayer) {
             this._flushQueue(context);
-            if (layer) {
-              this._compositeLayer(scene, layer);
-              layer = undefined;
-            } else {
-              layer = this._getLayer(width, height);
-              this._beginLayer(context, layer.target);
-              scene._maskManager.canClearStencil = true;
+            if (needsLayer) {
+              layer ??= engine._renderTargetPool.allocateRenderTarget(
+                width,
+                height,
+                TextureFormat.R8G8B8A8_UNorm,
+                TextureFormat.Stencil,
+                false,
+                false,
+                false,
+                1,
+                TextureWrapMode.Clamp,
+                TextureFilterMode.Point
+              );
+              this._beginLayer(context, layer);
+              context.canClearStencil = true;
               macros.enable(Engine._outputSRGBCorrectMacro);
+            } else {
+              this._compositeLayer(scene, layer!);
             }
+            inLayer = needsLayer;
           }
           this._renderQueue.batchedElements.push(element);
         }
         this._flushQueue(context);
       }
-      if (layer) this._compositeLayer(scene, layer);
+      if (inLayer) this._compositeLayer(scene, layer!);
+    } finally {
+      this._renderQueue.clear();
+      if (layer && context.renderTarget === layer) {
+        // A failed draw left the disposable layer bound. Do not draw cleanup geometry into it.
+        scene._maskManager._discardMasks();
+        context.canClearStencil = false;
+        context.setRenderTarget(null, UIOverlayPass._viewport);
+      }
+      if (layer) engine._renderTargetPool.freeRenderTarget(layer);
+      scene._maskManager._exitMask(context, PipelineStage.Forward);
+      context.camera = null!;
+      this._camera.scene = null;
+      engine._renderCount++;
+      if (!wasSRGBCorrect) macros.disable(UIOverlayPass._shouldSRGBCorrect);
     }
-    scene._maskManager.finishMasks(context, PipelineStage.Forward);
-    context.camera = null!;
-    this._camera.scene = null;
-    engine._renderCount++;
-    if (!wasSRGBCorrect) macros.disable(UIOverlayPass._shouldSRGBCorrect);
-  }
-
-  releaseResources(onlyIfIdle = false): void {
-    const layer = this._layer;
-    if (!layer || (onlyIfIdle && this._engine.time.frameCount - layer.lastUsedFrame < 60)) return;
-    this._layer = undefined;
-    const color = layer.target.getColorTexture(0)!;
-    layer.target.destroy(true);
-    color.destroy(true);
-    layer.material.destroy(true);
   }
 
   private _flushQueue(context: RenderContext): void {
@@ -145,33 +139,24 @@ export class UIOverlayPass {
     );
   }
 
-  private _compositeLayer(scene: Scene, layer: OverlayLayer): void {
+  private _compositeLayer(scene: Scene, target: RenderTarget): void {
     const engine = this._engine;
-    const { target, material } = layer;
-    engine._hardwareRenderer.finishRenderTarget(target, RenderBufferStoreAction.Store, RenderBufferStoreAction.Discard);
-    scene._maskManager.discardMaskStencil();
-    Blitter.blitTexture(engine, target.getColorTexture(0) as Texture2D, null, 0, UIOverlayPass._viewport, material, 2);
-  }
-
-  private _getLayer(width: number, height: number): OverlayLayer {
-    const engine = this._engine;
-    const cached = this._layer;
-    if (cached) {
-      const target = cached.target;
-      if (target.width === width && target.height === height) {
-        cached.lastUsedFrame = engine.time.frameCount;
-        return cached;
-      }
-      this.releaseResources();
+    if (!this._compositeMaterial) {
+      this._compositeMaterial = new Material(engine, Engine._builtinShaders.uiMaskStencil);
+      this._compositeMaterial.isGCIgnored = true;
     }
-    const color = new Texture2D(engine, width, height, TextureFormat.R8G8B8A8_UNorm, false, false);
-    color.wrapModeU = color.wrapModeV = TextureWrapMode.Clamp;
-    color.filterMode = TextureFilterMode.Point;
-    const target = new RenderTarget(engine, width, height, color, TextureFormat.Stencil, 1);
-    const material = new Material(engine, Engine._builtinShaders.uiMaskStencil);
-    target.isGCIgnored = color.isGCIgnored = material.isGCIgnored = true;
-    this._layer = { target, material, lastUsedFrame: engine.time.frameCount };
-    return this._layer;
+    engine._hardwareRenderer.finishRenderTarget(target, RenderBufferStoreAction.Store, RenderBufferStoreAction.Discard);
+    scene._maskManager._discardMasks();
+    engine._renderContext.canClearStencil = false;
+    Blitter.blitTexture(
+      engine,
+      target.getColorTexture(0) as Texture2D,
+      null,
+      0,
+      UIOverlayPass._viewport,
+      this._compositeMaterial,
+      2
+    );
   }
 
   private _setCanvasView(context: RenderContext, ui: UICanvas): void {

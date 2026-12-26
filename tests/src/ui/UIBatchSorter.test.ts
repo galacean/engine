@@ -10,10 +10,18 @@ function rect(minX: number, minY: number, maxX: number, maxY: number): Vector4 {
   return new Vector4(minX, minY, maxX, maxY);
 }
 
-function fakeElement(materialId: number, textureId: number | null, bounds: Vector4, maskChain?: { id: number }): any {
+function fakeMask(instanceId: number) {
+  return { instanceId, _masks: [{}] };
+}
+
+function fakeElement(
+  materialId: number,
+  textureId: number | null,
+  bounds: Vector4,
+  mask: ReturnType<typeof fakeMask> | null = null
+): any {
   return Object.assign(new RenderElement(), {
-    _mask: maskChain ? { clip: maskChain } : undefined,
-    component: { _projectedBounds: bounds },
+    component: { _projectedBounds: bounds, _mask: mask },
     material: { instanceId: materialId },
     texture: textureId === null ? null : { instanceId: textureId }
   });
@@ -27,7 +35,7 @@ function countBatches(elements: any[]): number {
     const b = elements[i];
     const at = a.texture ? a.texture.instanceId : 0;
     const bt = b.texture ? b.texture.instanceId : 0;
-    if (a.material.instanceId !== b.material.instanceId || at !== bt || a._mask?.clip.id !== b._mask?.clip.id)
+    if (a.material.instanceId !== b.material.instanceId || at !== bt || a.component._mask !== b.component._mask)
       batches++;
   }
   return batches;
@@ -48,7 +56,7 @@ describe("UIBatchSorter", () => {
   });
 
   it("releases sorted elements and bounds from its reusable storage", () => {
-    const items = [2, 1].map((id) => fakeElement(id, 1, rect(0, 0, 10, 10), { id }));
+    const items = [2, 1].map((id) => fakeElement(id, 1, rect(0, 0, 10, 10), fakeMask(id)));
     UIBatchSorter.sort(items);
     expect(UIBatchSorter["_entries"].every((entry) => entry.element === null && entry.bounds === null)).toBe(true);
     expect(UIBatchSorter["_grid"].every((row) => row.every((cell) => cell.length === 0))).toBe(true);
@@ -143,18 +151,18 @@ describe("UIBatchSorter", () => {
     expect(countBatches(elements)).to.equal(2);
   });
 
-  it("clusters identical textures by mask chain on a shared shelf", () => {
-    const chains = [{ id: 4 }, { id: 5 }];
-    const elements = [0, 1, 0, 1].map((id, i) => fakeElement(1, 1, rect(i * 20, 0, i * 20 + 10, 10), chains[id]));
+  it("clusters identical textures by mask on a shared shelf", () => {
+    const masks = [fakeMask(4), fakeMask(5)];
+    const elements = [0, 1, 0, 1].map((id, i) => fakeElement(1, 1, rect(i * 20, 0, i * 20 + 10, 10), masks[id]));
     const [a, b, c, d] = elements;
     UIBatchSorter.sort(elements);
     expect(elements).toEqual([a, c, b, d]);
     expect(countBatches(elements)).toBe(2);
   });
 
-  it("preserves hierarchy for overlapping mask chains with identical material and texture", () => {
-    const chains = [{ id: 4 }, { id: 5 }];
-    const items = [1, 0, 1, 0].map((id, i) => fakeElement(1, 1, rect(i, 0, i + 20, 10), chains[id]));
+  it("preserves hierarchy for overlapping masks with identical material and texture", () => {
+    const masks = [fakeMask(4), fakeMask(5)];
+    const items = [1, 0, 1, 0].map((id, i) => fakeElement(1, 1, rect(i, 0, i + 20, 10), masks[id]));
     const sorted = items.slice();
     UIBatchSorter.sort(sorted);
     expect(sorted).toEqual(items);
@@ -164,10 +172,11 @@ describe("UIBatchSorter", () => {
   it("preserves every overlapping pair in a shuffled layout with different textures and masks", () => {
     let seed = 19;
     const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+    const masks = [1, 2, 3, 4].map(fakeMask);
     const items = Array.from({ length: 64 }, (_, i) => {
       const x = random() % 43,
         y = random() % 47;
-      return fakeElement(1, i % 3, rect(x, y, x + 13, y + 13), { id: i % 4 });
+      return fakeElement(1, i % 3, rect(x, y, x + 13, y + 13), masks[i % 4]);
     });
     const sorted = items.slice();
     UIBatchSorter.sort(sorted);

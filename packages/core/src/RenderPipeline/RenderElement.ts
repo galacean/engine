@@ -1,15 +1,12 @@
+import { Renderer } from "../Renderer";
 import { Primitive, SubMesh } from "../graphic";
 import { Material } from "../material";
-import { Renderer } from "../Renderer";
 import { ShaderData, SubShader } from "../shader";
 import { Texture2D } from "../texture";
 import { IPoolElement } from "../utils/ObjectPool";
 import { SubPrimitiveChunk } from "./SubPrimitiveChunk";
 
 export class RenderElement implements IPoolElement {
-  /** @internal Mask data owned by the renderer and carried with this submission. */
-  _mask?: unknown;
-
   priority: number;
   distanceForSort: number;
   component: Renderer;
@@ -36,7 +33,6 @@ export class RenderElement implements IPoolElement {
     subChunk?: SubPrimitiveChunk,
     shaderData?: ShaderData
   ): void {
-    this._mask = undefined;
     this.component = component;
     this.material = material;
     this.primitive = primitive;
@@ -65,7 +61,6 @@ export class RenderElement implements IPoolElement {
       source.subChunk,
       source.shaderData
     );
-    this._mask = source._mask;
     this.priority = source.priority;
     this.distanceForSort = source.distanceForSort;
     this.subShader = source.subShader;
@@ -73,7 +68,6 @@ export class RenderElement implements IPoolElement {
   }
 
   dispose(): void {
-    this._mask = undefined;
     this.component = null!;
     this.material = null!;
     this.primitive = null!;

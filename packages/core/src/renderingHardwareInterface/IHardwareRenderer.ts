@@ -61,13 +61,7 @@ export interface IHardwareRenderer {
   createPlatformRenderTarget(target: RenderTarget): IPlatformRenderTarget;
   createPlatformTransformFeedback(): IPlatformTransformFeedback;
   createPlatformTransformFeedbackPrimitive(): IPlatformTransformFeedbackPrimitive;
-  /** Size of the main framebuffer when it may differ from the drawing buffer. */
-  getMainFrameBufferWidth?(): number;
-  getMainFrameBufferHeight?(): number;
-  /** Stencil capacity of the current main framebuffer, including external framebuffers. */
-  getMainFrameBufferStencilBits?(): number;
-  /** Raster sample count of the current main framebuffer, with 1 for single-sample rendering. */
-  getMainFrameBufferSamples?(): number;
+  /** Return the resolved pixel viewport when available. The device may reuse the vector after this call. */
   activeRenderTarget(
     target: RenderTarget | null,
     viewport: Vector4,
@@ -75,7 +69,7 @@ export interface IHardwareRenderer {
     mipLevel?: number,
     faceIndex?: TextureCubeFace,
     colorLoadAction?: RenderBufferLoadAction
-  ): void;
+  ): Vector4 | void;
   /**
    * @internal
    */

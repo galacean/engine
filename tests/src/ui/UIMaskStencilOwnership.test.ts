@@ -1,6 +1,20 @@
-import { CameraClearFlags, ColorWriteMask, CompareFunction, MaskType, Material, Scene } from "@galacean/engine-core";
+import {
+  CameraClearFlags,
+  ColorWriteMask,
+  CompareFunction,
+  type MaskHandler,
+  MaskType,
+  Material,
+  PipelineStage,
+  RenderElement,
+  Scene,
+  ShaderMacro,
+  SpriteMask,
+  SpriteMaskInteraction,
+  SpriteRenderer
+} from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, UIMaskMode } from "@galacean/engine-ui";
+import { CanvasRenderMode, UICanvas, UIMaskMode } from "@galacean/engine-ui";
 import type { UIMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskHandler";
 import { expect, it, vi } from "vitest";
 import { addImage, addMask, createCustomShader, createFixture, pixel, render, setSpriteMask } from "./uiMaskFixture";
@@ -85,6 +99,105 @@ it("only hands stencil to an intervening material when its resolved comparison r
   }
 });
 
+it("switches mask handlers only when a pass requests geometry, even without stencil", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace, { stencil: false });
+  const masks = f.root.scene!._maskManager;
+  const context = f.engine._renderContext;
+  const element = new RenderElement();
+  const sprite = f.root.createChild().addComponent(SpriteRenderer);
+  sprite.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+  element.component = sprite;
+  const events: string[] = [];
+  const makeHandler = (name: string) => ({
+    prepare: vi.fn<MaskHandler["prepare"]>(() => ({})),
+    enter: () => events.push(name + ".enter"),
+    drawMask: () => events.push(name + ".draw"),
+    exit: () => events.push(name + ".exit"),
+    discard: () => events.push(name + ".discard")
+  });
+  const a = makeHandler("a");
+  const b = makeHandler("b");
+  const getHandler = vi.spyOn(masks, "getMaskHandler").mockReturnValue(a);
+  const pass = sprite.getMaterial()!.shader.subShaders[0].passes[0];
+  const draw = () => masks._drawMask(context, PipelineStage.Forward, element, pass);
+
+  expect(context.hasStencil).toBe(false);
+  draw();
+  const shaderDraw = sprite.shaderData;
+  a.prepare.mockReturnValueOnce(false).mockReturnValueOnce(shaderDraw);
+  expect(draw()).toBe(false);
+  expect(draw()).toBe(shaderDraw);
+  getHandler.mockReturnValueOnce({ prepare: () => shaderDraw });
+  expect(draw()).toBe(shaderDraw);
+  expect(masks.activeHandler).toBe(a);
+  draw();
+  getHandler.mockReturnValue(b);
+  draw();
+  masks._discardMasks();
+  masks._exitMask(context, PipelineStage.Forward);
+  expect(events).toEqual(["a.enter", "a.draw", "a.draw", "a.exit", "b.enter", "b.draw", "b.discard"]);
+});
+
+it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
+  "submits compact Image masks through renderer macros and element data without leaking across frames (mode=%i)",
+  async (mode) => {
+    const f = await createFixture(mode);
+    const canvas = f.ui.getComponent(UICanvas)!;
+    const outer = addMask(f.ui, 48, 48);
+    const inner = addMask(outer.entity, 32, 32);
+    const image = addImage(f, inner.entity, 96, 96);
+    const macro = ShaderMacro.getByName("RENDERER_UI_MASK");
+    const element = () => canvas._renderElements.find((e) => e.component === image)!;
+
+    render(f);
+    expect(image._globalShaderMacro.isEnable(macro)).toBe(true);
+    expect(element().shaderData).toBe(inner._shaderData);
+    expect(pixel(f, 64, 64)[0]).toBe(255);
+    expect(pixel(f, 88, 64)[0]).toBe(0);
+
+    setSpriteMask(outer, f.sprite);
+    setSpriteMask(inner, f.sprite);
+    render(f);
+    expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
+    expect(element().shaderData).toBeUndefined();
+    expect(pixel(f, 88, 64)[0]).toBe(0);
+
+    outer.enabled = inner.enabled = false;
+    render(f);
+    expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
+    expect(element().shaderData).toBeUndefined();
+    expect(pixel(f, 88, 64)[0]).toBe(255);
+  }
+);
+
+it("keeps the sprite stencil across an intervening shader-only UI draw", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace);
+  const mask = f.root.createChild().addComponent(SpriteMask);
+  mask.entity.transform.setPosition(64, 64, 0);
+  mask.sprite = f.sprite;
+  mask.width = mask.height = 80;
+  for (const priority of [-1, 1]) {
+    const sprite = f.root.createChild().addComponent(SpriteRenderer);
+    sprite.entity.transform.setPosition(64 + priority * 36, 64, 0);
+    sprite.sprite = f.sprite;
+    sprite.width = sprite.height = 32;
+    sprite.color.set(0, 1, 0, 1);
+    sprite.priority = priority;
+    sprite.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
+  }
+  const rect = addMask(f.ui, 16, 16);
+  addImage(f, rect.entity, 128, 128);
+
+  const clear = vi.spyOn(f.engine._hardwareRenderer, "clearRenderTarget");
+  render(f);
+  // The only stencil-only clear belongs to the end of the view.
+  expect(clear.mock.calls.filter(([, flags]) => flags === CameraClearFlags.Stencil)).toHaveLength(1);
+  expect(pixel(f, 28, 64)[1]).toBe(255);
+  expect(pixel(f, 64, 64)[0]).toBe(255);
+  expect(pixel(f, 100, 64)[1]).toBe(255);
+  expect(pixel(f, 110, 64)[1]).toBe(0);
+});
+
 it("gives each scene its own UI handler and releases its stencil geometry on destruction", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace);
   const inside = setSpriteMask(addMask(f.ui, 64, 64), f.sprite);
@@ -94,8 +207,15 @@ it("gives each scene its own UI handler and releases its stencil geometry on des
 
   const scene = f.root.scene!;
   const handler = scene._maskManager.getMaskHandler(MaskType.UI) as UIMaskHandler;
-  const quad = handler.quad;
+  const quad = handler.quadMesh;
   const buffer = quad.vertexBufferBindings[0]!.buffer;
+  f.engine.resourceManager.gc();
+  render(f);
+  expect(handler.quadMesh).toBe(quad);
+  expect(quad.destroyed).toBe(false);
+  expect(buffer.destroyed).toBe(false);
+  expect(pixel(f, 64, 64)[0]).toBe(255);
+  expect(pixel(f, 84, 64)[0]).toBe(0);
   const second = new Scene(f.engine);
   f.engine.sceneManager.addScene(second);
   const other = second._maskManager.getMaskHandler(MaskType.UI) as UIMaskHandler;

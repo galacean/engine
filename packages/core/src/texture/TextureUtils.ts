@@ -4,15 +4,15 @@ import { TextureFormat } from "./enums/TextureFormat";
  * @internal
  */
 export class TextureUtils {
-  static getStencilBits(format: TextureFormat | null): number {
+  static hasStencil(format: TextureFormat | null): boolean {
     switch (format) {
       case TextureFormat.Stencil:
       case TextureFormat.DepthStencil:
       case TextureFormat.Depth24Stencil8:
       case TextureFormat.Depth32Stencil8:
-        return 8;
+        return true;
       default:
-        return 0;
+        return false;
     }
   }
 

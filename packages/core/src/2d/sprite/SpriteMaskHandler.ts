@@ -1,10 +1,16 @@
 import type { RenderStateElementMap } from "../../shader/enums/RenderStateElementKey";
-import { maskReadStates, maskWriteStates } from "../../RenderPipeline/MaskRenderStates";
+import { CameraClearFlags } from "../../enums/CameraClearFlags";
 import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
-import type { MaskDrawState, MaskHandler } from "../../RenderPipeline/MaskManager";
+import {
+  type MaskHandler,
+  maskReadStates,
+  maskWriteStates,
+  registerMaskHandler
+} from "../../RenderPipeline/MaskManager";
 import type { RenderContext } from "../../RenderPipeline/RenderContext";
 import type { RenderElement } from "../../RenderPipeline/RenderElement";
 import { RenderQueue } from "../../RenderPipeline/RenderQueue";
+import { MaskType } from "../../RenderPipeline/enums/MaskType";
 import { CompareFunction } from "../../shader/enums/CompareFunction";
 import { RenderQueueType } from "../../shader/enums/RenderQueueType";
 import { StencilOperation } from "../../shader/enums/StencilOperation";
@@ -15,8 +21,8 @@ import type { TextRenderer } from "../text/TextRenderer";
 
 /** @internal Maintains the overlap count for the active SpriteMask layers. */
 export class SpriteMaskHandler implements MaskHandler {
-  private static readonly _inside: MaskDrawState = { stencilStates: maskReadStates(CompareFunction.LessEqual, 1) };
-  private static readonly _outside: MaskDrawState = { stencilStates: maskReadStates(CompareFunction.Greater, 1) };
+  private static readonly _inside = maskReadStates(CompareFunction.LessEqual, 1);
+  private static readonly _outside = maskReadStates(CompareFunction.Greater, 1);
   private static readonly _increment = maskWriteStates(StencilOperation.IncrementSaturate);
   private static readonly _decrement = maskWriteStates(StencilOperation.DecrementSaturate);
 
@@ -25,21 +31,28 @@ export class SpriteMaskHandler implements MaskHandler {
   private readonly _decrementQueue = new RenderQueue(RenderQueueType.Transparent);
   private _preMaskLayer = SpriteMaskLayer.Nothing;
 
-  prepare(_context: RenderContext, element: RenderElement): MaskDrawState {
+  prepare(context: RenderContext, element: RenderElement): RenderStateElementMap | undefined {
+    if (!context.hasStencil) return;
     const inside =
       (element.component as SpriteRenderer | TextRenderer).maskInteraction === SpriteMaskInteraction.VisibleInsideMask;
     return inside ? SpriteMaskHandler._inside : SpriteMaskHandler._outside;
   }
 
-  drawStencil(context: RenderContext, stage: string, element: RenderElement): void {
+  drawMask(context: RenderContext, stage: string, element: RenderElement): void {
     this._setLayer(context, stage, (element.component as SpriteRenderer | TextRenderer).maskLayer);
   }
 
-  clearStencil(context: RenderContext, stage: string): void {
-    this._setLayer(context, stage, SpriteMaskLayer.Nothing);
+  exit(context: RenderContext, stage: string): void {
+    if (context.canClearStencil) {
+      const { engine } = context.camera;
+      engine._hardwareRenderer.clearRenderTarget(engine, CameraClearFlags.Stencil, null);
+      this.discard();
+    } else {
+      this._setLayer(context, stage, SpriteMaskLayer.Nothing);
+    }
   }
 
-  resetStencil(): void {
+  discard(): void {
     this._preMaskLayer = SpriteMaskLayer.Nothing;
   }
 
@@ -75,3 +88,5 @@ export class SpriteMaskHandler implements MaskHandler {
     queue.clear();
   }
 }
+
+registerMaskHandler(MaskType.Sprite, () => new SpriteMaskHandler());

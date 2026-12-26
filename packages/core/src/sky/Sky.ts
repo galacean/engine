@@ -1,5 +1,6 @@
 import { PipelineStage } from "../RenderPipeline/enums/PipelineStage";
 import { MathUtil, Matrix } from "@galacean/engine-math";
+import { prepareMaterialStencil } from "../RenderPipeline/MaskManager";
 import { RenderContext } from "../RenderPipeline/RenderContext";
 import { Logger } from "../base/Logger";
 import { Mesh } from "../graphic/Mesh";
@@ -89,7 +90,7 @@ export class Sky {
     const { shaderData: materialShaderData, shader } = material;
 
     const pass = shader.subShaders[0].passes[0];
-    scene!._maskManager.prepareMaterialStencil(context, PipelineStage.Forward, pass, materialShaderData);
+    prepareMaterialStencil(context, PipelineStage.Forward, pass, materialShaderData);
 
     // no-scale view matrix
     viewProjMatrix.copyFrom(viewMatrix);

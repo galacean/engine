@@ -122,3 +122,42 @@ export function projectBounds(box: BoundingBox, vp: Matrix | null, out: Vector4,
     out.set(box.min.x - x, box.min.y - y, box.max.x - x, box.max.y - y);
   }
 }
+
+/** NDC roundoff band shared with the camera clip shader. */
+export function cameraMaskEdgeTolerance(coordinate: number): number {
+  return (1 + Math.abs(coordinate)) * 4.7683716e-7;
+}
+
+// Matches the screen-space edge ownership and precision band in MaskClip.glsl.
+export function insideMaskEdge(
+  edge: number,
+  gx: number,
+  gy: number,
+  tolX: number,
+  tolY: number,
+  flipY: boolean
+): boolean {
+  if (Math.abs(edge) > Math.abs(gx) * tolX + Math.abs(gy) * tolY) return edge > 0;
+  return Math.abs(gx) > 1e-7 * Math.abs(gy) ? gx > 0 : flipY ? gy < 0 : gy > 0;
+}
+
+/** Bounds and conditioning of a well-scaled affine overlay. Borderline inputs use the full projection test. */
+export function projectOverlayMask(m: Float32Array, out: Vector4): boolean {
+  if (m[3] !== 0 || m[7] !== 0 || m[15] !== 1) return false;
+  const a = m[0],
+    b = m[1],
+    c = m[4],
+    d = m[5],
+    x = m[12],
+    y = m[13];
+  const scale = Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d), Math.abs(x), Math.abs(y));
+  // Column norms are at most sqrt(2)*scale, sqrt(2)*scale, sqrt(3)*scale. This also bounds every cofactor.
+  if (!(Math.abs(a * d - b * c) > 4e-12 * scale * scale * scale)) return false;
+  out.set(
+    Math.min(0, a) + Math.min(0, c) + x,
+    Math.min(0, b) + Math.min(0, d) + y,
+    Math.max(0, a) + Math.max(0, c) + x,
+    Math.max(0, b) + Math.max(0, d) + y
+  );
+  return true;
+}

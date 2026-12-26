@@ -1,13 +1,13 @@
-import { Utils } from "../Utils";
 import { Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { Utils } from "../Utils";
 import { VirtualCamera } from "../VirtualCamera";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Shader, ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
-import { RenderTarget, TextureCubeFace, TextureFormat } from "../texture";
+import { RenderTarget, TextureCubeFace } from "../texture";
 import { TextureUtils } from "../texture/TextureUtils";
 
 /**
@@ -26,8 +26,6 @@ export class RenderContext {
   private static _flipYProjectionMatrix = new Matrix();
   private static _flipYViewProjectionMatrix = new Matrix();
 
-  /** Pixel bounds of the viewport on the bound target. */
-  readonly pixelViewport = new Vector4(0, 0, 1, 1);
   private _projectionParams: Vector4 = new Vector4();
 
   camera: Camera;
@@ -37,25 +35,27 @@ export class RenderContext {
   replacementTag: ShaderTagKey | null | undefined;
   replacementFailureStrategy: ReplacementFailureStrategy | null;
 
-  /** Whether the bound target has a depth attachment, when known. */
-  hasDepth: boolean | undefined;
-  /** Stencil capacity of the bound target. */
-  stencilBits = 0;
-  /** Whether the bound target has a single coverage sample per pixel. */
-  get singleSampleTarget(): boolean {
-    return this.targetSamples === 1;
-  }
-
-  targetSamples = 0;
-
-  get hasStencil(): boolean {
-    return this.stencilBits > 0;
-  }
+  /** Pixel bounds on the bound target, including the active mip level. */
+  readonly pixelViewport = new Vector4(0, 0, 1, 1);
+  /** Current pass target. Null denotes the main framebuffer, including external XR framebuffers. */
+  renderTarget: RenderTarget | null = null;
+  /** The current view cleared stencil and no material has written it since. */
+  canClearStencil = false;
 
   flipProjection: boolean | null = false;
   viewMatrix: Matrix;
   projectionMatrix: Matrix;
   viewProjectionMatrix: Matrix;
+
+  /** Masks only write to render targets, preserving the main framebuffer's stencil. */
+  get hasStencil(): boolean {
+    return !!this.renderTarget && TextureUtils.hasStencil(this.renderTarget._depthFormat);
+  }
+
+  get singleSampleTarget(): boolean {
+    const { renderTarget: target, camera } = this;
+    return !!target && Math.min(target.antiAliasing, camera.engine._hardwareRenderer.capability.maxAntiAliasing) <= 1;
+  }
 
   applyVirtualCamera(virtualCamera: VirtualCamera, flipProjection: boolean | null): void {
     this.virtualCamera = virtualCamera;
@@ -93,27 +93,18 @@ export class RenderContext {
     colorLoadAction?: RenderBufferLoadAction
   ) {
     const engine = this.camera.engine;
-    // WebGL can present into an external framebuffer (e.g. XR) with its own dimensions.
     const rhi = engine._hardwareRenderer;
-    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
-
-    const bufferWidth = destination
-      ? destination.width >> mipLevel
-      : (rhi.getMainFrameBufferWidth?.() ?? rhi.gl.drawingBufferWidth);
-    const bufferHeight = destination
-      ? destination.height >> mipLevel
-      : (rhi.getMainFrameBufferHeight?.() ?? rhi.gl.drawingBufferHeight);
-    Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, this.flipProjection, this.pixelViewport);
-    this.targetSamples = destination
-      ? (destination._platformRenderTarget.samples ??
-        Math.min(destination.antiAliasing, rhi.capability.maxAntiAliasing))
-      : (rhi.getMainFrameBufferSamples?.() ?? 0);
-    this.hasDepth = destination
-      ? destination._depthFormat != null && destination._depthFormat !== TextureFormat.Stencil
-      : undefined;
-    this.stencilBits = destination
-      ? TextureUtils.getStencilBits(destination._depthFormat)
-      : (rhi.getMainFrameBufferStencilBits?.() ?? 0);
+    const { flipProjection } = this;
+    const pixels = rhi.activeRenderTarget(destination, viewport, flipProjection, mipLevel, faceIndex, colorLoadAction);
+    this.renderTarget = destination;
+    if (pixels) {
+      this.pixelViewport.copyFrom(pixels);
+    } else if (rhi.supportsRendering) {
+      // Backends that do not report the resolved viewport use the target dimensions.
+      const width = destination ? destination.width >> mipLevel : rhi.gl.drawingBufferWidth;
+      const height = destination ? destination.height >> mipLevel : rhi.gl.drawingBufferHeight;
+      Utils._getPixelViewport(viewport, width, height, flipProjection, this.pixelViewport);
+    }
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);
@@ -124,6 +115,7 @@ export class RenderContext {
 
   garbageCollection(): void {
     this.camera = null!;
+    this.renderTarget = null;
   }
 }
 

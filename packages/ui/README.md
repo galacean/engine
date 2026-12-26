@@ -71,7 +71,7 @@ Pointer hits use the pointer's continuous position on the projected mask. On a s
 
 Built-in `Image` and `Text` passes use Shader clipping for up to three effective rectangles and one Sprite. Compatible inside rectangles can share one slot. For larger chains on camera render targets, supply a stencil attachment. Each active level uses one bit starting at the least significant bit. Two levels use `0x03` and eight levels use `0xff`. Keep custom stencil values out of these bits while sharing the target. SpriteMask uses the original full-byte overlap counter.
 
-ScreenSpaceOverlay clips directly in the shader when the main framebuffer provides eight stencil bits (preserving its stencil contents) or is multisampled without stencil. On single-sample screens without stencil, consecutive built-in draws that require Stencil share a transparent layer.
+ScreenSpaceOverlay draws simple masks directly with the shader. For larger mask chains, consecutive built-in draws share a single-sample layer with its own stencil attachment. The layer is composited in draw order and leaves the screen's stencil contents intact. On multisampled screens, geometry rendered into this layer loses screen MSAA along its edges.
 
 ### Custom shaders under UIMask
 

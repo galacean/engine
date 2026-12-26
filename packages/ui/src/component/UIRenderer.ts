@@ -22,8 +22,8 @@ import {
 import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } from "@galacean/engine";
 import { Utils } from "../Utils";
 import { intersectRayXYPlane } from "./UIBounds";
-import { UIMaskChain } from "./advanced/mask/UIMaskChain";
-import { getForwardUIClipSupport, UIClipSupport, type UIMaskDraw } from "./advanced/mask/UIMaskPassPlan";
+import type { UIMask } from "./advanced/UIMask";
+import { getEffectiveMask, getForwardUIClipSupport, UIClipSupport } from "./advanced/mask/UIMaskPassPlan";
 import { UIHitResult } from "../input/UIHitResult";
 import { IGraphics } from "../interface/IGraphics";
 import { EntityUIModifyFlags, UICanvas } from "./UICanvas";
@@ -82,7 +82,7 @@ export class UIRenderer extends Renderer implements IGraphics {
   _subChunk;
   /** @internal */
   @ignoreClone
-  _maskChain = UIMaskChain.empty;
+  _mask: UIMask | null = null;
   private _raycastEnabled: boolean = true;
   protected _color: Color = new Color(1, 1, 1, 1);
 
@@ -128,9 +128,10 @@ export class UIRenderer extends Renderer implements IGraphics {
    */
   override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
     // 【Mask】 step 05b · UI 合批比较有效遮罩链、顶点缓冲、纹理和材质。
-    const previousMask = preElement._mask as UIMaskDraw | undefined;
-    const currentMask = curElement._mask as UIMaskDraw | undefined;
-    return previousMask?.clip === currentMask?.clip && VertexMergeBatcher.canBatch(preElement, curElement);
+    return (
+      getEffectiveMask(preElement) === getEffectiveMask(curElement) &&
+      VertexMergeBatcher.canBatch(preElement, curElement)
+    );
   }
 
   /**
@@ -168,15 +169,15 @@ export class UIRenderer extends Renderer implements IGraphics {
   }
 
   /** @internal */
-  _setMaskChain(chain: UIMaskChain): void {
-    this._maskChain = chain;
-    this._maskType = chain.depth ? MaskType.UI : MaskType.None;
+  _setMask(mask: UIMask | null): void {
+    this._mask = mask;
+    this._maskType = mask ? MaskType.UI : MaskType.None;
   }
 
   /** @internal */
   override _onClone(target: UIRenderer): void {
     super._onClone(target);
-    target._setMaskChain(UIMaskChain.empty);
+    target._setMask(null);
   }
 
   /**
@@ -195,7 +196,7 @@ export class UIRenderer extends Renderer implements IGraphics {
   override _onDisableInScene(): void {
     this._overrideUpdate && this.scene!._componentsManager.removeOnUpdateRenderers(this);
     this.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
-    this._setMaskChain(UIMaskChain.empty);
+    this._setMask(null);
     this._rootCanvas?.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
     Utils.cleanRootCanvas(this);
     Utils.cleanGroup(this);
@@ -306,15 +307,16 @@ export class UIRenderer extends Renderer implements IGraphics {
     vp: Matrix | undefined,
     camera: Camera | undefined,
     overlayOrigin: Vector2 | undefined,
-    clipVersion: number
+    clipVersion: number,
+    viewVersion: number
   ): boolean {
-    const maskChain = this._maskChain;
+    const mask = this._mask;
     if (
-      maskChain.depth &&
+      mask &&
       overlayOrigin &&
       ray.direction.x === 0 &&
       ray.direction.y === 0 &&
-      maskChain.rejectsOverlayPoint(ray.origin.x - overlayOrigin.x, ray.origin.y - overlayOrigin.y, overlayOrigin)
+      mask._rejectsOverlayPoint(ray.origin.x - overlayOrigin.x, ray.origin.y - overlayOrigin.y, viewVersion)
     )
       return false;
     const transform = <UITransform>this._transformEntity!.transform;
@@ -334,20 +336,19 @@ export class UIRenderer extends Renderer implements IGraphics {
       const hitPointWorld = ray.getPoint(curDistance, UIRenderer._tempVec30);
       const overlay = minDistance === -Infinity;
       if (!this._hitTest(localPosition)) return false;
-      if (maskChain.depth) {
+      if (mask) {
         // 【Mask】 拾取路径同步检查 Forward 裁剪支持度与遮罩几何包含关系，保证被裁掉或跳过绘制的区域无法命中。
         const material = this._getEffectiveMaterial();
         const subShader = this._getRenderSubShader(camera, material);
         const support =
           material && subShader ? getForwardUIClipSupport(subShader, material, overlay) : UIClipSupport.None;
         const needsShader = !(support & UIClipSupport.Stencil);
-        maskChain.resolve(vp ?? null, clipVersion, overlayOrigin, needsShader);
-        if (needsShader && maskChain.planes.length && (!maskChain.shaderData || !(support & UIClipSupport.Shader)))
-          return false;
+        mask._resolve(vp ?? null, clipVersion, viewVersion, overlayOrigin, needsShader);
+        if (needsShader && mask._masks.length && (!mask._shaderData || !(support & UIClipSupport.Shader))) return false;
         const screen = UIRenderer._pickScreenPoint;
         const x = vp ? screen.x / screen.w : hitPointWorld.x - (overlayOrigin?.x ?? 0);
         const y = vp ? screen.y / screen.w : hitPointWorld.y - (overlayOrigin?.y ?? 0);
-        if (!maskChain.contains(x, y, vp ?? null)) return false;
+        if (!mask._contains(x, y, vp ?? null)) return false;
       }
       out.component = this;
       out.distance = Math.abs(curDistance);
@@ -382,7 +383,7 @@ export class UIRenderer extends Renderer implements IGraphics {
     //@ts-ignore
     this._color._onValueChanged = null;
     this._color = null!;
-    this._setMaskChain(UIMaskChain.empty);
+    this._setMask(null);
   }
 }
 

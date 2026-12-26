@@ -48,12 +48,11 @@ Shader "2D/Text" {
       void TextFragment(v2f v) {
         vec4 texColor = texture2D(renderElement_TextTexture, v.v_uv);
         float coverage = texColor.r;
-        vec4 finalColor = vec4(v.v_color.rgb, v.v_color.a * coverage);
-        #if defined(RENDERER_UI_MASK) || defined(RENDERER_UI_MASK_EXTENDED)
-        clipUI();
+        #ifdef RENDERER_UI_MASK
+          clipUI();
         #endif
 
-        gl_FragColor = finalColor;
+        gl_FragColor = vec4(v.v_color.rgb, v.v_color.a * coverage);
       }
     }
   }

@@ -1,7 +1,3 @@
-import { SpriteMaskHandler } from "./2d/sprite/SpriteMaskHandler";
-import { registerMaskHandler } from "./RenderPipeline/MaskManager";
-import { MaskType } from "./RenderPipeline/enums/MaskType";
-
 export { Platform } from "./Platform";
 export { Engine } from "./Engine";
 export { SystemInfo } from "./SystemInfo";
@@ -89,5 +85,3 @@ export { ShaderMacroCollection } from "./shader/ShaderMacroCollection";
 export * from "./postProcess";
 
 export { AntiAliasing } from "./enums/AntiAliasing";
-
-registerMaskHandler(MaskType.Sprite, () => new SpriteMaskHandler());

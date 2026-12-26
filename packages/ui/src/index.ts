@@ -12,7 +12,7 @@ import {
 } from "@galacean/engine";
 import * as GUIComponent from "./component";
 import type { UICanvas } from "./component/UICanvas";
-import { getForwardMaskPlan, UIMaskPassPlan } from "./component/advanced/mask/UIMaskPassPlan";
+import { needsForwardStencil } from "./component/advanced/mask/UIMaskPassPlan";
 import { UIMaskHandler } from "./component/advanced/mask/UIMaskHandler";
 import { UIOverlayPass } from "./rendering/UIOverlayPass";
 export * from "./component";
@@ -35,10 +35,6 @@ export class EngineExtension {
     if (canvases?.length && this.canvas.width && this.canvas.height) {
       (this._uiOverlayPass ??= new UIOverlayPass(this)).render(scene, canvases);
     }
-  }
-
-  _releaseOverlayResources(this: Engine, onlyIfIdle?: boolean): void {
-    this._uiOverlayPass?.releaseResources(onlyIfIdle);
   }
 
   _getUIDefaultMaterial(this: Engine): Material {
@@ -97,14 +93,15 @@ class ComponentsManagerExtension {
 }
 
 class BasicRenderPipelineExtension {
-  _prepareUIRender(this: BasicRenderPipeline, context: Engine["_renderContext"]): void {
-    // 【Mask】 相机路径入口 · 从 UI 登记表收集非 Overlay Canvas，提交时归并 forwardNeedsStencil 模板附件需求。
+  _prepareUIRender(this: BasicRenderPipeline, context: Engine["_renderContext"]): boolean {
+    // 【Mask】 相机路径入口 · 从 UI 登记表收集非 Overlay Canvas，返回本帧 Forward 是否需要模板附件。
     const camera = context.camera;
     const canvases = camera.scene!._componentsManager._canvases;
-    if (!canvases) return;
+    if (!canvases) return false;
 
     const elements = canvases._elements;
     const { cullingMask } = camera;
+    let needsStencil = false;
     for (let i = canvases.length - 1; i >= 0; i--) {
       const canvas = elements[i];
       if (!(cullingMask & canvas.entity.layer) || !canvas._canRender(camera)) continue;
@@ -113,10 +110,11 @@ class BasicRenderPipelineExtension {
       const canvasElements = canvas._batchedRenderElements;
       for (let j = 0, n = canvasElements.length; j < n; j++) {
         const element = canvasElements[j];
-        this._cullingResults.forwardNeedsStencil ||= getForwardMaskPlan(element) === UIMaskPassPlan.PreferStencil;
+        needsStencil ||= needsForwardStencil(element);
         this._pushRenderElementByType(element, element.subShader);
       }
     }
+    return needsStencil;
   }
 }
 

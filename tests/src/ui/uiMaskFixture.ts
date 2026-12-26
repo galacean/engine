@@ -1,9 +1,10 @@
-import { getForwardMaskPlan, UIMaskPassPlan } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskPassPlan";
-import { Camera, Entity, type RenderElement, Script, Shader, Sprite, Texture2D } from "@galacean/engine-core";
+import { Camera, Entity, Script, Shader, Sprite, Texture2D } from "@galacean/engine-core";
 import type { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { WebGLEngine } from "@galacean/engine-rhi-webgl";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { afterEach, expect } from "vitest";
+
+export { needsForwardStencil as requestsUIStencil } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskPassPlan";
 
 class ClickCounter extends Script {
   count = 0;
@@ -117,10 +118,6 @@ export function addImage(f: Fixture, parent: Entity, width: number, height: numb
 export function render(f: Fixture): void {
   f.engine.update();
   f.engine._hardwareRenderer.gl.finish();
-}
-
-export function requestsUIStencil(element: RenderElement): boolean {
-  return getForwardMaskPlan(element) === UIMaskPassPlan.PreferStencil;
 }
 
 export function pixel(f: Fixture, x: number, y: number): Uint8Array {

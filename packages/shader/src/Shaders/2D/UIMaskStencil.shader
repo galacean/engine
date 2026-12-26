@@ -6,7 +6,7 @@ Shader "2D/UIMaskStencil" {
       FragmentShader = frag;
       #include "ShaderLibrary/UI/MaskSampling.glsl"
 
-      struct Attributes { vec4 POSITION_UV; };
+      struct Attributes { vec3 POSITION; };
       struct Varyings { vec2 unitXY; };
       mat4 renderElement_MaskMVP;
       mat4 renderElement_UIMaskSprite;
@@ -16,8 +16,8 @@ Shader "2D/UIMaskStencil" {
 
       Varyings vert(Attributes attr) {
         Varyings v;
-        v.unitXY = attr.POSITION_UV.xy;
-        gl_Position = renderElement_MaskMVP * vec4(v.unitXY, 0.0, 1.0);
+        v.unitXY = attr.POSITION.xy;
+        gl_Position = renderElement_MaskMVP * vec4(attr.POSITION, 1.0);
         return v;
       }
       void frag(Varyings v) {

@@ -4,7 +4,9 @@ import {
   ColorWriteMask,
   Logger,
   Material,
+  RenderQueueType,
   RenderTarget,
+  ShaderMacro,
   Texture2D,
   TextureFormat
 } from "@galacean/engine-core";
@@ -99,6 +101,32 @@ describe("UIMask custom receivers and target fallbacks", () => {
     render(camFixture);
     expect(pixel(camFixture, 64, 64)[0]).toBe(0);
     expectClick(camFixture, camImg, 64, 64, false);
+  });
+
+  it("clips the transparent queue clone and skips the untagged opaque pass of the same UI draw", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace, {
+      stencil: false,
+      shaderCompiler: new ShaderCompiler()
+    });
+    const outer = setSpriteMask(addMask(f.ui, 64, 64), f.sprite);
+    const inner = setSpriteMask(addMask(outer.entity, 40, 40), f.sprite);
+    const image = addImage(f, inner.entity, 120, 120);
+    image.color.set(0, 1, 0, 1);
+    const shader = createCustomShader("Test/MaskedQueueClone", false, 'UsePass "2D/UIDefault/Default/Default"');
+    shader.subShaders[0].passes[0]._renderState.renderQueueType = RenderQueueType.Opaque;
+    image.setMaterial(new Material(f.engine, shader));
+
+    render(f);
+    // Only the built-in UI pass can draw this chain. The custom pass would paint the exterior red.
+    expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
+    expect([...pixel(f, 16, 64)]).toEqual([0, 0, 0, 255]);
+
+    // With one Sprite the transparent pass clips in the shader. Its macro must stay local to that pass.
+    inner.enabled = false;
+    render(f);
+    expect(image._globalShaderMacro.isEnable(ShaderMacro.getByName("RENDERER_UI_MASK"))).toBe(false);
+    expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
+    expect([...pixel(f, 16, 64)]).toEqual([0, 0, 0, 255]);
   });
 
   it("ignores the assigned camera's replacement shader when picking an Overlay", async () => {

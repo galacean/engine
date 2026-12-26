@@ -152,14 +152,13 @@ export class BasicResources {
     });
   }
 
-  /** @internal */
-  _createBlitMesh(engine: Engine, vertices: Float32Array): ModelMesh {
+  private _createBlitMesh(engine: Engine, vertices: Float32Array): ModelMesh {
     const mesh = new ModelMesh(engine);
     mesh._addReferCount(1);
     mesh.setVertexElements([new VertexElement("POSITION_UV", 0, VertexElementFormat.Vector4, 0)]);
     const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, true);
     mesh.setVertexBufferBinding(buffer, 16);
-    mesh.addSubMesh(0, vertices.length / 4, MeshTopology.Triangles);
+    mesh.addSubMesh(0, 3, MeshTopology.Triangles);
     engine.resourceManager.addContentRestorer(
       new (class extends ContentRestorer<ModelMesh> {
         constructor() {
