@@ -194,6 +194,31 @@ describe("Asset Promise test", function () {
     });
   });
 
+  it("collects single-use iterables in iteration order and reports the final total", async () => {
+    function* values() {
+      yield Promise.resolve(1);
+      yield AssetPromise.resolve(2);
+      yield 3;
+    }
+    const progress = vi.fn();
+    const result = AssetPromise.all(values()).onProgress(progress);
+    await expect(result).resolves.toEqual([1, 2, 3]);
+    expect(progress.mock.calls).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3]
+    ]);
+  });
+
+  it("adopts arbitrary thenables and forwards their rejection", async () => {
+    const error = new Error("failed");
+    const resolved = Promise.resolve(42);
+    const thenable = { then: resolved.then.bind(resolved) };
+    await expect(AssetPromise.all([thenable])).resolves.toEqual([42]);
+    const rejected = Promise.reject(error);
+    await expect(AssetPromise.all(new Set([{ then: rejected.then.bind(rejected) }]))).rejects.toBe(error);
+  });
+
   it("promise all mixed", async () => {
     const promises = [];
     for (let i = 0; i < 2; i++) {

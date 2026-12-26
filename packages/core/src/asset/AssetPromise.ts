@@ -50,41 +50,20 @@ export class AssetPromise<T> implements PromiseLike<T> {
    */
   static all<T>(values: Iterable<T | PromiseLike<T>>): AssetPromise<Awaited<T>[]>;
 
-  static all<T extends any[]>(values: [...T]): AssetPromise<{ [K in keyof T]: UnwrapPromise<T[K]> }> {
-    return new AssetPromise<{ [K in keyof T]: UnwrapPromise<T[K]> }>((resolve, reject, setTaskCompleteProgress) => {
-      const count = Array.from(values).length;
-      const results: T[] = new Array(count);
+  static all<T>(values: Iterable<T | PromiseLike<T>>): AssetPromise<Awaited<T>[]> {
+    return new AssetPromise<Awaited<T>[]>((resolve, reject, setTaskCompleteProgress) => {
+      const results: Awaited<T>[] = [];
+      let count = 0;
       let completed = 0;
-
-      if (count === 0) {
-        return resolve(results as { [K in keyof T]: UnwrapPromise<T[K]> });
+      for (const value of values) {
+        const index = count++;
+        Promise.resolve(value).then((result) => {
+          results[index] = result;
+          setTaskCompleteProgress(++completed, count);
+          if (completed === count) resolve(results);
+        }, reject);
       }
-
-      function onComplete(index: number, resultValue: T) {
-        completed++;
-        results[index] = resultValue;
-
-        setTaskCompleteProgress(completed, count);
-        if (completed === count) {
-          resolve(results as { [K in keyof T]: UnwrapPromise<T[K]> });
-        }
-      }
-
-      function onProgress(promise: any, index: number) {
-        if (promise instanceof AssetPromise || promise instanceof Promise) {
-          promise.then(function (value) {
-            onComplete(index, value);
-          }, reject);
-        } else {
-          Promise.resolve().then(() => {
-            onComplete(index, promise);
-          });
-        }
-      }
-
-      for (let i = 0; i < count; i++) {
-        onProgress(values[i], i);
-      }
+      if (count === 0) resolve(results);
     });
   }
 
