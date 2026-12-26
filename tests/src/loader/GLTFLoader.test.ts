@@ -788,6 +788,69 @@ describe("glTF Loader test", function () {
     }
   });
 
+  it.each(["gltf", "glb"])("restores %s vertices after the animation source expires", async (format) => {
+    const motion = new Float32Array([0, 1, 0, 0, 0, 1, 0, 0]);
+    // The GLB needs no source for zero-filled positions. The glTF patches them from buffers 1 and 2.
+    const sparse = format === "gltf";
+    const data = sparse ? [motion, new Uint8Array([1, 2]), new Float32Array([1, 0, 0, 0, 1, 0])] : [motion];
+    const buffers = data.map((bytes) => ({
+      uri: sparse ? URL.createObjectURL(new Blob([bytes])) : undefined,
+      byteLength: bytes.byteLength
+    }));
+    const glTF = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 2 } }] }],
+      buffers,
+      bufferViews: buffers.map(({ byteLength }, buffer) => ({ buffer, byteLength })),
+      accessors: [
+        { bufferView: 0, type: "SCALAR", componentType: 5126, count: 2, min: [0], max: [1] },
+        { bufferView: 0, byteOffset: 8, type: "VEC3", componentType: 5126, count: 2 },
+        {
+          type: "VEC3",
+          componentType: 5126,
+          count: 3,
+          min: [0, 0, 0],
+          max: sparse ? [1, 1, 0] : [0, 0, 0],
+          sparse: sparse
+            ? { count: 2, indices: { bufferView: 1, componentType: 5121 }, values: { bufferView: 2 } }
+            : undefined
+        }
+      ],
+      animations: [
+        {
+          samplers: [{ input: 0, output: 1 }],
+          channels: [{ sampler: 0, target: { node: 0, path: "translation" } }]
+        }
+      ]
+    };
+    const url = URL.createObjectURL(sparse ? new Blob([JSON.stringify(glTF)]) : createGLBBlob(glTF, motion.buffer));
+    const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    try {
+      const manager = localEngine.resourceManager;
+      const resource = await manager.load<GLTFResource>({ type: AssetType.GLTF, url });
+      const vertices = resource.meshes![0][0].vertexBufferBindings[0]!.buffer;
+      const positions = new Float32Array(9).fill(-1);
+      vertices.setData(positions);
+      URL.revokeObjectURL(buffers[0].uri ?? url);
+
+      await manager._restoreResourcesContent();
+      vertices.getData(positions);
+      expect(Array.from(positions)).toEqual(sparse ? [0, 0, 0, 1, 0, 0, 0, 1, 0] : Array(9).fill(0));
+      expect(resource.animations![0].curveBindings[0].curve!.evaluate(0.5)).toMatchObject({ x: 0.5 });
+
+      if (sparse) {
+        URL.revokeObjectURL(buffers[2].uri!);
+        await expect(manager._restoreResourcesContent()).rejects.toThrow(buffers[2].uri!);
+      }
+    } finally {
+      localEngine.destroy();
+      URL.revokeObjectURL(url);
+      for (const { uri } of buffers) if (uri) URL.revokeObjectURL(uri);
+    }
+  });
+
   it.each(["gltf", "glb"])("samples and edits compact animations from %s", async (format) => {
     const bytes = new ArrayBuffer(156);
     new Float32Array(bytes, 4, 8).set([0, 1, 1, 2, 3, 5, 6, 7]);
