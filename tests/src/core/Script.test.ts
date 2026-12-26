@@ -281,6 +281,10 @@ describe("Script", () => {
           engine.destroy();
         }
 
+        onLateUpdate() {
+          events.push("lateUpdate");
+        }
+
         onDisable() {
           events.push("disable");
         }
@@ -293,7 +297,8 @@ describe("Script", () => {
       engine.sceneManager.activeScene.createRootEntity("root").createChild("entity").addComponent(TestScript);
       engine.update();
 
-      expect(events).toEqual(["awake", "enable", "update", "disable", "destroy"]);
+      expect(events).toEqual(["awake", "enable", "update", "lateUpdate", "disable", "destroy"]);
+      expect(engine.destroyed).toBe(true);
     });
 
     it("Enable Disable components", async () => {
