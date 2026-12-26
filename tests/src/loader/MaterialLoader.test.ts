@@ -1,4 +1,15 @@
-import { AssetType, Material, Shader, ShaderData, ShaderFactory, ShaderLanguage, WebGLEngine } from "@galacean/engine";
+import {
+  AssetPromise,
+  AssetType,
+  Material,
+  ResourceManager,
+  Shader,
+  ShaderData,
+  ShaderFactory,
+  ShaderLanguage,
+  Texture2D,
+  WebGLEngine
+} from "@galacean/engine";
 import "@galacean/engine-loader";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -157,6 +168,64 @@ describe("MaterialLoader", () => {
       expect(material.shaderData.getTexture(properties[0])).not.toBe(material.shaderData.getTexture(properties[1]));
     } finally {
       material.destroy();
+    }
+  });
+
+  it.each(["failure", "cancellation"])("releases early and late textures after material %s", async (outcome) => {
+    const manager = engine.resourceManager;
+    const paths = outcome === "failure" ? ["early", "broken", "late"] : ["early", "late"];
+    manager.registerVirtualResources(
+      paths.map((virtualPath) => ({ virtualPath, path: `${outcome}/${virtualPath}.png`, type: AssetType.Texture }))
+    );
+    const started = Promise.withResolvers<void>();
+    const broken = Promise.withResolvers<Texture2D>();
+    const late = Promise.withResolvers<Texture2D>();
+    const loader = vi.spyOn(ResourceManager._loaders[AssetType.Texture], "load").mockImplementation(({ url }) => {
+      if (url === "early") return AssetPromise.resolve(new Texture2D(engine, 1, 1));
+      if (url === "broken") return AssetPromise.resolve(broken.promise);
+      started.resolve();
+      return AssetPromise.resolve(late.promise);
+    });
+
+    try {
+      const task = loadMaterial({
+        name: outcome,
+        shader: materialShaderName,
+        shaderData: Object.fromEntries(paths.map((url) => [url, { type: "Texture", value: { url } }])),
+        macros: []
+      });
+      // Join the material's own request so canceling it would affect the other consumer.
+      await started.promise;
+      const shared = manager.load<Texture2D>("late");
+      const early = await manager.load<Texture2D>("early");
+      manager.gc();
+      expect.soft(early.destroyed).toBe(false);
+
+      if (outcome === "failure") {
+        broken.reject(new Error("broken texture"));
+        await expect(task).rejects.toThrow("broken texture");
+      } else {
+        task.cancel();
+        await expect(task).rejects.toBe("canceled");
+      }
+      manager.gc();
+      expect(early.destroyed).toBe(true);
+
+      const texture = new Texture2D(engine, 1, 1);
+      texture.setPixelBuffer(new Uint8Array([255, 0, 255, 255]));
+      late.resolve(texture);
+      expect(await shared).toBe(texture);
+      // Allow the material's remaining promise callbacks to run before checking for leaks.
+      await new Promise(requestAnimationFrame);
+      const pixel = new Uint8Array(4);
+      texture.getPixelBuffer(pixel);
+      expect(Array.from(pixel)).toEqual([255, 0, 255, 255]);
+      expect(manager.findResourcesByType(Material).some((material) => material.name === outcome)).toBe(false);
+      manager.gc();
+      expect(texture.destroyed).toBe(true);
+    } finally {
+      loader.mockRestore();
+      manager.unregisterVirtualResources(paths);
     }
   });
 

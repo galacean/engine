@@ -6,6 +6,7 @@ import {
   Material,
   MeshRenderer,
   PBRMaterial,
+  ResourceManager,
   Sprite,
   SpriteRenderer,
   Texture2D,
@@ -29,7 +30,7 @@ function encodePixel(color: string) {
   return new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), "image/png"));
 }
 
-async function loadModel(materialType?: "pbr" | "remapped") {
+async function loadModel(materialType?: "pbr" | "remapped", onNormalRequest?: (resume: () => void) => void) {
   const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
   onTestFinished(() => {
     vi.restoreAllMocks();
@@ -74,19 +75,30 @@ async function loadModel(materialType?: "pbr" | "remapped") {
     name: "surface",
     shader: "Unlit",
     macros: [{ name: "MATERIAL_HAS_BASETEXTURE" }],
-    shaderData: { material_BaseTexture: { type: "Texture", value: { url: "model.gltf", key: "textures[0]" } } }
+    shaderData: {
+      material_BaseTexture: { type: "Texture", value: { url: "model.gltf", key: "textures[0]" } },
+      material_NormalTexture: onNormalRequest ? { type: "Texture", value: { url: "normal.png" } } : undefined
+    }
   };
+  const normal = blobUrl(green);
   manager.registerVirtualResources([
     { virtualPath: "model.gltf", path: blobUrl(JSON.stringify(glTF)), type: AssetType.GLTF },
-    { virtualPath: "surface.mat", path: blobUrl(JSON.stringify(material)), type: AssetType.Material }
+    { virtualPath: "surface.mat", path: blobUrl(JSON.stringify(material)), type: AssetType.Material },
+    { virtualPath: "normal.png", path: normal, type: AssetType.Texture }
   ]);
 
-  // Hold only the first geometry request. Retries and restoration use the actual blobs.
+  // Geometry retries and restoration use the actual blobs.
   const geometry = Promise.withResolvers<ArrayBuffer>();
-  const stub = vi.spyOn(manager, "_requestByRemoteUrl").mockImplementation((url, config) => {
-    if (url !== positions) return request(url, config);
-    stub.mockRestore();
-    return AssetPromise.resolve(geometry.promise);
+  let firstGeometry = true;
+  vi.spyOn(manager, "_requestByRemoteUrl").mockImplementation((url, config) => {
+    if (url === positions && firstGeometry) {
+      firstGeometry = false;
+      return AssetPromise.resolve(geometry.promise);
+    }
+    if (url === normal && onNormalRequest) {
+      return new AssetPromise((resolve) => onNormalRequest(() => resolve(request(url, config))));
+    }
+    return request(url, config);
   });
   const model = manager.load<GLTFResource>("model.gltf");
   const waitForTexture = () =>
@@ -247,6 +259,15 @@ describe("glTF embedded texture ownership", () => {
     expect(texture.destroyed).toBe(true);
   });
 
+  async function expectSceneAfterRetry(manager: ResourceManager, cached: Material) {
+    const retry = await manager.load<GLTFResource>("model.gltf");
+    const scene = retry.instantiateSceneRoot();
+    const material = scene.children[0].getComponent(MeshRenderer)!.getMaterial()!;
+    expect(material).toBe(cached);
+    expectPixel(material.shaderData.getTexture("material_BaseTexture") as Texture2D);
+    scene.destroy();
+  }
+
   it("keeps the remapped material usable in the scene instantiated after retry", async () => {
     const { manager, model, geometry, positions } = await loadModel("remapped");
     // Only the material requests the texture. The model itself waits for both the material and geometry.
@@ -257,13 +278,31 @@ describe("glTF embedded texture ownership", () => {
     await expect(model).rejects.toThrow(positions);
     expect(manager.getFromCache("model.gltf")).toBeNull();
     expect(manager.getFromCache("surface.mat")).toBe(cached);
+    await expectSceneAfterRetry(manager, cached);
+  });
 
-    const retry = await manager.load<GLTFResource>("model.gltf");
-    const scene = retry.instantiateSceneRoot();
-    const material = scene.children[0].getComponent(MeshRenderer)!.getMaterial()!;
-    expect(material).toBe(cached);
-    expectPixel(material.shaderData.getTexture("material_BaseTexture") as Texture2D);
-    scene.destroy();
+  it("keeps a remapped material's first texture through GC while its second texture is loading", async () => {
+    const pending = Promise.withResolvers<() => void>();
+    const { manager, model, geometry, positions, waitForTexture } = await loadModel("remapped", pending.resolve);
+    const loading = manager.load<Material>("surface.mat");
+    const resume = await pending.promise;
+    const embedded = await waitForTexture();
+    geometry.reject(new Error(positions));
+    await expect(model).rejects.toThrow(positions);
+    expect(manager.getFromCache("surface.mat")).toBeNull();
+    manager.gc();
+
+    resume();
+    const material = await loading;
+    const normal = material.shaderData.getTexture("material_NormalTexture") as Texture2D;
+    expect(material.shaderData.getTexture("material_BaseTexture")).toBe(embedded);
+    expectPixel(embedded);
+    expectPixel(normal, [0, 255, 0, 255]);
+    await expectSceneAfterRetry(manager, material);
+    manager.gc();
+    expect(material.destroyed).toBe(true);
+    expect(embedded.destroyed).toBe(true);
+    expect(normal.destroyed).toBe(true);
   });
 
   it("restores a successful model and its remapped material's texture together", async () => {
