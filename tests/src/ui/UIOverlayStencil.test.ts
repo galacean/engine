@@ -445,6 +445,8 @@ describe("UIOverlayPass routing and lifecycle", () => {
     last.setMaterial(last.getMaterial()!.clone());
     render(f);
     expect([50, 62, 66, 78].map((x) => pixel(f, x, 64)[2])).toEqual([0, 0, 255, 255]);
+    // Only the parent mask includes this pixel. Both nested masks end before it.
+    expect(pixel(f, 116, 64)[2]).toBe(255);
     expect(f.engine._hardwareRenderer.gl.getError()).toBe(0);
   });
 

@@ -622,6 +622,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._lastViewport.set(null!, null!, null!, null!);
     this._lastScissor.set(null!, null!, null!, null!);
     this._lastClearColor.set(null!, null!, null!, null!);
+    this._scissorEnable = false;
 
     this._initGLState(this._gl);
   }
@@ -635,9 +636,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._capability = new GLCapability(this);
     // Make sure the active texture in gl context is on default, because gl context may be used in other webgl renderer.
     gl.activeTexture(gl.TEXTURE0);
-    gl.clearStencil(0);
-    gl.disable(gl.SCISSOR_TEST);
-    this._scissorEnable = false;
 
     const debugRenderInfo = gl.getExtension("WEBGL_debug_renderer_info");
     if (debugRenderInfo != null) {

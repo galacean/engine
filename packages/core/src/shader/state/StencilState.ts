@@ -92,12 +92,12 @@ export class StencilState extends DataObject {
   }
 
   /** @internal Only reachable writes require a handoff, including writes of zero. */
-  _canWrite(depth: DepthState, hasDepth: boolean | undefined): boolean {
+  _canWrite(depth: DepthState, hasDepth: boolean): boolean {
     if (!(this.writeMask & 0xff)) return false;
     const { Always, Never } = CompareFunction;
-    const depthCompare = depth.enabled && hasDepth !== false ? depth.compareFunction : Always;
     // Without a depth attachment the pass operation runs, even when the configured test is Never.
-    const canPass = depthCompare !== Never || hasDepth === undefined;
+    const depthCompare = depth.enabled && hasDepth ? depth.compareFunction : Always;
+    const canPass = depthCompare !== Never;
     const canFail = depthCompare !== Always;
     return (
       (this.compareFunctionFront !== Always && this.failOperationFront !== StencilOperation.Keep) ||

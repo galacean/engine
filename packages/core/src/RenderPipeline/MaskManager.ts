@@ -153,7 +153,7 @@ export function prepareMaterialStencil(
   let writes = false;
   if (state.writeMask) {
     depthState._applyShaderDataValue(bindings, data);
-    writes = state._canWrite(depthState, context.renderTarget?._hasDepth);
+    writes = state._canWrite(depthState, context.renderTarget!._hasDepth);
   }
   if (writes || state._canRead()) masks._exitMask(context, stage);
   if (writes) context.canClearStencil = false;

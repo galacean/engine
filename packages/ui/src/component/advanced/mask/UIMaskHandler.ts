@@ -142,14 +142,11 @@ export class UIMaskHandler implements MaskHandler {
 
   private _setSampleCoordinates(context: RenderContext, data: ShaderData, property: ShaderProperty): void {
     const vp = context.pixelViewport;
-    // Stencil tiles and cached receiver uniforms use different viewport origins.
     let fragCoord = data.getVector4(property);
     if (!fragCoord) data.setVector4(property, (fragCoord = new Vector4()));
     if (context.camera._globalShaderMacro.isEnable(overlayMacro)) {
       const { canvas } = this._engine;
-      const sx = canvas.width / vp.z,
-        sy = canvas.height / vp.w;
-      fragCoord.set(sx, sy, -vp.x * sx, -vp.y * sy);
+      fragCoord.set(canvas.width / vp.z, canvas.height / vp.w, 0, 0);
     } else {
       const sign = context.flipProjection ? -1 : 1;
       const sx = 2 / Math.max(1, vp.z),
