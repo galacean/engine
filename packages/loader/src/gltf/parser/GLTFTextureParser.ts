@@ -67,8 +67,7 @@ export class GLTFTextureParser extends GLTFParser {
       context._addTaskCompletePromise(texture);
     } else {
       const bufferView = glTF.bufferViews![bufferViewIndex!];
-      texture = context.get<ArrayBuffer>(GLTFParserType.Buffer).then((buffers) => {
-        const buffer = buffers![bufferView.buffer];
+      texture = context.get<ArrayBuffer>(GLTFParserType.Buffer, bufferView.buffer).then((buffer) => {
         const imageBuffer = new Uint8Array(buffer, bufferView.byteOffset ?? 0, bufferView.byteLength);
         return ImageDecoder._decode(imageBuffer, imageName || textureName || url, mimeType).then((image) => {
           if (context._aborted) throw "canceled";

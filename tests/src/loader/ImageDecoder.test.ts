@@ -179,6 +179,34 @@ describe("ImageDecoder", () => {
     ).rejects.toThrow("failed to decode texture");
   });
 
+  it("loads an embedded glTF image without requesting a URI-less meshopt fallback buffer", async () => {
+    const pixels = new Uint8Array(4 + pngBytes.length);
+    pixels.set(pngBytes, 4);
+    const glTF = {
+      asset: { version: "2.0" },
+      extensionsUsed: ["EXT_meshopt_compression"],
+      extensionsRequired: ["EXT_meshopt_compression"],
+      buffers: [
+        { byteLength: 32, extensions: { EXT_meshopt_compression: { fallback: true } } },
+        { uri: "pixels.bin", byteLength: pixels.byteLength }
+      ],
+      bufferViews: [{ buffer: 1, byteOffset: 4, byteLength: pngBytes.length }],
+      images: [{ bufferView: 0, mimeType: "image/png" }],
+      textures: [{ source: 0 }, { source: 0 }]
+    };
+    const request = mockRequest(pixels.buffer).mockReturnValueOnce(
+      AssetPromise.resolve(new TextEncoder().encode(JSON.stringify(glTF)).buffer)
+    );
+    const url = "image-decoder/embedded.gltf";
+    const resource = await engine.resourceManager.load<GLTFResource>(url);
+    try {
+      expect(request.mock.calls.map(([path]) => path)).toEqual([url, "image-decoder/pixels.bin"]);
+      expect(resource.textures?.map((texture) => texture.width)).toEqual([1, 1]);
+    } finally {
+      resource.destroy();
+    }
+  });
+
   it("loads and restores a GLB bufferView texture through ImageDecoder and propagates decode errors", async () => {
     function encodeGLBTexture(image: Uint8Array, mimeType = "image/png"): ArrayBuffer {
       const binLength = (image.byteLength + 3) & ~3;
