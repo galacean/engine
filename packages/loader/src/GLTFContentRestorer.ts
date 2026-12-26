@@ -33,13 +33,23 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
   }
 
   private async _restoreContent(): Promise<GLTFResource> {
-    // Keep glTF buffer indices even when a meshopt fallback buffer was never requested
-    let buffers = await AssetPromise.all(
-      this.bufferRequests.map(({ url, config }) => request<ArrayBuffer>(url, config))
-    );
-    if (this.isGLB) {
-      const glb = buffers[0];
-      buffers = this.glbBufferSlices.map(({ x, y }) => glb.slice(x, x + y));
+    const { bufferIndices, meshoptViews } = this._getRestoreSources();
+    const buffers: ArrayBuffer[] = [];
+    // Keep original buffer indices even when animation data or meshopt fallbacks are skipped.
+    if (this.isGLB && bufferIndices.size > 0) {
+      const { url, config } = this.bufferRequests[0];
+      const glb = await request<ArrayBuffer>(url, config);
+      for (const index of bufferIndices) {
+        const { x, y } = this.glbBufferSlices[index];
+        buffers[index] = glb.slice(x, x + y);
+      }
+    } else {
+      await AssetPromise.all(
+        Array.from(bufferIndices, async (index) => {
+          const { url, config } = this.bufferRequests[index];
+          buffers[index] = await request<ArrayBuffer>(url, config);
+        })
+      );
     }
 
     await AssetPromise.all(
@@ -61,7 +71,7 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
 
     const decoded = new Map<IBufferView, Uint8Array>();
     await AssetPromise.all(
-      Array.from(this._getMeshoptViews(), async (source) => {
+      Array.from(meshoptViews, async (source) => {
         decoded.set(source, await EXT_meshopt_compression.decodeBufferView(source, buffers[source.buffer]));
       })
     );
@@ -84,18 +94,33 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
     return this.resource;
   }
 
-  private _getMeshoptViews(): Set<IEXTMeshoptCompressionSchema> {
-    const views = new Set<IEXTMeshoptCompressionSchema>();
+  private _getRestoreSources() {
+    const bufferIndices = new Set<number>();
+    const meshoptViews = new Set<IEXTMeshoptCompressionSchema>();
+
+    function addSource(source?: IBufferView | IEXTMeshoptCompressionSchema): void {
+      if (!source) return;
+      bufferIndices.add(source.buffer);
+      if ("mode" in source && source.mode !== undefined) meshoptViews.add(source);
+    }
+
+    function addData({ main, sparseIndices, sparseValues }: BufferDataRestoreInfo): void {
+      addSource(main.source);
+      addSource(sparseIndices?.source);
+      addSource(sparseValues?.source);
+    }
+
+    for (const { bufferView } of this.bufferTextures) bufferIndices.add(bufferView.buffer);
     for (const { vertexBuffers, indexBuffer, blendShapes } of this.meshes) {
-      for (const { data } of vertexBuffers) data.collectMeshoptViews(views);
-      indexBuffer?.collectMeshoptViews(views);
+      for (const { data } of vertexBuffers) addData(data);
+      if (indexBuffer) addData(indexBuffer);
       for (const { position, normal, tangent } of blendShapes) {
-        position.buffer.collectMeshoptViews(views);
-        normal?.buffer.collectMeshoptViews(views);
-        tangent?.buffer.collectMeshoptViews(views);
+        addData(position.buffer);
+        if (normal) addData(normal.buffer);
+        if (tangent) addData(tangent.buffer);
       }
     }
-    return views;
+    return { bufferIndices, meshoptViews };
   }
 }
 
@@ -150,12 +175,6 @@ export class BufferDataRestoreInfo {
     public sparseValues?: RestoreDataAccessor
   ) {}
 
-  collectMeshoptViews(views: Set<IEXTMeshoptCompressionSchema>): void {
-    this.main.collectMeshoptView(views);
-    this.sparseIndices?.collectMeshoptView(views);
-    this.sparseValues?.collectMeshoptView(views);
-  }
-
   read(buffers: ArrayBuffer[], decoded: Map<IBufferView, Uint8Array>): TypedArray {
     const data = this.main.read(buffers, decoded);
     if (!this.sparseIndices) return data;
@@ -192,11 +211,6 @@ export class RestoreDataAccessor {
     public byteOffset: number | undefined,
     public length: number
   ) {}
-
-  collectMeshoptView(views: Set<IEXTMeshoptCompressionSchema>): void {
-    const meshopt = this.source as IEXTMeshoptCompressionSchema | undefined;
-    if (meshopt?.mode !== undefined) views.add(meshopt);
-  }
 
   createView(buffer: ArrayBufferLike, viewOffset = 0): TypedArray {
     return new this.TypedArray(buffer, viewOffset + (this.byteOffset ?? 0), this.length);
