@@ -102,8 +102,8 @@ describe("Asset Promise test", function () {
   });
 
   it("reports each update to earlier subscribers and stops at settlement", async () => {
-    let update: (loaded: number, total: number) => void;
-    let finish: (value: number) => void;
+    let update!: (loaded: number, total: number) => void;
+    let finish!: (value: number) => void;
     const promise = new AssetPromise<number>((resolve, _, report) => {
       update = report;
       finish = resolve;

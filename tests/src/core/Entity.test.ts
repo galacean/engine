@@ -2,13 +2,14 @@ import { createPhysics } from "../utils/physics";
 import { Quaternion } from "@galacean/engine";
 import { DynamicCollider, Entity, EntityModifyFlags, Scene, Script } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 class TestComponent extends Script {}
 
 describe("Entity", async () => {
   const engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: createPhysics() });
   const scene = engine.sceneManager.activeScene;
+  assert.isDefined(scene);
   engine.run();
   beforeEach(() => {
     scene.createRootEntity("root");
@@ -197,16 +198,17 @@ describe("Entity", async () => {
         const child = parent.createChild("child");
         const grandchild = child.createChild("grandchild");
         const nextParent = other.createRootEntity("nextParent");
-        expect(grandchild.scene).eq(scene);
+        // Keep failed identity checks from traversing the scene's native PhysX objects.
+        expect(grandchild.scene === scene).toBe(true);
 
         child.parent = nextParent;
 
-        expect(parent.scene).eq(scene);
-        expect(parent.children).not.toContain(child);
-        expect(nextParent.children).toContain(child);
-        expect(child.scene).eq(other);
-        expect(grandchild.scene).eq(other);
-        expect(grandchild.transform.scene).eq(other);
+        expect(parent.scene === scene).toBe(true);
+        expect(parent.children.includes(child)).toBe(false);
+        expect(nextParent.children.includes(child)).toBe(true);
+        expect(child.scene === other).toBe(true);
+        expect(grandchild.scene === other).toBe(true);
+        expect(grandchild.transform.scene === other).toBe(true);
       } finally {
         other.destroy();
       }

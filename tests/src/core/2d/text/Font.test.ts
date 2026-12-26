@@ -1,11 +1,11 @@
 import { WebGLEngine } from "@galacean/engine";
-import { Camera, Font, TextRenderer, Entity } from "@galacean/engine-core";
+import { Camera, Font, TextRenderer } from "@galacean/engine-core";
 import { Vector3 } from "@galacean/engine-math";
-import { describe, beforeAll, expect, it, afterAll } from "vitest";
+import { assert, describe, beforeAll, expect, it, afterAll } from "vitest";
 
 describe("Font", function () {
   let engine: WebGLEngine;
-  let textRendererEntity: Entity;
+  let textRenderer: TextRenderer;
 
   beforeAll(async function () {
     engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
@@ -15,8 +15,7 @@ describe("Font", function () {
     rootEntity.transform.setPosition(0, 0, 10);
     rootEntity.transform.lookAt(new Vector3(0, 0, 0));
 
-    textRendererEntity = rootEntity.createChild("TextRenderer");
-    textRendererEntity.addComponent(TextRenderer);
+    textRenderer = rootEntity.createChild("TextRenderer").addComponent(TextRenderer);
 
     engine.run();
   });
@@ -52,13 +51,16 @@ describe("Font", function () {
 
   it("releases the renderer's font and evicts the destroyed instance from the cache", () => {
     const font = Font.createFromOS(engine, "FontLifetime");
-    textRendererEntity.getComponent(TextRenderer).font = font;
+    assert.isNotNull(font);
+    textRenderer.font = font;
     expect(font.destroy()).toBe(false);
 
-    textRendererEntity.destroy();
+    textRenderer.entity.destroy();
     expect(font.destroy()).toBe(true);
     expect(font.destroyed).toBe(true);
-    expect(Font.createFromOS(engine, "FontLifetime")).not.toBe(font);
+    const replacement = Font.createFromOS(engine, "FontLifetime");
+    assert.isNotNull(replacement);
+    expect(replacement).not.toBe(font);
   });
 
   afterAll(() => {

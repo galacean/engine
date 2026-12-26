@@ -1,6 +1,6 @@
 import { Camera, dependentComponents, DependentMode, Entity, Script } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { vi, describe, expect, it } from "vitest";
+import { assert, vi, describe, expect, it } from "vitest";
 
 describe("Script", () => {
   describe("onEnable/onDisable/onAwake", () => {
@@ -294,7 +294,9 @@ describe("Script", () => {
         }
       }
 
-      engine.sceneManager.activeScene.createRootEntity("root").createChild("entity").addComponent(TestScript);
+      const scene = engine.sceneManager.activeScene;
+      assert.isDefined(scene);
+      scene.createRootEntity("root").createChild("entity").addComponent(TestScript);
       engine.update();
 
       expect(events).toEqual(["awake", "enable", "update", "lateUpdate", "disable", "destroy"]);
