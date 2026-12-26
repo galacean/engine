@@ -1,4 +1,4 @@
-import { createPhysics } from "../../utils/physics";
+import { createPhysics, expectRejectedValues } from "../../utils/physics";
 import {
   BoxCollider,
   Buffer,
@@ -245,6 +245,11 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     group.isActive = false;
     const hit = new HitResult();
     expect(physics.raycast(ray, hit) && hit.collider === collider).toBe(true);
+  });
+
+  it("rejects unknown cooking flags", () => {
+    const collider = root.createChild().addComponent(MeshCollider);
+    expectRejectedValues(collider, "cookingFlags", [-1, 4, 1.5]);
   });
 
   it("reuses a triangle shape across motion changes without resyncing geometry", () => {
@@ -765,13 +770,13 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     expect(lazyCook).toHaveBeenCalledTimes(2);
 
     // Moving a raw-VB Position element to an unbound slot invalidates the cached cook.
-    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     position.bindingIndex = 2;
     mesh.setVertexElements([position]);
     const unbound = addMesh(false, mesh);
     unbound.entity.transform.setPosition(90, 0, 0);
     expect(physics.raycast(rayAt(90))).toBe(false);
-    expect(warnings).toHaveBeenCalledOnce();
+    expect(errors).toHaveBeenCalledOnce();
   });
 
   it.each([false, true])(
@@ -790,7 +795,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
 
       const readPositions = vi.spyOn(mesh, "_readPhysicsPositions");
       const getIndices = vi.spyOn(mesh, "getIndices");
-      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
       // Both entity.clone() and direct assignment reuse the live cooked mesh without touching CPU data.
       const cloneEntity = prototype.entity.clone();
@@ -805,7 +810,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       expect(cook).toHaveBeenCalledOnce();
       expect(readPositions).not.toHaveBeenCalled();
       expect(getIndices).not.toHaveBeenCalled();
-      expect(warnings).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
 
       // Destroying the prototype leaves clones alive and hittable.
       prototype.entity.destroy();
@@ -816,7 +821,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       const opposite = addMesh(!convex, mesh);
       opposite.entity.transform.setPosition(18, 0, 0);
       expect(physics.raycast(rayAt(18))).toBe(false);
-      expect(warnings).toHaveBeenCalledOnce();
+      expect(errors).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/"mesh".*uploadData/));
 
       // Hard limit 2: releasing the last user evicts the native mesh immediately (0 leaks),
       // so a subsequent collider cannot conjure geometry from released CPU memory.
@@ -828,13 +833,13 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       const afterEviction = addMesh(convex, mesh);
       afterEviction.entity.transform.setPosition(24, 0, 0);
       expect(physics.raycast(rayAt(24))).toBe(false);
-      expect(warnings).toHaveBeenCalledTimes(2);
+      expect(errors).toHaveBeenCalledTimes(2);
       expect(cook).toHaveBeenCalledOnce();
     }
   );
 
   it("prevents stale hits when geometry mutates before or after uploadData(true), and preserves pre-upload cooks", () => {
-    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const hit = new HitResult();
 
     // Pre-upload cook followed by uploadData(true) keeps the same revision for reuse.
@@ -847,7 +852,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const preSecond = addMesh(false, preUpload);
     preSecond.entity.transform.setPosition(10, 0, 0);
     expect(physics.raycast(rayAt(10), hit) && hit.collider === preSecond).toBe(true);
-    expect(warnings).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
 
     // Mutate before uploadData(true) without cooking V2 -> must not reuse V1.
     const meshA = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1], [0, 2, 1]);
@@ -927,13 +932,13 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     e2.entity.transform.setPosition(110, 0, 0);
     expect(physics.raycast(rayAt(110))).toBe(false);
 
-    expect(warnings).toHaveBeenCalledTimes(5);
+    expect(errors).toHaveBeenCalledTimes(5);
   });
 
   it("updates refcounts cleanly on cross-mesh setMesh hits and failures with shared siblings", () => {
     const cook = watchCooking(false);
     const release = vi.spyOn(backend._physX, "_pxMeshRelease");
-    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const meshA = createCubeMesh(engine, 1);
     const meshB = createCubeMesh(engine, 2);
     const uncached = createCubeMesh(engine, 1);
@@ -963,7 +968,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     // Failing cook on switcher tears down only switcher's reference, leaving holderA intact.
     switcher.mesh = uncached;
     expect(physics.raycast(rayAt(10))).toBe(false);
-    expect(warnings).toHaveBeenCalledOnce();
+    expect(errors).toHaveBeenCalledOnce();
     expect(release).not.toHaveBeenCalledWith(handleA);
     expect(physics.raycast(rayAt(0), hit) && hit.collider === holderA).toBe(true);
 
@@ -1061,7 +1066,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
   });
 
   it("clears raw-buffer positions via setPositions(null) without stale hits on new colliders", () => {
-    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const vb = new Buffer(
       engine,
       BufferBindFlag.VertexBuffer,
@@ -1119,7 +1124,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     afterRelease.entity.transform.setPosition(40, 0, 0);
     expect(physics.raycast(rayAt(40))).toBe(false);
     expect(physics.raycast(rayAt(30), hit) && hit.collider === live).toBe(true);
-    expect(warnings).toHaveBeenCalledTimes(3);
+    expect(errors).toHaveBeenCalledTimes(3);
   });
 
   it("cooks 2D Vector2 POSITION vertex buffers consistently with or without prior getPositions", () => {
@@ -1509,14 +1514,14 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       inaccessible.uploadData(true);
       const noIndices = createModelMesh(engine, [0, 0, 0, 1, 0, 0, 0, 1, 0]);
       const empty = new ModelMesh(engine);
-      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       for (const mesh of [inaccessible, noIndices, empty]) {
         collider.mesh = mesh;
         expect(collider.mesh).toBe(mesh);
         expect(mesh.refCount).toBe(1);
         expect(physics.raycast(rayAt(0))).toBe(false);
       }
-      expect(warnings).toHaveBeenCalledTimes(3);
+      expect(errors).toHaveBeenCalledTimes(3);
 
       collider.mesh = previous;
       expect(collider.mesh).toBe(previous);
@@ -1566,14 +1571,14 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       const collider = addMesh(convex);
       expect(physics.raycast(rayAt(0))).toBe(true);
       collider.mesh.uploadData(true);
-      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       collider.convex = !convex;
       expect(collider.convex).toBe(!convex);
       expect(physics.raycast(rayAt(0))).toBe(false);
       collider.cookingFlags = MeshColliderCookingFlag.Cleaning;
       expect(collider.cookingFlags).toBe(MeshColliderCookingFlag.Cleaning);
       expect(physics.raycast(rayAt(0))).toBe(false);
-      expect(warnings).toHaveBeenCalledTimes(collider.convex ? 1 : 2);
+      expect(errors).toHaveBeenCalledTimes(collider.convex ? 1 : 2);
 
       collider.mesh = createCubeMesh(engine);
       const hit = new HitResult();
@@ -1585,11 +1590,11 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
   it("excludes a non-convex mesh missing indices until switched back to convex", () => {
     const collider = addMesh(true, createModelMesh(engine, [0, 1, 0, -1, 0, -1, 1, 0, -1, 0, 0, 1]));
     expect(physics.raycast(rayAt(0))).toBe(true);
-    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     collider.convex = false;
     expect(collider.convex).toBe(false);
     expect(physics.raycast(rayAt(0))).toBe(false);
-    expect(warnings).toHaveBeenCalledOnce();
+    expect(errors).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("indices"));
 
     collider.convex = true;
     const hit = new HitResult();
@@ -2076,7 +2081,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
           new Buffer(engine, BufferBindFlag.VertexBuffer, shifted, BufferUsage.Static, readable),
           12
         );
-      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
       setPositionBuffer(false);
       collider.mesh = mesh;
@@ -2084,7 +2089,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       expect(hit.collider).toBe(otherBox);
       expect(physics.raycast(rayAt(0))).toBe(false);
       expect(collider.mesh).toBe(mesh);
-      expect(warnings).toHaveBeenCalled();
+      expect(errors).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("position data"));
       expect(() => mesh.getPositions()).toThrow("Not allowed to access data while vertex buffer readable is false.");
 
       const initialY = other.transform.position.y;
@@ -2092,10 +2097,10 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       expect(other.transform.position.y).toBeLessThan(initialY);
       expect(otherBody.linearVelocity.y).toBeLessThan(0);
 
-      warnings.mockClear();
+      errors.mockClear();
       collider.mesh = mesh;
       expect(physics.raycast(rayAt(0))).toBe(false);
-      expect(warnings).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
 
       setPositionBuffer(true);
       collider.mesh = mesh;
@@ -2237,7 +2242,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     const inertia = body.inertiaTensor.x;
     const shape = collider["_nativeShape"]!;
     const geometryWrites = vi.spyOn(shape["_physX"], "_pxShapeSetConvexMesh");
-    const massSpy = vi.spyOn(body["_nativeActor"]!, "updateMassAndInertia");
+    const massSpy = vi.spyOn(body._nativeActor!, "updateMassAndInertia");
     for (let i = 1; i <= 90; i++) {
       bodyEntity.transform.setRotation(0, i * 3.7, 0);
       expect(physics.raycast(rayAt(0, 8), hit) && hit.collider === collider).toBe(true);
@@ -2306,9 +2311,9 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       expect(physics.raycast(rayAt(0), hit) && hit.collider === snapshot).toBe(true);
       expect(cook).toHaveBeenCalledTimes(1);
 
-      // Reassigning after uploadData(true) preserves the live snapshot when unchanged, and detaches with warning when
+      // Reassigning after uploadData(true) preserves the live snapshot when unchanged, and detaches with an error when
       // edited to an uncached revision while inaccessible (matching clear-and-reassign).
-      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       if (convex) {
         mesh.setIndices(new Uint16Array([0, 1, 2]));
         refreshed.mesh = mesh;
@@ -2318,12 +2323,12 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
       mesh.uploadData(true);
       refreshed.mesh = mesh;
       expect(physics.raycast(rayAt(12.5), hit) && hit.collider === refreshed).toBe(true);
-      expect(warnings).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
 
       mesh.setPositions([new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(0, 0, 1)]);
       refreshed.mesh = mesh;
       expect(physics.raycast(rayAt(12.5))).toBe(false);
-      expect(warnings).toHaveBeenCalledOnce();
+      expect(errors).toHaveBeenCalledOnce();
       expect(cook).toHaveBeenCalledTimes(1);
 
       // Recovering from CookFailed via direct reassignment after fixing the mesh.

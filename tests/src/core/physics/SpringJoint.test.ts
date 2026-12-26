@@ -51,6 +51,30 @@ describe("SpringJoint", function () {
     expect(owner.getComponent(Rigidbody)!.linearVelocity.x).toBeLessThan(0);
   });
 
+  it("uses the minimum for inverted limits without overwriting the configured maximum", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const box = addBox(new Vector3(1, 1, 1), new Vector3());
+    const joint = box.addComponent(SpringJoint);
+    joint.stiffness = 1000;
+    joint.damping = 100;
+    joint.tolerance = 0;
+    joint.minDistance = 5;
+    box.transform.setPosition(3, 0, 0);
+    physics._update(1);
+    expect(box.transform.position.x).toBeCloseTo(5, 2);
+    expect(joint.maxDistance).toBe(0);
+
+    joint.maxDistance = 2;
+    physics._update(1);
+    expect(box.transform.position.x).toBeCloseTo(5, 2);
+    expect(joint.maxDistance).toBe(2);
+
+    joint.minDistance = 2;
+    physics._update(1);
+    expect(box.transform.position.x).toBeCloseTo(2, 2);
+  });
+
   it("minDistance", function () {
     engine.sceneManager.activeScene.physics.gravity = new Vector3(0, 0, 0);
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));

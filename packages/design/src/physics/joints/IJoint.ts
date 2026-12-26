@@ -3,15 +3,14 @@ import { Quaternion, Vector3 } from "@galacean/engine-math";
 /**
  * Common configuration for native joints.
  * @remarks New joints have identity local frames, unit mass and inertia multipliers,
- * and unlimited break force and torque. Implementations may retain each anchor by reference
- * until that anchor is set again or the joint is destroyed. Treat the anchor as read-only.
+ * and unlimited break force and torque. Treat vector and quaternion inputs as read-only.
+ * Copy any values needed after the call.
  */
 export interface IJoint {
   /**
    * Set the anchor and optionally the rotation in the connected actor's frame or in world space.
    * @param value - The connected anchor.
-   * @param rotation - A temporary rotation. Copy it during this call if needed later.
-   * Omit it to keep the current rotation.
+   * @param rotation - The connected rotation. Omit it to keep the current rotation.
    */
   setConnectedAnchor(value: Vector3, rotation?: Quaternion): void;
 

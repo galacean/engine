@@ -14,12 +14,6 @@ import { JointMotor } from "./JointMotor";
 export class HingeJoint extends Joint {
   private static readonly _tempAxis = new Vector3();
 
-  private static _validateAxis(value: Vector3): void {
-    if (!(Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z))) {
-      throw new Error("HingeJoint axis must have finite components.");
-    }
-  }
-
   protected declare _nativeJoint: IHingeJoint | null;
 
   private readonly _onMotorChanged: (flags: JointDirtyFlags) => void;
@@ -37,14 +31,13 @@ export class HingeJoint extends Joint {
    * @defaultValue `(1, 0, 0)`
    * @remarks Retains the assigned components. Physics uses the unit direction, or local +X when the length
    * is at most `MathUtil.zeroTolerance`.
-   * @throws When any component is not finite.
+   * Non-finite components log an error and skip the current update.
    */
   get axis(): Vector3 {
     return this._axis;
   }
 
   set axis(value: Vector3) {
-    HingeJoint._validateAxis(value);
     if (value !== this._axis) this._axis.copyFrom(value);
   }
 
@@ -56,7 +49,7 @@ export class HingeJoint extends Joint {
   }
 
   /**
-   * The signed relative angular velocity along the hinge axis in radians per second. Returns zero while inactive.
+   * The signed relative angular velocity along the hinge axis in degrees per second. Returns zero while inactive.
    */
   get velocity(): number {
     return this._nativeJoint?.getVelocity() ?? 0;
@@ -202,7 +195,10 @@ export class HingeJoint extends Joint {
   }
 
   private _syncAxis(): void {
-    HingeJoint._validateAxis(this._axis);
+    if (!PhysicsUtils.isValidVec3(this._axis, Number.isFinite)) {
+      console.error("HingeJoint axis must have finite components.");
+      return;
+    }
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._applyAxis(nativeJoint)) this._wakeBodies();
   }

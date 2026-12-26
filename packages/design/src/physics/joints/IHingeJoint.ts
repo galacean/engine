@@ -17,7 +17,7 @@ export interface IHingeJoint extends IJoint {
   getAngle(): number;
 
   /**
-   * The signed relative angular velocity along the hinge axis in radians per second.
+   * The signed relative angular velocity along the hinge axis in degrees per second.
    */
   getVelocity(): number;
 
@@ -40,13 +40,13 @@ export interface IHingeJoint extends IJoint {
 
   /**
    * Set the drive target velocity.
-   * @param velocity - Target angular velocity in radians per second.
+   * @param velocity - Target angular velocity in degrees per second.
    */
   setDriveVelocity(velocity: number): void;
 
   /**
    * Set the maximum torque the drive can exert.
-   * @param limit - The maximum torque
+   * @param limit - The maximum torque in N·m
    */
   setDriveForceLimit(limit: number): void;
 

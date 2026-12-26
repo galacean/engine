@@ -1,4 +1,4 @@
-import { createPhysics } from "../../utils/physics";
+import { createPhysics, expectRejectedValues } from "../../utils/physics";
 import {
   Rigidbody,
   PhysicsMaterial,
@@ -763,32 +763,16 @@ describe("PhysicsMaterial", () => {
     expect(formatValue(boxEntity2.transform.position.z)).eq(0.57139);
   });
 
-  it("clamps finite material scalars to valid ranges and rejects non-finite values", () => {
+  it("clamps bounciness and ignores invalid material edits", () => {
     const material = new PhysicsMaterial(engine);
     material.bounciness = 0.5;
     material.dynamicFriction = 2.5;
     material.staticFriction = 3.5;
-
-    for (const invalid of [NaN, Infinity, -Infinity]) {
-      expect(() => (material.bounciness = invalid)).toThrow();
-      expect(() => (material.dynamicFriction = invalid)).toThrow();
-      expect(() => (material.staticFriction = invalid)).toThrow();
-    }
-    for (const invalid of [1e39, -1e39]) {
-      expect(() => (material.dynamicFriction = invalid)).toThrow();
-      expect(() => (material.staticFriction = invalid)).toThrow();
-    }
-
-    expect(material.bounciness).toBe(0.5);
-    expect(material.dynamicFriction).toBe(2.5);
-    expect(material.staticFriction).toBe(3.5);
-
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    material.dynamicFriction = -1;
-    material.staticFriction = -1e-7;
-    expect(error).toHaveBeenCalledTimes(2);
-    expect(material.dynamicFriction).toBe(0);
-    expect(material.staticFriction).toBe(0);
+    expectRejectedValues(material, "bounciness", [NaN, Infinity, -Infinity]);
+    expectRejectedValues(material, "dynamicFriction", [-1, NaN, Infinity, -Infinity, 1e39, -1e39]);
+    expectRejectedValues(material, "staticFriction", [-1e-7, NaN, Infinity, -Infinity, 1e39, -1e39]);
+    expectRejectedValues(material, "bounceCombine", [-1, 1.5, 4]);
+    expectRejectedValues(material, "frictionCombine", [-1, 1.5, 4]);
 
     material.bounciness = -0.25;
     expect(material.bounciness).toBe(0);

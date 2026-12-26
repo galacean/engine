@@ -1,5 +1,4 @@
 import {
-  IDynamicActor,
   IPhysicsEvents,
   IPhysicsScene,
   IPhysicsShape,
@@ -110,34 +109,32 @@ export class PhysicsScene implements IShapeOwner {
   private _collision: Collision;
   private _dispatchReceivers: (Rigidbody | Collider)[] = [];
 
-  private _gravity: Vector3 = new Vector3(0, -9.81, 0);
+  private readonly _gravity = new Vector3(0, -9.81, 0);
   private _contactEventConsumerCount = 0;
 
   /**
    * Scene gravity. Changes at Float32 precision immediately wake dynamic bodies that use gravity.
-   * @throws When any component is not a finite Float32.
+   * Components must fit in a finite Float32. Invalid edits log an error and remain in the vector
+   * without changing the gravity used by the physics simulation.
    */
   get gravity(): Vector3 {
     return this._gravity;
   }
 
   set gravity(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "PhysicsScene gravity");
     if (this._gravity !== value) this._gravity.copyFrom(value);
   }
 
   /**
    * The simulation step in seconds. Defaults to 1 / 60.
-   * @throws When the value does not round to a positive, normal Float32.
+   * Values that do not round to a positive normal Float32 log an error and are ignored.
    */
   get fixedTimeStep(): number {
     return this._fixedTimeStep;
   }
 
   set fixedTimeStep(value: number) {
-    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
-      throw new Error("PhysicsScene fixedTimeStep must round to a positive, normal Float32.");
-    }
+    if (!PhysicsUtils.validatePositiveFloat32(value, "PhysicsScene fixedTimeStep")) return;
     this._fixedTimeStep = value;
   }
 
@@ -152,11 +149,10 @@ export class PhysicsScene implements IShapeOwner {
       this._nativePhysicsScene.setContactEventEnabled(false);
     }
 
-    // Vector3 notifies after the edit, so keep the last gravity applied to the scene.
     const gravity = this._gravity;
     const appliedGravity = nativePhysics ? gravity.clone() : null;
     gravity._onValueChanged = () => {
-      PhysicsUtils.validateFiniteVectorF32(gravity, "PhysicsScene gravity");
+      if (!PhysicsUtils.validateFiniteVectorF32(gravity, "PhysicsScene gravity")) return;
       if (!appliedGravity || !PhysicsUtils.differsF32(gravity, appliedGravity)) return;
 
       this._nativePhysicsScene.setGravity(gravity);
@@ -237,45 +233,51 @@ export class PhysicsScene implements IShapeOwner {
     return this._finishCast(hits, hitResult);
   }
 
-  /**
-   * Returns all ray hits in the supplied array, in unspecified order.
-   * @param ray - World-space ray.
-   * @param outHitResults - Reusable output array. Start with an empty array.
-   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
-   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
-   */
-  raycastAll(ray: Ray, outHitResults: HitResult[]): HitResult[];
-
-  /**
-   * Returns all ray hits within the given distance in the supplied array, in unspecified order.
-   * @param ray - World-space ray.
-   * @param distance - Maximum distance in world units.
-   * @param outHitResults - Reusable output array. Start with an empty array.
-   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
-   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
-   */
-  raycastAll(ray: Ray, distance: number, outHitResults: HitResult[]): HitResult[];
-
+  // Without strictNullChecks, an explicit undefined output would otherwise match the overload returning a count.
   /**
    * Finds all positive-distance hits along a world-space ray in unspecified order.
    * @param ray - World-space ray. The direction is normalized internally.
    * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
    * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
-   * @param outHitResults - Reusable output array. Start with an empty array or omit to allocate a new one.
-   * @returns The supplied or newly allocated array, empty on a miss, invalid direction or non-positive distance.
-   * @remarks Do not share HitResult objects within or across output arrays. Use a new array instead of `slice()`.
-   * Copy any values you need before reusing the array. This call overwrites entries and recycles surplus objects.
-   * Use {@link raycast} to test for a hit only.
+   * @returns A new array of hits, empty on a miss, invalid direction or non-positive distance.
    */
-  raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: HitResult[]): HitResult[];
+  raycastAll(ray: Ray, distance?: number, layerMask?: Layer, outHitResults?: undefined): HitResult[];
+
+  /**
+   * Writes all ray hits in unspecified order.
+   * @param ray - World-space ray.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
+   */
+  raycastAll(ray: Ray, outHitResults: HitResult[]): number;
+
+  /**
+   * Writes all ray hits within the given distance in unspecified order.
+   * @param ray - World-space ray.
+   * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
+   */
+  raycastAll(ray: Ray, distance: number | undefined, outHitResults: HitResult[]): number;
+
+  /**
+   * Writes all matching ray hits in unspecified order.
+   * @param ray - World-space ray. The direction is normalized internally.
+   * @param distance - Maximum distance in world units. Defaults to `Number.MAX_VALUE`.
+   * @param layerMask - Collision layers to include. Defaults to `Layer.Everything`.
+   * @param outHitResults - Reusable array. Grows as needed and never shrinks.
+   * @returns The hit count, or zero on a miss. Only the first `count` entries are valid.
+   * @remarks Reusing the array overwrites its hits and clears entity and collider references in unused entries.
+   */
+  raycastAll(ray: Ray, distance: number | undefined, layerMask: Layer | undefined, outHitResults: HitResult[]): number;
 
   raycastAll(
     ray: Ray,
     distanceOrResults?: number | HitResult[],
     layerMaskOrResults?: Layer | HitResult[],
     outResults?: HitResult[]
-  ): HitResult[] {
-    const results = PhysicsScene._parseCastArgs(distanceOrResults, layerMaskOrResults, outResults) ?? [];
+  ): HitResult[] | number {
+    const out = PhysicsScene._parseCastArgs(distanceOrResults, layerMaskOrResults, outResults);
     const distance = PhysicsScene._castDistance;
     const layerMask = PhysicsScene._castLayerMask;
 
@@ -286,32 +288,27 @@ export class PhysicsScene implements IShapeOwner {
       hits = this._nativePhysicsScene.raycastAll(ray.origin, normalizedDirection, distance, layerMask);
     }
 
-    const pool = this._scene.engine._raycastHitPool;
-    let hitCount = 0;
-    if (hits) {
-      const { values, offset, length } = hits;
-      hitCount = length / 8;
-      for (let i = 0, src = offset; i < hitCount; i++, src += 8) {
-        let hit = results[i];
-        if (!hit) {
-          hit = pool.pop() ?? new HitResult();
-          results[i] = hit;
-        }
-        this._writeHitResult(values, src, hit);
+    const results = out ?? [];
+    const hitStride = 8;
+    const hitCount = hits ? hits.length / hitStride : 0;
+
+    // Clear spare slots first so a shared HitResult can't erase a new hit.
+    for (let i = hitCount, n = results.length; i < n; i++) {
+      const hit = results[i];
+      if (hit) {
+        hit.entity = null;
+        hit.collider = null;
       }
     }
 
-    if (hitCount < results.length) {
-      for (let i = hitCount, n = results.length; i < n; i++) {
-        const hit = results[i];
-        if (hit) {
-          PhysicsScene._clearHitResult(hit);
-          pool.push(hit);
-        }
+    if (hits) {
+      const { values, offset } = hits;
+      for (let i = 0, src = offset; i < hitCount; i++, src += hitStride) {
+        const hit = (results[i] ||= new HitResult());
+        this._writeHitResult(values, src, hit);
       }
-      results.length = hitCount;
     }
-    return results;
+    return out ? hitCount : results;
   }
 
   /**
@@ -822,9 +819,9 @@ export class PhysicsScene implements IShapeOwner {
   /**
    * @internal
    */
-  _addRigidbody(body: Rigidbody, actor: IDynamicActor): void {
-    this._nativePhysicsScene.addActor(actor);
-    this._setBodySlot(this._bodies.length, body, actor);
+  _addRigidbody(body: Rigidbody): void {
+    this._nativePhysicsScene.addActor(body._nativeActor!);
+    this._setBodySlot(this._bodies.length, body);
     if (body.entity._children.length > 0) this._bodyOrderDirty = true;
     this._markBodyDirty(body);
   }
@@ -843,7 +840,7 @@ export class PhysicsScene implements IShapeOwner {
     }
     this._nativePhysicsScene.setBodyPoseSlot(bodies.length, null);
     body._bodyIndex = -1;
-    this._nativePhysicsScene.removeActor(body._getOrCreateNativeActor());
+    this._nativePhysicsScene.removeActor(body._nativeActor!);
   }
 
   /**
@@ -998,10 +995,10 @@ export class PhysicsScene implements IShapeOwner {
     }
   }
 
-  private _setBodySlot(index: number, body: Rigidbody, actor = body._getOrCreateNativeActor()): void {
+  private _setBodySlot(index: number, body: Rigidbody): void {
     this._bodies[index] = body;
     body._bodyIndex = index;
-    this._nativePhysicsScene.setBodyPoseSlot(index, actor);
+    this._nativePhysicsScene.setBodyPoseSlot(index, body._nativeActor!);
   }
 
   private _sortBodies(): void {

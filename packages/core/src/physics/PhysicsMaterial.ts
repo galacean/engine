@@ -28,14 +28,14 @@ export class PhysicsMaterial extends ReferResource {
 
   /**
    * The coefficient of bounciness, clamped to the range 0 to 1.
-   * @throws When the value is not finite.
+   * Non-finite values log an error and leave the property unchanged.
    */
   get bounciness(): number {
     return this._bounciness;
   }
 
   set bounciness(value: number) {
-    if (!Number.isFinite(value)) throw new Error("PhysicsMaterial bounciness must be finite.");
+    if (!PhysicsUtils.validateFinite(value, "PhysicsMaterial bounciness")) return;
     value = MathUtil.clamp(value, 0, 1);
     if (this._bounciness !== value) {
       this._bounciness = value;
@@ -44,15 +44,14 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   /**
-   * The coefficient of dynamic friction. Negative values are clamped to zero.
-   * @throws When the value does not fit in a finite Float32.
+   * The coefficient of dynamic friction. Must be a nonnegative, finite Float32.
    */
   get dynamicFriction(): number {
     return this._dynamicFriction;
   }
 
   set dynamicFriction(value: number) {
-    value = PhysicsUtils.clampNonNegativeFloat32(value, "PhysicsMaterial dynamicFriction");
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "PhysicsMaterial dynamicFriction")) return;
     if (this._dynamicFriction !== value) {
       this._dynamicFriction = value;
       this._nativeMaterial.setDynamicFriction(value);
@@ -60,15 +59,14 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   /**
-   * The coefficient of static friction. Negative values are clamped to zero.
-   * @throws When the value does not fit in a finite Float32.
+   * The coefficient of static friction. Must be a nonnegative, finite Float32.
    */
   get staticFriction(): number {
     return this._staticFriction;
   }
 
   set staticFriction(value: number) {
-    value = PhysicsUtils.clampNonNegativeFloat32(value, "PhysicsMaterial staticFriction");
+    if (!PhysicsUtils.validateNonNegativeFloat32(value, "PhysicsMaterial staticFriction")) return;
     if (this._staticFriction !== value) {
       this._staticFriction = value;
       this._nativeMaterial.setStaticFriction(value);
@@ -83,6 +81,7 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   set bounceCombine(value: PhysicsMaterialCombineMode) {
+    if (!PhysicsUtils.validateEnum(value, PhysicsMaterialCombineMode, "PhysicsMaterial bounceCombine")) return;
     if (this._bounceCombine !== value) {
       this._bounceCombine = value;
       this._nativeMaterial.setBounceCombine(value);
@@ -97,6 +96,7 @@ export class PhysicsMaterial extends ReferResource {
   }
 
   set frictionCombine(value: PhysicsMaterialCombineMode) {
+    if (!PhysicsUtils.validateEnum(value, PhysicsMaterialCombineMode, "PhysicsMaterial frictionCombine")) return;
     if (this._frictionCombine !== value) {
       this._frictionCombine = value;
       this._nativeMaterial.setFrictionCombine(value);

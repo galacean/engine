@@ -125,7 +125,7 @@ describe("Physics gameplay integration", () => {
       components: [
         { type: "Rigidbody", props: { useGravity: false } },
         { type: "BoxCollider" },
-        { type: "HingeJoint", props: { axis, useMotor: true, motor: { $type: "JointMotor", targetVelocity: 5 } } }
+        { type: "HingeJoint", props: { axis, useMotor: true, motor: { $type: "JointMotor", targetVelocity: 90 } } }
       ],
       scene: { rootEntities: [0], background: { mode: 0, color: [0, 0, 0, 1] } }
     });
@@ -136,7 +136,7 @@ describe("Physics gameplay integration", () => {
       loaded.physics._update(0.1);
       const velocity = entity.getComponent(Rigidbody)!.angularVelocity;
       const speed = velocity.length();
-      expect(speed).toBeGreaterThan(1);
+      expect(speed).toBeCloseTo(Math.PI / 2, 4);
       // The connected body is the world, so a positive drive rotates the owning body about the negative axis.
       expect((velocity.x * x + velocity.y * y) / speed).toBeCloseTo(-1, 4);
     } finally {
@@ -572,7 +572,7 @@ describe("Physics gameplay integration", () => {
     hinge.limits = limits;
     hinge.useMotor = true;
     const motor = new JointMotor();
-    motor.targetVelocity = 4; // rad/s
+    motor.targetVelocity = 180;
     motor.forceLimit = 100;
     hinge.motor = motor;
 

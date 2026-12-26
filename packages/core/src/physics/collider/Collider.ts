@@ -156,16 +156,14 @@ export class Collider extends Component {
    * The contact offset in world units.
    * @defaultValue 0.02
    * @remarks For collider shapes, PhysX applies this setting. Other backends may support it only on character controllers.
-   * @throws When the value does not round to a positive, normal Float32.
+   * Values that do not round to a positive normal Float32 log an error and are ignored.
    */
   get contactOffset(): number {
     return this._contactOffset;
   }
 
   set contactOffset(value: number) {
-    if (!PhysicsUtils.isValidPositiveFloat32(value)) {
-      throw new Error("Collider contactOffset must round to a positive, normal Float32.");
-    }
+    if (!PhysicsUtils.validatePositiveFloat32(value, "Collider contactOffset")) return;
     if (this._contactOffset !== value) {
       this._contactOffset = value;
       this._getNative()?.setContactOffset?.(value);
@@ -231,15 +229,14 @@ export class Collider extends Component {
 
   /**
    * Finds the closest point in this Collider's volume.
+   * @remarks Logs an error if any point component does not fit in a finite Float32.
    * @param point - Point to measure from in world space.
    * @param outClosestPoint - Receives the closest point in world space. Left unchanged if the query fails.
-   * @returns Distance in world units, 0 for a point inside or on the Collider, or -1 if the shape is unavailable.
+   * @returns Distance in world units, 0 for a point inside or on the Collider,
+   * or -1 if the point is invalid or the shape is unavailable.
    */
   getClosestPoint(point: Vector3, outClosestPoint: Vector3): number {
-    if (!PhysicsUtils.isFiniteVectorF32(point)) {
-      console.warn("Collider.getClosestPoint requires a finite point.");
-      return -1;
-    }
+    if (!PhysicsUtils.validateFiniteVectorF32(point, "The point passed to Collider.getClosestPoint")) return -1;
     if (this._phasedActiveInScene) this.scene!.physics._syncBodiesAndColliders();
     return this._getVolumeDistance(point, outClosestPoint);
   }

@@ -11,13 +11,13 @@ import {
   IPhysicsEvents,
   IPhysicsScene,
   ISpringJoint,
-  ITriggerEvent,
   PhysicsBodyPoses,
   PhysicsEventState,
   PhysicsQueryResult
 } from "@galacean/engine-design";
 import { PhysXActor } from "./PhysXActor";
 import { PhysXCharacterController } from "./PhysXCharacterController";
+import { TriggerEvent, TriggerPairIndex } from "./TriggerPairIndex";
 import { PhysXHingeJoint } from "./joint/PhysXHingeJoint";
 import { PhysXJoint } from "./joint/PhysXJoint";
 import { PhysXSpringJoint } from "./joint/PhysXSpringJoint";
@@ -31,16 +31,13 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private readonly _bodyPoses: PhysicsBodyPoses;
   private readonly _castResult: QueryBuffer<Float64Array>;
   private readonly _shapeIdResult: QueryBuffer<Uint32Array>;
-  private _activeTriggers: TriggerEvent[] = [];
+  private readonly _triggerPairs = new TriggerPairIndex();
+  private readonly _triggerEventPool: TriggerEvent[] = [];
   private readonly _physicsEvents = {
     contactEvents: [] as ContactEvent[],
     contactEventCount: 0,
     triggerEvents: [] as TriggerEvent[]
   };
-
-  private _triggerEventPool: TriggerEvent[] = [];
-  // Both endpoints count live events. Only the smaller collider ID stores the pair.
-  private _triggerPairs: Record<number, TriggerPairs> = Object.create(null);
 
   constructor(physX: PhysXApi) {
     this._physX = physX;
@@ -83,7 +80,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   removeActor(actor: PhysXActor): void {
     actor._scene = null;
     this._physX._pxSceneRemoveActor(this._pxScene, actor._pxActor);
-    if (this._activeTriggers.length) {
+    if (this._triggerPairs._activePairs.length) {
       const ids = this._readQuery(
         this._physX._pxSceneGetActorShapeIDs(this._pxScene, actor._pxActor),
         this._shapeIdResult
@@ -117,7 +114,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     const header = this._physX._pxSceneStep(this._pxScene, elapsedTime);
     if (header) this._readEvents(header);
     const triggerEvents = physicsEvents.triggerEvents;
-    const active = this._activeTriggers;
+    const active = this._triggerPairs._activePairs;
     let count = 0;
     for (let i = 0; i < active.length; ) {
       const event = active[i];
@@ -126,7 +123,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       event.state = state;
       if (state === PhysicsEventState.Exit) {
         // Only _readEvents borrows from the pool, so this exit stays valid until the next step.
-        this._retireTrigger(event, i);
+        this._triggerEventPool.push(this._triggerPairs._removeAt(i));
       } else {
         event._pendingState = PhysicsEventState.Stay;
         i++;
@@ -300,6 +297,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   }
 
   gc(): void {
+    this._triggerPairs._gc();
     this._triggerEventPool.length = 0;
     const events = this._physicsEvents;
     events.contactEvents.length = events.triggerEvents.length = events.contactEventCount = 0;
@@ -325,11 +323,14 @@ export class PhysXPhysicsScene implements IPhysicsScene {
    */
   _clearShapeTriggers(id: number): void {
     // Detaching from an actor ends its overlaps without an exit callback.
-    if (!this._triggerPairs[id]) return;
-    const active = this._activeTriggers;
+    let remaining = this._triggerPairs._getPairCount(id);
+    if (!remaining) return;
+    const active = this._triggerPairs._activePairs;
     for (let i = active.length - 1; i >= 0; i--) {
       const event = active[i];
-      if (event.shape0Id === id || event.shape1Id === id) this._retireTrigger(event, i);
+      if (event.shape0Id !== id && event.shape1Id !== id) continue;
+      this._triggerEventPool.push(this._triggerPairs._removeAt(i));
+      if (--remaining === 0) break;
     }
   }
 
@@ -338,11 +339,14 @@ export class PhysXPhysicsScene implements IPhysicsScene {
    */
   _markShapeTriggersExiting(id: number): void {
     // A same-actor replacement exits unless PhysX rediscovers the overlap next step.
-    if (!this._triggerPairs[id]) return;
-    const active = this._activeTriggers;
+    let remaining = this._triggerPairs._getPairCount(id);
+    if (!remaining) return;
+    const active = this._triggerPairs._activePairs;
     for (let i = 0, n = active.length; i < n; i++) {
       const event = active[i];
-      if (event.shape0Id === id || event.shape1Id === id) event._pendingState = PhysicsEventState.Exit;
+      if (event.shape0Id !== id && event.shape1Id !== id) continue;
+      event._pendingState = PhysicsEventState.Exit;
+      if (--remaining === 0) break;
     }
   }
 
@@ -395,20 +399,22 @@ export class PhysXPhysicsScene implements IPhysicsScene {
       const second = heap[i + 2];
       if (type < SceneEventType.TriggerBegin) {
         this._bufferContactEvent(first, second, heap[i + 3], contactFloatBase + heap[i + 4], type);
-      } else if (type === SceneEventType.TriggerBegin) {
-        this._beginTrigger(first, second);
+        continue;
+      }
+
+      const small = Math.min(first, second);
+      const big = Math.max(first, second);
+      if (type === SceneEventType.TriggerBegin) {
+        this._beginTrigger(small, big);
       } else if (type === SceneEventType.TriggerEnd) {
         // PhysX can rediscover this pair later in the same step.
-        this._triggerPairs[Math.min(first, second)][Math.max(first, second)]!._pendingState = PhysicsEventState.Exit;
+        this._triggerPairs._get(small, big)!._pendingState = PhysicsEventState.Exit;
       }
     }
   }
 
-  private _beginTrigger(first: number, second: number): void {
-    const small = Math.min(first, second);
-    const big = Math.max(first, second);
-    const pairs = (this._triggerPairs[small] ||= { activeCount: 0 });
-    const existing = pairs[big];
+  private _beginTrigger(small: number, big: number): void {
+    const existing = this._triggerPairs._get(small, big);
     if (existing) {
       // Treat a rediscovered pair as a continuous overlap.
       existing._pendingState = PhysicsEventState.Stay;
@@ -418,22 +424,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     event.shape0Id = small;
     event.shape1Id = big;
     event._pendingState = PhysicsEventState.Enter;
-    pairs[big] = event;
-    pairs.activeCount++;
-    (this._triggerPairs[big] ||= { activeCount: 0 }).activeCount++;
-    this._activeTriggers.push(event);
-  }
-
-  private _retireTrigger(event: TriggerEvent, index: number): void {
-    const activeTriggers = this._activeTriggers;
-    const last = activeTriggers.pop()!;
-    if (last !== event) activeTriggers[index] = last;
-    this._triggerEventPool.push(event);
-    const { shape0Id, shape1Id } = event;
-    const pairs = this._triggerPairs[shape0Id];
-    delete pairs[shape1Id];
-    if (--pairs.activeCount === 0) delete this._triggerPairs[shape0Id];
-    if (--this._triggerPairs[shape1Id].activeCount === 0) delete this._triggerPairs[shape1Id];
+    this._triggerPairs._add(event);
   }
 
   private _bufferContactEvent(
@@ -452,13 +443,6 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     event.contactCount = count;
     event._floatOffset = offset;
   }
-}
-
-class TriggerEvent implements ITriggerEvent {
-  shape0Id: number;
-  shape1Id: number;
-  state: PhysicsEventState;
-  _pendingState: PhysicsEventState;
 }
 
 class ContactEvent implements IContactEvent {
@@ -486,9 +470,4 @@ type QueryBuffer<T extends Float64Array | Uint32Array> = PhysicsQueryResult<T> &
 const enum SceneEventType {
   TriggerBegin = 3,
   TriggerEnd
-}
-
-interface TriggerPairs {
-  activeCount: number;
-  [otherShapeId: number]: TriggerEvent | undefined;
 }

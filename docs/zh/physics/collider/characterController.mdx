@@ -47,22 +47,24 @@ label: Physics
 | [**height**](/apis/core/#CharacterController-height) | 胶囊总高度，包含两端半球       | 2         |
 | [**center**](/apis/core/#Collider-center)            | 几何形状在实体局部空间中的中心 | (0, 0, 0) |
 
+`radius`、`height` 和 `stepOffset` 必须是非负有限数。无效赋值会在控制台报错并保留原值。
+
 世界 Y 轴缩放绝对值决定总高度，X/Z 轴中较大的缩放绝对值决定半径；若缩放后的总高度不超过直径（`2 * 半径`），胶囊体退化为同半径的球体。局部中心点 `center` 通过实体的世界变换定位，胶囊朝向由 `upDirection` 决定。详见[碰撞器的缩放限制](/docs/physics/collider/overview#通用属性)。
 
 ### 继承自 Collider 的属性
 
 | 属性 | 描述 | 默认值 |
 | --- | --- | --- |
-| [**contactOffset**](/apis/core/#Collider-contactOffset) | 接触偏移（世界单位）。须为大于 0 的有限正数（不支持 `0`，过小下溢或过大溢出时抛出异常） | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | 世界单位的接触偏移。转为 Float32 后须为正的正规数，否则报错并保留原值。 | 0.02 |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | 控制器所属的碰撞层 | Layer.Layer0 |
 | [**material**](/apis/core/#Collider-material) | 物理材质，`null` 表示共享默认材质 | null |
-| [**isTrigger**](/apis/core/#Collider-isTrigger) | 始终为 false，设置为 true 会抛出异常 | false |
+| [**isTrigger**](/apis/core/#Collider-isTrigger) | 始终为 `false`。设为 `true` 会在控制台报错并忽略本次设置。 | false |
 
 ### 特有属性
 
 | 属性 | 描述 | 默认值 |
 | --- | --- | --- |
-| [**stepOffset**](/apis/core/#CharacterController-stepOffset) | 可跨越的最大台阶高度（世界单位）。设为负值会限制为 0，非有限值抛出异常；保留设定值，但实际生效高度不会超过当前胶囊总高。 | 0.5 |
+| [**stepOffset**](/apis/core/#CharacterController-stepOffset) | 可跨越的最大台阶高度（世界单位）。实际生效高度不超过缩放后的胶囊总高，属性保留设定值。 | 0.5 |
 | [**slopeLimit**](/apis/core/#CharacterController-slopeLimit) | 角色可以行走的最大斜坡角度（度）。超过此角度的斜面会被视为不可行走的墙壁，用于限制爬坡能力 | 45° |
 | [**nonWalkableMode**](/apis/core/#CharacterController-nonWalkableMode) | 定义如何处理不可行走的表面：`PreventClimbing` 阻止向上攀爬（默认）；`PreventClimbingAndForceSliding` 还会强制沿斜坡滑下 | PreventClimbing |
 | [**upDirection**](/apis/core/#CharacterController-upDirection) | 移动和碰撞检测使用的世界空间向上方向。可逐个修改分量（保留写入值），模拟时按单位方向生效；若向量无效或接近零向量，控制器将暂停参与模拟与查询，恢复有效方向后自动生效。 | (0, 1, 0) |

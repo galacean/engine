@@ -19,7 +19,6 @@ import { EngineObject, EventDispatcher, Logger, Time } from "./base";
 import { InputManager } from "./input";
 import { ParticleBufferUtils } from "./particle/ParticleBufferUtils";
 import { Collider } from "./physics/collider/Collider";
-import type { HitResult } from "./physics/HitResult";
 import { PostProcessPass } from "./postProcess/PostProcessPass";
 import { PostProcessUberPass } from "./postProcess/PostProcessUberPass";
 import { Shader } from "./shader/Shader";
@@ -72,8 +71,6 @@ export class Engine extends EventDispatcher {
   _nativePhysics: IPhysics | null;
   /** @internal */
   readonly _collidersById: Record<number, Collider> = Object.create(null);
-  /** @internal */
-  readonly _raycastHitPool: HitResult[] = [];
   /** @internal */
   _hardwareRenderer: IHardwareRenderer;
   /** @internal */
@@ -496,7 +493,6 @@ export class Engine extends EventDispatcher {
 
     this._sceneManager._destroyAllScene();
     Collider._clear(this);
-    this._raycastHitPool.length = 0;
     this._resourceManager._destroy();
     this._nativePhysics = null;
 
@@ -697,7 +693,6 @@ export class Engine extends EventDispatcher {
     this._renderElementPool.garbageCollection();
     this._textRenderElementPool.garbageCollection();
     this._renderContext.garbageCollection();
-    this._raycastHitPool.length = 0;
     const scenes = this._sceneManager._allCreatedScenes;
     for (let i = 0, n = scenes.length; i < n; i++) {
       scenes[i].physics._gc();

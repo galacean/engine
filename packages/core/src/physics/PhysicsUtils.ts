@@ -39,10 +39,6 @@ export class PhysicsUtils {
     return !!value && (value.x !== 0 || value.y !== 0 || value.z !== 0);
   }
 
-  static isFiniteFloat32(value: number): boolean {
-    return Number.isFinite(Math.fround(value));
-  }
-
   static isFiniteVectorF32(value: Vector3): boolean {
     return (
       Number.isFinite(Math.fround(value.x)) &&
@@ -51,10 +47,10 @@ export class PhysicsUtils {
     );
   }
 
-  static validateFiniteVectorF32(value: Vector3, property: string): void {
-    if (!PhysicsUtils.isFiniteVectorF32(value)) {
-      throw new Error(`${property} must have finite Float32 components.`);
-    }
+  static validateFiniteVectorF32(value: Vector3, property: string): boolean {
+    if (PhysicsUtils.isFiniteVectorF32(value)) return true;
+    console.error(`${property} must have finite Float32 components.`);
+    return false;
   }
 
   static isValidPose(position: Vector3, rotation: Quaternion): boolean {
@@ -115,27 +111,40 @@ export class PhysicsUtils {
     return nativeHeight >= PhysicsUtils._minNormalFloat32 ? halfHeight : 0;
   }
 
-  // Validate that a scalar parameter is finite and clamp negative values to 0.
-  static clampNonNegative(value: number, property: string): number {
-    if (!Number.isFinite(value)) throw new Error(`${property} must be finite.`);
-    return Math.max(0, value);
+  static validateEnum(value: number, values: Record<number, string>, property: string): boolean {
+    if (Number.isInteger(value) && values[value] !== undefined) return true;
+    console.error(`Unsupported ${property}: ${value}`);
+    return false;
   }
 
-  static clampNonNegativeFloat32(value: number, property: string): number {
-    if (!PhysicsUtils.isFiniteFloat32(value)) throw new Error(`${property} must fit in a finite Float32.`);
-    if (value >= 0) return value;
-    console.error(`${property} cannot be negative. Clamped ${value} to 0.`);
-    return 0;
+  static validateFinite(value: number, property: string): boolean {
+    if (Number.isFinite(value)) return true;
+    console.error(`${property} must be finite.`);
+    return false;
   }
 
-  static validateNonNegative(value: number, property: string): void {
-    if (!(value >= 0)) throw new Error(`${property} must be nonnegative.`);
+  static validateDimension(value: number, property: string): boolean {
+    if (value >= 0 && Number.isFinite(value)) return true;
+    console.error(`${property} must be finite and nonnegative.`);
+    return false;
   }
 
-  static validateNonNegativeFloat32(value: number, property: string): void {
-    if (value < 0 || !PhysicsUtils.isFiniteFloat32(value)) {
-      throw new Error(`${property} must be nonnegative and fit in Float32.`);
-    }
+  static validateNonNegativeFloat32(value: number, property: string): boolean {
+    if (value >= 0 && Number.isFinite(Math.fround(value))) return true;
+    console.error(`${property} must be nonnegative and fit in a finite Float32.`);
+    return false;
+  }
+
+  static validatePositiveFloat32(value: number, property: string): boolean {
+    if (PhysicsUtils.isValidPositiveFloat32(value)) return true;
+    console.error(`${property} must round to a positive normal Float32.`);
+    return false;
+  }
+
+  static validateLimit(value: number, property: string): boolean {
+    if (value >= 0) return true;
+    console.error(`${property} must be nonnegative or Infinity.`);
+    return false;
   }
 
   // Return the bit index (0-31) of a single collision layer, throwing if multiple or no bits are set.

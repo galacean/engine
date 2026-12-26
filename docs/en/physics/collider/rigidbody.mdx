@@ -43,7 +43,7 @@ A Rigidbody ([Rigidbody](/apis/core/#Rigidbody)) puts its Entity under physics c
 
 ### Damping
 
-Damping values must fit in a finite Float32 or the assignment throws. Negative values in that range are clamped to zero and log an error.
+Damping must be nonnegative and fit in a finite Float32. Invalid assignments log an error and leave the damping unchanged.
 
 | Property | Description | Default |
 | --- | --- | --- |
@@ -59,11 +59,11 @@ Damping values must fit in a finite Float32 or the assignment throws. Negative v
 | [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | Diagonal inertia tensor relative to the center of mass along the Rigidbody's local axes | (1,1,1) |
 | [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | Whether the inertia tensor is calculated from the attached Colliders and mass | true |
 
-Assigning or mutating `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or preserved diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
+A valid edit to `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or preserved diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
 
 For manual `inertiaTensor` values, zero locks rotation around the corresponding axis. Each nonzero component must round to a positive normal Float32. If an automatically computed moment falls outside that range, PhysX uses a unit tensor for that calculation and keeps automatic calculation enabled.
 
-Velocity and center of mass components must fit in a finite Float32. Invalid velocity, center of mass or inertia values throw an error. Assigning an invalid vector leaves the previous value unchanged. Invalid component edits and `set()` calls restore the vector from the physics engine. Before the native body exists, only invalid components reset to their defaults (0 for velocity and center of mass, 1 for inertia).
+Velocity and center of mass components must fit in a finite Float32. For invalid velocity, center of mass or inertia values, the engine calls `console.error` and skips the update. It does not undo the edit. Correct all invalid components before reusing the vector, or assign a valid vector.
 
 ### Performance
 
@@ -108,10 +108,12 @@ PhysX uses a linear sweep for dynamic bodies and speculative contacts for kinema
 | [**applyForce**](/apis/core/#Rigidbody-applyForce) | Apply a world-space force at the center of mass |
 | [**applyForceAtPosition**](/apis/core/#Rigidbody-applyForceAtPosition) | Apply a world-space force at a world-space position |
 | [**applyTorque**](/apis/core/#Rigidbody-applyTorque) | Apply a world-space torque |
-| [**move**](/apis/core/#Rigidbody-move) | Move a kinematic Rigidbody to a position and/or rotation, affecting Rigidbodies along the path. Queries use the pending target immediately. Requires `isKinematic`. |
+| [**move**](/apis/core/#Rigidbody-move) | Move a kinematic Rigidbody to a position and/or rotation, affecting Rigidbodies along the path. Queries use the pending target immediately. If `isKinematic` is `false`, the call logs an error and has no effect. |
 | [**sleep**](/apis/core/#Rigidbody-sleep) | Force the Rigidbody to sleep and clear velocities (call in `onStart()` or later; inactive bodies only clear velocities) |
 | [**wakeUp**](/apis/core/#Rigidbody-wakeUp) | Wake the Rigidbody up |
 | [**isSleeping**](/apis/core/#Rigidbody-isSleeping) | Whether the Rigidbody is sleeping |
+
+For `applyForce`, `applyForceAtPosition` and `applyTorque`, each component of the force, position and torque must fit in a finite Float32. Otherwise the engine logs an error and ignores the call.
 
 ## Script Usage
 

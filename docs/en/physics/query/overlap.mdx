@@ -60,7 +60,7 @@ for (const collider of hits) {
 
 ## Reuse the output array
 
-Pass an output array as the final argument after the earlier parameters (pass `undefined` for skipped optional arguments such as `orientation` or `layerMask`) to overwrite and return the same array without clearing it first. A miss leaves it empty. Use `slice()` before the next query to keep the list. Entries refer to scene colliders, unlike the [temporary hit data from `raycastAll`](/en/docs/physics/query/raycast#all-hits-and-result-reuse).
+Pass an output array as the final argument after the earlier parameters (pass `undefined` for skipped optional arguments such as `orientation` or `layerMask`) to overwrite and return the same array without clearing it first. A miss leaves it empty. Use `slice()` before the next query to keep the list. Entries refer to scene colliders. In contrast, [`raycastAll`](/en/docs/physics/query/raycast#all-hits-and-result-reuse) reuses hit objects and returns a count when you supply an array.
 
 ```typescript
 import { Collider, Layer, Scene, Vector3 } from "@galacean/engine";

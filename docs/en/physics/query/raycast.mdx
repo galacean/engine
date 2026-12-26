@@ -86,29 +86,46 @@ function hasLineOfSight(scene: Scene, from: Vector3, to: Vector3): boolean {
 
 ## All hits and result reuse
 
-[`raycastAll`](/apis/core/#PhysicsScene-raycastAll) returns an array of all hits in unspecified order. A miss returns an empty array.
+Without an output array, [`raycastAll`](/apis/core/#PhysicsScene-raycastAll) returns a new array of all hits in unspecified order. A miss returns an empty array.
 
 ```typescript
 const hits = scene.physics.raycastAll(ray);
+// Optionally sort from nearest to farthest.
+hits.sort((a, b) => a.distance - b.distance);
 for (let i = 0, n = hits.length; i < n; i++) {
   console.log(hits[i].entity, hits[i].distance);
 }
 ```
 
-**Migrating from the boolean return value?** Replace `if (physics.raycastAll(ray, hits))` with a check for `hits.length > 0` after the query. Even an empty array is truthy. If you only need a hit test, use `physics.raycast(ray)`.
-
-For per-frame queries, create an array outside the loop and pass it to `raycastAll`. The query returns that same array, reuses existing objects and adjusts its length to the hit count. Leave the array intact between queries.
+For per-frame queries, pass an array to reuse its hit objects. **The method then returns the hit count**, or `0` on a miss. The array grows as needed and never shrinks. Only the first `count` entries are valid. If you need sorted hits, use the example above. Sorting the entire reusable array can mix stale entries into the current hits.
 
 ```typescript
-import { HitResult } from "@galacean/engine";
+import { HitResult, Ray, Script } from "@galacean/engine";
 
-const results: HitResult[] = [];
+class RayProbe extends Script {
+  private results: HitResult[] = [];
 
-// Each frame, find all hits within 5 world units.
-scene.physics.raycastAll(ray, 5, results);
+  query(ray: Ray) {
+    const scene = this.scene;
+    if (!scene) return;
+
+    const results = this.results;
+    const count = scene.physics.raycastAll(ray, 5, results);
+    for (let i = 0; i < count; i++) {
+      console.log(results[i].entity, results[i].distance);
+    }
+  }
+}
 ```
 
-- **Start with a separate empty array for each set of results.** Do not use `results.slice()` to create another output array or `fill(new HitResult())` to populate one. Both share hit objects across entries.
-- **Copy any values you want to keep before reusing the array**, for example with `results[0]?.point.clone()`. The query overwrites existing entries and recycles surplus objects, including any you supplied.
+- If a query finds 10 hits and the next finds 2, `results.length` stays at 10. Only the first 2 entries are valid. The remaining entries have their `entity` and `collider` references cleared. To release spare objects, set `results.length = 0` after consuming the results.
+- Start with a separate empty array for each set of hits. `results.slice()` copies the array but shares its hit objects with the original. `fill(new HitResult())` gives every slot the same object, so each hit overwrites the previous one.
+- Copy any values you need before reusing the array. For example, to save the first hit point, check `count > 0` before calling `results[0].point.clone()`.
+- If your project enables `experimentalDecorators`, you can mark the `results` field with [`@ignoreClone`](/en/docs/core/clone) so cloned scripts start with an empty array and skip copying previous hits.
+
+**Migrating from the boolean return value**
+
+- If you pass `results`, check `count > 0` for a hit. Replace `i < results.length` and `for...of` loops with the `i < count` loop above to skip stale entries.
+- If you omit the array, check `hits.length > 0` because even an empty array is truthy. If you only need a hit test, use `physics.raycast(ray)`.
 
 For an object with volume, use [shape casting](/en/docs/physics/query/sweep) to check its path or [overlap detection](/en/docs/physics/query/overlap) to test its current location.

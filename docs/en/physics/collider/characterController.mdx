@@ -50,22 +50,24 @@ Recommendations:
 | [**height**](/apis/core/#CharacterController-height) | Total capsule height including both caps | 2 |
 | [**center**](/apis/core/#Collider-center) | Center of the geometry in the Entity's local space | (0, 0, 0) |
 
+`radius`, `height` and `stepOffset` must be finite and nonnegative. Invalid assignments log an error and leave the property unchanged.
+
 The absolute world Y scale scales total height, while the larger absolute X/Z scale scales the radius; if the scaled total height is at or below `2 * radius`, the capsule degenerates to a sphere of the scaled radius. The Entity's world transform places the local `center` point, and `upDirection` orients the capsule. See [Collider scaling limits](/en/docs/physics/collider/overview#shared-properties).
 
 ### Properties Inherited from Collider
 
 | Property | Description | Default |
 | --- | --- | --- |
-| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Must be a finite positive number (`0` is invalid; tiny values that underflow Float32 or overflow throw on assignment) | 0.02 |
+| [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Values that do not round to a positive normal Float32 log an error and leave the offset unchanged. | 0.02 |
 | [**collisionLayer**](/apis/core/#Collider-collisionLayer) | Collision layer of the controller | Layer.Layer0 |
 | [**material**](/apis/core/#Collider-material) | Physics material, `null` for the shared default | null |
-| [**isTrigger**](/apis/core/#Collider-isTrigger) | Always false; setting it to true throws | false |
+| [**isTrigger**](/apis/core/#Collider-isTrigger) | Always `false`. Setting it to `true` logs an error and has no effect. | false |
 
 ### Specific Properties
 
 | Property | Description | Default |
 | --- | --- | --- |
-| [**stepOffset**](/apis/core/#CharacterController-stepOffset) | Maximum step height the character can climb (world units). Finite negative values are clamped to 0 and non-finite values throw; the assigned value is preserved while the effective height is capped at the scaled capsule's total height. | 0.5 |
+| [**stepOffset**](/apis/core/#CharacterController-stepOffset) | Maximum step height the character can climb (world units). The effective step height is capped at the scaled capsule's total height without changing the property. | 0.5 |
 | [**slopeLimit**](/apis/core/#CharacterController-slopeLimit) | Maximum slope angle (in degrees) the character can walk on; steeper surfaces act as unwalkable walls | 45° |
 | [**nonWalkableMode**](/apis/core/#CharacterController-nonWalkableMode) | How unwalkable surfaces are handled: `PreventClimbing` blocks climbing (default); `PreventClimbingAndForceSliding` also forces the character to slide down | PreventClimbing |
 | [**upDirection**](/apis/core/#CharacterController-upDirection) | World-space up direction for movement and collisions. You can edit components individually (assigned values are retained) and their normalized direction is used. If the vector is invalid or near zero, the controller pauses simulation and queries until a valid direction is restored. | (0, 1, 0) |

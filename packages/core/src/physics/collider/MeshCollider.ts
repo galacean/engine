@@ -100,6 +100,10 @@ export class MeshCollider extends Collider {
   }
 
   set cookingFlags(value: MeshColliderCookingFlag) {
+    if ((value & (MeshColliderCookingFlag.Cleaning | MeshColliderCookingFlag.VertexWelding)) !== value) {
+      console.error(`Unsupported MeshCollider cookingFlags: ${value}`);
+      return;
+    }
     if (this._cookingFlags === value) return;
     this._cookingFlags = value;
     if (!this._convex) this._markMeshDirty();
@@ -130,7 +134,7 @@ export class MeshCollider extends Collider {
    * @internal
    */
   override _nativeShapeSupportsDynamicBody(): boolean {
-    return this._nativeShape ? this._nativeConvex : this._supportsDynamicBody();
+    return this._nativeConvex;
   }
 
   /**
@@ -246,23 +250,23 @@ export class MeshCollider extends Collider {
     }
 
     if (!mesh.accessible) {
-      console.warn(
-        "MeshCollider: mesh data is not accessible. Use mesh.uploadData(false) or enable keepMeshData at creation."
+      console.error(
+        `MeshCollider on "${this.entity.name}": mesh data is not accessible. Use mesh.uploadData(false) or enable keepMeshData at creation.`
       );
       return null;
     }
     const positions = mesh._readPhysicsPositions();
     if (positions === false) {
-      console.error("MeshCollider: vertex positions must be finite in Float32.");
+      console.error(`MeshCollider on "${this.entity.name}": vertex positions must be finite in Float32.`);
       return null;
     }
     if (!positions) {
-      console.warn("MeshCollider: mesh has no readable position data.");
+      console.error(`MeshCollider on "${this.entity.name}": the mesh has no readable position data.`);
       return null;
     }
     const indices = convex ? null : mesh.getIndices();
     if (!convex && !indices) {
-      console.warn("MeshCollider: a non-convex mesh requires indices.");
+      console.error(`MeshCollider on "${this.entity.name}": a non-convex mesh requires indices.`);
       return null;
     }
 

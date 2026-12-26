@@ -10,13 +10,12 @@ import { PhysXJoint } from "./PhysXJoint";
  */
 export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements IHingeJoint {
   private static _toLimitRadians(degrees: number): number {
-    // Largest Float32 strictly below PhysX's open limit of two pi radians.
-    const max = 6.283185005187988;
-    return MathUtil.clamp(MathUtil.degreeToRadian(degrees), -max, max);
+    // Leave 3° of margin before the solver wraps the hinge angle at ±180°.
+    return MathUtil.degreeToRadian(MathUtil.clamp(degrees, -177, 177));
   }
 
-  private _anchor = Vector3._zero;
-  private _connectedAnchor = Vector3._zero;
+  private readonly _anchor = new Vector3();
+  private readonly _connectedAnchor = new Vector3();
   private readonly _axisRotationQuaternion = new Quaternion();
   private readonly _connectedAxisRotationQuaternion = new Quaternion();
 
@@ -45,17 +44,17 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
   }
 
   override setAnchor(value: Vector3): void {
-    this._setLocalPose(0, value, this._axisRotationQuaternion);
-    this._anchor = value;
+    this._anchor.copyFrom(value);
+    this._setLocalPose(0, this._anchor, this._axisRotationQuaternion);
   }
 
   override setConnectedAnchor(value: Vector3, rotation?: Quaternion): void {
+    this._connectedAnchor.copyFrom(value);
     if (rotation) {
       this._connectedRotation.copyFrom(rotation);
       this._updateConnectedRotation();
     }
-    this._setLocalPose(1, value, this._connectedAxisRotationQuaternion);
-    this._connectedAnchor = value;
+    this._setLocalPose(1, this._connectedAnchor, this._connectedAxisRotationQuaternion);
   }
 
   getAngle(): number {
@@ -63,7 +62,7 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
   }
 
   getVelocity(): number {
-    return this._physX._pxHingeGetVelocity(this._pxJoint);
+    return MathUtil.radianToDegree(this._physX._pxHingeGetVelocity(this._pxJoint));
   }
 
   setHardLimit(lowerLimit: number, upperLimit: number, contactDist: number): void {
@@ -88,7 +87,7 @@ export class PhysXHingeJoint extends PhysXJoint<PxHingeJointHandle> implements I
   setDriveVelocity(velocity: number): void {
     this._physX._pxHingeSetDriveVelocity(
       this._pxJoint,
-      MathUtil.clamp(velocity, -PhysXJoint._maxFloat32, PhysXJoint._maxFloat32)
+      MathUtil.clamp(MathUtil.degreeToRadian(velocity), -PhysXJoint._maxFloat32, PhysXJoint._maxFloat32)
     );
   }
 

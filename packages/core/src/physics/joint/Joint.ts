@@ -69,31 +69,29 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /**
    * The anchor in this Entity's local space.
-   * @remarks Native offsets scale by Entity scale; non-finite scaled offsets skip native updates.
-   * @throws When any component is not a finite Float32.
+   * @remarks The Entity's world scale applies to the anchor. The scaled offset must also fit in a finite Float32.
+   * Components must fit in a finite Float32. Invalid edits log an error and leave the simulated value unchanged.
    */
   get anchor(): Vector3 {
     return this._bodyInfo.anchor;
   }
 
   set anchor(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "Joint anchor");
     const anchor = this._bodyInfo.anchor;
     value !== anchor && anchor.copyFrom(value);
   }
 
   /**
    * The anchor in the connected body's local space, or in world space when {@link connectedBody} is null.
-   * @remarks Writing disables {@link automaticConnectedAnchor}. If a connected body exists, its world scale is applied to the native offset.
+   * @remarks A valid edit disables {@link automaticConnectedAnchor}. If a connected body exists, its world scale is applied to the native offset.
    * An invalid scaled offset in manual mode keeps the previous native value. Automatic capture uses `(0, 0, 0)` when its result is invalid.
-   * @throws When any component is not a finite Float32.
+   * Components must fit in a finite Float32. Invalid edits log an error and leave the simulated value unchanged.
    */
   get connectedAnchor(): Vector3 {
     return this._connectedBodyInfo.anchor;
   }
 
   set connectedAnchor(value: Vector3) {
-    PhysicsUtils.validateFiniteVectorF32(value, "Joint connectedAnchor");
     const anchor = this._connectedBodyInfo.anchor;
     value !== anchor && anchor.copyFrom(value);
   }
@@ -118,7 +116,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * @remarks `Infinity` treats the connected body as having infinite mass and inertia during constraint solving.
    * A value above 1 makes it heavier. Use `1 / unityValue` when migrating Unity's inverse mass scale.
    * PhysX supports this setting. Backends without it retain the value without applying it.
-   * @throws When the value is not positive or its Float32 inverse is not finite.
+   * Values must be positive with a finite Float32 inverse. Invalid edits log an error and are ignored.
    */
   get connectedMassScale(): number {
     return this._connectedBodyInfo.massScale;
@@ -133,7 +131,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
    * @remarks `Infinity` treats this body as having infinite mass and inertia during constraint solving.
    * A value above 1 makes it heavier. Use `1 / unityValue` when migrating Unity's inverse mass scale.
    * PhysX supports this setting. Backends without it retain the value without applying it.
-   * @throws When the value is not positive or its Float32 inverse is not finite.
+   * Values must be positive with a finite Float32 inverse. Invalid edits log an error and are ignored.
    */
   get massScale(): number {
     return this._bodyInfo.massScale;
@@ -151,7 +149,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set breakForce(value: number) {
-    PhysicsUtils.validateNonNegative(value, "Joint breakForce");
+    if (!PhysicsUtils.validateLimit(value, "Joint breakForce")) return;
     if (value !== this._breakForce) {
       this._breakForce = value;
       this._markDirty(JointDirtyFlags.BreakThresholds);
@@ -166,7 +164,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   set breakTorque(value: number) {
-    PhysicsUtils.validateNonNegative(value, "Joint breakTorque");
+    if (!PhysicsUtils.validateLimit(value, "Joint breakTorque")) return;
     if (value !== this._breakTorque) {
       this._breakTorque = value;
       this._markDirty(JointDirtyFlags.BreakThresholds);
@@ -320,9 +318,10 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _setMassScale(info: JointBodyInfo, value: number): void {
     const self = info === this._bodyInfo;
     if (!(value > 0 && Number.isFinite(Math.fround(1 / value)))) {
-      throw new Error(
+      console.error(
         `Joint ${self ? "massScale" : "connectedMassScale"} must be positive with a finite Float32 inverse.`
       );
+      return;
     }
     if (info.massScale !== value) {
       info.massScale = value;
@@ -374,7 +373,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   }
 
   private _onAnchorChanged(): void {
-    PhysicsUtils.validateFiniteVectorF32(this._bodyInfo.anchor, "Joint anchor");
+    if (!PhysicsUtils.validateFiniteVectorF32(this._bodyInfo.anchor, "Joint anchor")) return;
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._syncAnchor(nativeJoint, this._bodyInfo)) {
       if (this._automaticConnectedAnchor) this._syncConnectedFrame(nativeJoint, false);
@@ -382,9 +381,8 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     }
   }
 
-  /** Writing the connected anchor selects manual mode. */
   private _onConnectedAnchorChanged(): void {
-    PhysicsUtils.validateFiniteVectorF32(this._connectedBodyInfo.anchor, "Joint connectedAnchor");
+    if (!PhysicsUtils.validateFiniteVectorF32(this._connectedBodyInfo.anchor, "Joint connectedAnchor")) return;
     this._automaticConnectedAnchor = false;
     const nativeJoint = this._nativeJoint;
     if (nativeJoint && this._syncAnchor(nativeJoint, this._connectedBodyInfo)) this._wakeBodies();
@@ -407,15 +405,16 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private _syncAnchor(nativeJoint: IJoint, info: JointBodyInfo, rotation?: Quaternion): boolean {
     const self = info === this._bodyInfo;
     const entity = self ? this.entity : this._connectedBody?.entity;
-    const scaled = Joint._tempVector3;
     const anchor = info.anchor;
-    if (entity && PhysicsUtils.hasNonZeroComponents(anchor)) {
+    let scaled = anchor;
+    let valid = PhysicsUtils.isFiniteVectorF32(anchor);
+    if (valid && entity && PhysicsUtils.hasNonZeroComponents(anchor)) {
+      scaled = Joint._tempVector3;
       Vector3.multiply(anchor, entity.transform.lossyWorldScale, scaled);
-    } else {
-      scaled.copyFrom(anchor);
+      valid = PhysicsUtils.isFiniteVectorF32(scaled);
     }
+
     const actual = info.nativeAnchor;
-    const valid = PhysicsUtils.isFiniteVectorF32(scaled);
     if (!rotation && (!valid || !PhysicsUtils.differsF32(scaled, actual))) return false;
     if (valid) actual.copyFrom(scaled);
     if (self) nativeJoint.setAnchor(actual);
