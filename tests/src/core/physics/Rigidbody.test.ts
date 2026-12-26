@@ -571,11 +571,10 @@ describe("Rigidbody", function () {
     expect(body.inertiaTensor.x).toBeCloseTo(13 / 3);
   });
 
-  it("centerOfMass", function () {
+  it("tips a box when its center of mass moves beyond its support", () => {
     const box = addBox(new Vector3(2, 2, 2), true, new Vector3(0, 0, 0));
     const boxCollider = box.getComponent(Rigidbody);
     addBox(new Vector3(1, 1, 2), false, new Vector3(0, -1.5, 0));
-    boxCollider.automaticCenterOfMass = false;
     boxCollider.automaticInertiaTensor = true;
     boxCollider.centerOfMass = new Vector3(0, 0, 0);
     engine.sceneManager.activeScene.physics._update(1);
@@ -583,8 +582,56 @@ describe("Rigidbody", function () {
 
     boxCollider.wakeUp();
     boxCollider.centerOfMass = new Vector3(1, 0, 0);
-    engine.sceneManager.activeScene.physics._update(1);
+    engine.sceneManager.activeScene.physics._update(1.5);
     expect(Math.abs(box.transform.rotation.z)).greaterThan(90);
+  });
+
+  it("recomputes automatic inertia about the current center of mass", () => {
+    const entity = rootEntity.createChild();
+    entity.addComponent(BoxCollider);
+    const body = entity.addComponent(Rigidbody);
+    expect(body.inertiaTensor.y).toBeCloseTo(1 / 6, 5);
+
+    body.centerOfMass.x = 1;
+    expect(body.inertiaTensor.x).toBeCloseTo(1 / 6, 5);
+    expect(body.inertiaTensor.y).toBeCloseTo(7 / 6, 5);
+    body.automaticCenterOfMass = true;
+    expect(body.inertiaTensor.y).toBeCloseTo(1 / 6, 5);
+  });
+
+  it("keeps the new center when inertia is set manually in the same step", () => {
+    const step = useFixedTimeStep();
+    const entity = rootEntity.createChild();
+    entity.addComponent(BoxCollider);
+    const body = entity.addComponent(Rigidbody);
+    body.useGravity = false;
+    body.angularDamping = 0;
+    engine.update();
+
+    body.centerOfMass = new Vector3(1, 0, 0);
+    body.inertiaTensor = new Vector3(1, 1, 1);
+    body.applyForceAtPosition(new Vector3(0, 1, 0), new Vector3());
+    engine.update();
+    expect(body.angularVelocity.z).toBeCloseTo(-step, 5);
+  });
+
+  it("uses the updated principal axes for torque applied immediately after moving the center of mass", () => {
+    const step = useFixedTimeStep();
+    const entity = rootEntity.createChild();
+    entity.addComponent(BoxCollider);
+    const body = entity.addComponent(Rigidbody);
+    body.useGravity = false;
+    body.angularDamping = 0;
+    engine.update();
+
+    body.centerOfMass.set(1, 1, 0);
+    body.applyTorque(new Vector3(1, -1, 0));
+    engine.update();
+
+    // The torque is perpendicular to the offset, so the unit cube's moment increases by 1² + 1².
+    const moment = 1 / 6 + 2;
+    expect(body.angularVelocity.x).toBeCloseTo(step / moment, 5);
+    expect(body.angularVelocity.y).toBeCloseTo(-step / moment, 5);
   });
 
   it("automaticCenterOfMass", function () {
@@ -670,6 +717,24 @@ describe("Rigidbody", function () {
     expect(body.automaticInertiaTensor).toBe(true);
     body.mass = 1;
     expect(body.inertiaTensor.x).toBeCloseTo((size * size) / 6, 6);
+  });
+
+  it("scales tiny moments to the requested mass before validating automatic inertia", () => {
+    const entity = rootEntity.createChild();
+    const size = 1e-8;
+    entity.addComponent(BoxCollider).size.set(size, size, size);
+    const body = entity.addComponent(Rigidbody);
+    expect(body.inertiaTensor.x / (size ** 2 / 6)).toBeCloseTo(1, 4);
+  });
+
+  it.each([0, 45])("uses unit inertia for an unusable principal moment at %s degrees of world rotation", (angle) => {
+    const entity = rootEntity.createChild();
+    entity.transform.setRotation(0, 0, angle);
+    entity.addComponent(BoxCollider);
+    const body = entity.addComponent(Rigidbody);
+    // At this offset the cube's own moment is lost when adding the parallel-axis term in Float32.
+    body.centerOfMass.set(10000, 10000, 0);
+    expect(body.inertiaTensor).toMatchObject({ x: 1, y: 1, z: 1 });
   });
 
   it("automaticInertiaTensor", function () {
@@ -952,6 +1017,9 @@ describe("Rigidbody", function () {
     shape.size.x = 2;
     expect(body.inertiaTensor.x).toBeCloseTo(1 / 3, 5);
     expect(body.inertiaTensor.y).toBeCloseTo(5 / 6, 5);
+
+    body.centerOfMass.x = 2049;
+    expect(body.inertiaTensor.y).toBeCloseTo(5 / 6 + 2, 5);
   });
 
   it.each([
@@ -1003,12 +1071,14 @@ describe("Rigidbody", function () {
       expect(Vector3.equals(clonedCollider.inertiaTensor, inertiaTensor)).true;
 
       const clonedShape = clone.getComponent(BoxCollider);
-      clonedShape.center.set(3, 4, 5);
+      clonedShape.center.set(0, -2, -3);
       clonedShape.size.set(4, 6, 8);
       clonedCollider.mass = 6;
       expect(Vector3.equals(clonedCollider.centerOfMass, automaticCenterOfMass ? clonedShape.center : centerOfMass))
         .true;
-      const expectedInertiaTensor = automaticInertiaTensor ? new Vector3(50, 40, 26) : inertiaTensor;
+      // The manual center is one unit away along X, adding m * 1² to the Y and Z moments.
+      const shift = automaticCenterOfMass ? 0 : clonedCollider.mass;
+      const expectedInertiaTensor = automaticInertiaTensor ? new Vector3(50, 40 + shift, 26 + shift) : inertiaTensor;
       expect(clonedCollider.inertiaTensor.x).toBeCloseTo(expectedInertiaTensor.x, 5);
       expect(clonedCollider.inertiaTensor.y).toBeCloseTo(expectedInertiaTensor.y, 5);
       expect(clonedCollider.inertiaTensor.z).toBeCloseTo(expectedInertiaTensor.z, 5);
@@ -1639,13 +1709,15 @@ describe("Rigidbody", function () {
     expect(updateMass).toHaveBeenCalledTimes(1);
     expect(body.centerOfMass.length()).toBe(0);
 
-    body.centerOfMass.set(1, 0, 0);
+    const offset = 2;
+    body.centerOfMass.set(offset, 0, 0);
     expect(body.automaticCenterOfMass).toBe(false);
     expect(setMass).toHaveBeenCalledWith(undefined, body.centerOfMass);
     engine.update();
-    expect(updateMass).toHaveBeenCalledTimes(1);
-    expect(body.centerOfMass.x).toBe(1);
+    expect(updateMass).toHaveBeenCalledTimes(2);
+    expect(body.centerOfMass.x).toBe(offset);
     expect(body.inertiaTensor.x).toBeCloseTo(13 / 3, 5);
+    expect(body.inertiaTensor.y).toBeCloseTo(10 / 3 + offset ** 2, 5);
   });
 
   it("uses a pending kinematic target for physics queries before simulation", () => {

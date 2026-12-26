@@ -199,7 +199,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   }
 
   /**
-   * Whether the inertia tensor is calculated automatically from the attached Colliders and mass.
+   * Whether to compute inertia from the attached Colliders, mass and current {@link centerOfMass}.
    * @remarks Disabling preserves the current diagonal values along the Rigidbody's local axes.
    */
   get automaticInertiaTensor(): boolean {
@@ -795,7 +795,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       } else {
         if (!PhysicsUtils.validateFiniteVectorF32(vector, "Rigidbody centerOfMass")) return;
         this._automaticCenterOfMass = false;
-        this._nativeActor?.setMassProperties(undefined, vector);
+        if (!this._nativeActor) return;
+        // Apply the center now. Setting inertia manually before the next sync skips recomputation.
+        this._nativeActor.setMassProperties(undefined, vector);
+        if (this._automaticInertiaTensor) this._markMassDirty();
       }
     };
     return vector;

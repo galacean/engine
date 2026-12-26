@@ -56,10 +56,12 @@ label: Physics
 | --- | --- | --- |
 | [**centerOfMass**](/apis/core/#Rigidbody-centerOfMass) | 质心相对于变换原点的位置 | (0,0,0) |
 | [**automaticCenterOfMass**](/apis/core/#Rigidbody-automaticCenterOfMass) | 是否根据所拥有的碰撞器自动计算质心 | true |
-| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | 相对于质心及刚体自身局部坐标轴的对角惯性张量 | (1,1,1) |
-| [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | 是否根据所拥有的碰撞器和质量自动计算惯性张量 | true |
+| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | 相对于当前质心的对角惯性张量 | (1,1,1) |
+| [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | 是否根据碰撞器、质量和当前质心自动计算惯性张量 | true |
 
-为 `centerOfMass` 或 `inertiaTensor` 写入有效值会关闭对应的自动计算（手动设置或关闭自动计算后保留的对角惯性张量始终沿刚体局部坐标轴生效）。将对应开关设为 `true` 即可恢复。
+为 `centerOfMass` 或 `inertiaTensor` 写入有效值只会关闭对应的自动计算。将对应开关设为 `true` 即可恢复。
+
+自动计算惯量和惯性主轴时，引擎使用当前质心，包括手动设置的质心。关闭 `automaticInertiaTensor` 后，惯量沿刚体局部坐标轴生效，不再随质心变化。
 
 手动设置 `inertiaTensor` 时，0 锁定对应轴的旋转。非零分量转换为 Float32 后必须有限且不小于 `2⁻¹²⁶`。如果自动计算出的惯量超出这个范围，PhysX 本次使用单位惯性张量，后续仍会自动计算。
 

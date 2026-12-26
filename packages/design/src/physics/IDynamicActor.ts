@@ -85,7 +85,7 @@ export interface IDynamicActor extends IPhysicsActor {
    * preserving any non-null manual overrides. A manual diagonal inertia tensor applies in the actor's local frame.
    * @param mass - Mass to apply. Zero gives infinite translational mass and uses unit mass for automatic inertia.
    * @param centerOfMass - Manual center of mass to preserve, or null to compute automatically
-   * @param inertiaTensor - Manual diagonal inertia tensor to preserve, or null to compute automatically
+   * @param inertiaTensor - Manual diagonal inertia tensor, or null to compute inertia about the resulting center of mass
    */
   updateMassAndInertia(mass: number, centerOfMass: Vector3 | null, inertiaTensor: Vector3 | null): void;
 

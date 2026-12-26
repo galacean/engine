@@ -56,10 +56,12 @@ Damping must be nonnegative and fit in a finite Float32. Invalid assignments log
 | --- | --- | --- |
 | [**centerOfMass**](/apis/core/#Rigidbody-centerOfMass) | Center of mass relative to the transform's origin | (0,0,0) |
 | [**automaticCenterOfMass**](/apis/core/#Rigidbody-automaticCenterOfMass) | Whether the center of mass is calculated from the attached Colliders | true |
-| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | Diagonal inertia tensor relative to the center of mass along the Rigidbody's local axes | (1,1,1) |
-| [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | Whether the inertia tensor is calculated from the attached Colliders and mass | true |
+| [**inertiaTensor**](/apis/core/#Rigidbody-inertiaTensor) | Diagonal inertia tensor about the current center of mass | (1,1,1) |
+| [**automaticInertiaTensor**](/apis/core/#Rigidbody-automaticInertiaTensor) | Whether to calculate inertia from the attached Colliders, mass and current center of mass | true |
 
-A valid edit to `centerOfMass` or `inertiaTensor` disables its automatic calculation (manual or preserved diagonal inertia always applies along the Rigidbody's local axes). Set the corresponding automatic flag to `true` to resume it.
+A valid edit to `centerOfMass` or `inertiaTensor` disables only the corresponding automatic calculation. Set its flag to `true` to resume it.
+
+Automatic inertia calculations use the current center of mass, including a manually assigned one, to determine the moments of inertia and their principal axes. With `automaticInertiaTensor` off, the moments apply along the Rigidbody's local axes and stay unchanged when you move the center of mass.
 
 For manual `inertiaTensor` values, zero locks rotation around the corresponding axis. Each nonzero component must round to a positive normal Float32. If an automatically computed moment falls outside that range, PhysX uses a unit tensor for that calculation and keeps automatic calculation enabled.
 

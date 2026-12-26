@@ -192,11 +192,11 @@ export interface PhysXApi {
     compute: 0 | 1,
     hasMass: 0 | 1,
     mass: number,
-    center: 0 | 1,
+    hasCenter: 0 | 1,
     x: number,
     y: number,
     z: number,
-    inertia: 0 | 1,
+    hasInertia: 0 | 1,
     ix: number,
     iy: number,
     iz: number
