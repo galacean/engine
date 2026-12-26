@@ -13,7 +13,7 @@ import { EngineObject } from "./base";
 import { CloneMode, registerDefaultCloneMode } from "./clone/CloneDecorators";
 import { ComponentCloner } from "./clone/ComponentCloner";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
-import { EntityHierarchyModifyFlags, EntityModifyFlags } from "./enums/EntityModifyFlags";
+import { EntityModifyFlags } from "./enums/EntityModifyFlags";
 import { DisorderedArray } from "./utils/DisorderedArray";
 
 /**
@@ -446,6 +446,7 @@ export class Entity extends EngineObject {
     for (let i = children.length - 1; i >= 0; i--) {
       const child = children[i];
       child._parent = null;
+      child._notifyScenesOfParentChange(null);
 
       let activeChangeFlag = ActiveChangeFlag.None;
       child._isActiveInHierarchy && (activeChangeFlag |= ActiveChangeFlag.Hierarchy);
@@ -646,11 +647,21 @@ export class Entity extends EngineObject {
   /**
    * @internal
    */
-  _setParentChange(): void {
+  _notifyScenesOfParentChange(nextScene: Scene | null | undefined): void {
+    // Notify both scenes before a lifecycle callback can change the hierarchy again.
+    const scene = this._scene;
+    scene?._entityParentChanged?.dispatch(EntityModifyFlags.Parent, this);
+    if (nextScene && nextScene !== scene) {
+      nextScene._entityParentChanged?.dispatch(EntityModifyFlags.Parent, this);
+    }
+  }
+
+  /**
+   * @internal
+   */
+  _setParentChange() {
     this._transform._parentChange();
     this._dispatchModify(EntityModifyFlags.Parent, this);
-    // A subtree can move during onDisable before its components have left the scene.
-    this._dispatchModifyToDescendants(EntityHierarchyModifyFlags.AncestorParent);
   }
 
   /**
@@ -674,18 +685,6 @@ export class Entity extends EngineObject {
     this._modifyFlagManager?.dispatch(flag, param);
   }
 
-  /**
-   * @internal
-   */
-  _dispatchModifyToDescendants(flag: number): void {
-    const children = this._children;
-    for (let i = 0, n = children.length; i < n; i++) {
-      const child = children[i];
-      child._dispatchModify(flag, child);
-      if (child._children.length > 0) child._dispatchModifyToDescendants(flag);
-    }
-  }
-
   private _addToChildrenList(index: number | undefined, child: Entity): void {
     Entity._addToChildren(this._children, child, index);
     this._dispatchModify(EntityModifyFlags.Child, this);
@@ -707,6 +706,7 @@ export class Entity extends EngineObject {
 
         const oldScene = this._scene;
         const parentScene = parent._scene;
+        this._notifyScenesOfParentChange(parentScene);
 
         let inActiveChangeFlag = ActiveChangeFlag.None;
         if (!parent._isActiveInHierarchy) {
@@ -737,6 +737,7 @@ export class Entity extends EngineObject {
 
         activeChangeFlag && this._processActive(activeChangeFlag);
       } else {
+        this._notifyScenesOfParentChange(null);
         let inActiveChangeFlag = ActiveChangeFlag.None;
         this._isActiveInHierarchy && (inActiveChangeFlag |= ActiveChangeFlag.Hierarchy);
         this._isActiveInScene && (inActiveChangeFlag |= ActiveChangeFlag.Scene);

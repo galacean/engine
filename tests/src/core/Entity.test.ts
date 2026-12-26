@@ -1,7 +1,6 @@
 import { createPhysics } from "../utils/physics";
 import { Quaternion } from "@galacean/engine";
 import { Entity, EntityModifyFlags, Scene, Script } from "@galacean/engine-core";
-import { EntityHierarchyModifyFlags } from "@galacean/engine-core/src/enums/EntityModifyFlags";
 import { WebGLEngine } from "@galacean/engine";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -594,24 +593,39 @@ describe("Entity", async () => {
   });
 
   describe("modify", () => {
-    it("notifies descendants separately when their ancestor changes parent", () => {
-      const root = scene.createRootEntity();
-      const branch = root.createChild();
-      const leaf = branch.createChild().createChild();
-      const onBranch = vi.fn();
-      const onLeaf = vi.fn();
-      branch._registerModifyListener(onBranch);
-      leaf._registerModifyListener(onLeaf);
+    it("notifies each affected scene once for the moved branch only", () => {
+      const source = new Scene(engine);
+      const destination = new Scene(engine);
+      const parent = source.createRootEntity();
+      const target = destination.createRootEntity();
+      const branch = parent.createChild();
+      const child = branch.createChild();
+      const onSource = vi.fn();
+      const onDestination = vi.fn();
+      const onChild = vi.fn();
+      source._entityParentChanged!.addListener(onSource);
+      destination._entityParentChanged!.addListener(onDestination);
+      child._registerModifyListener(onChild);
 
-      scene.addRootEntity(branch);
-      expect(onBranch).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
-      expect(onLeaf).toHaveBeenCalledExactlyOnceWith(EntityHierarchyModifyFlags.AncestorParent, leaf);
+      source.addRootEntity(branch);
+      expect(onSource).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
+      onSource.mockClear();
 
-      branch.isActive = false;
-      onLeaf.mockClear();
-      root.addChild(branch);
-      expect(onLeaf).toHaveBeenCalledExactlyOnceWith(EntityHierarchyModifyFlags.AncestorParent, leaf);
-      root.destroy();
+      target.addChild(branch);
+      expect(onSource).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
+      expect(onDestination).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
+      onDestination.mockClear();
+
+      target.removeChild(branch);
+      expect(onDestination).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
+      target.addChild(branch);
+      onDestination.mockClear();
+      target.clearChildren();
+      expect(onDestination).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
+      expect(onChild).not.toHaveBeenCalled();
+      branch.destroy();
+      source.destroy();
+      destination.destroy();
     });
 
     it("ParentAndChild", () => {

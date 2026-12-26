@@ -7,9 +7,11 @@ import {
   PhysicsQueryResult
 } from "@galacean/engine-design";
 import { Quaternion, Ray, Vector3 } from "@galacean/engine-math";
+import type { Entity } from "../Entity";
 import { Layer } from "../Layer";
 import { Scene } from "../Scene";
 import { Script } from "../Script";
+import { UpdateFlagManager } from "../UpdateFlagManager";
 import type { DisorderedArray } from "../utils/DisorderedArray";
 import type { Collider } from "./collider/Collider";
 import { Collision } from "./Collision";
@@ -17,7 +19,7 @@ import { HitResult } from "./HitResult";
 import type { IShapeOwner } from "./interface/IShapeOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
-import { Rigidbody } from "./Rigidbody";
+import type { Rigidbody } from "./Rigidbody";
 
 /**
  * Simulates colliders, rigidbodies, and constraints in a scene.
@@ -102,6 +104,7 @@ export class PhysicsScene implements IShapeOwner {
   private readonly _staticColliders: Collider[] = [];
   private _bodies: Rigidbody[] = [];
   private _bodyOrderDirty = false;
+  private readonly _bodyPaths = new WeakMap<Entity, BodyPath>();
   private _dirtyBodies: Rigidbody[] = [];
   private _dirtyColliders: Collider[] = [];
   private _dirtyJoints: Joint[] = [];
@@ -147,6 +150,8 @@ export class PhysicsScene implements IShapeOwner {
     if (nativePhysics) {
       this._nativePhysicsScene = nativePhysics.createPhysicsScene();
       this._nativePhysicsScene.setContactEventEnabled(false);
+      this._onBodyPathChanged = this._onBodyPathChanged.bind(this);
+      (scene._entityParentChanged ||= new UpdateFlagManager()).addListener(this._onBodyPathChanged);
     }
 
     const gravity = this._gravity;
@@ -822,7 +827,10 @@ export class PhysicsScene implements IShapeOwner {
   _addRigidbody(body: Rigidbody): void {
     this._nativePhysicsScene.addActor(body._nativeActor!);
     this._setBodySlot(this._bodies.length, body);
-    this._updateParentBody(body);
+    const path = this._retainBodyPath(body.entity);
+    path.body = body;
+    // A path already in use has descendants that precede this newly appended body.
+    if (path.references > 1) this._bodyOrderDirty = true;
     this._markBodyDirty(body);
   }
 
@@ -838,34 +846,21 @@ export class PhysicsScene implements IShapeOwner {
     // After a scene change in onDisable, the old index may point to another body here.
     // Clear it so this body ignores move() even when we leave the slot untouched.
     body._bodyIndex = -1;
-    body._parentBody = null;
-    if (bodies[index] !== body) return;
+    if (index === -1 || bodies[index] !== body) return;
 
+    const path = this._bodyPaths.get(body.entity)!;
+    path.body = null;
+    this._releaseBodyPath(path);
     const last = bodies.pop()!;
     if (last !== body) {
       this._setBodySlot(index, last);
-      this._checkBodyOrder(last);
+      if (!this._bodyOrderDirty) {
+        const parent = this._findParentBody(last.entity);
+        this._bodyOrderDirty = !!parent && parent._bodyIndex > index;
+      }
     }
     this._nativePhysicsScene.setBodyPoseSlot(bodies.length, null);
     this._nativePhysicsScene.removeActor(body._nativeActor!);
-  }
-
-  /**
-   * @internal
-   */
-  _updateParentBody(body: Rigidbody): void {
-    body._parentBody = null;
-    // During a transfer in onDisable, an index can still belong to the previous scene.
-    const bodies = this._bodies;
-    if (bodies[body._bodyIndex] !== body) return;
-    for (let parent = body.entity.parent; parent; parent = parent.parent) {
-      const ancestor = parent.getComponent(Rigidbody);
-      if (ancestor && bodies[ancestor._bodyIndex] === ancestor) {
-        body._parentBody = ancestor;
-        this._checkBodyOrder(body);
-        return;
-      }
-    }
   }
 
   /**
@@ -926,6 +921,7 @@ export class PhysicsScene implements IShapeOwner {
    * @internal
    */
   _destroy(): void {
+    this._scene._entityParentChanged?.removeListener(this._onBodyPathChanged);
     this._dispatchReceivers.length = 0;
     this._gravity._onValueChanged = null;
     // A lifecycle callback can leave a shape registered after its entity has gone.
@@ -1008,9 +1004,74 @@ export class PhysicsScene implements IShapeOwner {
     this._nativePhysicsScene.setBodyPoseSlot(index, body._nativeActor!);
   }
 
-  private _checkBodyOrder(body: Rigidbody): void {
-    const parent = body._parentBody;
-    if (parent && parent._bodyIndex > body._bodyIndex) this._bodyOrderDirty = true;
+  private _retainBodyPath(entity: Entity): BodyPath {
+    let path = this._bodyPaths.get(entity);
+    if (path) {
+      path.references++;
+    } else {
+      const parent = entity.parent;
+      path = {
+        entity,
+        parent: parent?.scene === this._scene ? this._retainBodyPath(parent) : null,
+        body: null,
+        references: 1
+      };
+      this._bodyPaths.set(entity, path);
+    }
+    return path;
+  }
+
+  private _releaseBodyPath(path: BodyPath | null): void {
+    while (path && --path.references === 0) {
+      this._bodyPaths.delete(path.entity);
+      path = path.parent;
+    }
+  }
+
+  private _onBodyPathChanged(_: number, entity: Entity): void {
+    if (!this._bodies.length) return;
+    const path = this._bodyPaths.get(entity);
+    if (!path) return;
+    const parent = entity.parent?.scene === this._scene ? entity.parent : null;
+    const previous = path.parent;
+    if (parent === (previous?.entity ?? null)) return;
+
+    // Retain first to keep the shared part of the path alive.
+    path.parent = parent ? this._retainBodyPath(parent) : null;
+    this._releaseBodyPath(previous);
+
+    if (!parent || this._bodyOrderDirty) return;
+    const ancestor = this._findParentBody(entity);
+    if (ancestor && ancestor._bodyIndex > 0) {
+      this._bodyOrderDirty = this._hasEarlierBody(path, ancestor._bodyIndex);
+    }
+  }
+
+  private _getRegisteredBody(path: BodyPath): Rigidbody | null {
+    // During an onDisable transfer a body's slot can already belong to another scene.
+    const body = path.body;
+    return body && body._bodyIndex !== -1 && this._bodies[body._bodyIndex] === body ? body : null;
+  }
+
+  private _findParentBody(entity: Entity): Rigidbody | null {
+    for (let path = this._bodyPaths.get(entity)!.parent; path; path = path.parent) {
+      const body = this._getRegisteredBody(path);
+      if (body) return body;
+    }
+    return null;
+  }
+
+  private _hasEarlierBody(path: BodyPath, ancestorIndex: number): boolean {
+    const body = this._getRegisteredBody(path);
+    // The subtree is already ordered, so no descendant can precede this body.
+    if (body) return body._bodyIndex < ancestorIndex;
+
+    const children = path.entity._children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      const child = this._bodyPaths.get(children[i]);
+      if (child && this._hasEarlierBody(child, ancestorIndex)) return true;
+    }
+    return false;
   }
 
   private _sortBodies(): void {
@@ -1019,15 +1080,12 @@ export class PhysicsScene implements IShapeOwner {
     // Publish ancestors first so each body's world pose is converted against its parent's simulated pose.
     for (let i = 0, n = bodies.length - 1; i < n; i++) {
       let body = bodies[i];
-      let parent = body._parentBody;
+      let parent = this._findParentBody(body.entity);
       while (parent && parent._bodyIndex > i) {
-        // A body re-enabled in another scene can still be listed here during a transfer.
-        const index = parent._bodyIndex;
-        if (bodies[index] !== parent) break;
-        this._setBodySlot(index, body);
+        this._setBodySlot(parent._bodyIndex, body);
         this._setBodySlot(i, parent);
         body = parent;
-        parent = body._parentBody;
+        parent = this._findParentBody(body.entity);
       }
     }
   }
@@ -1146,4 +1204,13 @@ export class PhysicsScene implements IShapeOwner {
     }
     scripts._endLoop(PhysicsScene._scriptIndexSetter);
   }
+}
+
+// Sibling branches share the same path to the scene root.
+interface BodyPath {
+  entity: Entity;
+  parent: BodyPath | null;
+  body: Rigidbody | null;
+  // One reference for the local body, plus one for each tracked child.
+  references: number;
 }
