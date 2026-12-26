@@ -693,6 +693,8 @@ export class Entity extends EngineObject {
 
         const oldScene = this._scene;
         const parentScene = parent._scene;
+        // A body can still be registered while its entity is being deactivated.
+        parentScene?.physics._onSubtreeReparented(this);
 
         let inActiveChangeFlag = ActiveChangeFlag.None;
         if (!parent._isActiveInHierarchy) {

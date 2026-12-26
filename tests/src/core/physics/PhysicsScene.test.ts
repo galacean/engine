@@ -546,13 +546,9 @@ describe("Physics Test", () => {
         root = enginePhysX.sceneManager.activeScene.createRootEntity();
       });
 
-      afterEach(() => {
-        vi.restoreAllMocks();
-        root.destroy();
-      });
-
-      it("skips unrelated ancestor lookups during motion, queries and pooled spawns", () => {
+      it("skips Rigidbody lookups on unrelated ancestors and Transform-only children of pooled objects", () => {
         const branch = root.createChild();
+        branch.addComponent(Script);
         const moving = branch.createChild();
         moving.addComponent(Rigidbody).isKinematic = true;
         const pooled = root.createChild();
@@ -573,6 +569,58 @@ describe("Physics Test", () => {
         expect(trailLookup).not.toHaveBeenCalledWith(Rigidbody);
       });
 
+      it("uses the new parent when a pooled branch moves while inactive", () => {
+        const branch = root.createChild();
+        const child = branch.createChild().addComponent(Rigidbody);
+        child.isKinematic = true;
+        step();
+
+        branch.isActive = false;
+        const target = root.createChild();
+        target.addChild(branch);
+        branch.isActive = true;
+        const parent = target.addComponent(Rigidbody);
+        parent.useGravity = false;
+        parent.linearVelocity.x = 6;
+        child.move(new Vector3(5, 0, 0));
+        step();
+
+        expect(target.transform.worldPosition.x).toBeCloseTo(0.1, 4);
+        expect(child.entity.transform.worldPosition.x).toBeCloseTo(5, 4);
+      });
+
+      it("orders an existing child even if an intermediate body never finishes activation", () => {
+        const child = root.createChild().addComponent(Rigidbody);
+        child.isKinematic = true;
+        const branch = root.createChild();
+        branch.isActive = false;
+        const parent = branch.createChild().addComponent(Rigidbody);
+        parent.useGravity = false;
+        parent.linearVelocity.x = 6;
+        const controller = parent.entity.createChild();
+        const middle = controller.createChild().addComponent(Rigidbody);
+        branch.addComponent(
+          class extends Script {
+            override onEnable(): void {
+              middle.entity.addChild(child.entity);
+            }
+          }
+        );
+        controller.addComponent(
+          class extends Script {
+            override onEnable(): void {
+              middle.enabled = false;
+            }
+          }
+        );
+
+        branch.isActive = true;
+        child.move(new Vector3(5, 0, 0));
+        step();
+        expect(parent.entity.transform.worldPosition.x).toBeCloseTo(0.1, 4);
+        expect(child.entity.transform.worldPosition.x).toBeCloseTo(5, 4);
+      });
+
       it("keeps a move target when the intermediate body is disabled before writeback", () => {
         const branch = root.createChild();
         const middle = branch.addComponent(Rigidbody);
@@ -590,17 +638,20 @@ describe("Physics Test", () => {
         expect(child.entity.transform.worldPosition.x).toBeCloseTo(5, 4);
       });
 
-      it("keeps a child independent after a script reparents it during deactivation", () => {
+      it.each(["active", "inactive"])("keeps a child independent when moved to an %s target in onDisable", (state) => {
         const branch = root.createChild();
         const child = branch.createChild();
         child.addComponent(Rigidbody).useGravity = false;
         const parent = root.createChild().addComponent(Rigidbody);
         parent.useGravity = false;
         parent.linearVelocity.x = 6;
+        const target = state === "active" ? parent.entity : parent.entity.createChild();
+        target.isActive = state === "active";
         branch.createChild().addComponent(
           class extends Script {
             override onDisable(): void {
-              parent.entity.addChild(child);
+              target.addChild(child);
+              target.isActive = true;
             }
           }
         );
@@ -613,7 +664,56 @@ describe("Physics Test", () => {
         expect(child.transform.worldPosition.x).toBeCloseTo(x, 4);
       });
 
-      it("keeps a shared branch tracked when one sibling leaves before the parent gains a body", () => {
+      it("updates the branch before onDisable moves its former parent underneath it", () => {
+        const formerParent = root.createChild();
+        const branch = formerParent.createChild();
+        const pool = root.createChild();
+        pool.isActive = false;
+        const body = branch.createChild().addComponent(Rigidbody);
+        body.isKinematic = true;
+        branch.createChild().addComponent(
+          class extends Script {
+            override onDisable(): void {
+              branch.addChild(formerParent);
+            }
+          }
+        );
+
+        pool.addChild(branch);
+        expect(formerParent.parent).toBe(branch);
+        pool.isActive = true;
+        body.move(new Vector3(5, 0, 0));
+        step();
+        expect(body.entity.transform.worldPosition.x).toBeCloseTo(5, 4);
+      });
+
+      it("forgets the old parent when a script promotes a subtree to a scene root during deactivation", () => {
+        const branch = root.createChild();
+        const parent = branch.createChild().addComponent(Rigidbody);
+        parent.useGravity = false;
+        const subtree = parent.entity.createChild();
+        const child = subtree.createChild().addComponent(Rigidbody);
+        child.useGravity = false;
+        child.linearVelocity.x = 6;
+        branch.createChild().addComponent(
+          class extends Script {
+            override onDisable(): void {
+              root.scene!.addRootEntity(subtree);
+            }
+          }
+        );
+        step();
+
+        branch.isActive = false;
+        // Reverse the original hierarchy after the subtree becomes a root.
+        child.entity.addChild(parent.entity);
+        const x = parent.entity.transform.worldPosition.x;
+        step();
+        expect(child.entity.transform.worldPosition.x).toBeCloseTo(0.2, 4);
+        expect(parent.entity.transform.worldPosition.x).toBeCloseTo(x, 4);
+      });
+
+      it("writes a new parent before the remaining child when a sibling is disabled", () => {
         const branch = root.createChild();
         const child = branch.createChild().addComponent(Rigidbody);
         child.isKinematic = true;
@@ -629,12 +729,59 @@ describe("Physics Test", () => {
         expect(child.entity.transform.worldPosition.x).toBeCloseTo(0, 4);
       });
 
-      it.each(["disable", "destroy"])("preserves the destination body after a transfer in onDisable (%s)", (action) => {
+      it("keeps writeback slots local to each scene when reparenting a transferred body in onDisable", () => {
         const source = new Scene(enginePhysX);
         const destination = new Scene(enginePhysX);
         enginePhysX.sceneManager.addScene(source);
         enginePhysX.sceneManager.addScene(destination);
-        try {
+        const stepBoth = () => {
+          source.physics._update(source.physics.fixedTimeStep);
+          destination.physics._update(destination.physics.fixedTimeStep);
+        };
+        const spare = source.createRootEntity().addComponent(Rigidbody);
+        const moving = source.createRootEntity().addComponent(Rigidbody);
+        const branch = source.createRootEntity();
+        const transferred = branch.createChild();
+        transferred.addComponent(Rigidbody).isKinematic = true;
+
+        const child = destination.createRootEntity();
+        child.addComponent(Rigidbody).isKinematic = true;
+        const target = destination.createRootEntity();
+        target.addComponent(Rigidbody).isKinematic = true;
+        const other = destination.createRootEntity().addComponent(Rigidbody);
+        moving.useGravity = other.useGravity = false;
+        moving.linearVelocity.x = 6;
+        other.linearVelocity.x = -6;
+        branch.createChild().addComponent(
+          class extends Script {
+            override onDisable(): void {
+              target.addChild(transferred);
+            }
+          }
+        );
+        stepBoth();
+
+        branch.isActive = false;
+        expect(transferred.scene).toBe(destination);
+
+        // Reorder both lists. The old slot of the transferred body belongs to "other" in the destination.
+        transferred.addChild(child);
+        spare.enabled = false;
+        stepBoth();
+        expect(moving.entity.transform.worldPosition.x).toBeCloseTo(0.2, 4);
+        expect(other.entity.transform.worldPosition.x).toBeCloseTo(-0.2, 4);
+      });
+
+      it.each(["keep enabled", "disable", "destroy"])(
+        "preserves world poses after a transfer in onDisable (%s)",
+        (action) => {
+          const destination = enginePhysX.sceneManager.activeScene;
+          const source = new Scene(enginePhysX);
+          enginePhysX.sceneManager.addScene(source);
+          const stepBoth = () => {
+            step();
+            source.physics._update(source.physics.fixedTimeStep);
+          };
           const branch = source.createRootEntity();
           const child = branch.createChild();
           const body = child.addComponent(Rigidbody);
@@ -651,11 +798,19 @@ describe("Physics Test", () => {
               }
             }
           );
-          source.physics._update(source.physics.fixedTimeStep);
-          destination.physics._update(destination.physics.fixedTimeStep);
+          stepBoth();
 
           branch.isActive = false;
           expect(child.scene).toBe(destination);
+          if (action === "keep enabled") {
+            // A settled kinematic body must still ignore its new parent's simulated motion.
+            const x = child.transform.worldPosition.x;
+            stepBoth();
+            stepBoth();
+            expect(child.transform.worldPosition.x).toBeCloseTo(x, 4);
+            expect(target.transform.worldPosition.x).toBeCloseTo(10.3, 4);
+            return;
+          }
           if (action === "disable") {
             body.enabled = false;
             const x = child.transform.worldPosition.x;
@@ -669,11 +824,8 @@ describe("Physics Test", () => {
           destination.physics.raycast(new Ray(new Vector3(), new Vector3(1, 0, 0)));
           destination.physics._update(destination.physics.fixedTimeStep);
           expect(target.transform.worldPosition.x).toBeCloseTo(10.2, 4);
-        } finally {
-          source.destroy();
-          destination.destroy();
         }
-      });
+      );
     });
 
     it("keeps nested rigidbody poses independent after reparenting, disabling a body, and changing scenes", () => {
