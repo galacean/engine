@@ -108,7 +108,7 @@ export interface IPhysics {
    * @param uniqueID - The collider ID reported by queries and events
    * @param mesh - Cooked physics mesh created by {@link createPhysicsMesh}
    * @param material - The material of this shape
-   * @param scale - The absolute world scale applied to the cooked mesh
+   * @param scale - Signed world scale for triangles, absolute world scale for convex hulls
    */
   createMeshShape(uniqueID: number, mesh: IPhysicsMesh, material: IPhysicsMaterial, scale: Vector3): IMeshPhysicsShape;
 

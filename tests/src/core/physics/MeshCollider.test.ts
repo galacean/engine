@@ -495,6 +495,121 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     }
   );
 
+  it.each([false, true])("mirrors offset vertices on every axis without changing the source (convex=%s)", (convex) => {
+    const cook = watchCooking(convex);
+    const mesh = createCubeMesh(engine, 0.25, 2);
+    const vertices = new Float32Array(mesh.getPositions()!.flatMap(({ x, y, z }) => [x, y + 2, z + 2]));
+    mesh.vertexBufferBindings[0]!.buffer.setData(vertices);
+    const collider = addMesh(convex, mesh);
+    collider.center.set(1, 1, 1);
+    const hit = new HitResult();
+    const ray = new Ray(new Vector3(), new Vector3(0, -1, 0));
+    for (const x of [-2, 2]) {
+      for (const y of [1, -1]) {
+        for (const z of [1, -1]) {
+          root.transform.setScale(x, y, z);
+          ray.origin.set(3 * x, 8, 3 * z);
+          expect(physics.raycast(ray, hit)).toBe(true);
+          expect(hit.collider).toBe(collider);
+          expect(hit.point.y).toBeCloseTo(3 * y + 0.25);
+          expect(hit.normal.y).toBeCloseTo(1);
+        }
+      }
+    }
+    expect(cook).toHaveBeenCalledTimes(convex ? 2 : 1);
+    expect(mesh.getPositions()![0].x).toBe(1.75);
+  });
+
+  it.each([false, true])("shares cooked geometry across mirrored compound shapes (convex=%s)", (convex) => {
+    const cook = watchCooking(convex);
+    const release = vi.spyOn(backend._physX, "_pxMeshRelease");
+    root.addComponent(Rigidbody).isKinematic = true;
+    const mesh = createCubeMesh(engine, 1, 3);
+    const a = addMesh(convex, mesh);
+    const b = addMesh(convex, mesh);
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    expect(cook).toHaveBeenCalledOnce();
+
+    a.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(-3), hit) && hit.collider === a).toBe(true);
+    expect(physics.raycast(rayAt(3), hit) && hit.collider === b).toBe(true);
+    mesh.uploadData(true);
+    b.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(3))).toBe(false);
+    a.destroy();
+    expect(release).not.toHaveBeenCalled();
+    expect(physics.raycast(rayAt(-3), hit) && hit.collider === b).toBe(true);
+    b.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(3), hit) && hit.collider === b).toBe(true);
+    b.destroy();
+    expect(cook).toHaveBeenCalledTimes(convex ? 2 : 1);
+    expect(release).toHaveBeenCalledTimes(convex ? 2 : 1);
+  });
+
+  it("does not carry a failed convex cook over to a new mesh revision", () => {
+    const mesh = new ModelMesh(engine);
+    const collider = addMesh(true, mesh);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(physics.raycast(rayAt(3))).toBe(false);
+    expect(errors).toHaveBeenCalledOnce();
+
+    mesh.setPositions(createCubeMesh(engine, 1, 3).getPositions()!);
+    collider.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(-3))).toBe(true);
+    collider.mesh = mesh;
+    collider.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(3))).toBe(true);
+  });
+
+  it("switches between retained hulls without reading a destroyed source", () => {
+    const mesh = createCubeMesh(engine, 1, 3);
+    const collider = addMesh(true, mesh);
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    collider.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(-3))).toBe(true);
+
+    mesh.destroy(true);
+    collider.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(3))).toBe(true);
+  });
+
+  it("updates the mass center and closest point when a convex mesh flips without resizing", () => {
+    const collider = addMesh(true, createCubeMesh(engine, 1, 3));
+    const body = collider.entity.addComponent(Rigidbody);
+    const closest = new Vector3();
+    for (const sign of [1, -1, 1]) {
+      collider.entity.transform.setScale(sign, sign, 1);
+      expect(collider.getClosestPoint(new Vector3(), closest)).toBeCloseTo(2);
+      expect(closest.x).toBeCloseTo(sign * 2);
+      expect(body.centerOfMass.x).toBeCloseTo(sign * 3);
+    }
+  });
+
+  it.each(["edited", "released"])("keeps the original hull when a new mirror cannot use the %s source", (change) => {
+    const mesh = createCubeMesh(engine, 1, 3);
+    const collider = addMesh(true, mesh);
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    if (change === "edited") {
+      mesh.setPositions(mesh.getPositions()!.map((p) => new Vector3(p.x + 5, p.y, p.z)));
+    } else {
+      mesh.uploadData(true);
+    }
+
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    collider.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(3))).toBe(false);
+    expect(physics.raycast(rayAt(-8))).toBe(false);
+    expect(errors).toHaveBeenCalledOnce();
+    collider.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    if (change === "edited") {
+      collider.mesh = mesh;
+      collider.entity.transform.scale.x = -1;
+      expect(physics.raycast(rayAt(-8))).toBe(true);
+    }
+  });
+
   it("uses new position and index data while existing colliders retain their snapshots", () => {
     const cook = watchCooking(false);
     const mesh = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1, 3, 0, -1, 5, 0, -1, 4, 0, 1], [0, 2, 1]);
