@@ -64,11 +64,29 @@ export class AssetPromise<T> implements PromiseLike<T> {
       // Array.from closes the iterator on a subscription error even in loose ES5 builds.
       results = Array.from(values, (value, index) => {
         const task = value instanceof AssetPromise ? value : Promise.resolve(value);
+        const then = task.then;
+        const overridden = then !== AssetPromise.prototype.then && then !== Promise.prototype.then;
         let settled = false;
-        task.then(
+        Reflect.apply(then, task, [
           (result) => {
             if (settled) return;
             settled = true;
+            // An override can forward a thenable before it settles. Read its then only once.
+            if (overridden && result !== null && (typeof result === "object" || typeof result === "function")) {
+              try {
+                const nestedThen = result.then;
+                if (typeof nestedThen === "function") {
+                  const nested = {
+                    then: (complete: (value: T) => void, fail) => Reflect.apply(nestedThen, result, [complete, fail])
+                  };
+                  Promise.resolve(nested).then((value) => onComplete(index, value), reject);
+                  return;
+                }
+              } catch (error) {
+                reject(error);
+                return;
+              }
+            }
             // Defer only synchronous overrides of then. Cached loads must keep their original timing.
             if (results) onComplete(index, result);
             else Promise.resolve().then(() => onComplete(index, result));
@@ -78,7 +96,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
             settled = true;
             reject(reason);
           }
-        );
+        ]);
         return undefined;
       });
       if (results.length === 0) resolve(results as Awaited<T>[]);

@@ -214,15 +214,16 @@ describe("Asset Promise test", function () {
     "settles cached assets before the next microtask cancellation (wrapped then: %s)",
     async (wrapped) => {
       const progress = vi.fn();
-      const cached = AssetPromise.resolve(42);
-      if (wrapped) vi.spyOn(cached, "then");
-      const task = AssetPromise.all([cached]).onProgress(progress);
+      const values = [42, { id: 1 }, null, undefined];
+      const cached = values.map((value) => AssetPromise.resolve(value));
+      if (wrapped) cached.forEach((asset) => vi.spyOn(asset, "then"));
+      const task = AssetPromise.all(cached).onProgress(progress);
 
       await Promise.resolve();
 
-      expect(progress.mock.calls).toEqual([[1, 1]]);
+      expect(progress.mock.calls).toEqual(values.map((_, index) => [index + 1, values.length]));
       expect(task.cancel()).toBeUndefined();
-      await expect(task).resolves.toEqual([42]);
+      await expect(task).resolves.toEqual(values);
     }
   );
 
@@ -282,6 +283,77 @@ describe("Asset Promise test", function () {
 
     await expect(AssetPromise.all(values())).rejects.toBe(error);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each(["resolve", "reject"])(
+    "waits for a promise forwarded by a subclass before reporting progress (%s)",
+    async (outcome) => {
+      class Forwarded<T> extends AssetPromise<T> {
+        constructor(private readonly value: T) {
+          super((resolve) => resolve());
+        }
+        override then<A = T, B = never>(
+          done?: ((value: T) => A | PromiseLike<A>) | null,
+          fail?: ((reason: unknown) => B | PromiseLike<B>) | null
+        ): AssetPromise<A | B> {
+          return super.then(done ? () => done(this.value) : done, fail);
+        }
+      }
+      const error = new Error("nested rejection");
+      let finish: () => void;
+      const child = new Promise<number>((resolve, reject) => {
+        finish = () => (outcome === "resolve" ? resolve(42) : reject(error));
+      });
+      const progress = vi.fn();
+      const result = AssetPromise.all([new Forwarded(child), 1]).onProgress(progress);
+      await Promise.resolve();
+      expect(progress.mock.calls).toEqual([[1, 2]]);
+
+      finish();
+      if (outcome === "resolve") {
+        await expect(result).resolves.toEqual([42, 1]);
+        expect(progress.mock.calls).toEqual([
+          [1, 2],
+          [2, 2]
+        ]);
+      } else {
+        await expect(result).rejects.toBe(error);
+        expect(progress).toHaveBeenCalledOnce();
+      }
+    }
+  );
+
+  it("rejects if a forwarded thenable's then getter throws", async () => {
+    const error = new Error("nested getter");
+    const child = Object.defineProperty({}, "then", {
+      get() {
+        throw error;
+      }
+    });
+    const task = Object.defineProperty(Promise.resolve(1), "then", {
+      value: (complete) => complete(child)
+    });
+    await expect(AssetPromise.all([task])).rejects.toBe(error);
+  });
+
+  it("reads a forwarded thenable once and ignores later settlements from the override", async () => {
+    const child = Object.assign(() => {}, { value: 42 });
+    const getThen = vi.fn(
+      () =>
+        function (this: typeof child, complete: (value: Promise<number>) => void) {
+          complete(Promise.resolve(this.value));
+        }
+    );
+    Object.defineProperty(child, "then", { get: getThen });
+    const task = Object.defineProperty(Promise.resolve(1), "then", {
+      value(complete, reject) {
+        complete(child);
+        complete(2);
+        reject(new Error("late rejection"));
+      }
+    });
+    await expect(AssetPromise.all([task])).resolves.toEqual([42]);
+    expect(getThen).toHaveBeenCalledOnce();
   });
 
   it("adopts arbitrary thenables and forwards their rejection", async () => {
