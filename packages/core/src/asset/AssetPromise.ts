@@ -41,7 +41,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
    */
   static all<T extends [] | unknown[]>(
     values: T extends [] ? [...T] : readonly [...T]
-  ): AssetPromise<{ [K in keyof T]: UnwrapPromise<T[K]> }>;
+  ): AssetPromise<{ [K in keyof T]: Awaited<T[K]> }>;
 
   /**
    * Creates a AssetPromise that is resolved with an array of results when all of the provided PromiseLikes resolve, or rejected when any PromiseLikes is rejected.
@@ -50,41 +50,56 @@ export class AssetPromise<T> implements PromiseLike<T> {
    */
   static all<T>(values: Iterable<T | PromiseLike<T>>): AssetPromise<Awaited<T>[]>;
 
-  static all<T extends any[]>(values: [...T]): AssetPromise<{ [K in keyof T]: UnwrapPromise<T[K]> }> {
-    return new AssetPromise<{ [K in keyof T]: UnwrapPromise<T[K]> }>((resolve, reject, setTaskCompleteProgress) => {
-      const count = Array.from(values).length;
-      const results: T[] = new Array(count);
+  static all<T>(values: Iterable<T | PromiseLike<T>>): AssetPromise<Awaited<T>[]> {
+    return new AssetPromise<Awaited<T>[]>((resolve, reject, setTaskCompleteProgress) => {
       let completed = 0;
+      let results: (Awaited<T> | undefined)[] | null = null;
+      const onComplete = (index: number, result: Awaited<T>) => {
+        if (!results) return; // Iteration failed after this task was subscribed.
+        results[index] = result;
+        setTaskCompleteProgress(++completed, results.length);
+        if (completed === results.length) resolve(results as Awaited<T>[]);
+      };
 
-      if (count === 0) {
-        return resolve(results as { [K in keyof T]: UnwrapPromise<T[K]> });
-      }
-
-      function onComplete(index: number, resultValue: T) {
-        completed++;
-        results[index] = resultValue;
-
-        setTaskCompleteProgress(completed, count);
-        if (completed === count) {
-          resolve(results as { [K in keyof T]: UnwrapPromise<T[K]> });
-        }
-      }
-
-      function onProgress(promise: any, index: number) {
-        if (promise instanceof AssetPromise || promise instanceof Promise) {
-          promise.then(function (value) {
-            onComplete(index, value);
-          }, reject);
-        } else {
-          Promise.resolve().then(() => {
-            onComplete(index, promise);
-          });
-        }
-      }
-
-      for (let i = 0; i < count; i++) {
-        onProgress(values[i], i);
-      }
+      // Array.from closes the iterator on a subscription error even in loose ES5 builds.
+      results = Array.from(values, (value, index) => {
+        const task = value instanceof AssetPromise ? value : Promise.resolve(value);
+        const then = task.then;
+        const overridden = then !== AssetPromise.prototype.then && then !== Promise.prototype.then;
+        let settled = false;
+        Reflect.apply(then, task, [
+          (result) => {
+            if (settled) return;
+            settled = true;
+            // An override can forward a thenable before it settles. Read its then only once.
+            if (overridden && result !== null && (typeof result === "object" || typeof result === "function")) {
+              try {
+                const nestedThen = result.then;
+                if (typeof nestedThen === "function") {
+                  const nested = {
+                    then: (complete: (value: T) => void, fail) => Reflect.apply(nestedThen, result, [complete, fail])
+                  };
+                  Promise.resolve(nested).then((value) => onComplete(index, value), reject);
+                  return;
+                }
+              } catch (error) {
+                reject(error);
+                return;
+              }
+            }
+            // Defer only synchronous overrides of then. Cached loads must keep their original timing.
+            if (results) onComplete(index, result);
+            else Promise.resolve().then(() => onComplete(index, result));
+          },
+          (reason) => {
+            if (settled) return;
+            settled = true;
+            reject(reason);
+          }
+        ]);
+        return undefined;
+      });
+      if (results.length === 0) resolve(results as Awaited<T>[]);
     });
   }
 
@@ -275,4 +290,3 @@ type TaskCompleteProgress = {
 };
 type TaskCompleteCallback = (loaded: number, total: number) => void;
 type TaskDetailCallback = (url: string, loaded: number, total: number) => void;
-type UnwrapPromise<T> = T extends PromiseLike<infer U> ? U : T;
