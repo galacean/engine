@@ -179,6 +179,45 @@ describe("SpriteRenderer", async () => {
     expect(Vector3.equals(spriteRenderer.bounds.max, new Vector3(0, 0, 0))).to.eq(true);
   });
 
+  it.each([SpriteDrawMode.Sliced, SpriteDrawMode.Tiled])(
+    "fits bounds to the indexed vertices of a transformed, trimmed sprite in draw mode %i",
+    (mode) => {
+      const root = scene?.getRootEntity();
+      if (!root) throw new Error("Missing sprite test root");
+      const entity = root.createChild("trimmed");
+      entity.transform.setRotation(20, 10, 30);
+      const renderer = entity.addComponent(SpriteRenderer);
+      const sprite = new Sprite(engine, new Texture2D(engine, 200, 200));
+      sprite.atlasRegionOffset = new Vector4(0.25, 0.25, 0.25, 0.25);
+      sprite.pivot = new Vector2(0.25, 0.75);
+      renderer.sprite = sprite;
+      renderer.drawMode = mode;
+      renderer.flipX = true;
+
+      function checkBounds(width: number, height: number): void {
+        renderer.width = width;
+        renderer.height = height;
+        const { min, max } = renderer.bounds;
+        const { chunk, indices, vertexArea } = renderer._subChunk;
+        for (const [offset, axis] of (["x", "y", "z"] as const).entries()) {
+          const values = indices.map((index) => chunk.vertices[vertexArea.start + index * 9 + offset]);
+          expect(min[axis]).toBeCloseTo(Math.min(...values), 5);
+          expect(max[axis]).toBeCloseTo(Math.max(...values), 5);
+        }
+      }
+
+      // The two one-unit margins can cross, coincide or leave a gap narrower than the mesh.
+      checkBounds(1.5, 2);
+      checkBounds(2, 2.5);
+      checkBounds(2.5, 1.5);
+      renderer.flipY = true;
+      sprite.border = new Vector4(0.125, 0.125, 0.125, 0.125);
+      checkBounds(0.5, 10); // Compressed on one axis, multiple tiles on the other.
+      checkBounds(10, 0.5);
+      entity.destroy();
+    }
+  );
+
   it("draw Simple Sprite", () => {
     const rootEntity = scene.getRootEntity();
     const texture2D = new Texture2D(engine, 200, 300, TextureFormat.R8G8B8A8_UNorm, false);

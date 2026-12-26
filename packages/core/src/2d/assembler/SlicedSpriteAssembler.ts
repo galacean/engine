@@ -119,10 +119,11 @@ export class SlicedSpriteAssembler {
       }
     }
 
+    // Atlas trimming can move the outer edges past the inner slice boundaries.
     // @ts-ignore
     const bounds = renderer._bounds;
-    bounds.min.set(row[0], column[0], 0);
-    bounds.max.set(row[3], column[3], 0);
+    bounds.min.set(Math.min(row[0], row[1], row[2], row[3]), Math.min(column[0], column[1], column[2], column[3]), 0);
+    bounds.max.set(Math.max(row[0], row[1], row[2], row[3]), Math.max(column[0], column[1], column[2], column[3]), 0);
     bounds.transform(modelMatrix);
   }
 
