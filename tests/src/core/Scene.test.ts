@@ -181,12 +181,19 @@ describe("Scene", () => {
       engine.sceneManager.removeScene(scene);
     });
 
-    it("The second scene destroy", () => {
-      const scene = new Scene(engine);
-      engine.sceneManager.addScene(scene);
+    it("destroying an inactive scene removes it and disposes its roots", () => {
+      const inactive = new Scene(engine);
+      inactive.isActive = false;
+      const root = inactive.createRootEntity();
+      engine.sceneManager.addScene(inactive);
+      expect(engine.sceneManager.scenes).toContain(inactive);
+      expect(root.isActiveInHierarchy).toBe(false);
 
-      scene.destroy();
-      expect(engine.sceneManager.scenes.length).eq(1);
+      inactive.destroy();
+
+      expect(engine.sceneManager.scenes).not.toContain(inactive);
+      expect(engine.sceneManager.scenes).toContain(scene);
+      expect(root.destroyed).toBe(true);
     });
   });
 
