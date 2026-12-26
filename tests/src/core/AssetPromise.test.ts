@@ -210,6 +210,17 @@ describe("Asset Promise test", function () {
     ]);
   });
 
+  it("settles already resolved assets before cancellation in the next microtask", async () => {
+    const progress = vi.fn();
+    const task = AssetPromise.all([AssetPromise.resolve(42)]).onProgress(progress);
+
+    await Promise.resolve();
+
+    expect(progress.mock.calls).toEqual([[1, 1]]);
+    expect(task.cancel()).toBeUndefined();
+    await expect(task).resolves.toEqual([42]);
+  });
+
   it("adopts arbitrary thenables and forwards their rejection", async () => {
     const error = new Error("failed");
     const resolved = Promise.resolve(42);

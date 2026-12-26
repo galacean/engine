@@ -57,7 +57,9 @@ export class AssetPromise<T> implements PromiseLike<T> {
       let completed = 0;
       for (const value of values) {
         const index = count++;
-        Promise.resolve(value).then((result) => {
+        // Assimilating an AssetPromise delays cached loads past the next cancellation checkpoint.
+        const task = value instanceof AssetPromise ? value : Promise.resolve(value);
+        task.then((result) => {
           results[index] = result;
           setTaskCompleteProgress(++completed, count);
           if (completed === count) resolve(results);
