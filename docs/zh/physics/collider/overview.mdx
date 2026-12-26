@@ -54,7 +54,7 @@ label: Physics
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | 世界单位的接触偏移。转为 Float32 后须为正的正规数，否则报错并保留原值。 | 0.02 |
 | [**attachedRigidbody**](/apis/core/#Collider-attachedRigidbody) | 只读。当前活跃碰撞器归属的刚体；禁用、失活或静态时为 `null` | - |
 
-形状尺寸取 `Transform.lossyWorldScale` 各分量的绝对值；中心偏移按所属刚体所在实体（静态时按自身实体）的带符号缩放计算。非等比缩放的祖先与旋转的子节点组合时可能产生错切，物理中心可能与渲染中的对应点不同。在单轴镜像的父节点下旋转子节点，也可能使某个缩放分量降为零。仅需翻转外观时，可将镜像缩放设在单独的渲染子节点上。
+盒体、球体和胶囊体的尺寸取 `Transform.lossyWorldScale` 各分量的绝对值。负缩放会镜像网格碰撞器的顶点。中心偏移按所属刚体所在实体（静态时按自身实体）的带符号缩放计算。非等比缩放的祖先与旋转的子节点组合时可能产生错切，物理中心可能与渲染中的对应点不同。在单轴镜像的父节点下旋转子节点，也可能使某个缩放分量降为零。仅需翻转外观时，可将镜像缩放设在单独的渲染子节点上。
 
 | 方法 | 描述 |
 | :-- | :-- |
@@ -94,11 +94,17 @@ PlaneCollider 没有形状属性。它是朝向实体局部 +Y 轴的无限平�
 
 | 属性 | 描述 | 默认值 |
 | :-- | :-- | :-- |
-| [**mesh**](/apis/core/#MeshCollider-mesh) | 用于碰撞的 [ModelMesh](/apis/core/#ModelMesh)。烘焙需要可读的顶点位置，三角网格还需要索引；多个配置一致的碰撞器共享同一份烘焙结果（即使调用 `uploadData(true)` 释放 CPU 数据，在尚有持有者时仍可复用）。修改网格数据后，直接重新赋值 `collider.mesh = mesh` 即可刷新碰撞器，既有碰撞器保留原快照。缺少所需数据或数据不可读时，引擎会在同步时报错，该碰撞器暂时不参与模拟和查询。 | null |
+| [**mesh**](/apis/core/#MeshCollider-mesh) | 用于碰撞的 [ModelMesh](/apis/core/#ModelMesh)。修改网格数据后，重新赋值 `collider.mesh = mesh` 刷新该碰撞器。其他碰撞器保留原来的几何形状。 | null |
 | [**convex**](/apis/core/#MeshCollider-convex) | 是否使用由网格顶点生成的凸包。非凸网格不可作为触发器，也不可挂在非运动学刚体下；非法组合会在同步时移出模拟与查询，修正后自动恢复 | false |
 | [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | 三角网格的烘焙标志（`MeshColliderCookingFlag`）。开启 `Cleaning` 后，`VertexWelding` 才会生效。 | Cleaning \| VertexWelding |
 
 `MeshCollider` 要求实体的绝对世界缩放各分量按 Float32 舍入后均在 `[1e-6, 1e6]` 范围内；超出该范围时碰撞器会移出模拟与查询，待缩放恢复到范围内后自动重新生效。
+
+负缩放会镜像碰撞几何。例如，网格在原点右侧，设置 `scale.x = -1` 后，射线会在左侧命中。三角网格始终复用同一份烘焙结果。凸包按需烘焙两种版本，世界缩放有 1 或 3 个负轴时使用镜像版，有 0 或 2 个负轴时使用原版。
+
+首次烘焙需要可读的顶点位置，三角网格还需要索引。缺少所需数据时，引擎会报错，该碰撞器暂时不参与模拟和查询。同一网格版本和烘焙配置的碰撞器共享烘焙结果。只要仍有碰撞器持有这份几何，调用 `mesh.uploadData(true)` 后也能复用已经烘焙的结果。
+
+如果运行时需要两种凸包，请保留可读的顶点数据，或在释放前让两种版本都完成烘焙。例如，在世界缩放为 `(1, 1, 1)` 和 `(-1, 1, 1)` 时各执行一次物理查询。释放或修改顶点后，无法再用原来的数据烘焙缺少的凸包。切回已烘焙的版本即可恢复碰撞。
 
 赋入已销毁的网格会抛出异常。在 `onUpdate` 中调用 `mesh.destroy(true)` 时，网格到帧末才会销毁。销毁后，已烘焙的形状仍可能生效。下次需要烘焙该网格时，引擎会在控制台报错，并将形状移出模拟和查询。要主动移除形状，请设置 `collider.mesh = null`。
 
@@ -260,7 +266,7 @@ box.material = customMaterial;
 
 `JointMotor.targetVelocity` 和 `HingeJoint.velocity` 现在使用度/秒。如果之前按弧度/秒调过马达，请将脚本、场景和预制体中的目标速度乘以 `180 / Math.PI`（例如每秒半圈由 `Math.PI` 改为 `180`）。仍需弧度/秒的计算请使用 `MathUtil.degreeToRadian(hingeJoint.velocity)`。
 
-负世界缩放现在会镜像 `Collider.center` 的偏移。`SphereCollider` 和 `CapsuleCollider` 的默认 `radius` 由 `1` 改为 `0.5`，`Rigidbody.maxDepenetrationVelocity` 默认值由近无限大改为 `10`，`CharacterController` 现仅支持内置胶囊体（不再支持盒形）。
+负世界缩放现在会镜像 `Collider.center` 的偏移和 `MeshCollider` 的顶点。`SphereCollider` 和 `CapsuleCollider` 的默认 `radius` 由 `1` 改为 `0.5`，`Rigidbody.maxDepenetrationVelocity` 默认值由近无限大改为 `10`，`CharacterController` 现仅支持内置胶囊体（不再支持盒形）。
 
 ## 更多信息
 

@@ -1,6 +1,6 @@
 import type { PhysXApi, PxConvexMeshHandle, PxShapeHandle, PxTriangleMeshHandle } from "../PhysXApi";
 import { Vector3 } from "@galacean/engine";
-import { IMeshPhysicsShape, IPhysicsMesh, MeshColliderCookingFlag } from "@galacean/engine-design";
+import { IMeshPhysicsShape, IPhysicsMesh, MeshColliderCookingFlag, PhysicsMeshType } from "@galacean/engine-design";
 import { PhysXPhysicsMaterial } from "../PhysXPhysicsMaterial";
 import { PhysXShape } from "./PhysXShape";
 
@@ -15,7 +15,7 @@ export class PhysXMesh implements IPhysicsMesh {
     physX: PhysXApi,
     positions: Float32Array,
     indices: Uint8Array | Uint16Array | Uint32Array | null,
-    isConvex: boolean,
+    type: PhysicsMeshType,
     cookingFlags: MeshColliderCookingFlag
   ): PhysXMesh | null {
     const verticesPtr = physX._malloc(positions.byteLength);
@@ -24,13 +24,19 @@ export class PhysXMesh implements IPhysicsMesh {
       return null;
     }
     // Read HEAPF32 after _malloc because allocation can grow WASM memory and detach prior views.
-    physX.HEAPF32.set(positions, verticesPtr >>> 2);
+    const heap = physX.HEAPF32;
+    const start = verticesPtr >>> 2;
+    heap.set(positions, start);
+    if (type === "mirroredConvex") {
+      // Mirror only the WASM copy. The source may be a view into the render buffer.
+      for (let i = start, end = start + positions.length; i < end; i += 3) heap[i] = -heap[i];
+    }
 
     const vertexCount = positions.length / 3;
     let indicesPtr = 0;
     let cooked: PhysXMesh | null = null;
 
-    if (isConvex) {
+    if (type !== "triangle") {
       const handle = physX._pxCookConvex(verticesPtr, vertexCount);
       if (handle) cooked = new PhysXMesh(physX, handle, true);
       else console.error("PhysXMeshShape: Failed to create convex mesh. The input geometry may be invalid.");

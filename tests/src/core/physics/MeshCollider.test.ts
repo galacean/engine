@@ -495,6 +495,195 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     }
   );
 
+  it.each([false, true])("mirrors offset vertices on every axis without changing the source (convex=%s)", (convex) => {
+    const cook = watchCooking(convex);
+    const mesh = createCubeMesh(engine, 0.25, 2);
+    const vertices = new Float32Array(mesh.getPositions()!.flatMap(({ x, y, z }) => [x, y + 2, z + 2]));
+    const buffer = mesh.vertexBufferBindings[0]!.buffer;
+    buffer.setData(vertices);
+    const createMesh = vi.spyOn(backend, "createPhysicsMesh");
+    const collider = addMesh(convex, mesh);
+    collider.center.set(1, 1, 1);
+    const hit = new HitResult();
+    const ray = new Ray(new Vector3(), new Vector3(0, -1, 0));
+    for (const x of [-2, 2]) {
+      for (const y of [1, -1]) {
+        for (const z of [1, -1]) {
+          root.transform.setScale(x, y, z);
+          ray.origin.set(3 * x, 8, 3 * z);
+          expect(physics.raycast(ray, hit)).toBe(true);
+          expect(hit.collider).toBe(collider);
+          expect(hit.point.y).toBeCloseTo(3 * y + 0.25);
+          expect(hit.normal.y).toBeCloseTo(1);
+        }
+      }
+    }
+    expect(cook).toHaveBeenCalledTimes(convex ? 2 : 1);
+    expect(createMesh).toHaveBeenCalledTimes(convex ? 2 : 1);
+    for (const [positions] of createMesh.mock.calls) {
+      expect(positions.buffer).toBe(buffer.data!.buffer);
+    }
+    expect(mesh.getPositions()![0].x).toBe(1.75);
+  });
+
+  it.each([false, true])("shares cooked geometry across mirrored compound shapes (convex=%s)", (convex) => {
+    const cook = watchCooking(convex);
+    const release = vi.spyOn(backend._physX, "_pxMeshRelease");
+    root.addComponent(Rigidbody).isKinematic = true;
+    const mesh = createCubeMesh(engine, 1, 3);
+    const a = addMesh(convex, mesh);
+    const b = addMesh(convex, mesh);
+    const hit = new HitResult();
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    expect(cook).toHaveBeenCalledOnce();
+
+    a.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(-3), hit) && hit.collider === a).toBe(true);
+    expect(physics.raycast(rayAt(3), hit) && hit.collider === b).toBe(true);
+    mesh.uploadData(true);
+    b.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(3))).toBe(false);
+    a.destroy();
+    expect(release).not.toHaveBeenCalled();
+    expect(physics.raycast(rayAt(-3), hit) && hit.collider === b).toBe(true);
+    b.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(3), hit) && hit.collider === b).toBe(true);
+    b.destroy();
+    expect(cook).toHaveBeenCalledTimes(convex ? 2 : 1);
+    expect(release).toHaveBeenCalledTimes(convex ? 2 : 1);
+    for (const result of cook.mock.results) expect(release).toHaveBeenCalledWith(result.value);
+  });
+
+  it("does not retry failed hulls on each flip of an unchanged mesh", () => {
+    const cook = watchCooking(true);
+    const mesh = createModelMesh(engine, [0, 0, 0]);
+    const collider = addMesh(true, mesh);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const sign of [1, -1, 1, -1]) {
+      collider.entity.transform.scale.x = sign;
+      expect(physics.raycast(rayAt(0))).toBe(false);
+    }
+    expect(cook).toHaveBeenCalledTimes(2);
+    expect(errors).toHaveBeenCalledTimes(2);
+
+    mesh.setPositions(createCubeMesh(engine, 1, 3).getPositions()!);
+    collider.mesh = mesh;
+    expect(physics.raycast(rayAt(-3))).toBe(true);
+  });
+
+  it("resolves the default material before allocating a cooked mesh", async () => {
+    const other = createPhysics(mode);
+    const fresh = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: other });
+    try {
+      const scene = fresh.sceneManager.activeScene;
+      const collider = scene.createRootEntity().addComponent(MeshCollider);
+      collider.convex = true;
+      collider.mesh = createCubeMesh(fresh);
+      const cook = watchCooking(true, other);
+      vi.spyOn(other._physX, "_pxCreateMaterial").mockReturnValueOnce(0);
+      expect(() => scene.physics.raycast(rayAt(0))).toThrow("Failed to create PhysX material.");
+      expect(cook).not.toHaveBeenCalled();
+    } finally {
+      fresh.destroy();
+    }
+  });
+
+  it("does not carry a failed convex cook over to a new mesh revision", () => {
+    const mesh = new ModelMesh(engine);
+    const collider = addMesh(true, mesh);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(physics.raycast(rayAt(3))).toBe(false);
+    expect(errors).toHaveBeenCalledOnce();
+
+    mesh.setPositions(createCubeMesh(engine, 1, 3).getPositions()!);
+    collider.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(-3))).toBe(true);
+    collider.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(3))).toBe(true);
+  });
+
+  it("keeps both hulls when edits cancel after the mesh is destroyed", () => {
+    const mesh = createCubeMesh(engine, 1, 3);
+    const collider = addMesh(true, mesh);
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    collider.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(-3))).toBe(true);
+
+    mesh.destroy(true);
+    collider.convex = false;
+    collider.convex = true;
+    collider.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(3))).toBe(true);
+  });
+
+  it("updates the convex pose without resubmitting geometry for a two-axis flip", () => {
+    const create = vi.spyOn(backend, "createMeshShape");
+    const writes = vi.spyOn(backend._physX, "_pxShapeSetConvexMesh");
+    const collider = addMesh(true, createCubeMesh(engine, 1, 3));
+    const body = collider.entity.addComponent(Rigidbody);
+    const closest = new Vector3();
+    for (const sign of [1, -1, 1]) {
+      collider.entity.transform.setScale(sign, sign, 1);
+      expect(collider.getClosestPoint(new Vector3(), closest)).toBeCloseTo(2);
+      expect(closest.x).toBeCloseTo(sign * 2);
+      expect(body.centerOfMass.x).toBeCloseTo(sign * 3);
+    }
+    expect(writes).not.toHaveBeenCalled();
+
+    collider.entity.transform.setScale(-1, 1, 1);
+    expect(physics.raycast(rayAt(-3))).toBe(true);
+    expect(writes).toHaveBeenCalledOnce();
+    collider.entity.transform.setScale(2, -1, 1);
+    expect(physics.raycast(rayAt(6))).toBe(true);
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it.each(["sync", "re-enable", "attach"])("retains the cooked hull when pending edits cancel before %s", (action) => {
+    const create = vi.spyOn(backend, "createMeshShape");
+    const mesh = createCubeMesh(engine, 1, 3);
+    const collider = addMesh(true, mesh);
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    mesh.uploadData(true);
+    const writes = vi.spyOn(backend._physX, "_pxShapeSetConvexMesh");
+    collider.entity.transform.scale.x = 1 + 1e-8; // Still 1 in Float32.
+    collider.convex = false;
+    collider.convex = true;
+    if (action === "re-enable") {
+      collider.enabled = false;
+      collider.enabled = true;
+    } else if (action === "attach") {
+      collider.entity.addComponent(Rigidbody);
+    }
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    expect(writes).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it.each(["edited", "released"])("keeps the original hull when a new mirror cannot use the %s source", (change) => {
+    const mesh = createCubeMesh(engine, 1, 3);
+    const collider = addMesh(true, mesh);
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    if (change === "edited") {
+      mesh.setPositions(mesh.getPositions()!.map((p) => new Vector3(p.x + 5, p.y, p.z)));
+    } else {
+      mesh.uploadData(true);
+    }
+
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    collider.entity.transform.scale.x = -1;
+    expect(physics.raycast(rayAt(3))).toBe(false);
+    expect(physics.raycast(rayAt(-8))).toBe(false);
+    expect(errors).toHaveBeenCalledOnce();
+    collider.entity.transform.scale.x = 1;
+    expect(physics.raycast(rayAt(3))).toBe(true);
+    if (change === "edited") {
+      collider.mesh = mesh;
+      collider.entity.transform.scale.x = -1;
+      expect(physics.raycast(rayAt(-8))).toBe(true);
+    }
+  });
+
   it("uses new position and index data while existing colliders retain their snapshots", () => {
     const cook = watchCooking(false);
     const mesh = createModelMesh(engine, [-1, 0, -1, 1, 0, -1, 0, 0, 1, 3, 0, -1, 5, 0, -1, 4, 0, 1], [0, 2, 1]);
@@ -1202,7 +1391,7 @@ describe.each([PhysXRuntimeMode.WebAssembly, PhysXRuntimeMode.WebAssemblySIMD])(
     try {
       const otherCook = watchCooking(true, other);
       const otherRelease = vi.spyOn(other._physX, "_pxMeshRelease");
-      const nativeMesh = other.createPhysicsMesh(positions, null, true, first.cookingFlags)!;
+      const nativeMesh = other.createPhysicsMesh(positions, null, "convex", first.cookingFlags)!;
       expect(nativeMesh).not.toBeNull();
       const shape = other.createMeshShape(0, nativeMesh, material, new Vector3(1, 1, 1));
       try {
