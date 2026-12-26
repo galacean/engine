@@ -2,7 +2,7 @@ import { resolveObjectURL } from "node:buffer";
 import { createRequire } from "node:module";
 import { createServer, type ServerResponse } from "node:http";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import ts from "typescript";
@@ -670,6 +670,8 @@ it("installs and resolves @galacean/engine-rhi-null and @galacean/engine indepen
         'import { HeadlessEngine } from "@galacean/engine-rhi-null";\n' +
         "async function run() { const e = await HeadlessEngine.create({ glTFLoader: { meshOpt: { workerCount: 0 } } }); const r = e.sceneManager.activeScene!.createRootEntity().addComponent(MeshRenderer); r.mesh = PrimitiveMesh.createCuboid(e, 1, 2, 3); e.destroy(); }"
     );
+    const assetPromise = join(directory, "AssetPromise.ts");
+    copyFileSync(join(__dirname, "fixtures/AssetPromise.ts"), assetPromise);
     for (const resolution of ["Node16", "Bundler", "Node10"] as const) {
       const config = {
         noEmit: true,
@@ -679,7 +681,7 @@ it("installs and resolves @galacean/engine-rhi-null and @galacean/engine indepen
         module: resolution === "Node16" ? ts.ModuleKind.Node16 : ts.ModuleKind.ESNext,
         moduleResolution: ts.ModuleResolutionKind[resolution]
       };
-      const program = ts.createProgram([source], config);
+      const program = ts.createProgram([source, assetPromise], config);
       expect(
         ts.getPreEmitDiagnostics(program).map((error) => ts.flattenDiagnosticMessageText(error.messageText, "\n"))
       ).toEqual([]);

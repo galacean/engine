@@ -293,6 +293,15 @@ describe("Asset Promise test", function () {
     await expect(AssetPromise.all(new Set([{ then: rejected.then.bind(rejected) }]))).rejects.toBe(error);
   });
 
+  it("unwraps callback thenables and their nested promises in arrays", async () => {
+    const thenable = <T>(value: T) => ({
+      then(done: (value: T) => void) {
+        done(value);
+      }
+    });
+    await expect(AssetPromise.all([thenable(8), thenable(Promise.resolve(8))])).resolves.toEqual([8, 8]);
+  });
+
   it("promise all mixed", async () => {
     const promises = [];
     for (let i = 0; i < 2; i++) {

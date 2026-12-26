@@ -41,7 +41,7 @@ export class AssetPromise<T> implements PromiseLike<T> {
    */
   static all<T extends [] | unknown[]>(
     values: T extends [] ? [...T] : readonly [...T]
-  ): AssetPromise<{ [K in keyof T]: UnwrapPromise<T[K]> }>;
+  ): AssetPromise<{ [K in keyof T]: Awaited<T[K]> }>;
 
   /**
    * Creates a AssetPromise that is resolved with an array of results when all of the provided PromiseLikes resolve, or rejected when any PromiseLikes is rejected.
@@ -272,4 +272,3 @@ type TaskCompleteProgress = {
 };
 type TaskCompleteCallback = (loaded: number, total: number) => void;
 type TaskDetailCallback = (url: string, loaded: number, total: number) => void;
-type UnwrapPromise<T> = T extends PromiseLike<infer U> ? U : T;
