@@ -98,7 +98,33 @@ export class ResourceManager {
     }
     // multi items
     const promises = assetInfo.map((item) => this._loadSingleItem<T>(item));
-    return AssetPromise.all(promises);
+    // Observe the original promises before progress is published. Wrapping each input in
+    // another promise would change when a cached batch can still be canceled.
+    const { retain, release } = this._createDependencyScope();
+    for (const promise of promises) promise.then(retain, release);
+    const batch = AssetPromise.all(promises);
+    batch.then(release, release);
+    return batch;
+  }
+
+  /**
+   * Keep resolved inputs live through gc() until their consumer settles.
+   * @internal
+   */
+  _createDependencyScope() {
+    let held: Set<ReferResource> | undefined = new Set();
+    return {
+      retain(asset: unknown) {
+        if (held && asset instanceof ReferResource && !held.has(asset)) {
+          asset._addReferCount(1);
+          held.add(asset);
+        }
+      },
+      release() {
+        held?.forEach((asset) => asset._addReferCount(-1));
+        held = undefined;
+      }
+    };
   }
 
   /**

@@ -1,6 +1,7 @@
 import "@galacean/engine-loader";
 import {
   AssetPromise,
+  AssetType,
   BackgroundTextureFillMode,
   BackgroundMode,
   Camera,
@@ -13,10 +14,12 @@ import {
   ParticleCurveMode,
   ParticleRenderer,
   PostProcess,
+  ResourceManager,
   Scene,
   Script,
   ShadowCascadesMode,
   ShadowResolution,
+  Texture2D,
   Transform
 } from "@galacean/engine-core";
 import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
@@ -756,6 +759,61 @@ describe("SceneParser v2 entity tree", () => {
     const parser = new SceneParser(data, context, scene);
     parser.start();
     await expect(parser.promise).rejects.toThrow("UnregisteredComponent999");
+  });
+
+  it.each(["failure", "cancellation"])("releases pending scene inputs after %s", async (outcome) => {
+    const manager = engine.resourceManager;
+    const paths = outcome === "failure" ? ["early", "late", "broken"] : ["early", "late"];
+    const args = paths.map((_, $ref) => ({ $ref }));
+    const scene = createSceneData(
+      [{ name: "Root", components: [0] }],
+      [{ type: "MeshRenderer", calls: [{ target: ["shaderData"], method: "setTextureArray", args: ["maps", args] }] }],
+      [0],
+      paths.map((url) => ({ url }))
+    );
+    const sceneURL = URL.createObjectURL(new Blob([JSON.stringify(scene)], { type: "application/json" }));
+    manager.registerVirtualResources(
+      paths.map((virtualPath) => ({ virtualPath, path: `${outcome}/${virtualPath}.png`, type: AssetType.Texture }))
+    );
+    const early = new Texture2D(engine, 1, 1);
+    const late = Promise.withResolvers<Texture2D>();
+    const broken = Promise.withResolvers<Texture2D>();
+    const loader = vi.spyOn(ResourceManager._loaders[AssetType.Texture], "load").mockImplementation(({ url }) => {
+      // Let the renderer start waiting for the texture array before the first request finishes.
+      if (url === "early") return new AssetPromise((resolve) => requestAnimationFrame(() => resolve(early)));
+      return AssetPromise.resolve(url === "late" ? late.promise : broken.promise);
+    });
+
+    try {
+      const sceneCount = engine.sceneManager._allCreatedScenes.length;
+      const task = manager.load<Scene>({ url: sceneURL, type: AssetType.Scene });
+      await new Promise<void>((resolve) => task.onProgress(() => resolve()));
+      const shared = manager.load<Texture2D>("late");
+      manager.gc();
+      expect.soft(early.destroyed).toBe(false);
+      if (outcome === "failure") {
+        broken.reject(new Error("broken texture"));
+        await expect(task).rejects.toThrow("broken texture");
+      } else {
+        task.cancel();
+        await expect(task).rejects.toBe("canceled");
+      }
+      manager.gc();
+      expect(early.destroyed).toBe(true);
+
+      const texture = new Texture2D(engine, 1, 1);
+      late.resolve(texture);
+      expect(await shared).toBe(texture);
+      await new Promise(requestAnimationFrame);
+      expect(engine.sceneManager._allCreatedScenes).toHaveLength(sceneCount);
+      expect(texture.destroyed).toBe(false);
+      manager.gc();
+      expect(texture.destroyed).toBe(true);
+    } finally {
+      loader.mockRestore();
+      manager.unregisterVirtualResources(paths);
+      URL.revokeObjectURL(sceneURL);
+    }
   });
 
   it("should collect dependent assets from refs array", () => {

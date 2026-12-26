@@ -187,6 +187,49 @@ describe("ResourceManager", () => {
   });
 
   describe("load asset", () => {
+    it.each(["success", "failure", "cancellation"])("releases in-flight batch references on %s", async (outcome) => {
+      const manager = engine.resourceManager;
+      const first = new Texture2D(engine, 1, 1);
+      const slow = Promise.withResolvers<Texture2D>();
+      const paths = [`first-${outcome}.png`, `slow-${outcome}.png`];
+      const loader = vi
+        .spyOn(ResourceManager._loaders[AssetType.Texture], "load")
+        .mockReturnValueOnce(AssetPromise.resolve(first))
+        .mockReturnValueOnce(AssetPromise.resolve(slow.promise));
+      onTestFinished(() => {
+        loader.mockRestore();
+      });
+
+      const ready = Promise.withResolvers<void>();
+      const batch = manager.load<Texture2D[]>(paths).onProgress(() => ready.resolve());
+      const shared = manager.load<Texture2D>(paths[1]);
+      await ready.promise;
+      manager.gc();
+      expect.soft(first.destroyed).toBe(false);
+
+      if (outcome === "failure") {
+        const error = new Error("second image failed");
+        slow.reject(error);
+        await expect(batch).rejects.toBe(error);
+        await expect(shared).rejects.toBe(error);
+      } else {
+        if (outcome === "cancellation") {
+          batch.cancel();
+          await expect(batch).rejects.toBe("canceled");
+          manager.gc();
+          expect(first.destroyed).toBe(true);
+        }
+        const second = new Texture2D(engine, 1, 1);
+        slow.resolve(second);
+        await expect(shared).resolves.toBe(second);
+        if (outcome === "success") await expect(batch).resolves.toEqual([first, second]);
+        expect(second.refCount).toBe(0);
+        second.destroy();
+      }
+      manager.gc();
+      expect(first.destroyed).toBe(true);
+    });
+
     it("loads concurrent uncached requests independently", async () => {
       const resourceManager = engine.resourceManager;
       const url = "Assets/concurrent.scene";

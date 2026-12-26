@@ -7,6 +7,7 @@ import {
   MeshRenderer,
   PBRMaterial,
   ResourceManager,
+  Scene,
   Sprite,
   SpriteRenderer,
   Texture2D,
@@ -301,6 +302,57 @@ describe("glTF embedded texture ownership", () => {
     await expectSceneAfterRetry(manager, material);
     manager.gc();
     expect(material.destroyed).toBe(true);
+    expect(embedded.destroyed).toBe(true);
+    expect(normal.destroyed).toBe(true);
+  });
+
+  function loadTextureScene(manager: ResourceManager) {
+    const scene = {
+      version: "2.0",
+      refs: [{ url: "model.gltf", key: "textures[0]" }, { url: "normal.png" }],
+      scene: { rootEntities: [0], background: { mode: 0, color: [0, 0, 0, 1] } },
+      entities: [{ name: "main", components: [0] }],
+      components: [
+        {
+          type: "MeshRenderer",
+          calls: [
+            { target: ["shaderData"], method: "setTextureArray", args: ["renderer_maps", [{ $ref: 0 }, { $ref: 1 }]] }
+          ]
+        }
+      ]
+    };
+    return manager.load<Scene>({ url: blobUrl(JSON.stringify(scene)), type: AssetType.Scene });
+  }
+
+  it.each(["batch", "scene"])("keeps a resolved texture through GC while the %s waits for another", async (kind) => {
+    const pending = Promise.withResolvers<() => void>();
+    const { manager, model, geometry, positions } = await loadModel(undefined, pending.resolve);
+    const loading =
+      kind === "batch"
+        ? manager.load<Texture2D[]>(["model.gltf?q=textures[0]", "normal.png"])
+        : loadTextureScene(manager);
+    const resume = await pending.promise;
+    await new Promise<void>((resolve) =>
+      loading.onProgress((loaded) => {
+        if (loaded === 1) resolve();
+      })
+    );
+    geometry.reject(new Error(positions));
+    await expect(model).rejects.toThrow(positions);
+    manager.gc();
+
+    resume();
+    const result = await loading;
+    const [embedded, normal] =
+      result instanceof Scene
+        ? (result.rootEntities[0]
+            .getComponent(MeshRenderer)!
+            .shaderData.getTextureArray("renderer_maps") as Texture2D[])
+        : result;
+    expectPixel(embedded);
+    expectPixel(normal, [0, 255, 0, 255]);
+    if (result instanceof Scene) result.destroy();
+    manager.gc();
     expect(embedded.destroyed).toBe(true);
     expect(normal.destroyed).toBe(true);
   });

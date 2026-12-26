@@ -118,6 +118,8 @@ export class ReflectionParser {
         if (resource && context.type === ParserType.Prefab) {
           // @ts-ignore
           context.resource._addDependenceAsset(resource);
+        } else {
+          context._retainDependency?.(resource);
         }
         return resource;
       });
