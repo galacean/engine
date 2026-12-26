@@ -1,16 +1,8 @@
 /**
- * Precompile Benchmark — performance comparison between old and new paths
+ * Run with `pnpm run bench:shader` after building the engine.
  */
 
-import {
-  Shader,
-  ShaderFactory,
-  ShaderLanguage,
-  ShaderMacro,
-  ShaderMacroCollection,
-  ShaderPass
-} from "@galacean/engine-core";
-import { ShaderProgram } from "@galacean/engine-core/src/shader/ShaderProgram";
+import { Shader, ShaderFactory, ShaderLanguage, ShaderMacro, ShaderMacroCollection } from "@galacean/engine-core";
 import type { ShaderInstruction } from "@galacean/engine-design";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { ShaderPrecompiler } from "@galacean/engine-shader-compiler/src/ShaderPrecompiler";
@@ -19,7 +11,7 @@ import { ShaderMacroProcessor } from "@galacean/engine-core/src/shader/ShaderMac
 import { shaders as builtinShaders } from "@galacean/engine-shader/sources";
 
 import { Logger, WebGLEngine } from "@galacean/engine";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, it } from "vitest";
 import { server } from "@vitest/browser/context";
 
 const { readFile } = server.commands;
@@ -132,6 +124,7 @@ function uid(base: string) {
 describe("Precompile Benchmark", async () => {
   const canvas = document.createElement("canvas");
   const engine = await WebGLEngine.create({ canvas });
+  afterAll(() => engine.destroy());
   shaderCompiler._setIncludeMap(ShaderFactory.includeMap);
   shaderPrecompiler.setIncludeMap(ShaderFactory.includeMap);
   // @ts-ignore
