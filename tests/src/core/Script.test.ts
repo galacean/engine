@@ -1,6 +1,6 @@
 import { Camera, dependentComponents, DependentMode, Entity, Script } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { vi, describe, expect, it } from "vitest";
+import { assert, vi, describe, expect, it } from "vitest";
 
 describe("Script", () => {
   describe("onEnable/onDisable/onAwake", () => {
@@ -265,49 +265,42 @@ describe("Script", () => {
     });
 
     it("Engine destroy inside the main loop", async () => {
+      const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+      const events: string[] = [];
       class TestScript extends Script {
         onAwake() {
-          // console.log("TestScript_onAwake");
+          events.push("awake");
         }
 
         onEnable() {
-          // console.log("TestScript_onEnable");
-        }
-
-        onDisable() {
-          // console.log("TestScript_onDisable");
+          events.push("enable");
         }
 
         onUpdate() {
-          // console.log("TestScript_onUpdate");
+          events.push("update");
           engine.destroy();
         }
 
+        onLateUpdate() {
+          events.push("lateUpdate");
+        }
+
+        onDisable() {
+          events.push("disable");
+        }
+
         onDestroy() {
-          // console.log("TestScript_onDestroy");
+          events.push("destroy");
         }
       }
-      TestScript.prototype.onAwake = vi.fn(TestScript.prototype.onAwake);
-      TestScript.prototype.onEnable = vi.fn(TestScript.prototype.onEnable);
-      TestScript.prototype.onUpdate = vi.fn(TestScript.prototype.onUpdate);
-      TestScript.prototype.onDisable = vi.fn(TestScript.prototype.onDisable);
-      TestScript.prototype.onDestroy = vi.fn(TestScript.prototype.onDestroy);
 
-      const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
       const scene = engine.sceneManager.activeScene;
-      const rootEntity = scene.createRootEntity("root");
-      engine.run();
+      assert.isDefined(scene);
+      scene.createRootEntity("root").createChild("entity").addComponent(TestScript);
+      engine.update();
 
-      const entity = rootEntity.createChild("entity");
-      const script = entity.addComponent(TestScript);
-
-      setTimeout(() => {
-        expect(script.onAwake).toHaveBeenCalledOnce();
-        expect(script.onEnable).toHaveBeenCalledOnce();
-        expect(script.onUpdate).toHaveBeenCalledOnce();
-        expect(script.onDisable).toHaveBeenCalledOnce();
-        expect(script.onDestroy).toHaveBeenCalledOnce();
-      }, 1000);
+      expect(events).toEqual(["awake", "enable", "update", "lateUpdate", "disable", "destroy"]);
+      expect(engine.destroyed).toBe(true);
     });
 
     it("Enable Disable components", async () => {

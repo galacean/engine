@@ -11,7 +11,6 @@ import {
 } from "@galacean/engine-core";
 import { Color, Rect, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
-import { debug } from "console";
 import { beforeEach, describe, expect, it } from "vitest";
 
 describe("SpriteRenderer", async () => {
@@ -88,9 +87,11 @@ describe("SpriteRenderer", async () => {
     const rootEntity = scene.getRootEntity();
     const spriteRenderer = rootEntity.addComponent(SpriteRenderer);
     spriteRenderer.flipX = true;
-    spriteRenderer.flipY = true;
+    expect(spriteRenderer.flipX).to.eq(true);
+    expect(spriteRenderer.flipY).to.eq(false);
 
-    expect(spriteRenderer.flipY).to.eq(true);
+    spriteRenderer.flipY = true;
+    expect(spriteRenderer.flipX).to.eq(true);
     expect(spriteRenderer.flipY).to.eq(true);
   });
 

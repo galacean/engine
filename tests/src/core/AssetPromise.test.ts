@@ -2,14 +2,10 @@ import { AssetPromise, request } from "@galacean/engine-core";
 import { describe, expect, it, vi } from "vitest";
 
 describe("Asset Promise test", function () {
-  it("constructor", () => {
-    const assetPromise = new AssetPromise((resolve) => {
-      resolve();
-    });
-    expect(assetPromise).not.to.be.undefined;
-  });
-
   it("resolve", async () => {
+    const empty = new AssetPromise<void>((resolve) => resolve());
+    await expect(empty).resolves.toBeUndefined();
+
     const assetPromise = new AssetPromise((resolve) => {
       resolve(1);
     });
@@ -21,11 +17,7 @@ describe("Asset Promise test", function () {
     const assetPromise = new AssetPromise((resolve, reject) => {
       reject(1);
     });
-    try {
-      await assetPromise;
-    } catch (e) {
-      expect(e).to.eq(1);
-    }
+    await expect(assetPromise).rejects.toBe(1);
   });
 
   it.each(["reject", "throw"])("releases cancellation and replays progress after executor %s", async (failure) => {
@@ -74,16 +66,11 @@ describe("Asset Promise test", function () {
     expect(value).to.eq(2);
   });
 
-  it("finally", async () => {
-    const assetPromise = new AssetPromise<number>((resolve, reject) => {
-      reject(1);
-    })
-      .finally(() => {
-        expect(true).to.be.true;
-      })
-      .catch((reason) => reason + 1);
-    const value = await assetPromise;
-    expect(value).to.eq(2);
+  it("finally runs once and preserves the rejection", async () => {
+    const cleanup = vi.fn();
+    const promise = new AssetPromise<number>((_, reject) => reject(1));
+    await expect(promise.finally(cleanup)).rejects.toBe(1);
+    expect(cleanup).toHaveBeenCalledOnce();
   });
 
   it("cancels once with the request as callback receiver", async () => {
@@ -114,31 +101,25 @@ describe("Asset Promise test", function () {
     await expect(promise).resolves.toBe(1);
   });
 
-  it("progress", async () => {
-    const assetPromise = new AssetPromise<number>((resolve, reject, setTaskCompleteProgress) => {
-      let i = 0;
-      let timeoutId = setInterval(() => {
-        i++;
-        setTaskCompleteProgress(i, 10);
-        if (i === 10) {
-          clearInterval(timeoutId);
-          resolve(i);
-        }
-      }, 20);
+  it("reports each update to earlier subscribers and stops at settlement", async () => {
+    let update!: (loaded: number, total: number) => void;
+    let finish!: (value: number) => void;
+    const promise = new AssetPromise<number>((resolve, _, report) => {
+      update = report;
+      finish = resolve;
     });
+    const progress = vi.fn();
+    promise.onProgress(progress);
+    update(1, 2);
+    update(2, 2);
+    finish(2);
+    update(3, 3);
 
-    let currentItemsLoaded;
-    let currentItemsTotal;
-    assetPromise.onProgress((loaded, total) => {
-      currentItemsLoaded = loaded;
-      currentItemsTotal = total;
-    });
-
-    await assetPromise.then((e) => {
-      expect(currentItemsLoaded).to.eq(10);
-      expect(currentItemsTotal).to.eq(10);
-      expect(e).to.eq(10);
-    });
+    expect(await promise).toBe(2);
+    expect(progress.mock.calls).toEqual([
+      [1, 2],
+      [2, 2]
+    ]);
   });
 
   it("promise immediately", async () => {
@@ -192,6 +173,7 @@ describe("Asset Promise test", function () {
       expect(loaded).to.eq(currentLoaded);
       expect(total).to.eq(10);
     });
+    expect(currentLoaded).toBe(10);
   });
 
   it("promise all mixed", async () => {
@@ -218,6 +200,7 @@ describe("Asset Promise test", function () {
       .then((value) => {
         expect(value).to.eql(expects);
       });
+    expect(currentLoaded).toBe(4);
 
     await AssetPromise.all([]).then((value) => {
       expect(value.length).to.equal(0);
