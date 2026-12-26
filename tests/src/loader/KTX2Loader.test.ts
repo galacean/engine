@@ -1,5 +1,5 @@
-import { GLCapabilityType, Texture2D, TextureFormat } from "@galacean/engine-core";
-import { KTX2Loader } from "@galacean/engine-loader";
+import { AssetType, GLCapabilityType, Texture2D, TextureFormat, TextureWrapMode } from "@galacean/engine-core";
+import { GLTFResource, KTX2Loader } from "@galacean/engine-loader";
 import { WebGLEngine } from "@galacean/engine";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -54,6 +54,43 @@ describe("ktx2 Loader test", function () {
     expect(texture2d.height).to.be.equal(32);
     expect(texture2d.mipmapCount).to.be.equal(6);
     texture2d.destroy(true);
+  });
+
+  it("loads KHR_texture_basisu beside a PNG and reports a missing KTX2 buffer", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const png = await new Promise<Blob>((resolve) => canvas.toBlob((image) => resolve(image!)));
+    const buffers = [png, blob].map((data) => ({ uri: URL.createObjectURL(data), byteLength: data.size }));
+    const glTF = {
+      asset: { version: "2.0" },
+      extensionsUsed: ["KHR_texture_basisu"],
+      extensionsRequired: ["KHR_texture_basisu"],
+      buffers,
+      bufferViews: buffers.map(({ byteLength }, buffer) => ({ buffer, byteLength })),
+      images: [
+        { bufferView: 0, mimeType: "image/png" },
+        { bufferView: 1, mimeType: "image/ktx2" }
+      ],
+      samplers: [{ wrapS: 33648 }],
+      textures: [{ source: 0 }, { sampler: 0, extensions: { KHR_texture_basisu: { source: 1 } } }]
+    };
+    const model = new Blob([JSON.stringify(glTF)]);
+    const url = URL.createObjectURL(model);
+    const retry = URL.createObjectURL(model);
+    try {
+      const manager = engine.resourceManager;
+      const resource = await manager.load<GLTFResource>({ url, type: AssetType.GLTF });
+      expect(resource.textures?.map((texture) => texture.width)).toEqual([1, 32]);
+      expect(resource.textures![1].wrapModeU).toBe(TextureWrapMode.Mirror);
+      resource.destroy();
+
+      URL.revokeObjectURL(buffers[1].uri);
+      await expect(manager.load({ url: retry, type: AssetType.GLTF })).rejects.toThrow(buffers[1].uri);
+    } finally {
+      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(retry);
+      for (const { uri } of buffers) URL.revokeObjectURL(uri);
+    }
   });
 
   it("astc transcoder", async () => {

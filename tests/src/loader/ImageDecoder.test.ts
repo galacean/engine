@@ -207,6 +207,50 @@ describe("ImageDecoder", () => {
     }
   });
 
+  it.each([
+    ["base", 1],
+    ["indices", 2],
+    ["values", 3]
+  ] as const)("rejects a missing sparse %s buffer alongside an embedded image", async (_, missing) => {
+    const buffers = [pngBytes, new Float32Array(3), new Uint8Array([0]), new Float32Array([1, 2, 3])].map((bytes) => ({
+      uri: URL.createObjectURL(new Blob([bytes])),
+      byteLength: bytes.byteLength
+    }));
+    const glTF = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ mode: 0, attributes: { POSITION: 0 } }] }],
+      buffers,
+      bufferViews: buffers.map(({ byteLength }, buffer) => ({ buffer, byteLength })),
+      images: [{ bufferView: 0, mimeType: "image/png" }],
+      textures: [{ source: 0 }],
+      accessors: [
+        {
+          type: "VEC3",
+          componentType: 5126,
+          count: 1,
+          min: [1, 2, 3],
+          max: [1, 2, 3],
+          bufferView: 1,
+          sparse: { count: 1, indices: { bufferView: 2, componentType: 5121 }, values: { bufferView: 3 } }
+        }
+      ]
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(glTF)]));
+    const missingUrl = buffers[missing].uri;
+    URL.revokeObjectURL(missingUrl);
+    try {
+      const manager = engine.resourceManager;
+      const load = manager.load<GLTFResource>({ url, type: AssetType.GLTF }).then((resource) => resource.url);
+      await expect(load).rejects.toThrow(missingUrl);
+      expect(manager.getFromCache(url)).toBeNull();
+    } finally {
+      URL.revokeObjectURL(url);
+      for (const { uri } of buffers) URL.revokeObjectURL(uri);
+    }
+  });
+
   it("loads and restores a GLB bufferView texture through ImageDecoder and propagates decode errors", async () => {
     function encodeGLBTexture(image: Uint8Array, mimeType = "image/png"): ArrayBuffer {
       const binLength = (image.byteLength + 3) & ~3;
