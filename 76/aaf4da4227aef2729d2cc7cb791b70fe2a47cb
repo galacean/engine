@@ -1,0 +1,29 @@
+tests/src/core/Transform.test.ts
+  s_2180d985f4e67c::t_7f206bacb66209 130,148
+tests/src/core/physics/Collider.test.ts
+  s_84d5f2c95f5707::t_d5acfb38e80e6b 3100,3102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "76aaf4da4227aef2729d2cc7cb791b70fe2a47cb",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_84d5f2c95f5707": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a767-48f8-7f00-ba7e-31f2cc8a8f84",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

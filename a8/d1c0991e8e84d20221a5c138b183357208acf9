@@ -1,0 +1,14 @@
+packages/core/src/utils/DisorderedArray.ts
+  h_dd004f51a3e5ec 149,153,194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "a8d1c0991e8e84d20221a5c138b183357208acf9",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/shader/src/Shaders/Sky/SkyProcedural.shader
+  s_83aaf911fd5df8::t_43293168c822b9 53-55,102-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e656c8edef88fafca0c95e40f833b9a5245e8f7d",
+  "prompts": {},
+  "sessions": {
+    "s_83aaf911fd5df8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27455-864a-7992-819f-699851b4c9c2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

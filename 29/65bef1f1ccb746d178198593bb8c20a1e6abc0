@@ -1,0 +1,74 @@
+packages/core/src/physics/collider/Collider.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 12,15-21,25,59,70-72,86-88,90-94,171-185,189-192,194,217-220,222-237
+  s_9ba2250838ed4e::t_c91aa2ffc806ee 193,216,221
+packages/core/src/animation/AnimationClip.ts
+  s_9ba2250838ed4e::t_cee2e91e017997 3,109,124,140,157,166
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  s_9ba2250838ed4e::t_cee2e91e017997 2,19
+packages/core/src/Entity.ts
+  s_9ba2250838ed4e::t_cee2e91e017997 307,324,343,738
+docs/en/physics/collider/characterController.mdx
+  s_9ba2250838ed4e::t_cee2e91e017997 19,62,77
+docs/zh/physics/collider/characterController.mdx
+  s_9ba2250838ed4e::t_cee2e91e017997 19,59,74
+docs/en/physics/collider/overview.mdx
+  s_9ba2250838ed4e::t_cee2e91e017997 8,21,47,57
+packages/core/src/physics/collider/SphereCollider.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 4,6
+packages/core/src/postProcess/PostProcessManager.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 6-7
+packages/core/src/physics/CharacterController.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 13,182-190,322-328
+  s_9ba2250838ed4e::t_9c8189b5e3b833 329
+packages/core/src/physics/collider/ShapeCollider.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 7,10,13,46-47,189,260
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_9ba2250838ed4e::t_cee2e91e017997 2,16,18,27,55
+packages/core/src/physics/Rigidbody.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 12-13,20
+packages/core/src/ComponentsDependencies.ts
+  s_9ba2250838ed4e::t_cee2e91e017997 2,9,11,25,95,108-121,128,149
+docs/zh/physics/collider/overview.mdx
+  s_9ba2250838ed4e::t_cee2e91e017997 8,47,57
+packages/core/src/index.ts
+  s_9ba2250838ed4e::t_cee2e91e017997 23
+packages/core/src/physics/enums/ShapeColliderDirtyFlags.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 1-11
+packages/core/src/physics/collider/CapsuleCollider.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 7
+  s_9ba2250838ed4e::t_53476f65a23aa5 5
+packages/core/src/physics/collider/MeshCollider.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 7
+  s_9ba2250838ed4e::t_421338fc909d76 5
+tests/src/loader/SceneFormatV2.test.ts
+  s_9ba2250838ed4e::t_cee2e91e017997 751-752,758
+packages/core/src/physics/collider/BoxCollider.ts
+  s_9ba2250838ed4e::t_cef228acfd11de 5,7
+  s_9ba2250838ed4e::t_ea7ed1bd3d8a7f 4
+tests/package-consumer/fixtures/ColliderApi.ts
+  s_9ba2250838ed4e::t_6b8d132192da7c 7,9,13-15,17,19,21-25,27,30
+tests/src/core/physics/CharacterController.test.ts
+  s_9ba2250838ed4e::t_09d2a5ad48e4c9 268-274,314-323
+tests/src/core/physics/PhysicsGameplay.test.ts
+  s_9ba2250838ed4e::t_8242ce643a35f0 154-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2965bef1f1ccb746d178198593bb8c20a1e6abc0",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cee2e91e017997": 160,
+    "t_cef228acfd11de": 160
+  }
+}

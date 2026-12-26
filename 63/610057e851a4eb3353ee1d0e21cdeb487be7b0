@@ -1,0 +1,26 @@
+tests/src/core/physics/Collider.test.ts
+  s_256c8f59e45f32::t_44d1ad0eaec2cd 371
+  s_256c8f59e45f32::t_b3a62a06053a6e 369-370
+tests/src/core/physics/MeshCollider.test.ts
+  s_256c8f59e45f32::t_b3a62a06053a6e 114-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "63610057e851a4eb3353ee1d0e21cdeb487be7b0",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_44d1ad0eaec2cd": 769,
+    "t_b3a62a06053a6e": 769
+  }
+}

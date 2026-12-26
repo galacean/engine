@@ -1,0 +1,32 @@
+tests/src/ui/UIOverlayStencil.test.ts
+  s_2227c6aafd3dee::t_579be4644708af 448-449
+packages/core/src/shader/state/StencilState.ts
+  s_2227c6aafd3dee::t_579be4644708af 95,99-100
+tests/src/core/shader/state/RenderState.test.ts
+  s_2227c6aafd3dee::t_579be4644708af 184
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_579be4644708af 149
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_2227c6aafd3dee::t_579be4644708af 625
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_2227c6aafd3dee::t_579be4644708af 156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d9a256b259d9083313a10fd8e639a54b61160f97",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_579be4644708af": 183
+  }
+}

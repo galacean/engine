@@ -1,0 +1,28 @@
+packages/ui/src/component/UIBatchSorter.ts
+  s_1b83bbe5a9af41::t_4b257970d71977 88-89
+tests/src/ui/Image.test.ts
+  s_1b83bbe5a9af41::t_17c8f076c398a8 99-155,159-168
+  s_1b83bbe5a9af41::t_34063f23fe536f 156-158
+packages/core/src/2d/assembler/SlicedSpriteAssembler.ts
+  s_1b83bbe5a9af41::t_4b257970d71977 122,125-126
+tests/src/core/SpriteRenderer.test.ts
+  s_1b83bbe5a9af41::t_17c8f076c398a8 182-218
+packages/core/src/2d/assembler/TiledSpriteAssembler.ts
+  s_1b83bbe5a9af41::t_4b257970d71977 122-131,134-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3a6ab8ba2b60b92f7dfcd3175214235e1622864b",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+packages/ui/src/component/UIBatchSorter.ts
+  s_1b83bbe5a9af41::t_1c4b5cebecea5a 88-90,92,94
+tests/src/ui/Image.test.ts
+  s_5f9acd96e1a0a1::t_17902814a3a46a 2-3,51-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8ffa67c4f0ab296baa59478f1f90036a24ecd035",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    },
+    "s_5f9acd96e1a0a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b0a9-a11f-7740-9e02-4851b46b2b24",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

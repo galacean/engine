@@ -1,0 +1,21 @@
+packages/math/src/Matrix.ts
+  s_37516bb43a08f8::t_bfbbfde29aea8d 1088-1090,1104,1111-1113,1118-1120,1179,1372-1375
+tests/src/math/Matrix.test.ts
+  s_37516bb43a08f8::t_a3f75f4ee6291d 382,387-413,415,417-418,422,426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4ea58cc1ea7b041d78987d5a343b8521d383fe67",
+  "prompts": {},
+  "sessions": {
+    "s_37516bb43a08f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27874-1d2b-7ed1-8783-3089d3c5ee3a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

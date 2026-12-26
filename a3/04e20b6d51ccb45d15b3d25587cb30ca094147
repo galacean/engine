@@ -1,0 +1,23 @@
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_183a15f0af1ecc::t_d9ae0fb27b5767 19,50-52,60
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  s_183a15f0af1ecc::t_7f0f8008d74ba8 48
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  s_183a15f0af1ecc::t_3a15f8de9835b4 56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a304e20b6d51ccb45d15b3d25587cb30ca094147",
+  "prompts": {},
+  "sessions": {
+    "s_183a15f0af1ecc": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a23ccb-5fbd-7596-adf7-d75e17c497a4",
+        "model": "swe-2-1"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

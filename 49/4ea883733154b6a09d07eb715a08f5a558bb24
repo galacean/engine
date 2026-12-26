@@ -1,0 +1,31 @@
+packages/core/src/Entity.ts
+  s_256c8f59e45f32::t_2b640090d60fa9 648,650,824,833
+packages/core/src/Transform.ts
+  s_256c8f59e45f32::t_5ecdeb9d4ee95a 5,14-44,316,324,345-362,675,677,708-718,749,752-753,758-772,800,813-814,933-947,959-974,981,990-991
+packages/core/src/UpdateFlagManager.ts
+  s_256c8f59e45f32::t_162ea1a9388a93 68-72,80-83
+packages/ui/src/component/UITransform.ts
+  s_256c8f59e45f32::t_5c0f1bb5060583 382,390,415
+tests/src/core/Transform.test.ts
+  s_256c8f59e45f32::t_58c3528767a546 275-413
+tests/src/core/physics/CharacterController.test.ts
+  s_256c8f59e45f32::t_27e443231cae88 1203-1204
+tests/src/ui/UITransform.test.ts
+  s_256c8f59e45f32::t_e65c4f1fb68e28 47-63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "494ea883733154b6a09d07eb715a08f5a558bb24",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

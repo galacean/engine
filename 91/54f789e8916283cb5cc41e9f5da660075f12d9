@@ -1,0 +1,21 @@
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_83aaf911fd5df8::t_d6ff0224a9e6f5 446-450,453-456,459-460
+tests/src/core/environment/VolumetricFog3D.test.ts
+  s_83aaf911fd5df8::t_8f12a114b6ed05 547-551,606-607,611-612,614-630,633-635,638,644,648,653,655,657-659,661-662,666-677,680,683-712,734-737,744-746,762-857
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9154f789e8916283cb5cc41e9f5da660075f12d9",
+  "prompts": {},
+  "sessions": {
+    "s_83aaf911fd5df8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27455-864a-7992-819f-699851b4c9c2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

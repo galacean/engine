@@ -1,0 +1,38 @@
+packages/core/src/Entity.ts
+  s_9ba2250838ed4e::t_58e36f55aa893d 654-662
+  s_9ba2250838ed4e::t_d8bbf8b22fd96f 16,449,650-653,709,740
+tests/src/core/Entity.test.ts
+  s_9ba2250838ed4e::t_58e36f55aa893d 614,616-617,620-624
+  s_9ba2250838ed4e::t_18e66be4b24af1 596-613,615,618-619,625-628
+tests/src/core/physics/PhysicsScene.test.ts
+  s_9ba2250838ed4e::t_58e36f55aa893d 611-633,699-701,704-705,755
+  s_9ba2250838ed4e::t_feae21f0944cd5 652,660,681-698,702,706,708-714,717-726,743,747-754,770
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_58e36f55aa893d 22,107,153-154,830-833,849,851-853,857-860,924,1007-1035
+  s_9ba2250838ed4e::t_f5c6182c0a471e 10,14,1036-1074,1083,1085,1088,1208-1216
+packages/core/src/Scene.ts
+  s_9ba2250838ed4e::t_4f5db6a6e6a85c 8,65-67,342
+packages/core/src/physics/Rigidbody.ts
+  s_9ba2250838ed4e::t_280beebf74c89f 853-854
+packages/core/src/physics/enums/EntityPhysicsModifyFlags.ts
+  s_9ba2250838ed4e::t_c5d771b87de1d3 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "322e8db4eecfa05cf187b75e3f42f112a83ef1df",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_58e36f55aa893d": 707
+  }
+}

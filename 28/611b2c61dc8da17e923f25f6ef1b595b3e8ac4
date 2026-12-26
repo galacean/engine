@@ -1,0 +1,21 @@
+world/demos/seed-world/src/planning/spatial/PlanningStartupTemplate.ts
+  s_a975bf164e8b11::t_c3cd7d69d22991 54
+  s_a975bf164e8b11::t_3a44023768ed11 53
+  s_a975bf164e8b11::t_05f4c357d6b174 55-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "28611b2c61dc8da17e923f25f6ef1b595b3e8ac4",
+  "prompts": {},
+  "sessions": {
+    "s_a975bf164e8b11": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e843-35ba-7e21-997a-bae227cd9412",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  }
+}

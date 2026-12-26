@@ -1,0 +1,30 @@
+packages/cloth/src/Cloth.ts
+  h_dd004f51a3e5ec 34,39-41,46-48,55-56,227-230,233,245-251,254,263-270,272,277,293,300,321-352,359,371,374,377,388,391,405,408,415,417,468-497,503-623,626,639,656,673-676,681-693,702-709,711,718,720-721,733-734,751-755,797-801,826-829,871-872,876,880,884,897,907,919
+packages/cloth/src/ClothAbi.ts
+  h_dd004f51a3e5ec 120-182,220-221,226-227,248,254,257-278
+packages/cloth/src/ClothGpuContext.ts
+  h_dd004f51a3e5ec 1-403
+packages/cloth/src/ClothGpuProxyBaker.ts
+  h_dd004f51a3e5ec 1-313
+packages/cloth/src/ClothGpuShaders.ts
+  h_dd004f51a3e5ec 1-1009
+packages/cloth/src/ClothGpuSolver.ts
+  h_dd004f51a3e5ec 1-2288
+packages/cloth/src/ClothScheduler.ts
+  h_dd004f51a3e5ec 16-18,37,53-55,61,71-78,87-95,98-120,131,135-138,146-149,166-172,177-236,247-264,277,281,284,297,303,312-338,348-351,380,382-386
+packages/cloth/src/TopologyBaker.ts
+  h_dd004f51a3e5ec 181-565
+tests/src/cloth/ClothGpu.test.ts
+  h_dd004f51a3e5ec 1-707
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4e45018f1f8ab5a91fb049e419b394dc946df256",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

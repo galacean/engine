@@ -1,0 +1,68 @@
+packages/loader/src/gltf/extensions/EXT_meshopt_compression.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 2,9-11,13-32,35
+packages/core/src/Engine.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 665-666
+packages/core/src/graphic/Primitive.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 127
+packages/core/src/mesh/BlendShape.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 13,15,84,111-114,119-124
+packages/core/src/mesh/BlendShapeManager.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 1,49-50,64,73-74,82-85,100-105,108,118,133,173-185,188-190,196,200,202,204-205,208-209,294,296-297,339-340,345-360,362,364-367,369,376-378,380-381,383-388,391-392,395-401,403-407,409-422
+tests/src/core/ContextRestoreAndMesh.test.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 1-688
+tests/src/core/fixtures/meshopt-fallback.gltf
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 1-27
+tests/src/core/mesh/BlendShape.test.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 134,137-138,155-161,174-203
+  s_9ba2250838ed4e::t_092b63c85f1dca 204
+tests/src/core/mesh/BlendShapeManager.test.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 5,13,255-269,271,273-274,285-428
+  s_9ba2250838ed4e::t_95a98524c5287f 429
+tests/src/loader/Nullability.test.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 2,5,11,17-18,21-22,25,27-47
+packages/loader/src/gltf/extensions/MeshoptDecoder.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 49-51,65,67-68,70,135
+packages/core/src/graphic/Mesh.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 147-148,150,152
+packages/loader/src/gltf/parser/GLTFParserContext.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 20-21,36,67-72
+  s_9ba2250838ed4e::t_61bb0d30ce18bb 73-74
+packages/core/src/shader/ShaderProgramMap.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 54-55,60
+packages/loader/src/GLTFContentRestorer.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 12,16-17,32,35-42,45-57,59-74,76-82,84-85,87-98,152-176,184,195-212,238-242
+packages/core/src/shader/Shader.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 231
+packages/loader/src/gltf/parser/GLTFBufferParser.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 14,17-21,29
+packages/core/src/mesh/BlendShapeFrame.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 28,41,54,98
+tests/src/core/particle/SubEmitter.test.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 1480
+packages/loader/src/gltf/GLTFUtils.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 153-164,167-172,236-246
+packages/core/src/mesh/ModelMesh.ts
+  s_9ba2250838ed4e::t_a4a8af2089a1d5 48,50-52,72,438-443,464-466,470-478,506,515-516,527,562,571,622-626,660-662,667-670,734,741-748,770-779,781,785-787,795-796,811-828,830-834,836-838,840-850,853-867,870-871,874-875,878-879,882-883,887,890,916-920,926,928-930,932-949,951-965,969-984,1045-1047,1049-1052,1056-1065,1067,1138,1146-1149,1157,1233-1237,1239-1245,1247,1323,1343
+  s_9ba2250838ed4e::t_bb8d5d9a4fd9cc 753-754,759-760,766-767,782-784
+  s_9ba2250838ed4e::t_8d6f298f5c98d3 749
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "1c4656417dfaa1b2d21c5068ad62226dc9bfab4e",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a4a8af2089a1d5": 484,
+    "t_bb8d5d9a4fd9cc": 484
+  }
+}

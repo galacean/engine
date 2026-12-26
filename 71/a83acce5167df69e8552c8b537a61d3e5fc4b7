@@ -1,0 +1,23 @@
+packages/core/src/physics/PhysicsScene.ts
+  s_256c8f59e45f32::t_58b1a26f7d666f 221
+packages/physics-physx/src/PhysXDynamicActor.ts
+  s_256c8f59e45f32::t_76c23d785f77e7 10-12,56-58
+tests/src/core/physics/PhysicsScene.test.ts
+  s_256c8f59e45f32::t_1a1cf731d1b1f4 95-105,207,259,285,447,449,451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "71a83acce5167df69e8552c8b537a61d3e5fc4b7",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,72 @@
+packages/shader/src/ShaderLibrary/PostProcess/ColorGrading.glsl
+  s_c8cebd5c74180d::t_329655e32e36cf 9-15
+  s_c8cebd5c74180d::t_154d989e6d53f9 4-8,16,18-24,28-40,43-54,57-84,87-110,112
+  s_c8cebd5c74180d::t_e3a6c41b95b388 111
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_154d989e6d53f9 201-203
+  s_c8cebd5c74180d::t_071d2adb63bcb3 195-196,204-207
+  s_c8cebd5c74180d::t_c3c13cb736b36b 62-64,66,144-145,163-191,194,197-200,208
+docs/zh/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_7bce3dbf68ca97 101-103
+  s_c8cebd5c74180d::t_c13ce2b83d0a0b 113,120
+  s_c8cebd5c74180d::t_825109fadde1d7 83,93-96,98-100,104-109
+  s_c8cebd5c74180d::t_5b9facccaaef45 97,110-112,114-119
+  s_c8cebd5c74180d::t_79b192d49df3aa 91
+packages/core/src/postProcess/effects/ColorGradingEffect.ts
+  s_c8cebd5c74180d::t_071d2adb63bcb3 43-48,91
+  s_c8cebd5c74180d::t_7a316f2dba0742 223-225
+  s_c8cebd5c74180d::t_298c9d94dcc08c 67
+  s_c8cebd5c74180d::t_154d989e6d53f9 1,65,69,71,73,75,77,79,81,88-90,92,205,221
+  s_c8cebd5c74180d::t_b5f8c1a67444d5 49,177,182-193,203,226-239
+  s_c8cebd5c74180d::t_8e77ce9c3041cf 2,4,6-10,39-42,50-55,57-58,64,66,68,70,72,74,76,78,80,93,152-173,178-181,194-202,204,206,220,222
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_b614a99fed0f0d 426,429,432,452,454-456,458,460-467,494
+  s_c8cebd5c74180d::t_8242645954afbc 43-54,116-132,181-215,360-381,396-417,434-438,442,457,459,468-493
+  s_c8cebd5c74180d::t_c36a4effbf245f 421-425
+  s_c8cebd5c74180d::t_79b192d49df3aa 382-395,706-707
+  s_c8cebd5c74180d::t_e150ae7d5f0738 418-420,427-428,430-431,433,439-441,443-451,453,495
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_329655e32e36cf 69,71-72
+  s_c8cebd5c74180d::t_2abc9e0eff127e 10,30,65,70
+  s_c8cebd5c74180d::t_e4d37022105e1f 87-90
+docs/en/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_c13ce2b83d0a0b 113,120
+  s_c8cebd5c74180d::t_5b9facccaaef45 97,110-112,114-119
+  s_c8cebd5c74180d::t_79b192d49df3aa 91
+  s_c8cebd5c74180d::t_7bce3dbf68ca97 101-103
+  s_c8cebd5c74180d::t_825109fadde1d7 83,93-96,98-100,104-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c353f05ba259c0bfcbf839d150c5f7a5868c15c0",
+  "prompts": {},
+  "sessions": {
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_071d2adb63bcb3": 143,
+    "t_154d989e6d53f9": 143,
+    "t_298c9d94dcc08c": 105,
+    "t_2abc9e0eff127e": 143,
+    "t_329655e32e36cf": 111,
+    "t_5b9facccaaef45": 111,
+    "t_79b192d49df3aa": 143,
+    "t_7a316f2dba0742": 143,
+    "t_7bce3dbf68ca97": 148,
+    "t_8242645954afbc": 143,
+    "t_825109fadde1d7": 143,
+    "t_b5f8c1a67444d5": 111,
+    "t_b614a99fed0f0d": 111,
+    "t_b65c25a8504fb6": 105,
+    "t_c13ce2b83d0a0b": 120,
+    "t_c36a4effbf245f": 111
+  }
+}

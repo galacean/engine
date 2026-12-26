@@ -1,0 +1,49 @@
+packages/core/src/mesh/ModelMesh.ts
+  s_dfb55f17a8de36::t_ca8f3df2fae43a 738,744-747
+tests/src/core/ContextRestoreAndMesh.test.ts
+  s_dfb55f17a8de36::t_bb3fe4f0f30ccb 452-474
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "b553f267a6bfbf3537c9c2727475e07b379bd50e",
+  "prompts": {},
+  "sessions": {
+    "s_dfb55f17a8de36": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c6e-1920-7092-bcf9-e6b9f94ca832",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0b9e16fa33ccbc": 12,
+    "t_1e2d48898003ac": 12,
+    "t_30673e14b85d72": 12,
+    "t_35a8b4ea30ba5d": 12,
+    "t_48966a36cdd103": 192,
+    "t_495447abdb3ed9": 198,
+    "t_4c5d20e252bac0": 187,
+    "t_53c2440ac6dc2a": 183,
+    "t_580f7481676b5f": 12,
+    "t_5b4b67b8166269": 12,
+    "t_64d0fef59ca304": 12,
+    "t_66d4ff95695c72": 192,
+    "t_8503c06d08a026": 188,
+    "t_8702a4747a8070": 12,
+    "t_9400a808be688f": 196,
+    "t_953391f763c58d": 12,
+    "t_a61bb0593eabdb": 192,
+    "t_b0926cd60d461e": 196,
+    "t_bb3fe4f0f30ccb": 188,
+    "t_c5462e3c63efa7": 12,
+    "t_ca8f3df2fae43a": 188,
+    "t_cdae2c68a08997": 196,
+    "t_dc1330c90a355c": 183,
+    "t_ea0126858e3a47": 188,
+    "t_f557b68465b763": 12,
+    "t_f688dbac8a4867": 198
+  }
+}

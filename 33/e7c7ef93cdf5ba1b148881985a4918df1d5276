@@ -1,0 +1,21 @@
+packages/physics-havok/src/joint/HavokHingeJoint.ts
+  s_9ba2250838ed4e::t_e11b1433c02692 119,283
+tests/src/physics-havok/HavokPhysics.test.ts
+  s_9ba2250838ed4e::t_fbfd91c8153f94 1182,1189,1195,1275,1283,1287,1289,1291,1293,1297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "33e7c7ef93cdf5ba1b148881985a4918df1d5276",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

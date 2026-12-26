@@ -1,0 +1,31 @@
+packages/core/src/asset/AssetPromise.ts
+  s_1b83bbe5a9af41::t_e96069a9a08ec3 56
+  s_1b83bbe5a9af41::t_0dec2aa295721a 65,84
+  s_1b83bbe5a9af41::t_5bbf41c2ac1ada 57-63,67-81
+  s_1b83bbe5a9af41::t_4ca9d5f90aa8e5 64,82-83
+tests/src/core/AssetPromise.test.ts
+  s_1b83bbe5a9af41::t_2b491b33770e69 248
+  s_1b83bbe5a9af41::t_584e1f7b91c830 260,266,271
+  s_1b83bbe5a9af41::t_bd9b64f87a5188 231-232,237-246,249-258
+  s_1b83bbe5a9af41::t_a18b848a02ad54 247
+  s_1b83bbe5a9af41::t_93de63a7b504aa 234,267-268,270,272-277
+  s_1b83bbe5a9af41::t_681a069c228587 278-281,283-284
+  s_1b83bbe5a9af41::t_c0d1cf8c20d204 213-217,224,261-265
+  s_1b83bbe5a9af41::t_52fdddbab3fd5a 218-223,225-230,233,235-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "be2b1611676e7f767bc19dd3fbae52f33a60e375",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

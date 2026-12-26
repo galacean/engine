@@ -1,0 +1,46 @@
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_c8cebd5c74180d::t_4bdbf0fb1f9a82 10,30,65,70
+packages/shader/src/ShaderLibrary/PostProcess/ColorGrading.glsl
+  s_c8cebd5c74180d::t_4bdbf0fb1f9a82 4,13,16-18,21,23,31,34-35,38-39,44,53,90-96,100-101,104
+  s_4355fe814d93b2::t_e2a70e1c961ba5 105
+packages/core/src/postProcess/effects/ColorGradingEffect.ts
+  s_c8cebd5c74180d::t_4bdbf0fb1f9a82 69
+  s_4355fe814d93b2::t_ab768e2cd81221 2,5,30,41-45,50,58,231-242
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_c8cebd5c74180d::t_4bdbf0fb1f9a82 62,195-218
+tests/src/core/postProcess/ColorGradingEffect.test.ts
+  s_c8cebd5c74180d::t_76fd5685b91553 226,228-229,399-410,463,501,506
+  s_c8cebd5c74180d::t_804d8c52d58cea 11,134-147,411-412,462,464-481,500,502-505,507-511
+docs/en/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_82161de0d49473 120-122
+docs/zh/graphics/postProcess/effects.mdx
+  s_c8cebd5c74180d::t_c8a2b553863cba 120-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "c68aea659c30c0b98b762d4f9bf86cde639e1ae4",
+  "prompts": {},
+  "sessions": {
+    "s_4355fe814d93b2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26906-b713-70f3-9a63-2baba71d923c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_c8cebd5c74180d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20d5d-e76b-7231-9b91-0bf872dca226",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4bdbf0fb1f9a82": 162,
+    "t_76fd5685b91553": 162
+  }
+}

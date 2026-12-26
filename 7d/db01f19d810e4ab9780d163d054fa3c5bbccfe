@@ -1,0 +1,26 @@
+packages/core/src/physics/Rigidbody.ts
+  s_77756996be2632::t_63667a01396550 20,58,60,602-603,654-656,658-659,669-682
+tests/src/core/physics/Rigidbody.test.ts
+  s_77756996be2632::t_6d93e69c4f051f 231-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7ddb01f19d810e4ab9780d163d054fa3c5bbccfe",
+  "prompts": {},
+  "sessions": {
+    "s_77756996be2632": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28221-1d27-7b90-aac5-3994a4eb2f40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_63667a01396550": 4,
+    "t_6d93e69c4f051f": 4,
+    "t_a0efaf2836f7c7": 94
+  }
+}

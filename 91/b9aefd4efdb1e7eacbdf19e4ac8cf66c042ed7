@@ -1,0 +1,29 @@
+packages/core/src/Transform.ts
+  s_2180d985f4e67c::t_4abdddd8eb5aa2 8-10,289,291,296-297,299-301,310,602,643-645,647,710-714,745-746,750-752,755-756,758,770,809-811,818,862,864-865,882,884,905,916
+  s_2180d985f4e67c::t_fa6f8569a0b4f6 64-74,292-295,298,747-749,753-754,757,759-762,904,906
+  s_2180d985f4e67c::t_00b1d00a57ee11 75
+tests/src/core/Transform.test.ts
+  s_2180d985f4e67c::t_6ddac6e6abc68e 211-241,243-264,279,287
+  s_2180d985f4e67c::t_fa6f8569a0b4f6 242,274-278,280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "91b9aefd4efdb1e7eacbdf19e4ac8cf66c042ed7",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4abdddd8eb5aa2": 209,
+    "t_6ddac6e6abc68e": 209,
+    "t_fa6f8569a0b4f6": 209
+  }
+}

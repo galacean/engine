@@ -1,0 +1,56 @@
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_592ca01b077105::t_a923eb162185a9 5,724,728-731,818-824
+tests/src/core/Camera.test.ts
+  s_592ca01b077105::t_1efe54414affa3 18,156,188-189,277,283,308,316-317
+  s_592ca01b077105::t_38bf2d3744bd1a 12,204,210-211,219-220,230,232-240,242,246-250
+  s_592ca01b077105::t_9dda0a2f9ae6f9 2,192,196,199,203,205-209,212-217,221-223,227-229,241,243-245,289,296-297,311,322-325,328,341,347,353,358
+  s_592ca01b077105::t_ce5232d4666e58 218,224-226,231
+  s_592ca01b077105::t_0c55713ef037ff 251-252
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_592ca01b077105::t_64eb888cf25498 32-33,97,104,107,110,114-116,121-124,129-130,134-146
+  s_592ca01b077105::t_a83ad7522ba593 147-148
+docs/zh/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_5bff6e592059d7 76-77
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_592ca01b077105::t_d8ed38e5024240 83,124-126,128-136,207-209,215,218-221
+  s_592ca01b077105::t_2b489db6ac188b 9,14,40-41,102,109,123,127,137
+  s_592ca01b077105::t_d2ea3cc1537c68 138
+packages/core/src/Engine.ts
+  s_592ca01b077105::t_2b489db6ac188b 577-585
+docs/en/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_5c9d235bbd8999 91-92
+packages/core/src/Camera.ts
+  s_592ca01b077105::t_2b489db6ac188b 41,76-84
+  s_592ca01b077105::t_e82a698e9c8c6f 85-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "b01b56dce4337af4ca335d6e961893778b90bc4c",
+  "prompts": {},
+  "sessions": {
+    "s_592ca01b077105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6fa-d252-73a1-b2a8-e6a9bfe7dae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1efe54414affa3": 20,
+    "t_2b489db6ac188b": 20,
+    "t_38bf2d3744bd1a": 22,
+    "t_5bff6e592059d7": 22,
+    "t_5c9d235bbd8999": 22,
+    "t_64eb888cf25498": 22,
+    "t_9dda0a2f9ae6f9": 22,
+    "t_a923eb162185a9": 22,
+    "t_c17e784906ea95": 20,
+    "t_ce5232d4666e58": 22,
+    "t_d8ed38e5024240": 22,
+    "t_e82a698e9c8c6f": 22,
+    "t_edbc68a71ce1a2": 20
+  }
+}

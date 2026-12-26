@@ -1,0 +1,14 @@
+packages/shader-parser/src/common/enums/Keyword.ts
+  h_ddbf152d31b140 130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "42d9c69e85c41493721288884d12ea3b600786ac",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

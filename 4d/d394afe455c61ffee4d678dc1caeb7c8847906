@@ -1,0 +1,22 @@
+tests/package-consumer/HeadlessEngine.test.ts
+  s_35d70052d9257e::t_84077f8bd59c4b 270,277,364-366,400-401,427
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4dd394afe455c61ffee4d678dc1caeb7c8847906",
+  "prompts": {},
+  "sessions": {
+    "s_35d70052d9257e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2abef-5fbd-7d12-b15e-ed75630913b5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_84077f8bd59c4b": 29
+  }
+}

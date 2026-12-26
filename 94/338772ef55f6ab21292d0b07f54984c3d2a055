@@ -1,0 +1,37 @@
+docs/en/physics/collider/overview.mdx
+  h_dd004f51a3e5ec 38,40,55
+docs/zh/physics/collider/overview.mdx
+  h_dd004f51a3e5ec 38,40,55
+packages/core/src/physics/CharacterController.ts
+  h_dd004f51a3e5ec 292
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 77,79,100-101
+packages/core/src/physics/Rigidbody.ts
+  h_dd004f51a3e5ec 826
+packages/core/src/physics/collider/Collider.ts
+  h_dd004f51a3e5ec 74,77,118-120,123,244-245,254,263,279,340,357,376,388,396-397,437,450
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 201,209,213-216,222-248,260,267-268,271-272,274-275,542,599,817,951,974,1002,1060,1153,1279,2845,2913
+tests/src/core/physics/PhysicsGameplay.test.ts
+  h_dd004f51a3e5ec 681
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "94338772ef55f6ab21292d0b07f54984c3d2a055",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_12f570464d62f7": 187,
+    "t_733343b236fb98": 329,
+    "t_95ddc6f6c008d7": 190,
+    "t_9ca7bdf9a94c7b": 329,
+    "t_a3ec06fab49b7a": 329,
+    "t_c95006da88111f": 316,
+    "t_e51e9cf8a0a088": 329
+  }
+}

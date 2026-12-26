@@ -1,0 +1,51 @@
+packages/shader/src/ShaderLibrary/Environment/FogVolumetricCommon.glsl
+  h_171a11afaf879a 105-139
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 31,150,398
+  s_83aaf911fd5df8::t_a4f5667b2fbd05 11,20-27,51-79,165-329,334-335,340,364-391,394,399-413
+tests/src/core/environment/LocalFogVolume.test.ts
+  h_171a11afaf879a 1-914,1061
+  h_171a11afaf879a 915-1060
+packages/core/src/environment/index.ts
+  h_171a11afaf879a 3,7
+packages/core/src/environment/Environment.ts
+  h_171a11afaf879a 3,5,14-16,24-61,73
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  h_171a11afaf879a 147,185-186,189,228-247,249-256,258,280-290,336,342-394,396-398,412-423,441-443,446,452,454,462,515-516,535-549,552-577,581-585,587-606,619,623-625,631-634,636,639,644,646-647,653,657-665,667-668,670-686,688-691,711-716,718-732,735-740,742-751,754-756,758-766,770,772-773,775-776,789,793,806-813,831-845,847,849,852,854-855,858,866-878,902-903,905-910,928-941,948,950-952,957-958,961,966-978,986
+  h_171a11afaf879a 291-335,337-341,395,399-411,424-440,444-445,447-451,453,455-461,463-514,578-580,586,626-629,635,637-638,640-641,643,645,648-652,656,666,687,695-706,741,767-769,771,778-785,787,846,848,850-851,853,856-857,859,949,953-956,959-960,962
+packages/core/src/environment/LocalFogVolume.ts
+  h_171a11afaf879a 1-127
+packages/core/src/Camera.ts
+  h_171a11afaf879a 55-66
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 369,371
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 20,27,32,34,36,41,55-62,72,86,97-104,106,108,110,114,126,144,147-164,170-184,207,375,382-385,387,392-394,397,403,408-412,418,422,424,427,429-440,446-448,455,466,489,491,493,501-510,516,523,539-548,631,650-657,662-761,790-792,853-855,909-916
+  h_171a11afaf879a 644
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 289-297,345-352
+  h_171a11afaf879a 358
+packages/core/src/environment/enums/LocalFogVolumeShape.ts
+  h_171a11afaf879a 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c7fd87e71c43f213871b3ce94bfa080aa30a1ad7",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_83aaf911fd5df8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27455-864a-7992-819f-699851b4c9c2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

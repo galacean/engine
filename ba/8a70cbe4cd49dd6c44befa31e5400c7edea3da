@@ -1,0 +1,93 @@
+tests/src/core/physics/MeshCollider.test.ts
+  s_e121c7b82e3482::t_081f3f11762bbc 583-584,613-614
+  s_e121c7b82e3482::t_d4e0ffaa261d3d 522,649
+  s_e121c7b82e3482::t_7184d6078ce489 619,621,631-638,640-641,646,648,650-651,658-659
+  s_e121c7b82e3482::t_a841f314ac63c3 554-582,585-588,620,639,643,660
+  s_e121c7b82e3482::t_c779a550bb9a60 1394
+  s_e121c7b82e3482::t_5519cd3de3d3b6 502-504,523-525
+  s_e121c7b82e3482::t_35a7294fca75b1 642,644-645,647,652-657
+  s_e121c7b82e3482::t_0de16c802fb3fe 605
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  s_e121c7b82e3482::t_c779a550bb9a60 3,18,27-33,39
+packages/design/src/physics/IPhysicsMesh.ts
+  s_e121c7b82e3482::t_c779a550bb9a60 1-3
+packages/physics-physx/src/PhysXPhysics.ts
+  s_e121c7b82e3482::t_c779a550bb9a60 15-16,189,192
+packages/core/src/physics/collider/MeshCollider.ts
+  s_e121c7b82e3482::t_3132aad37f8aec 253-254
+  s_e121c7b82e3482::t_2e861a19e912a9 1-7
+  s_e121c7b82e3482::t_5bfba2f325059b 237,339-341
+  s_e121c7b82e3482::t_ed929615ff6dd0 232,248,295-300,366-367
+  s_e121c7b82e3482::t_27aa7bb44b8a31 196-198
+  s_e121c7b82e3482::t_0de16c802fb3fe 151,235-236,249-251,356-359
+  s_e121c7b82e3482::t_663d0c85393702 27,30-32,56,199,223,245-246,263,270,283,349
+  s_e121c7b82e3482::t_c779a550bb9a60 36-38,48,143,164,172,286,309,311,319,323,330,346,360-362,376-378
+  s_e121c7b82e3482::t_9c0c8dcbd869d3 201
+  s_e121c7b82e3482::t_19c63fba6d5716 200
+  s_e121c7b82e3482::t_0d049cb7357947 52,183-186,203-208,210-218,233-234,255,257-262,267,271,301
+  s_e121c7b82e3482::t_ddf3881c91a260 58,77,256,264,275-280,293-294,302
+  s_bb01870dae2998::t_fb8a2ecc24a954 281-282
+docs/zh/physics/collider/overview.mdx
+  s_e121c7b82e3482::t_3132aad37f8aec 103
+  s_e121c7b82e3482::t_0de16c802fb3fe 107
+packages/design/src/physics/index.ts
+  s_e121c7b82e3482::t_c779a550bb9a60 9
+docs/en/physics/collider/overview.mdx
+  s_e121c7b82e3482::t_3132aad37f8aec 103
+  s_e121c7b82e3482::t_0de16c802fb3fe 107
+packages/design/src/physics/IPhysics.ts
+  s_e121c7b82e3482::t_c779a550bb9a60 6,92,95-96,102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ba8a70cbe4cd49dd6c44befa31e5400c7edea3da",
+  "prompts": {},
+  "sessions": {
+    "s_bb01870dae2998": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b06a-8c96-7d01-8a3e-1ede81e45103",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_e121c7b82e3482": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b061-cbe3-7b13-8962-a1303601e942",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0338eec74244a5": 10,
+    "t_04de0b4090156c": 10,
+    "t_081f3f11762bbc": 12,
+    "t_0d049cb7357947": 12,
+    "t_0de16c802fb3fe": 12,
+    "t_19c63fba6d5716": 10,
+    "t_27aa7bb44b8a31": 10,
+    "t_2e861a19e912a9": 10,
+    "t_3068d930ddc74c": 10,
+    "t_3132aad37f8aec": 12,
+    "t_35a7294fca75b1": 12,
+    "t_45f5c4bb7623b2": 10,
+    "t_52de488864b58e": 12,
+    "t_5519cd3de3d3b6": 10,
+    "t_5bfba2f325059b": 10,
+    "t_663d0c85393702": 10,
+    "t_7184d6078ce489": 10,
+    "t_82164ae02753cd": 10,
+    "t_987c878a399e57": 10,
+    "t_9c0c8dcbd869d3": 10,
+    "t_a841f314ac63c3": 12,
+    "t_c779a550bb9a60": 10,
+    "t_ce73ed28af98e7": 12,
+    "t_d4e0ffaa261d3d": 10,
+    "t_ddf3881c91a260": 12,
+    "t_ed929615ff6dd0": 12,
+    "t_f9bc19d0e30759": 10
+  }
+}

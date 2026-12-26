@@ -1,0 +1,188 @@
+.github/workflows/release-editor-kit.yml
+  h_dd004f51a3e5ec 68
+.github/workflows/release-official-kit.yml
+  h_dd004f51a3e5ec 58
+.github/workflows/release.yml
+  h_dd004f51a3e5ec 82
+docs/en/physics/overall.mdx
+  h_dd004f51a3e5ec 28
+docs/zh/physics/overall.mdx
+  h_dd004f51a3e5ec 28
+e2e/.dev/physx.release.js
+  h_dd004f51a3e5ec 1-2
+e2e/.dev/physx.release.simd.js
+  h_dd004f51a3e5ec 1-2
+e2e/case/.mockForE2E.ts
+  h_dd004f51a3e5ec 27-28,53-55,60-62
+e2e/case/physx-customUrl.ts
+  h_dd004f51a3e5ec 57-58
+e2e/case/postProcess-lens-flare.ts
+  h_dd004f51a3e5ec 1-130
+e2e/config.ts
+  h_dd004f51a3e5ec 558-563
+e2e/fixtures/originImage/PostProcess_postProcess-lens-flare.jpg
+  h_dd004f51a3e5ec 1-3
+e2e/package.json
+  h_dd004f51a3e5ec 4
+examples/package.json
+  h_dd004f51a3e5ec 3
+package.json
+  h_dd004f51a3e5ec 3
+packages/core/package.json
+  h_dd004f51a3e5ec 3
+packages/core/src/Transform.ts
+  h_dd004f51a3e5ec 238-239
+packages/core/src/animation/AnimationClip.ts
+  h_dd004f51a3e5ec 21-22,43-51,206,214,226-229,232-234,239-241,245-249
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  h_dd004f51a3e5ec 4,34-49,57,68-69,78-79,82
+packages/core/src/animation/Animator.ts
+  h_dd004f51a3e5ec 38-44,334,371-376,766,769-770
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  h_dd004f51a3e5ec 2,9-10
+packages/core/src/animation/animationCurve/AnimationBoolCurve.ts
+  h_dd004f51a3e5ec 11,13
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  h_dd004f51a3e5ec 1,3,10,12,14-16
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  h_dd004f51a3e5ec 1,7-8,13-17,19-20,22-40,43,50,59,62-70,74,76-77,81-86,88-90,92-111,113-114,118-123,125-127,131-134,136-141,143-148,150-179,182,186-188,190-191,195-203,205-215,218-221,223-243,245-247,251,253-282,295-543
+packages/core/src/animation/animationCurve/AnimationFloatArrayCurve.ts
+  h_dd004f51a3e5ec 2,9-10
+packages/core/src/animation/animationCurve/AnimationFloatCurve.ts
+  h_dd004f51a3e5ec 1,12,14-16,18,23-24,30-31,37-38,48-51,54-60,62-72,75-76
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  h_dd004f51a3e5ec 1-175
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  h_dd004f51a3e5ec 1-189
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  h_dd004f51a3e5ec 1,3,10,12,14-16,18,23-29,36-43,50-51,53,60,65-68,72-78,81-92,94
+packages/core/src/animation/animationCurve/AnimationRectCurve.ts
+  h_dd004f51a3e5ec 3,10,12,14,16
+packages/core/src/animation/animationCurve/AnimationRefCurve.ts
+  h_dd004f51a3e5ec 12,14
+packages/core/src/animation/animationCurve/AnimationStringCurve.ts
+  h_dd004f51a3e5ec 11,13
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  h_dd004f51a3e5ec 3,10,12,14-15
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  h_dd004f51a3e5ec 3,10,12,14-15
+packages/core/src/animation/animationCurve/AnimationVector4Curve.ts
+  h_dd004f51a3e5ec 3,10,12,14
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  h_dd004f51a3e5ec 3,8-10,12-14,16-33
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  h_dd004f51a3e5ec 42,66-67,71,84,86,89-91,99,101,105-107,109-111,115,128-132,136-140,144-155,161-163,165,167-173,177-196,198-200,203
+packages/core/src/mesh/ModelMesh.ts
+  h_dd004f51a3e5ec 460-477,482,729-730,752-769,809,820,1158-1159
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  h_dd004f51a3e5ec 86-90
+packages/core/src/postProcess/PostProcessUberPass.ts
+  h_dd004f51a3e5ec 1,8-10,17-22,29-32,55-63,74-75,86,103-110,126,138,141,174-175,177,297-483
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  h_dd004f51a3e5ec 1-124
+packages/core/src/postProcess/effects/index.ts
+  h_dd004f51a3e5ec 2
+packages/core/src/shader/BuiltinShaders.ts
+  h_dd004f51a3e5ec 24
+packages/design/package.json
+  h_dd004f51a3e5ec 3
+packages/galacean/package.json
+  h_dd004f51a3e5ec 3
+packages/galacean/src/ShaderPool.ts
+  h_dd004f51a3e5ec 23,64
+packages/galacean/tests/EntityLookupTypes.test.ts
+  h_dd004f51a3e5ec 10,34,36-58
+packages/loader/package.json
+  h_dd004f51a3e5ec 3
+packages/loader/src/AnimationClipLoader.ts
+  h_dd004f51a3e5ec 2,5,8,15-17
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  h_dd004f51a3e5ec 17,34,36-50,52,55-61,63,65-67,69-70,73,77,81,85,89,92-105,108-110,113,120-190,192-196,198-221,223,225-236,238-240,242,245-247,266-268
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  h_dd004f51a3e5ec 25-37,41-53,64,68,73,75,78-92,95,98,100,102,104,106-109,112-123,127-222
+packages/math/package.json
+  h_dd004f51a3e5ec 3
+packages/math/src/Rect.ts
+  h_dd004f51a3e5ec 117-143
+packages/physics-physx/README.md
+  h_dd004f51a3e5ec 24-25,27-28,30-34
+packages/physics-physx/package.json
+  h_dd004f51a3e5ec 3,29
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 33-34,39-41,43,45-50,190-211,220
+packages/physics-physx/src/index.ts
+  h_dd004f51a3e5ec 2-3
+packages/rhi-null/package.json
+  h_dd004f51a3e5ec 3
+packages/rhi-webgl/package.json
+  h_dd004f51a3e5ec 3
+packages/shader-analyzer/package.json
+  h_dd004f51a3e5ec 3
+packages/shader-compiler/package.json
+  h_dd004f51a3e5ec 3
+packages/shader-parser/package.json
+  h_dd004f51a3e5ec 3
+packages/shader/package.json
+  h_dd004f51a3e5ec 3
+packages/shader/src/ShaderLibrary/PostProcess/PostCommon.glsl
+  h_dd004f51a3e5ec 8,19
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  h_dd004f51a3e5ec 18-21,26-29,44-48,52-55
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  h_dd004f51a3e5ec 1-310
+packages/shader/src/Shaders/index.ts
+  h_dd004f51a3e5ec 21,53
+packages/spine-core-3.8/package.json
+  h_dd004f51a3e5ec 3
+packages/spine-core-4.2/package.json
+  h_dd004f51a3e5ec 3
+packages/spine/package.json
+  h_dd004f51a3e5ec 3
+packages/ui/package.json
+  h_dd004f51a3e5ec 3
+packages/xr-webxr/package.json
+  h_dd004f51a3e5ec 3
+packages/xr/package.json
+  h_dd004f51a3e5ec 3
+rollup.config.js
+  h_dd004f51a3e5ec 128,265-285,292-301,335-336,339
+scripts/build-official-preload.js
+  h_dd004f51a3e5ec 35-40
+scripts/test-editor-preload.js
+  h_dd004f51a3e5ec 46-48,62
+tests/package-consumer/HeadlessEngine.test.ts
+  h_dd004f51a3e5ec 5,625,632,649-655,660-663,671
+tests/package.json
+  h_dd004f51a3e5ec 4
+tests/src/core/AnimationCurve.test.ts
+  h_dd004f51a3e5ec 1-769
+tests/src/core/Animator.test.ts
+  h_dd004f51a3e5ec 2-3,9-11,22,32,130-386,400-708
+tests/src/core/Transform.test.ts
+  h_dd004f51a3e5ec 104,585-591,593
+tests/src/core/physics/Collider.test.ts
+  h_dd004f51a3e5ec 2666-2684,2686-2707,2709-2715,2717-2725
+tests/src/core/physics/MeshCollider.test.ts
+  h_dd004f51a3e5ec 404,431,436,441-467
+tests/src/core/postProcess/LensFlare.test.ts
+  h_dd004f51a3e5ec 1-1025
+tests/src/core/postProcess/PostProcess.test.ts
+  h_dd004f51a3e5ec 24,328-338,400-401,409,424,435,441
+tests/src/loader/AnimationClipDecoder.test.ts
+  h_dd004f51a3e5ec 1,4,9,13-22,58-64,72-83,87,89-96,98,103,158-166,179,212-468
+tests/src/loader/GLTFLoader.test.ts
+  h_dd004f51a3e5ec 2-7,12,23-24,38,42-51,291,298-303,531,719-1315,1938-1940
+tests/src/math/Rect.test.ts
+  h_dd004f51a3e5ec 32-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "f2a368f2b52f32cda8c7bb4e254e9b1c891a3d52",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

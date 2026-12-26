@@ -1,0 +1,66 @@
+packages/core/src/physics/Rigidbody.ts
+  s_9ba2250838ed4e::t_0ce093b60c4cf3 811,813-816,820-826
+  s_9ba2250838ed4e::t_042c228693e1cb 806,808-810,812
+  s_58a6a48d1f1233::t_cda085e1f92b02 827-828
+tests/src/core/physics/Collider.test.ts
+  s_9ba2250838ed4e::t_760dac3306b25d 277-286,288-294,296-300,941
+  s_9ba2250838ed4e::t_97da0c64f8d8e9 347,972-973,984,1203,1216,1221,1224-1227,1230-1235,1237
+  s_9ba2250838ed4e::t_8eb069d7e57148 295
+  s_9ba2250838ed4e::t_403c4cd1fca27d 956
+  s_9ba2250838ed4e::t_ad1aebb68d8a0c 287,566,784,918,969,1027,1120,1246,2812
+packages/core/src/physics/collider/CapsuleCollider.ts
+  s_9ba2250838ed4e::t_042c228693e1cb 85
+packages/core/src/physics/collider/Collider.ts
+  s_9ba2250838ed4e::t_e03727b499dff1 393
+  s_9ba2250838ed4e::t_97da0c64f8d8e9 32-33,66,107,268,414-427,430,433-440
+  s_9ba2250838ed4e::t_1fa966ab67a24c 367,404
+  s_9ba2250838ed4e::t_ad1aebb68d8a0c 56-65,360-364,366,368-376,378-380,396-397,399-403,405-413,429,432
+  s_9ba2250838ed4e::t_bddb58c15e2673 67
+  s_9ba2250838ed4e::t_0b3864c6becd5a 394-395
+  s_9ba2250838ed4e::t_d4143b9b00b9ca 428
+  s_9ba2250838ed4e::t_a84648ff57167c 431
+docs/en/physics/collider/overview.mdx
+  s_9ba2250838ed4e::t_17af60e013acc6 40,42
+docs/zh/physics/collider/overview.mdx
+  s_9ba2250838ed4e::t_17af60e013acc6 40,42
+tests/src/core/physics/Rigidbody.test.ts
+  s_9ba2250838ed4e::t_a34abe2d5453ac 1995-2015
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7872e95f4d0cda95bc09c64a0c5de8c1e70703b5",
+  "prompts": {},
+  "sessions": {
+    "s_58a6a48d1f1233": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a234a0-47bb-78e2-8e33-ef1a44d6fef7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_042c228693e1cb": 281,
+    "t_0ce093b60c4cf3": 284,
+    "t_17af60e013acc6": 281,
+    "t_1fa966ab67a24c": 269,
+    "t_403c4cd1fca27d": 263,
+    "t_760dac3306b25d": 266,
+    "t_8eb069d7e57148": 266,
+    "t_97da0c64f8d8e9": 261,
+    "t_a34abe2d5453ac": 281,
+    "t_ad1aebb68d8a0c": 269,
+    "t_aea98d6a5d39d7": 263,
+    "t_e03727b499dff1": 266
+  }
+}

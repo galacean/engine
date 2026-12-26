@@ -1,0 +1,22 @@
+packages/core/src/Camera.ts
+  h_171a11afaf879a 770-789
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 168,314,325-327,350,367-400
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 259,263,286,288,349-371
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 28,106,124,131,160,221,314,337,341
+tests/src/core/environment/VolumetricFog3D.test.ts
+  h_171a11afaf879a 13-14,20,31-32,105,107-108,133,303-531
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d4da7152b95a3a3372a2629b5c71007feccc9081",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

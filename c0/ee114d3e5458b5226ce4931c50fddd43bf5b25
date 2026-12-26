@@ -1,0 +1,22 @@
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_592ca01b077105::t_59018fc5d62d86 192-194,196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "c0ee114d3e5458b5226ce4931c50fddd43bf5b25",
+  "prompts": {},
+  "sessions": {
+    "s_592ca01b077105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6fa-d252-73a1-b2a8-e6a9bfe7dae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_59018fc5d62d86": 52
+  }
+}

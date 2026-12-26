@@ -1,0 +1,18 @@
+packages/terrain/package.json
+  h_171a11afaf879a 88
+packages/terrain/src/terrain/tools/TerrainTextureGenerator.ts
+  h_171a11afaf879a 1-56
+world/tests/seed-world/TerrainTextureGenerator.spec.ts
+  h_171a11afaf879a 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a20f9c4f0df6625e02ae6f4bfc293b9e20b18b6",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

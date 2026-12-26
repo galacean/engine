@@ -1,0 +1,23 @@
+packages/core/src/mesh/ModelMesh.ts
+  s_dfb55f17a8de36::t_b1f5bb980329bd 1034
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "225e95c552d292b3af20c3583a91ca70ae2086cb",
+  "prompts": {},
+  "sessions": {
+    "s_dfb55f17a8de36": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c6e-1920-7092-bcf9-e6b9f94ca832",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2ad040bf0b1fbc": 91,
+    "t_b1f5bb980329bd": 92
+  }
+}

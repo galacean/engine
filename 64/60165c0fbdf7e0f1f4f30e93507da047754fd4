@@ -1,0 +1,33 @@
+packages/core/src/Entity.ts
+  s_256c8f59e45f32::t_d54a18ba8afb8d 9,134-135
+packages/core/src/Transform.ts
+  s_256c8f59e45f32::t_20a92c7f9861ad 266-291,322,662-667,671,695-696,702,705-706,708,710,809,860,871,873,877,880,885-886,889-891,893,895,901
+packages/core/src/physics/collider/Collider.ts
+  s_256c8f59e45f32::t_b0c9658be66a80 11,270,375,510-544,546,549,552,555-556,579-582
+packages/ui/src/component/UITransform.ts
+  s_256c8f59e45f32::t_dff3a2fc1cf4b3 245,283-290,292,385,387-391,395,409,413-419,421
+tests/src/core/Transform.test.ts
+  s_256c8f59e45f32::t_8e608c0269e472 13,221-223,227,230-231,243-248,254-255,260,264,268,274-275
+tests/src/core/physics/CharacterController.test.ts
+  s_256c8f59e45f32::t_f903907a30168e 1203-1204
+tests/src/core/physics/Collider.test.ts
+  s_256c8f59e45f32::t_93259f62ac75d7 74-115,474,1902-1903,2007-2030,2068
+tests/src/ui/UICanvas.test.ts
+  s_256c8f59e45f32::t_5f4f681bf8b784 5,21-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6460165c0fbdf7e0f1f4f30e93507da047754fd4",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+docs/en/physics/collider/event.mdx
+  s_256c8f59e45f32::t_dab5e86e6f891c 75-78
+docs/en/physics/collider/rigidbody.mdx
+  s_256c8f59e45f32::t_5e2c5072727236 62
+docs/en/physics/manager.mdx
+  s_256c8f59e45f32::t_7a1c2cd96292e1 12
+docs/zh/physics/collider/event.mdx
+  s_256c8f59e45f32::t_0ec1fd36822ab1 75-78
+docs/zh/physics/collider/rigidbody.mdx
+  s_256c8f59e45f32::t_9f9170a2c1b7e8 62
+docs/zh/physics/manager.mdx
+  s_256c8f59e45f32::t_48939986cfaea4 12
+packages/core/src/physics/PhysicsScene.ts
+  s_256c8f59e45f32::t_c3b96bb96ac2c6 22,89-93,196,212-213,220-221,231
+packages/core/src/physics/PhysicsVector3.ts
+  s_256c8f59e45f32::t_dccab89512d795 1-37
+packages/core/src/physics/Rigidbody.ts
+  s_256c8f59e45f32::t_96159723b7d4c8 16,29-34,66,68,71,73,125,141,179,213,227,348-349,353-354,485-486,760,762-767,771-790,801,804
+packages/core/src/physics/joint/HingeJoint.ts
+  s_256c8f59e45f32::t_602a8f383a3374 6,18-19,25,150
+packages/core/src/physics/joint/Joint.ts
+  s_256c8f59e45f32::t_bc002f6b1ca2f3 12,180-181,370,426
+packages/physics-physx/src/PhysXDynamicActor.ts
+  s_256c8f59e45f32::t_e5ef7752269aaf 49-61
+tests/src/core/physics/HingeJoint.test.ts
+  s_256c8f59e45f32::t_b615cde691c09a 1005
+tests/src/core/physics/Joint.test.ts
+  s_256c8f59e45f32::t_6c6805db355cf3 1546-1549
+tests/src/core/physics/PhysicsScene.test.ts
+  s_256c8f59e45f32::t_23d91d0835e820 167,252-313,492-499
+tests/src/core/physics/Rigidbody.test.ts
+  s_256c8f59e45f32::t_358acf3daaf9c6 182-209,589-617
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "837359dd84eac6f4eeb52ac54fbfa20128364b97",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+tests/src/core/CompomentDependencies.test.ts
+  s_9ba2250838ed4e::t_ca9fd3f6ed8c2c 1,3-14,17-22,25-36,39-75,120-171
+  s_9ba2250838ed4e::t_9afbae7026c1cc 76-89,91-119
+docs/en/core/component.mdx
+  s_9ba2250838ed4e::t_2946c1f4d32221 99-104
+docs/zh/core/component.mdx
+  s_9ba2250838ed4e::t_2946c1f4d32221 99-104
+packages/core/src/Entity.ts
+  s_9ba2250838ed4e::t_2946c1f4d32221 517-524
+  s_9ba2250838ed4e::t_9494755090376e 287,509-516,525,563-566
+packages/core/src/ComponentsDependencies.ts
+  s_9ba2250838ed4e::t_2946c1f4d32221 63,68-72,74-77,84-106,136-149,151,153-155
+  s_9ba2250838ed4e::t_eef15f3abb4a5e 52-54,56-62,64-67,150,152,156
+packages/core/src/Component.ts
+  s_9ba2250838ed4e::t_dd0125fab69e9d 5,175-178
+packages/core/src/Engine.ts
+  s_9ba2250838ed4e::t_613e6f4adc06c5 481-489
+packages/core/src/base/EngineObject.ts
+  s_9ba2250838ed4e::t_4ce9aa79f54874 61,67-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "f142de8d9fdd9b6a168280997a6cbef2de22b6ab",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2946c1f4d32221": 743,
+    "t_9afbae7026c1cc": 743,
+    "t_ca9fd3f6ed8c2c": 743
+  }
+}

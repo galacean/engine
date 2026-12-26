@@ -1,0 +1,95 @@
+tests/package-consumer/fixtures/ColliderApi.ts
+  s_9ba2250838ed4e::t_b001bac2ef17e5 13-36
+  s_9ba2250838ed4e::t_c7ab94a94b9953 1-12
+  s_9ba2250838ed4e::t_9d12c3db48f4ef 37-43
+tests/package-consumer/PhysicsMaterialApi.test.ts
+  s_9ba2250838ed4e::t_b001bac2ef17e5 5-9
+docs/zh/physics/collider/characterController.mdx
+  s_9ba2250838ed4e::t_c7ab94a94b9953 19
+  s_9ba2250838ed4e::t_b001bac2ef17e5 59,74
+packages/core/src/physics/CharacterController.ts
+  s_9ba2250838ed4e::t_b001bac2ef17e5 295-298
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 5-6,13,15,32-34,66,85,104,159,188,190-192,199-201,207,286-294,299-304,322-327
+  s_9ba2250838ed4e::t_2e2b531343d8d6 328
+docs/en/physics/collider/characterController.mdx
+  s_9ba2250838ed4e::t_b001bac2ef17e5 19,62,77
+packages/core/src/physics/collider/SphereCollider.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 5,10,29
+packages/core/src/physics/collider/BoxCollider.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 6,11,37
+packages/core/src/physics/collider/CapsuleCollider.ts
+  s_9ba2250838ed4e::t_c7ab94a94b9953 84
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 6,14,43,61
+packages/core/src/physics/collider/MeshCollider.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 6,15,135,177
+packages/core/src/physics/collider/index.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 6
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_9ba2250838ed4e::t_c7ab94a94b9953 2,16,18-22,31,59
+packages/core/src/physics/collider/PlaneCollider.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 3,9
+packages/core/src/physics/collider/ShapeCollider.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 1-86,88-387
+  s_9ba2250838ed4e::t_c7ab94a94b9953 87
+packages/core/src/physics/interface/IColliderOwner.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 2,7,10,13,15
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 19,58,67,69,183,806,811,816,829,844
+  s_9ba2250838ed4e::t_b001bac2ef17e5 474-477,658-661
+  s_9ba2250838ed4e::t_5ce31fe8ce923a 13,190,1021,1043,1048,1050,1058
+packages/core/src/physics/Rigidbody.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 12,19,55,346,608,617,624,629,637,752,765
+packages/core/src/animation/AnimationClip.ts
+  s_9ba2250838ed4e::t_c7ab94a94b9953 3,109,124,140,157,166
+tests/src/core/physics/CharacterController.test.ts
+  s_9ba2250838ed4e::t_c7ab94a94b9953 118,120-121
+  s_9ba2250838ed4e::t_e48f031c2aba4f 23,109,116-117,123-124,126,129-130,132-144
+docs/en/physics/collider/overview.mdx
+  s_9ba2250838ed4e::t_b001bac2ef17e5 8,21,47,55-67,70
+packages/core/src/physics/collider/Collider.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 2,12,15-17,21,24,48-49,59-65,79,81,150,155-156,162,169,180,184-186,206
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  s_9ba2250838ed4e::t_c7ab94a94b9953 2,19
+packages/core/src/ComponentsDependencies.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 2,11
+  s_9ba2250838ed4e::t_c7ab94a94b9953 9,25-26,97,112-117,120-123,128,149
+  s_9ba2250838ed4e::t_b001bac2ef17e5 96,98-99
+packages/core/src/Entity.ts
+  s_9ba2250838ed4e::t_b001bac2ef17e5 859,861
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 307,324,343,738,857
+  s_9ba2250838ed4e::t_14ef01cf96e96e 858,860
+tests/src/loader/SceneFormatV2.test.ts
+  s_9ba2250838ed4e::t_b001bac2ef17e5 751-756,762
+docs/zh/physics/collider/overview.mdx
+  s_9ba2250838ed4e::t_b001bac2ef17e5 8,47,55-67,70
+packages/core/src/postProcess/PostProcessManager.ts
+  s_9ba2250838ed4e::t_ffa34dd5b77e26 6,85
+packages/core/src/index.ts
+  s_9ba2250838ed4e::t_91bb7567952421 23
+tests/src/core/physics/PhysicsScene.test.ts
+  s_9ba2250838ed4e::t_b1689441b2d540 3199
+tests/src/core/postProcess/PostProcess.test.ts
+  s_9ba2250838ed4e::t_13cfa297f1d796 519-525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "44351374efe507711e10560477480939198e3e8d",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9d12c3db48f4ef": 141,
+    "t_b001bac2ef17e5": 141,
+    "t_c7ab94a94b9953": 141,
+    "t_ffa34dd5b77e26": 141
+  }
+}

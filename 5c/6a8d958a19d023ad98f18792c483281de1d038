@@ -1,0 +1,18 @@
+packages/core/src/Component.ts
+  h_dd004f51a3e5ec 36-38,90-93,98-99,104-123,150-151
+packages/core/src/Entity.ts
+  h_dd004f51a3e5ec 549,635-636,752-761
+tests/src/core/Entity.test.ts
+  h_dd004f51a3e5ec 669-789,819-863,865-866,904,938-944,946-953,955-961,968
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "5c6a8d958a19d023ad98f18792c483281de1d038",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

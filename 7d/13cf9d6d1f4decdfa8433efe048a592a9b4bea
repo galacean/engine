@@ -1,0 +1,63 @@
+packages/core/src/mesh/BlendShape.ts
+  s_dfb55f17a8de36::t_ecc8fcaa2d4fc4 13,15,84,111-113,120-123
+  s_dfb55f17a8de36::t_b4cd025390da01 114
+  s_dfb55f17a8de36::t_f67209518d65fa 124
+  s_dfb55f17a8de36::t_50846163c1b2dc 119
+packages/core/src/mesh/BlendShapeManager.ts
+  s_dfb55f17a8de36::t_b4cd025390da01 184-189,191-195
+  s_dfb55f17a8de36::t_fd074469f580b8 196,202,216,353,358-375,377,379,381-382,384,391-393,396-399,405-417,420,428
+  s_dfb55f17a8de36::t_9c1375c6e42ce8 380
+  s_dfb55f17a8de36::t_a43f3fdbde8ec8 50,65,74-75,84-86,190,197-201,203-204,212,220,421-427,429-433
+packages/core/src/mesh/ModelMesh.ts
+  s_dfb55f17a8de36::t_b4cd025390da01 1025
+  s_dfb55f17a8de36::t_f40658a4fd347d 1024
+tests/src/core/mesh/BlendShapeManager.test.ts
+  s_dfb55f17a8de36::t_680f6593d5ccb4 5,257,308-326,330-331,333-337,339-351,362-367,372-374
+  s_dfb55f17a8de36::t_ebb8e67b305740 327,329
+  s_dfb55f17a8de36::t_2d19601e4f6dab 332,338,352-361,369-371,375
+  s_dfb55f17a8de36::t_6e10c0635dc88f 13,269-307,328,368
+  s_dfb55f17a8de36::t_edfe42c6d06d46 254,376
+tests/src/core/mesh/BlendShape.test.ts
+  s_dfb55f17a8de36::t_c89f5a084bbc88 134,137-138,155-161,195-197
+  s_dfb55f17a8de36::t_25e6c4fefdee4f 174-194,198-204
+packages/core/src/mesh/BlendShapeFrame.ts
+  s_dfb55f17a8de36::t_0df3ed90c66443 28,41,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "7d13cf9d6d1f4decdfa8433efe048a592a9b4bea",
+  "prompts": {},
+  "sessions": {
+    "s_dfb55f17a8de36": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c6e-1920-7092-bcf9-e6b9f94ca832",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0df3ed90c66443": 48,
+    "t_226decb6c0b5a8": 77,
+    "t_25e6c4fefdee4f": 57,
+    "t_2bcf88cf7987a4": 91,
+    "t_2bf4dac3201d18": 91,
+    "t_2d19601e4f6dab": 77,
+    "t_40b59f94a8f79e": 87,
+    "t_680f6593d5ccb4": 77,
+    "t_6e10c0635dc88f": 87,
+    "t_957d9e6ecad333": 87,
+    "t_9c1375c6e42ce8": 77,
+    "t_aaa146e6628fdf": 87,
+    "t_b4cd025390da01": 87,
+    "t_c89f5a084bbc88": 77,
+    "t_ebb8e67b305740": 80,
+    "t_ecc8fcaa2d4fc4": 77,
+    "t_ee4a635f3291d7": 80,
+    "t_f67209518d65fa": 57,
+    "t_f786497c4aae1f": 90,
+    "t_fd074469f580b8": 77
+  }
+}

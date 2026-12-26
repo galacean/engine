@@ -1,0 +1,314 @@
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 2,9-10
+tests/src/loader/Nullability.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 2,5,11,17-18,21-22,25,27-47
+packages/shader-parser/src/parser/symbolTable/FnSymbol.ts
+  s_592ca01b077105::t_817c1f27d81d9f 17-19
+packages/shader-parser/src/ir/ShaderBuiltinSemantic.ts
+  s_592ca01b077105::t_817c1f27d81d9f 9
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-189
+packages/loader/src/gltf/parser/GLTFParserContext.ts
+  s_592ca01b077105::t_817c1f27d81d9f 20-21,36,67-72
+  s_592ca01b077105::t_09f80dfba5e9dc 73-74
+packages/shader-compiler/src/ShaderPrecompiler.ts
+  s_592ca01b077105::t_817c1f27d81d9f 11,84-95,99,103
+tests/src/math/Rect.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 32-55
+packages/galacean/tests/EntityLookupTypes.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 10,34,36-58
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  s_592ca01b077105::t_817c1f27d81d9f 3,8-10,12-14,16-33
+packages/rhi-null/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/shader-compiler/src/ShaderCompilation.ts
+  s_592ca01b077105::t_817c1f27d81d9f 7,36-37,44-45,51-52
+packages/core/src/SceneManager.ts
+  s_592ca01b077105::t_817c1f27d81d9f 96-102,104-107
+packages/loader/src/AnimationClipLoader.ts
+  s_592ca01b077105::t_817c1f27d81d9f 2,5,8,15-17
+packages/rhi-null/src/NullGraphicDevice.ts
+  s_592ca01b077105::t_817c1f27d81d9f 81-84
+packages/core/src/postProcess/FinalPass.ts
+  s_592ca01b077105::t_817c1f27d81d9f 9,63-65,67-77,80-90
+packages/core/src/mesh/BlendShape.ts
+  s_592ca01b077105::t_817c1f27d81d9f 13,15,84,111-114,119-124
+packages/core/src/renderingHardwareInterface/RenderBufferStoreAction.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-9
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_592ca01b077105::t_817c1f27d81d9f 1-310
+packages/spine/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/rhi-webgl/src/GLRenderTarget.ts
+  s_592ca01b077105::t_817c1f27d81d9f 16-27,43,64-66,82-91,116-118,120-131,133-153,156-158,161,166,169-171,173-174,181,183,200-227,234,278,289,313
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_592ca01b077105::t_09786cae2e2786 7,122
+  s_592ca01b077105::t_817c1f27d81d9f 9,103-113,119-121,123-129,134-144
+packages/core/src/animation/Animator.ts
+  s_592ca01b077105::t_817c1f27d81d9f 38-44,334,371-376,766,769-770
+packages/rhi-webgl/src/GLTexture.ts
+  s_592ca01b077105::t_817c1f27d81d9f 582,599
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-175
+packages/core/src/RenderPipeline/PipelineUtils.ts
+  s_592ca01b077105::t_817c1f27d81d9f 11-14
+packages/shader/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/shader-compiler/src/codeGen/GLES300.ts
+  s_592ca01b077105::t_817c1f27d81d9f 59,66,122-130,132-142,149,155,159,213-214,216,219,221,225-226
+packages/spine-core-4.2/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/loader/src/resource-deserialize/resources/parser/ParserContext.ts
+  s_592ca01b077105::t_817c1f27d81d9f 42,44-46
+packages/core/src/asset/ResourceManager.ts
+  s_592ca01b077105::t_817c1f27d81d9f 45,157-163,165,228-234,329,363-380,382-386,388-392,394,396-400,402-409,412-413,415-431,434-437,439-443,445,447-453,455-467
+tests/src/loader/AnimationClipDecoder.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-2,4,9,12-22,58-64,72-83,87,89-96,98,103-104,106-134,150-190,212-468
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  s_592ca01b077105::t_817c1f27d81d9f 4,34-49,57,68-69,78-79,82
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1,7-8,13-17,19-20,22-40,43,50,59,62-70,74,76-77,81-86,88-90,92-111,113-114,118-123,125-127,131-134,136-141,143-148,150-179,182,186-188,190-191,195-203,205-215,218-221,223-243,245-247,251,253-282,295-543
+packages/shader-compiler/src/codeGen/GLESVisitor.ts
+  s_592ca01b077105::t_817c1f27d81d9f 22,108-144,303,341,1157-1164,1198-1206
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  s_592ca01b077105::t_817c1f27d81d9f 17,34,36-50,52,55-61,63,65-67,69-70,73,77,81,85,89,92-105,108-110,113,120-190,192-196,198-221,223,225-236,238-240,242,245-247,266-268
+packages/core/src/graphic/Primitive.ts
+  s_592ca01b077105::t_817c1f27d81d9f 127
+tests/src/core/RenderPipeline/Blitter.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-803
+packages/shader-parser/src/parser/ParsedShaderPass.ts
+  s_592ca01b077105::t_817c1f27d81d9f 3,11,15,31,35,39-83,266-273,277-279,286,291
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1,3,10,12,14-16,18,23-29,36-43,50-51,53,60,65-68,72-78,81-92,94
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1,7-10,17-22,29-32,55-63,74-75,86,103-126,138,141,174-175,177,222-232,236,240-241,243-245,249,251,255-256,258-260,297-483
+packages/shader-analyzer/src/ShaderAnalyzer.ts
+  s_592ca01b077105::t_817c1f27d81d9f 10,134,144-146
+packages/shader-parser/src/parser/ParserSemanticValidation.ts
+  s_592ca01b077105::t_817c1f27d81d9f 67-72,418-448,458,460-487
+packages/xr/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+tests/src/core/mesh/BlendShapeManager.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 5,13,255-269,271,273-274,285-428
+  s_592ca01b077105::t_c452de3deedb7e 429
+e2e/config.ts
+  s_592ca01b077105::t_817c1f27d81d9f 558-563
+packages/core/src/animation/animationCurve/AnimationRefCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 12,14
+package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/core/src/animation/animationCurve/AnimationFloatCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1,12,14-16,18,23-24,30-31,37-38,48-51,54-60,62-72,75-76
+packages/shader-parser/src/parser/GrammarSymbol.ts
+  s_592ca01b077105::t_817c1f27d81d9f 12-14
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_592ca01b077105::t_817c1f27d81d9f 6,69-75,78
+packages/core/src/mesh/BlendShapeFrame.ts
+  s_592ca01b077105::t_817c1f27d81d9f 28,41,54,98
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_592ca01b077105::t_817c1f27d81d9f 22-23,96-99,103-107,123-129,337-342,344-347,349,420-423,429,431-432,435,440-443,448-449,452-465,490-492,550,613,630-631,642-651,656,662-801
+  s_592ca01b077105::t_fa8026d944fd82 802
+packages/shader-analyzer/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/shader-parser/src/parser/ParsedShaderPassHandle.ts
+  s_592ca01b077105::t_817c1f27d81d9f 22,24,31
+tests/src/core/Camera.test.ts
+  s_592ca01b077105::t_09786cae2e2786 14,206,221
+tests/src/shader-compiler/GlobalDeclarations.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-422
+tests/src/core/resource/ResourceManager.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 12,80-132,166-173,175-185,190-499
+packages/shader/src/Shaders/index.ts
+  s_592ca01b077105::t_817c1f27d81d9f 21,53
+packages/shader-parser/src/parser/ShaderTargetParser.ts
+  s_592ca01b077105::t_817c1f27d81d9f 235-237
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  s_592ca01b077105::t_817c1f27d81d9f 86-90
+packages/core/src/animation/animationCurve/AnimationStringCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 11,13
+packages/shader-parser/src/ParserUtils.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1,7,188-240,250,253,261-262,274,290,342
+packages/core/src/shader/ShaderProgramMap.ts
+  s_592ca01b077105::t_817c1f27d81d9f 54-55,60
+packages/core/src/animation/animationCurve/AnimationBoolCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 11,13
+tests/src/core/postProcess/PostProcess.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 21,323-333,395-396,404,421,432,438,485
+e2e/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 4
+packages/shader-parser/src/parser/builtin/variables.ts
+  s_592ca01b077105::t_817c1f27d81d9f 39-44
+packages/core/src/mesh/BlendShapeManager.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1,49-50,64,73-74,82-85,100-105,108,118,133,173-185,188-190,196,200,202,204-205,208-209,294,296-297,339-340,345-360,362,364-367,369,376-378,380-381,383-388,391-392,395-401,403-407,409-422
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_592ca01b077105::t_817c1f27d81d9f 25-37,41-53,64,68,73,75,78-92,95,98,100,102,104,106-109,112-123,127-222
+packages/core/src/shader/Shader.ts
+  s_592ca01b077105::t_817c1f27d81d9f 231
+packages/xr-webxr/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+examples/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/core/src/asset/AssetPromise.ts
+  s_592ca01b077105::t_817c1f27d81d9f 97,102-103,113,115-116,118-119,122,125-129,132-137,140-141,143-144,170-171,181,192,221-222,224,227-253,267-269
+packages/core/src/graphic/Mesh.ts
+  s_592ca01b077105::t_817c1f27d81d9f 147-148,150,152
+packages/core/src/animation/animationCurve/AnimationFloatArrayCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 2,9-10
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_592ca01b077105::t_817c1f27d81d9f 18-21,26-29,44-48,52-54
+  s_592ca01b077105::t_a9de3053051c07 55
+tests/src/loader/GLTFLoader.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 2-7,12,23-24,38,42-51,291,298-303,531,719-1315,1938-1940
+packages/loader/src/gltf/GLTFUtils.ts
+  s_592ca01b077105::t_817c1f27d81d9f 153-164,167-172,236-246
+tests/src/core/SceneManagerLoadScene.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-448
+packages/loader/src/resource-deserialize/utils/BufferReader.ts
+  s_592ca01b077105::t_817c1f27d81d9f 72-79
+tests/src/core/particle/SubEmitter.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1480
+packages/rhi-webgl/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1,3,10,12,14-16
+tests/src/core/mesh/BlendShape.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 134,137-138,155-161,174-203
+  s_592ca01b077105::t_98f4cd2ec95e8b 204
+packages/shader-parser/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/shader-parser/src/lalr/CFG.ts
+  s_592ca01b077105::t_817c1f27d81d9f 21,147-164,167,175,409
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 3,10,12,14-15
+packages/core/src/shader/BuiltinShaders.ts
+  s_592ca01b077105::t_817c1f27d81d9f 24
+tests/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 4
+packages/design/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/math/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/shader-parser/src/parser/TargetParser.y
+  s_592ca01b077105::t_817c1f27d81d9f 176,205-220,222,227,346
+packages/core/src/postProcess/effects/index.ts
+  s_592ca01b077105::t_817c1f27d81d9f 2
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 3,10,12,14-15
+packages/core/src/animation/animationCurve/AnimationVector4Curve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 3,10,12,14
+packages/shader-parser/src/parser/AST.ts
+  s_592ca01b077105::t_817c1f27d81d9f 595-611,1213-1240,1300,1801-1806,1814,1831,1841,1844-1846,1848-1852
+packages/loader/src/gltf/extensions/MeshoptDecoder.ts
+  s_592ca01b077105::t_817c1f27d81d9f 49-51,65,67-68,70,135
+packages/shader/src/ShaderLibrary/PostProcess/PostCommon.glsl
+  s_592ca01b077105::t_817c1f27d81d9f 8,19
+packages/shader-parser/src/parser/SemanticAnalyzer.ts
+  s_592ca01b077105::t_817c1f27d81d9f 14,285-286
+  s_592ca01b077105::t_3df2fb80a9a755 287-288
+packages/galacean/src/ShaderPool.ts
+  s_592ca01b077105::t_817c1f27d81d9f 23,64
+packages/core/src/animation/AnimationClip.ts
+  s_592ca01b077105::t_817c1f27d81d9f 21-22,43-51,206,214,226-229,232-234,239-241,245-248
+  s_592ca01b077105::t_d1cf4bdd70e27e 249
+packages/loader/src/GLTFContentRestorer.ts
+  s_592ca01b077105::t_817c1f27d81d9f 12,16-17,32,35-42,45-57,59-74,76-82,84-85,87-98,152-176,184,195-212,238-242
+packages/loader/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_592ca01b077105::t_817c1f27d81d9f 71,84,86,89-91,99,101,105-107,109-111,144,146,148-150,156-163,165,167-196,198-200,203
+tests/src/core/Animator.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 2-3,5,8-12,22,32,130-386,400-707
+  s_592ca01b077105::t_50300a2ba65c54 708
+tests/src/core/AssetPromise.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 31-52,89-91,93-114
+tests/src/core/ContextRestoreAndMesh.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-688
+packages/loader/src/SceneLoader.ts
+  s_592ca01b077105::t_817c1f27d81d9f 60,85,90,103,163,167-182,186,188-191,193-196
+packages/core/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/ui/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_592ca01b077105::t_09786cae2e2786 724
+packages/math/src/Rect.ts
+  s_592ca01b077105::t_817c1f27d81d9f 117-143
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-124
+packages/core/src/RenderPipeline/Blitter.ts
+  s_592ca01b077105::t_817c1f27d81d9f 4,46-72,84
+e2e/case/postProcess-lens-flare.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-130
+packages/shader-compiler/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/shader-parser/src/parser/ShaderInfo.ts
+  s_592ca01b077105::t_817c1f27d81d9f 49-51
+packages/shader-parser/src/runtime.ts
+  s_592ca01b077105::t_817c1f27d81d9f 21
+tests/src/core/fixtures/meshopt-fallback.gltf
+  s_592ca01b077105::t_817c1f27d81d9f 1-27
+packages/core/src/mesh/ModelMesh.ts
+  s_592ca01b077105::t_817c1f27d81d9f 48,50-52,72,438-443,464-466,470-478,506,515-516,527,562,571,622-626,660-662,667-670,716,723-731,735-736,738-747,749-752,760-761,776-793,795-799,801-803,805-815,818-832,835-836,839-840,843-844,847-848,852,855,881-885,891,893-895,897-914,916-930,934-949,1010-1012,1014-1017,1021-1030,1032,1103,1111-1114,1122,1198-1202,1204-1210,1212,1288,1308
+packages/core/src/renderingHardwareInterface/index.ts
+  s_592ca01b077105::t_817c1f27d81d9f 12-13
+packages/core/src/RenderPipeline/OpaqueTexturePass.ts
+  s_592ca01b077105::t_817c1f27d81d9f 3,42-52
+packages/physics-physx/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/rhi-webgl/src/GLTexture2DArray.ts
+  s_592ca01b077105::t_817c1f27d81d9f 117,120
+tests/src/loader/BufferReader.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-30
+packages/galacean/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  s_592ca01b077105::t_817c1f27d81d9f 18-19,69-78
+tests/src/core/AnimationCurve.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-769
+packages/loader/src/gltf/extensions/EXT_meshopt_compression.ts
+  s_592ca01b077105::t_817c1f27d81d9f 2,9-11,13-32,35
+packages/shader-analyzer/src/ShaderValidator.ts
+  s_592ca01b077105::t_817c1f27d81d9f 146,148-149
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_592ca01b077105::t_817c1f27d81d9f 13,250,258-281,284-286,291,311-316,321,332-336,365-378,381-385
+tests/src/core/postProcess/LensFlare.test.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-1025
+packages/spine-core-3.8/package.json
+  s_592ca01b077105::t_817c1f27d81d9f 3
+e2e/case/.mockForE2E.ts
+  s_592ca01b077105::t_817c1f27d81d9f 27-28,53-55,60-62
+packages/core/src/renderingHardwareInterface/RenderBufferLoadAction.ts
+  s_592ca01b077105::t_817c1f27d81d9f 1-7
+packages/core/src/animation/animationCurve/AnimationRectCurve.ts
+  s_592ca01b077105::t_817c1f27d81d9f 3,10,12,14,16
+packages/core/src/Engine.ts
+  s_592ca01b077105::t_817c1f27d81d9f 676-677
+packages/loader/src/ProjectLoader.ts
+  s_592ca01b077105::t_817c1f27d81d9f 15-46,48-51
+packages/loader/src/gltf/parser/GLTFBufferParser.ts
+  s_592ca01b077105::t_817c1f27d81d9f 14,17-21,29
+packages/shader-compiler/src/ShaderCompiler.ts
+  s_592ca01b077105::t_817c1f27d81d9f 12-14,83-87,98-99
+e2e/fixtures/originImage/PostProcess_postProcess-lens-flare.jpg
+  s_592ca01b077105::t_a5d76c793dce76 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "6b9cf572ecccfb0859381dbb960543d4f1cec34d",
+  "prompts": {},
+  "sessions": {
+    "s_592ca01b077105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6fa-d252-73a1-b2a8-e6a9bfe7dae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_09786cae2e2786": 23,
+    "t_817c1f27d81d9f": 23
+  }
+}

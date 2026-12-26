@@ -1,0 +1,38 @@
+tests/src/core/2d/text/TextRenderer.test.ts
+  s_2227c6aafd3dee::t_3bc500ab2a21c7 8,203,207-209
+packages/ui/src/component/UICanvas.ts
+  s_2227c6aafd3dee::t_d51cb32b3b6dc6 763
+tests/src/core/SpriteRenderer.test.ts
+  s_2227c6aafd3dee::t_3bc500ab2a21c7 2,1399,1408
+tests/src/ui/UIMask.test.ts
+  s_2227c6aafd3dee::t_3bc500ab2a21c7 255,280,293,297
+packages/core/src/Renderer.ts
+  s_2227c6aafd3dee::t_d51cb32b3b6dc6 51-52
+packages/ui/src/component/UIRenderer.ts
+  s_2227c6aafd3dee::t_d51cb32b3b6dc6 170-181,198,385
+packages/core/src/2d/sprite/SpriteRenderer.ts
+  s_2227c6aafd3dee::t_d51cb32b3b6dc6 259
+packages/core/src/2d/text/TextRenderer.ts
+  s_2227c6aafd3dee::t_d51cb32b3b6dc6 258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "a2dd7b9b2c2eb3fbb465fb06e0265d4db9908046",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3bc500ab2a21c7": 78,
+    "t_bc68cbb58e9efe": 78,
+    "t_d51cb32b3b6dc6": 78
+  }
+}

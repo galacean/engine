@@ -1,0 +1,101 @@
+packages/ai-chat/src/ai-chat/agent-native-files.ts
+  s_badbfeb8640bce::t_9b2620c70935c2 398-400
+packages/world-planning/src/world/SeedWorldPicker.ts
+  s_badbfeb8640bce::t_25ad32a76b0664 432,452,454-473,478-479,530
+packages/vegetation/src/skills/vegetation/SKILL.md
+  s_badbfeb8640bce::t_8c385baf9c4bf0 12
+packages/ai-chat/tests/agent-native-files.spec.ts
+  s_badbfeb8640bce::t_e66f97683470a5 101,105-121
+world/tests/seed-world/SeedWorldAgentApplication.project-edit.spec.ts
+  s_badbfeb8640bce::t_c49c543a7e8b83 924-934,936-943,945-992
+  s_badbfeb8640bce::t_164de5b0b52e55 935,944
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  s_badbfeb8640bce::t_d6be5956ff3cca 107,113-117,119-121
+  s_badbfeb8640bce::t_8b2fda190209f1 118
+  s_badbfeb8640bce::t_fcd0ee4b287766 122-123
+packages/terrain/src/terrain/TerrainMapComponent.ts
+  s_badbfeb8640bce::t_578a1e55de29ab 1
+  s_badbfeb8640bce::t_21718358361353 128
+packages/building/src/building/runtime/MountedDecorationRenderer.ts
+  s_badbfeb8640bce::t_5d7cd8791fe295 79
+  s_badbfeb8640bce::t_ad165bb9170729 1
+packages/water/src/skills/water/SKILL.md
+  s_badbfeb8640bce::t_4a90411055602d 14-15
+packages/terrain/src/terrain/TerrainRenderer.ts
+  s_badbfeb8640bce::t_41ea87698c449e 1,60
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  s_badbfeb8640bce::t_120428b40b26d0 135,149
+world/tests/seed-world/RuntimeSceneInspection.spec.ts
+  s_badbfeb8640bce::t_373272f93167de 228-246
+world/demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts
+  s_badbfeb8640bce::t_70d42f1407c6ed 874-877
+packages/building/src/building/runtime/RigidDecorationRenderer.ts
+  s_badbfeb8640bce::t_a13df6476c770b 190
+  s_badbfeb8640bce::t_7b0dd946d74245 5
+packages/ai-chat/tests/agent-failure-statistics.spec.ts
+  s_badbfeb8640bce::t_ac7f71ed737d7e 106-111
+packages/ai-chat/src/ai-chat/agent-types.ts
+  s_badbfeb8640bce::t_e11b90f3706851 207-208
+packages/world-planning/tests/SeedWorldViewSnapshot.spec.ts
+  s_badbfeb8640bce::t_e84d90b2efcfca 795-861
+packages/ai-chat/src/ai-chat/agent-edit-execution.ts
+  s_badbfeb8640bce::t_78a273fc363ecc 299-304
+packages/ai-chat/src/ai-chat/agent-failure.ts
+  s_badbfeb8640bce::t_91c8e4b4aef05a 90-92
+packages/world-planning/tests/SeedWorldPicker.spec.ts
+  s_badbfeb8640bce::t_277e7ece46198d 333,339
+  s_badbfeb8640bce::t_1f0e7498e343b1 318-329,332,334-338,340-347
+world/demos/seed-world/agent-adapter/skills/spatial/SKILL.md
+  s_badbfeb8640bce::t_492247bf4a02a3 13
+  s_badbfeb8640bce::t_249e48546e3086 56
+packages/world-planning/src/world/SeedWorldViewSnapshot.ts
+  s_badbfeb8640bce::t_f762d2c9d61d71 58-63,574,585-587,589,617,632-695
+  s_badbfeb8640bce::t_267089ef6010a5 696-697,702,705-706,781
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4b61bd1f3982d7b25aea14da5c54511684ddccdd",
+  "prompts": {},
+  "sessions": {
+    "s_badbfeb8640bce": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "33b146df-17cb-452c-8204-fca8ad5119e2",
+        "model": "gemini-4-carbon-high"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_120428b40b26d0": 48,
+    "t_164de5b0b52e55": 52,
+    "t_1f0e7498e343b1": 48,
+    "t_21718358361353": 52,
+    "t_249e48546e3086": 52,
+    "t_25ad32a76b0664": 48,
+    "t_277e7ece46198d": 48,
+    "t_373272f93167de": 52,
+    "t_41ea87698c449e": 52,
+    "t_492247bf4a02a3": 48,
+    "t_4a90411055602d": 52,
+    "t_578a1e55de29ab": 52,
+    "t_5d7cd8791fe295": 52,
+    "t_70d42f1407c6ed": 52,
+    "t_78a273fc363ecc": 52,
+    "t_7b0dd946d74245": 52,
+    "t_8b2fda190209f1": 52,
+    "t_8c385baf9c4bf0": 48,
+    "t_91c8e4b4aef05a": 52,
+    "t_9b2620c70935c2": 52,
+    "t_a13df6476c770b": 52,
+    "t_ac7f71ed737d7e": 52,
+    "t_ad165bb9170729": 52,
+    "t_c49c543a7e8b83": 52,
+    "t_d6be5956ff3cca": 52,
+    "t_e11b90f3706851": 52,
+    "t_e66f97683470a5": 52,
+    "t_e84d90b2efcfca": 48,
+    "t_f762d2c9d61d71": 48
+  }
+}

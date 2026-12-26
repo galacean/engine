@@ -1,0 +1,21 @@
+packages/loader/src/GLTFContentRestorer.ts
+  s_1b83bbe5a9af41::t_00606c382844dc 36-52,74,97-113,115-116,118-120,123
+tests/src/loader/GLTFLoader.test.ts
+  s_1b83bbe5a9af41::t_ae10dc2bb69f22 791-853
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c74cb4cc8cbd2f6741da4c04b957b2e0ce465d5c",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

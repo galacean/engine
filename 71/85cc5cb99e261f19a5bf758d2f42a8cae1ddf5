@@ -1,0 +1,27 @@
+packages/core/src/Entity.ts
+  s_256c8f59e45f32::t_958ecf625c9701 649,831
+packages/core/src/Transform.ts
+  s_256c8f59e45f32::t_f025bc5d387e19 14,17-19,21-26,282-283,304-305,307-316,629,667-668,692-719,727,731-732,737-744,746-747,901,906-916,920,924-925,929-937,939-940,955,1022-1044
+packages/ui/src/component/UITransform.ts
+  s_256c8f59e45f32::t_269cb67e7df7ec 283,285-286,288,384
+tests/src/core/physics/Collider.test.ts
+  s_256c8f59e45f32::t_cf2fde72ac798d 74-90
+tests/src/ui/UITransform.test.ts
+  s_256c8f59e45f32::t_8477e445bcd7b4 47-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7185cc5cb99e261f19a5bf758d2f42a8cae1ddf5",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

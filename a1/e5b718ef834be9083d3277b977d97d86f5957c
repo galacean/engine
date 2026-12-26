@@ -1,0 +1,25 @@
+tests/src/core/ModelMesh.test.ts
+  s_1b83bbe5a9af41::t_2c32f96df8a262 159-163
+tests/src/core/SpriteMask.test.ts
+  s_1b83bbe5a9af41::t_eedf27f4f66c33 74-75,77-78
+tests/src/core/mesh/BlendShape.test.ts
+  s_1b83bbe5a9af41::t_e7e6e2729c82f4 221-226
+tests/src/math/Matrix.test.ts
+  s_1b83bbe5a9af41::t_c87d1d3ba877af 298-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a1e5b718ef834be9083d3277b977d97d86f5957c",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

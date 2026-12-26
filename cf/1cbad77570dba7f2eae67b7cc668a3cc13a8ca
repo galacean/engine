@@ -1,0 +1,39 @@
+packages/core/src/physics/Rigidbody.ts
+  s_9ba2250838ed4e::t_d2e1a5e0e9591c 509
+  s_9ba2250838ed4e::t_15b4f55e7c8dbe 320,377,468-469,486,501,548,555,562,648,764,818,824,828-829
+packages/core/src/physics/CharacterController.ts
+  s_9ba2250838ed4e::t_af0085e5fd0549 158,223
+packages/core/src/physics/collider/Collider.ts
+  s_9ba2250838ed4e::t_2971dfcdbe68d3 207,232,247,278,302,313,362
+packages/core/src/physics/collider/MeshCollider.ts
+  s_9ba2250838ed4e::t_0409282850c526 50
+packages/core/src/physics/joint/Joint.ts
+  s_9ba2250838ed4e::t_9d43e491800d74 216-217
+tests/src/core/physics/Collider.test.ts
+  s_9ba2250838ed4e::t_949219892a5651 147-148,164,168-170
+tests/src/core/physics/Joint.test.ts
+  s_9ba2250838ed4e::t_0f287d77527277 905-906,929-930
+tests/src/core/physics/MeshCollider.test.ts
+  s_9ba2250838ed4e::t_c772f90c089fb5 849-850
+tests/src/core/physics/Rigidbody.test.ts
+  s_9ba2250838ed4e::t_d9b8841ec322fc 2038-2039,2123-2124,2144-2145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cf1cbad77570dba7f2eae67b7cc668a3cc13a8ca",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d2e1a5e0e9591c": 79
+  }
+}

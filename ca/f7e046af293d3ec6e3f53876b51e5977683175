@@ -1,0 +1,19 @@
+.github/HOW_TO_CONTRIBUTE.md
+  s_1b83bbe5a9af41::t_a62a9e15d554aa 46,48,50,52-54,56-62,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "caf7e046af293d3ec6e3f53876b51e5977683175",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

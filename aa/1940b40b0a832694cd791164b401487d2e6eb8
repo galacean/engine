@@ -1,0 +1,63 @@
+tests/src/shader-compiler/ShaderCompiler.test.ts
+  s_45e1b91bea38f2::t_e32409ea0aff99 541-543,547-549
+  s_45e1b91bea38f2::t_4f9510f2ef3016 17
+  s_45e1b91bea38f2::t_f83cf1c5c102b2 13,537-540,544-546,550-551
+  s_45e1b91bea38f2::t_1e8d08e09a0c69 552
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  s_45e1b91bea38f2::t_aa1514e87c2d47 353-364,366-372,725,733-736,741,746-747
+  s_45e1b91bea38f2::t_34a4264cf79221 737-738
+  s_45e1b91bea38f2::t_4f9510f2ef3016 329-352
+  s_45e1b91bea38f2::t_142c18a08c400a 365
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormals.glsl
+  s_45e1b91bea38f2::t_d15f380ae6578c 91,101
+packages/core/src/RenderPipeline/DepthPrepass.ts
+  s_45e1b91bea38f2::t_08d97b41c977da 4,17,45
+packages/core/src/Camera.ts
+  s_45e1b91bea38f2::t_08d97b41c977da 115
+packages/shader/src/ShaderLibrary/PBR/Roughness.glsl
+  s_45e1b91bea38f2::t_f83cf1c5c102b2 16
+  s_45e1b91bea38f2::t_d15f380ae6578c 17-18
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  s_45e1b91bea38f2::t_08d97b41c977da 1
+packages/shader/src/Shaders/Pipeline/DepthNormals.shader
+  s_45e1b91bea38f2::t_08d97b41c977da 1
+packages/shader/src/ShaderLibrary/Pipeline/DepthNormalsCommon.glsl
+  s_45e1b91bea38f2::t_d7cf45bbb65057 6,8-14,32-34,36-37,39-41,43
+  s_45e1b91bea38f2::t_d15f380ae6578c 35,38
+  s_70a992e58bb4fd::t_fa3c550e9975f8 42,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "aa1940b40b0a832694cd791164b401487d2e6eb8",
+  "prompts": {},
+  "sessions": {
+    "s_45e1b91bea38f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298e2-c4ab-7fa2-a81c-cff3cd38be89",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    },
+    "s_70a992e58bb4fd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28e7f-059e-7d63-bc19-1f8fd0253d6c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_08d97b41c977da": 3,
+    "t_142c18a08c400a": 3,
+    "t_34a4264cf79221": 3,
+    "t_4f9510f2ef3016": 5,
+    "t_aa1514e87c2d47": 3,
+    "t_d15f380ae6578c": 5,
+    "t_d7cf45bbb65057": 5,
+    "t_e32409ea0aff99": 5,
+    "t_f83cf1c5c102b2": 5
+  }
+}

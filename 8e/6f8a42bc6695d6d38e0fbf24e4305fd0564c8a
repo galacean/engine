@@ -1,0 +1,23 @@
+packages/core/src/physics/Collider.ts
+  s_1b83bbe5a9af41::t_bbfa5cfb357fc1 42,46,213-221
+packages/core/src/physics/PhysicsScene.ts
+  s_1b83bbe5a9af41::t_5b464636db6ac2 9,84-85,97-98
+tests/src/core/physics/ColliderLayer.test.ts
+  s_1b83bbe5a9af41::t_ff9bb645757b49 49-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8e6f8a42bc6695d6d38e0fbf24e4305fd0564c8a",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

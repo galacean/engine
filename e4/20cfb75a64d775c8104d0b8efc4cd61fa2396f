@@ -1,0 +1,280 @@
+packages/ai-chat/src/ai-chat/AgentChecker.worker.ts
+  h_ddbf152d31b140 6,9-20
+packages/ai-chat/src/ai-chat/agent-edit-execution.ts
+  h_ddbf152d31b140 224,244-252,365-382
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  h_ddbf152d31b140 217-222,235,264,375-380,453-454,458,553,675,780-782,863-864,871-884,903-905,951-956,959-968,1131-1156,2019-2053
+packages/ai-chat/src/ai-chat/agent-project-files.ts
+  h_ddbf152d31b140 94-99
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  h_ddbf152d31b140 51,58
+packages/ai-chat/src/ai-chat/agent-script-checker.ts
+  h_ddbf152d31b140 72,100,107-124,151
+packages/ai-chat/src/ai-chat/agent-worker-checker.ts
+  h_ddbf152d31b140 7-8,31,40-41,47-102,147-148,152-159,166-171,185-186
+packages/ai-chat/src/ai-chat/ai-chat-session.ts
+  h_ddbf152d31b140 116,118-123,125-127
+packages/ai-chat/src/ai-chat/model-recovery.ts
+  h_ddbf152d31b140 95
+packages/ai-chat/tests/agent-edit-execution.spec.ts
+  h_ddbf152d31b140 280-368
+packages/ai-chat/tests/context-compaction-loop.spec.ts
+  h_ddbf152d31b140 761-1017
+packages/building/src/building/partTypes/House.ts
+  h_ddbf152d31b140 1470-1472
+packages/building/src/building/parts/architecture/BuildingManager.ts
+  h_ddbf152d31b140 4,14-20,100-101,214-217,343
+packages/building/src/building/parts/architecture/BuildingRuntime.ts
+  h_ddbf152d31b140 195-206,211-215,232-237,241-242,391-392,399-402,409,842-846,870-882,884-887,1249-1264,1295-1300,1332-1462,1464-1474,1604,1608-1611,1614-1618,1628-1632
+packages/building/src/building/runtime/BuildingGlobalProxy.ts
+  h_ddbf152d31b140 469-485,497,519,521,634-642,646-654,1007-1083,1624,1671,1692-1924
+packages/building/src/skills/building/SKILL.md
+  h_ddbf152d31b140 19
+packages/building/src/skills/building/references/planning.md
+  h_ddbf152d31b140 68,70,117,119,130
+packages/building/tests/BuildingBootOptimization.spec.ts
+  h_ddbf152d31b140 2-26,594-1037
+packages/building/tests/BuildingGlobalProxy.spec.ts
+  h_ddbf152d31b140 2,40,869-994
+packages/building/tests/BuildingOptimization.spec.ts
+  h_ddbf152d31b140 76
+packages/project/src/runtime-editor/project/runtime-project-edit.ts
+  h_ddbf152d31b140 5,7-10,26-140,205,210,213-226,270-276,281,286,321,325,328,386-392,396-397,410-411,415,423,425,487-488,493-502,504,613-619,673-674,706,708-714
+packages/project/src/runtime-editor/project/runtime-project-persistence.ts
+  h_ddbf152d31b140 37,132-153,163
+packages/project/src/runtime-editor/project/runtime-project.ts
+  h_ddbf152d31b140 60-125,194,349,1076-1078,1177-1201,1203-1211
+packages/project/src/runtime-editor/scene/runtime-project-compiler.ts
+  h_ddbf152d31b140 48-49,51-52,54,58
+packages/project/tests/runtime-project-persistence.spec.ts
+  h_ddbf152d31b140 252-291
+packages/runtime-editor/src/project/runtime-project-session.ts
+  h_ddbf152d31b140 21,41-45,193-229,262-265,268-270,272-276,278,280-283,287-311,313-314,751-752,754-762,765-774,776-843,845-855,857,859,1117,1119
+packages/runtime-editor/src/runtime-editor/runtime-editor.ts
+  h_ddbf152d31b140 20,23,25-28,41-45,371-373,378-380,420-421,423-425
+packages/runtime-editor/src/runtime-editor/runtime-preparation-context.ts
+  h_ddbf152d31b140 2-5,10-11,19,25-55,58-212,231,285,287-329,332,334,337-340,355-492,529-543,546-549,551,577-643,646-657,659-782,786,788-807,809-813,822-825,827-834,837,855-856,860,866
+packages/runtime-editor/src/runtime-editor/scene/runtime-scene-projection.ts
+  h_ddbf152d31b140 39-57,112-126,309-330,333-334,339-355,358,370,374,391-400,404-462,485,498,505,508-538,580,903-911,913,1067
+packages/runtime-editor/tests/runtime-incremental-projection.spec.ts
+  h_ddbf152d31b140 942-1147
+packages/runtime-editor/tests/runtime-preparation-context.spec.ts
+  h_ddbf152d31b140 327-608
+packages/runtime-editor/tests/runtime-project-edit.spec.ts
+  h_ddbf152d31b140 3-6,113-221
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  h_ddbf152d31b140 141-152
+packages/terrain/src/data/seed-world/project.json
+  h_ddbf152d31b140 241,253
+packages/terrain/src/data/seed-world/public/Shader/Grass.shaderc
+  h_ddbf152d31b140 1
+packages/terrain/src/data/seed-world/public/Shader/Surface.shaderc
+  h_ddbf152d31b140 1
+packages/terrain/src/data/seed-world/public/Shader/Terrain.shaderc
+  h_ddbf152d31b140 1
+packages/terrain/src/data/seed-world/public/Shader/Vegetation.shaderc
+  h_ddbf152d31b140 1
+packages/terrain/src/data/seed-world/public/Shader/Water/WaterAotManifest.04bb88e6bab2402d6cd209cf08b64b1e1611cefb0929e2aac794ea1b8e75b247.json
+  h_ddbf152d31b140 23,84-88,122
+packages/terrain/src/data/seed-world/public/Shader/Water/ocean-near-detailed.ce1fff392b4d5886a29eb867c106560b4a41346eab621343ee8932d8192bde38.shaderc
+  h_ddbf152d31b140 1
+packages/terrain/src/data/seed-world/source/Shader/Water/OceanNearDetailed.shader
+  h_ddbf152d31b140 1721,1766,1978-1980,1982,1984,2054-2055,2084-2085
+packages/terrain/src/shaders/Vegetation.shader
+  h_ddbf152d31b140 110-117
+packages/terrain/src/shaders/shared/FoliageLighting.glsl
+  h_ddbf152d31b140 110-113,315-317,320
+packages/terrain/src/terrain/clipmap/TerrainClipmap.ts
+  h_ddbf152d31b140 1,23,30-32,398-401,404-429,453-454,463-477,514,535,583,697-731,1212-1213,1309-1310,1324-1448,1453-1467,1479,1481
+packages/terrain/src/terrain/clipmap/TerrainClipmapMaterial.ts
+  h_ddbf152d31b140 43,48-68,121-123,125-134,528-531,574-899,912-914,1005,1023,1065,1114,1116,1120-1124,1126-1127,1132,1135-1138,1142,1166,1186-1199,1209-1218,1228-1238,1242,1244-1246,1254-1269,1271-1280,1282-1285,1287-1326,1328-1362,1364-1385,1389-1403,1405-1446,1448,1450-1524,1539,1633-1634,1639,1642,1645,1657-1842
+packages/terrain/src/terrain/clipmap/TerrainPuddleHydrology.ts
+  h_ddbf152d31b140 201-272,288-293,295-300,307-321,350-392,407-421,609,611-676,690-838
+packages/vegetation/src/asset-assembly/PlantSpeciesSources.ts
+  h_ddbf152d31b140 26-150,157,160-161,173-174,178,186-223,236,240-247,249-265,267-355,357-365,369-370,375-380,387,389-390,395,397,402-410,421-479,481-490,492-499,505-508,510-511,516-517
+packages/vegetation/src/asset-assembly/ProceduralPlantLibraryRuntime.ts
+  h_ddbf152d31b140 51-119,301-304,307-309,367,409-412,432-433,463,465-469,799-936
+packages/vegetation/src/asset-assembly/ProceduralTreeLeafGpuData.ts
+  h_ddbf152d31b140 122
+packages/vegetation/src/skills/vegetation/SKILL.md
+  h_ddbf152d31b140 12
+packages/vegetation/tests/PlantResourceSafety.spec.ts
+  h_ddbf152d31b140 2-18,23-24,169-477
+packages/water/src/skills/water/SKILL.md
+  h_ddbf152d31b140 8,16,20,43-45
+packages/water/src/water/compiler/surface/CompiledWaterRenderContractTypes.ts
+  h_ddbf152d31b140 23,48
+packages/water/src/water/compiler/surface/WaterRenderContractCompiler.ts
+  h_ddbf152d31b140 375-378,380-385
+packages/water/src/water/native/OceanMaterialPropertyUI.ts
+  h_ddbf152d31b140 95,102-104,111-112,114
+packages/water/src/water/native/WaterMaterialFile.ts
+  h_ddbf152d31b140 7,361-418,423-428,455-458,465,468,511
+packages/water/src/water/native/assets/Water/Shaders/builtin/ocean.json
+  h_ddbf152d31b140 1
+packages/water/src/water/native/assets/Water/Shaders/builtin/sources.json
+  h_ddbf152d31b140 2-4
+packages/water/src/water/native/assets/Water/Shaders/lake.shader
+  h_ddbf152d31b140 87-94,97-103,108-109,116-117,121-122,124,126-127,131,138,140,149-157
+packages/water/src/water/native/assets/Water/Shaders/ocean-near-detailed.shaderc
+  h_ddbf152d31b140 1
+packages/water/src/water/native/assets/Water/Shaders/ocean.shader
+  h_ddbf152d31b140 73,81,119-120,1735,1780,1992-1994,1996,1998,2068-2069,2098-2099
+packages/water/src/water/native/assets/Water/Shaders/river.shader
+  h_ddbf152d31b140 105-112,115-121,123,129-130,137-138,142-144,147,149-150,154,162,166-167,170-171,174-175,181-189
+packages/water/src/water/native/assets/conversion.json
+  h_ddbf152d31b140 316,318-319
+packages/water/src/water/runtime/body/WaterBodyAssetRegistry.ts
+  h_ddbf152d31b140 577
+packages/water/src/water/runtime/ocean/OceanRenderContract.ts
+  h_ddbf152d31b140 151-154,157-164
+packages/water/src/water/runtime/ocean/OceanSurfaceUniformBinding.ts
+  h_ddbf152d31b140 14,57-62,64-75
+packages/water/src/water/shaders/ocean/ForwardPass.glsl
+  h_ddbf152d31b140 334,379,539-541,543,545,615-616,645-646
+packages/water/tests/WaterBuiltinShaders.test.ts
+  h_ddbf152d31b140 77-84
+packages/world-planning/src/agent-adapter/SeedWorldAssetManager.ts
+  h_ddbf152d31b140 22-24,61-63,66-67,71,73-75,117-132,183-184,186-189
+packages/world-planning/src/integrations/terrain/environment/TerrainPrecipitationVfx.ts
+  h_ddbf152d31b140 149-152,159-185,248,256-257,263-272,282-283,339-343,348-350,356-358,403-405,423,559-561,598-600,644-646,683-685,1180-1185,1198-1204
+packages/world-planning/src/integrations/terrain/environment/WorldEnvironmentRuntime.ts
+  h_ddbf152d31b140 5,290-307,320,541-543,731-733,808,810-815,820-821,978-1031,1039-1040,1050-1055,1058-1060,1062-1070,1365-1367
+packages/world-planning/src/integrations/terrain/lighting/TerrainLightingRuntime.ts
+  h_ddbf152d31b140 554,1911-1932,1934-1953,1955-1956
+packages/world-planning/src/masonry/NativeBuildingHost.ts
+  h_ddbf152d31b140 5-8,33-34
+packages/world-planning/src/planning-data/README.md
+  h_ddbf152d31b140 69
+packages/world-planning/src/planning-data/natural-vegetation.json
+  h_ddbf152d31b140 135-139
+packages/world-planning/src/runtime/SeedWorldTerrainRuntime.ts
+  h_ddbf152d31b140 54-58,122-125,308-313,700,714-715,965,1108-1173,1205-1208,1213-1222,1225-1229,1263-1264,1289-1306,1321,1324,1348,1378-1424,1426-1448,1497,1541,1605-1610,1623-1636,1644,1647,1692
+packages/world-planning/src/semantic-study/PlanningHeightmap.ts
+  h_ddbf152d31b140 296-311
+packages/world-planning/src/semantic-study/PlanningRasterClient.ts
+  h_ddbf152d31b140 84-116,119-122,125-126,226,252-256,273
+packages/world-planning/src/spatial/PlanningLightingParameters.ts
+  h_ddbf152d31b140 62-63
+packages/world-planning/src/spatial/PlanningSession.ts
+  h_ddbf152d31b140 2,185-198,214-216,262-264,328,330-333,408-413,1036-1040,1091-1093
+packages/world-planning/src/spatial/WorldTemplateArtDirection.ts
+  h_ddbf152d31b140 368,683,1613,1699,1769,1801
+packages/world-planning/src/spatial/layout/SpatialInstanceEdits.ts
+  h_ddbf152d31b140 4-7,39,73,76-77,80-116,484,487,489-494,501-506,511-517,522,531-543,546,552,579
+packages/world-planning/src/spatial/oil-paint/OilPaintWaterTextures.ts
+  h_ddbf152d31b140 7-14,31-34,167-388
+packages/world-planning/src/spatial/runtime/NativeWaterHost.ts
+  h_ddbf152d31b140 199-202,211,213-223
+packages/world-planning/src/spatial/runtime/NaturalUnderstoryInstancedPool.ts
+  h_ddbf152d31b140 950-974,989,1039-1042,1066-1071
+packages/world-planning/src/spatial/runtime/PlanningLightingProfileRuntime.ts
+  h_ddbf152d31b140 19-20,23-26
+packages/world-planning/src/spatial/runtime/PlanningNaturalVegetation.ts
+  h_ddbf152d31b140 1,196-197,199,328-438,458-476,493-494,496-518,520-547,577-637,640-709,715-721,791-851,1095,1099,1106-1118,1151,1170,1174-1183,1195-1196,1201,1214,1217-1228,1232-1234,1245-1246,1302,1320-1323,1359,1377,1379-1383,1401,1432
+packages/world-planning/src/spatial/runtime/PlanningNaturalVegetationRuntime.ts
+  h_ddbf152d31b140 89-93,143,152-161,331-334,371-385,830-893,906,910,916-921,924-927,949,971-973,979-991,993-994,1007,1022-1024,1029-1038,1040-1043,1050,1057-1062,1066-1070,1073,1163-1170,1180-1181,1188-1189,1256,1260-1271,1276,1279-1288,1290,1299,1302-1311,1313,1330,1332,1338-1365,1379-1383,1396-1399,1403,1445-1448,1457,1469-1471,1476-1492,1494-1505,1509-1527,1663,1782,2232,2310-2530,2864-2869,3006-3007,3328,3336-3345,3347,3359-3360,3362-3370,3382-3384,3388-3392,3399,3406,3413-3414,3419,3441-3453,3456-3467,3610-3611,3910,3916,3930-3932,4404-4549
+packages/world-planning/src/spatial/runtime/PlanningPopulationData.ts
+  h_ddbf152d31b140 145-146,150-161,163-166,227
+packages/world-planning/src/spatial/runtime/PlanningWaterPublication.ts
+  h_ddbf152d31b140 2,11,25-35,37,50-51,56,66,81,362,365,370-372,390-426,429-449,510,512-514
+packages/world-planning/src/spatial/runtime/PlanningWaterRuntime.ts
+  h_ddbf152d31b140 8,30-35,55-57,59-61,212,419-464,471,586-588,900-902,948-950,1134
+packages/world-planning/src/world/FrozenViewIdentityTexture.ts
+  h_ddbf152d31b140 12,61-62,64
+packages/world-planning/src/world/SeedWorldPicker.ts
+  h_ddbf152d31b140 404,444,504,525,528,530,532-554,560-561
+packages/world-planning/src/world/SeedWorldPreparationTask.ts
+  h_ddbf152d31b140 1-71,74,76-77,81-86,88-89,91-94,97,101-102,108-210
+packages/world-planning/src/world/SeedWorldShaderWarmup.ts
+  h_ddbf152d31b140 95-96,99-100,280-287,450-454,483-484,582-591,633-651,687-692,702,773-776,790,824-887,1077-1080,1432-1435,1441-1443,1448-1453,1455,1475,1495-1497,1964-1965,1967-1968
+packages/world-planning/tests/PlanningWaterPublication.spec.ts
+  h_ddbf152d31b140 7-8,265-372
+packages/world-planning/tests/WaterMaterialMetadata.spec.ts
+  h_ddbf152d31b140 11,29-40,121-194
+world/demos/seed-world/SeedWorldDemo.ts
+  h_ddbf152d31b140 62-65,81,253,258-259,262,818,1150-1151,1427,1429-1434,1437,1441,1444,1453,1455-1457,1459,1463,1465,1473,1477-1482,1484,1488,1497-1501,1834,1843,1932-1934,2164-2178,2193,2214-2297,2307-2312,2404-2407,2433-2441,2485-2488,2538,2560-2561,2819-2835,2906-2908,3087-3101,3210-3282,3819,3851-3920,3996,4012,4111,4114-4125,4606-4615,4620,4628-4629,4632-4634,4639-4644,4649-4655,4697-4708,4731,4744,4746-4757,4790-4793,4975,4983-4994,4999
+world/demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts
+  h_ddbf152d31b140 148-631,725,728-731,733-738,750-760,763-836,853-865,868,873-947,949-974,976-984,986-987,993-1004,1006-1038,1046,1080,1104-1105,1107-1117,1143,1167-1168,1172-1173,1180-1182,1187,1189,1193,1209-1217,1219,1271-1272,1284-1290,1296,1309,1315-1322,1962-1969,2036-2174
+world/demos/seed-world/agent-adapter/SeedWorldEngineDraft.ts
+  h_ddbf152d31b140 10-47,176,179,181-216
+world/demos/seed-world/agent-adapter/SeedWorldKnowledge.ts
+  h_ddbf152d31b140 110,197,200,203-204,207
+world/demos/seed-world/agent-adapter/SeedWorldPlanningResources.ts
+  h_ddbf152d31b140 20-21,41,67-77,198-220,230-231,252,268,271,273,288-300,354-364
+world/demos/seed-world/agent-adapter/SeedWorldPlanningService.ts
+  h_ddbf152d31b140 4-8,42-76
+world/demos/seed-world/agent-adapter/SeedWorldProjectEdit.ts
+  h_ddbf152d31b140 4-9,22-27,30-39,47-48,73-74,76-137,149-152
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  h_ddbf152d31b140 4,207-211,898,1091-1100
+world/demos/seed-world/agent-adapter/contracts/generated/api/common/Relation.d.ts
+  h_ddbf152d31b140 12
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/water.digLake.d.ts
+  h_ddbf152d31b140 1-39
+world/demos/seed-world/agent-adapter/runtime/SeedWorldRuntimeEnginePort.ts
+  h_ddbf152d31b140 50,128-136,989-990,992-994,996-1009,1012,1699-1797
+world/demos/seed-world/agent-adapter/skills/runtime/SKILL.md
+  h_ddbf152d31b140 13
+world/demos/seed-world/agent-adapter/skills/spatial/SKILL.md
+  h_ddbf152d31b140 52
+world/demos/seed-world/agent-adapter/tools/spatial-tool-input.ts
+  h_ddbf152d31b140 32
+world/demos/seed-world/agent-adapter/tools/water-tools.ts
+  h_ddbf152d31b140 24-44,46,48-55
+world/demos/seed-world/assistant/SeedWorldChatPanel.ts
+  h_ddbf152d31b140 212-221,452,493-499,782,851,933-939,973,1324,1513
+world/demos/seed-world/assistant/SeedWorldTaskPresentation.ts
+  h_ddbf152d31b140 4-16,30
+world/demos/seed-world/src/SeedWorldStartupShaderWarmup.ts
+  h_ddbf152d31b140 385,391,403-408,687,689-718,720-754
+world/demos/seed-world/src/planning/semantic-study/PlanningWorkerClient.ts
+  h_ddbf152d31b140 20-63,146,204,260-264
+world/demos/seed-world/src/planning/spatial/runtime/PlanningProjectSource.ts
+  h_ddbf152d31b140 66-70,453-463,480,482-485,494,499-509,514-535,537-548,551-565,784-787,790-793,804-806,809
+world/demos/seed-world/src/planning/spatial/runtime/PlanningSeedWorldSession.ts
+  h_ddbf152d31b140 18-22,24-29,41-44,97-98,103-146,153-156,165,175,254,259-270,280-305,310-373,377-378,411-430,436-452,456-487,527,536,565-568
+world/demos/seed-world/src/planning/spatial/runtime/PlanningWaterInitialization.ts
+  h_ddbf152d31b140 16-21,97-136,138-139,152,156-167,227-239
+world/tests/seed-world/AgentKnowledgeAudit.spec.ts
+  h_ddbf152d31b140 29,113-116,118-119,123,125,128,131-132,136,138,143,145
+world/tests/seed-world/Eval1214RootCauseFixes.spec.ts
+  h_ddbf152d31b140 1-846
+world/tests/seed-world/NaturalUnderstoryInstancedPool.spec.ts
+  h_ddbf152d31b140 131-133,671-672,675,677-687
+world/tests/seed-world/PlanningShardBOptimizations.spec.ts
+  h_ddbf152d31b140 1-1860
+world/tests/seed-world/PlanningWaterOwnership.spec.ts
+  h_ddbf152d31b140 794-901
+world/tests/seed-world/SeedWorldAgentApplication.project-edit.spec.ts
+  h_ddbf152d31b140 1-924
+world/tests/seed-world/SeedWorldKnowledge.spec.ts
+  h_ddbf152d31b140 204-205
+world/tests/seed-world/SeedWorldRendererWarmup.spec.ts
+  h_ddbf152d31b140 7,22,2574-2787
+world/tests/seed-world/SeedWorldRuntimeEnginePort.spec.ts
+  h_ddbf152d31b140 11,15,1068-1266
+world/tests/seed-world/SeedWorldScreenSpaceReflection.spec.ts
+  h_ddbf152d31b140 3-4,6-8,12-15,29,235-329
+world/tests/seed-world/SeedWorldStartupShaderWarmup.spec.ts
+  h_ddbf152d31b140 2171-2224
+world/tests/seed-world/SeedWorldTaskPresentation.spec.ts
+  h_ddbf152d31b140 36,69-70,77
+world/tests/seed-world/SeedWorldToolCatalog.spec.ts
+  h_ddbf152d31b140 40
+world/tests/seed-world/SeedWorldVoiceHudController.spec.ts
+  h_ddbf152d31b140 143,150
+world/tests/seed-world/llm/view-pointer-fixture.ts
+  h_ddbf152d31b140 95-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e420cfb75a64d775c8104d0b8efc4cd61fa2396f",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

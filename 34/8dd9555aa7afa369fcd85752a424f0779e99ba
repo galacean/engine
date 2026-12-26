@@ -1,0 +1,18 @@
+packages/core/src/mesh/ModelMesh.ts
+  h_dd004f51a3e5ec 762-779,819-833,843-848
+packages/core/src/physics/collider/MeshCollider.ts
+  h_dd004f51a3e5ec 191,193
+tests/src/core/physics/MeshCollider.test.ts
+  h_dd004f51a3e5ec 1347,1355-1356,1363,1366,1374-1383
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "348dd9555aa7afa369fcd85752a424f0779e99ba",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

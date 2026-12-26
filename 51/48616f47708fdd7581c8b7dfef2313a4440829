@@ -1,0 +1,65 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 8,11-12,55,88,89,209,227,315-324,325,326-329,330,331-332
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 1,2,6,10,13,16,20,36-41,44,158-220,228-271,276-288,293,295,296,299-300,301-303,305,306,307,310,314,338-341,342-343,352
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 1,2,3-16,17,18-26,27-28,29-32,33,34-35,36,37-67,68-69,70-85,86,87-101,102,103-108,109,110,111-114,115,116-117,118,119-121,122-124,125,126-128,129,130,131,132,133-134,135-136,137-140,141-147,148,149,150-152,153-154,155-158,159-166,167-171,172-183,184-188,189-196,197-216,217-253,254-265,266-281,282-297,298-317,318,319-330,331-333,334,335-336,337-343,344,345-346,347,348-352,353,354,355-356,357,358-362,363-371,372-374,375-379,380,381,382-383,384-386,387-393,394,395-405,406-411,412,413-417,418,419-425,426,427-433,434-436,437-455,456-457,458-459,460-464,465-476,477,478-481,482,483-492,493,494-501,502,503,504,505-506,507,508-515,516,517,518,519,520-521,522,523-531,532-543,544,545-546,547-558,559-612,613-712,713-718,719-729
+packages/core/src/environment/enums/FogMode.ts
+  h_171a11afaf879a 11-16
+packages/core/src/environment/enums/FogVolumetricQuality.ts
+  h_171a11afaf879a 1-17
+packages/core/src/environment/index.ts
+  h_171a11afaf879a 5
+packages/core/src/lighting/Light.ts
+  h_171a11afaf879a 43,59-71
+packages/core/src/shader/BuiltinShaders.ts
+  h_171a11afaf879a 28
+packages/galacean/src/ShaderPool.ts
+  h_171a11afaf879a 26-27,67-68
+packages/loader/src/SceneLoader.ts
+  h_171a11afaf879a 143-154
+packages/loader/src/schema/SceneSchema.ts
+  h_171a11afaf879a 7,53-57
+packages/shader/src/ShaderLibrary/Environment/FogVolumetricCommon.glsl
+  h_171a11afaf879a 1-33,34-37,38,39-63,64-71,72-76,77-146
+packages/shader/src/ShaderLibrary/index.ts
+  h_171a11afaf879a 13,76
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  h_171a11afaf879a 1-19,20,21-139,140,141-157,158-173,174-175,176,177-182,183-216,217,218,219-238,239,240-247,248,249,250-292,293-335,336,337,338,339,340-342,343,344,345-349,350,351-354,355-359,360-361,362-365,366-369,370-377,378,379-380,381-382,383-384,389,390,395,396,397-400,404-413,414,416-420,421-422,423-425,426,427-441,434-435,442-445,448,452,454-457,458,459-460,461,462,463,464,465-479,480-483,484-487,488-490,491-492,493-494,495-496,497-504,505-506,507,508,509,510,511,512,513-514,515,516-538,539-541,542-545,546-548,549-550,551-552,553-554,555-560,561-566,567-568,569-570,571,572,573,574-576,577,578-579,580,581,582-583,584-586,587,588-600,601,602-607,608,609-610,611-612,613,614-618,619,619-623,623,632-633,634,635-636,637,639-643,644-645,646-647,648-650,651,653,654-656,657,658-666,667,668-682,683-684,685,686-692,693,694-695,696-697,698,699,700,701,702-703,705,706,707-708,709,710,711,712,713-716
+  s_7a5b883b032428::t_2e739c0a4d9795 385-388,391-393,401-403,446-447,449-451,453,624-629,704
+  s_7a5b883b032428::t_d7df5ffb953d9c 630-631
+packages/shader/src/Shaders/index.ts
+  h_171a11afaf879a 14,46
+tests/src/core/BuiltinShaderIdentity.test.ts
+  h_171a11afaf879a 164
+tests/src/core/environment/FogVolumetric.test.ts
+  h_171a11afaf879a 1-20,21,22,23,24-25,26,27-538,539-608,609
+packages/core/src/Camera.ts
+  h_171a11afaf879a 49-54
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 10-22,46-51,53-56,58-61,63-66,68-69,71-82,144-172
+  h_171a11afaf879a 52,135,173-187
+tests/src/core/environment/VolumetricFog3D.test.ts
+  h_171a11afaf879a 1-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5148616f47708fdd7581c8b7dfef2313a4440829",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_7a5b883b032428": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631d-c6a1-77f3-a30f-fcbd0f1ffa9f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

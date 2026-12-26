@@ -1,0 +1,25 @@
+tests/src/loader/SceneFormatV2.test.ts
+  s_35d70052d9257e::t_d240b7eb3d69ca 40,722,726
+  s_35d70052d9257e::t_14e38bc2d99a07 699-721,723-725,727-732,796,811
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "2ca18e325f82454d41d6d0832ca8cfcf9d79442b",
+  "prompts": {},
+  "sessions": {
+    "s_35d70052d9257e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2abef-5fbd-7d12-b15e-ed75630913b5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_14e38bc2d99a07": 20,
+    "t_6bdec6a7ec0e06": 20,
+    "t_d240b7eb3d69ca": 20
+  }
+}

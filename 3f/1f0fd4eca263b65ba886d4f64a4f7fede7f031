@@ -1,0 +1,21 @@
+packages/core/src/physics/PhysicsScene.ts
+  h_dd004f51a3e5ec 184,802-803,807,810,924-925,1016-1030
+packages/core/src/Entity.ts
+  h_dd004f51a3e5ec 709-711
+packages/core/src/Scene.ts
+  h_dd004f51a3e5ec 77-78
+  h_dd004f51a3e5ec 76
+tests/src/core/physics/PhysicsScene.test.ts
+  h_dd004f51a3e5ec 439-524
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "3f1f0fd4eca263b65ba886d4f64a4f7fede7f031",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

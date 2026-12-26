@@ -1,0 +1,28 @@
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  h_171a11afaf879a 11
+packages/shader/src/ShaderLibrary/Common/SkyFog.glsl
+  h_171a11afaf879a 1-40
+packages/shader/src/ShaderLibrary/PBR/ForwardPassPBR.glsl
+  h_171a11afaf879a 30
+packages/shader/src/ShaderLibrary/index.ts
+  h_171a11afaf879a 11,73
+packages/shader/src/Shaders/Sky/BackgroundTexture.shader
+  h_171a11afaf879a 52
+packages/shader/src/Shaders/Sky/SkyProcedural.shader
+  h_171a11afaf879a 40
+packages/shader/src/Shaders/Sky/Skybox.shader
+  h_171a11afaf879a 31
+tests/src/core/environment/Fog.test.ts
+  h_171a11afaf879a 85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "61e0f306dc93c9d39b5f7b5ea610192cc02e2b5c",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

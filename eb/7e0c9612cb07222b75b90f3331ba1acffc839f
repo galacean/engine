@@ -1,0 +1,20 @@
+packages/runtime-editor/src/project/runtime-project-session.ts
+  h_ddbf152d31b140 18,29,995,997,1009,1014,1024-1026,1035,1052,1057,1142-1152
+packages/runtime-editor/tests/runtime-project.spec.ts
+  h_ddbf152d31b140 939,1378-1439
+packages/water/src/water/runtime/ocean/OceanWaterCompiledResource.ts
+  h_ddbf152d31b140 5-8,14,196-199,206,210-219,288-293
+packages/water/tests/OceanExclusions.test.ts
+  h_ddbf152d31b140 5-11,121-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb7e0c9612cb07222b75b90f3331ba1acffc839f",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+packages/rhi-webgl/src/GLRenderTarget.ts
+  h_171a11afaf879a 30-31,116,203,232-235
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 532-540,543
+tests/src/core/RenderPipeline/CopyDepthPass.test.ts
+  h_171a11afaf879a 583-584,586,624-654,1350-1392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "59bd6b2e663793f9a42e030f642c3545bee9162a",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

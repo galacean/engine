@@ -1,0 +1,14 @@
+packages/ui/src/component/advanced/mask/ResolvedUIMask.ts
+  h_433b01aec45ff7 90-98,137-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e66bc459817301cfbba58f499d0669ea489a3c99",
+  "prompts": {},
+  "humans": {
+    "h_433b01aec45ff7": {
+      "author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

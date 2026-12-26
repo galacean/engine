@@ -1,0 +1,24 @@
+packages/core/src/material/BaseMaterial.ts
+  s_45e1b91bea38f2::t_f45d64c1641093 213-215,217,221-223
+packages/core/src/material/PBRMaterial.ts
+  s_45e1b91bea38f2::t_f45d64c1641093 778-780
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "8c7ae5b3b08b6736f184741cfb33639adb7c6eef",
+  "prompts": {},
+  "sessions": {
+    "s_45e1b91bea38f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a298e2-c4ab-7fa2-a81c-cff3cd38be89",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f45d64c1641093": 2
+  }
+}

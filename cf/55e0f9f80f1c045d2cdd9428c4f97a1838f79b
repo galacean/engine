@@ -1,0 +1,38 @@
+docs/en/physics/joint/hingeJoint.mdx
+  s_9ba2250838ed4e::t_059b1a1dd55e73 84
+packages/core/src/physics/joint/JointMotor.ts
+  s_9ba2250838ed4e::t_059b1a1dd55e73 39
+docs/zh/physics/joint/hingeJoint.mdx
+  s_9ba2250838ed4e::t_059b1a1dd55e73 84
+tests/src/core/physics/HingeJoint.test.ts
+  s_9ba2250838ed4e::t_cfb89d1a38ce39 14,396-401,412-417
+  s_9ba2250838ed4e::t_5e35a081979d52 305
+  s_9ba2250838ed4e::t_a5b21e6f6bcff4 402-411,418-421,438
+packages/physics-physx/src/PhysXPhysics.ts
+  s_9ba2250838ed4e::t_9678313c423c4e 47,50
+packages/design/src/physics/joints/IHingeJoint.ts
+  s_9ba2250838ed4e::t_059b1a1dd55e73 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "cf55e0f9f80f1c045d2cdd9428c4f97a1838f79b",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_059b1a1dd55e73": 683,
+    "t_5e35a081979d52": 683,
+    "t_9678313c423c4e": 689,
+    "t_a5b21e6f6bcff4": 683,
+    "t_cfb89d1a38ce39": 683
+  }
+}

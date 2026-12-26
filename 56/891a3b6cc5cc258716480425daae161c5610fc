@@ -1,0 +1,35 @@
+tests/src/loader/GLTFEmbeddedTexture.test.ts
+  s_1b83bbe5a9af41::t_1cd135f47c8316 10,309-347
+  s_1b83bbe5a9af41::t_08280d26b3ec75 348-359
+tests/src/loader/SceneFormatV2.test.ts
+  s_1b83bbe5a9af41::t_5787bc9417785c 776,782-783
+  s_1b83bbe5a9af41::t_90e29b96488d38 788,808
+  s_1b83bbe5a9af41::t_168f0aaba8e17d 4,17,22,764-775,777-781,784-787,789-807,809-816
+  s_1b83bbe5a9af41::t_fbecd9c96ad10f 817-818
+packages/core/src/asset/ResourceManager.ts
+  s_1b83bbe5a9af41::t_50a4a4b23657d5 101-127
+packages/loader/src/SceneLoader.ts
+  s_1b83bbe5a9af41::t_708326352e1e16 172,178,190,196-199
+packages/loader/src/resource-deserialize/resources/parser/ParserContext.ts
+  s_1b83bbe5a9af41::t_5b000a48cdbbdc 39-41,49-52
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_1b83bbe5a9af41::t_1780155719b20c 121-122
+tests/src/core/resource/ResourceManager.test.ts
+  s_1b83bbe5a9af41::t_3f2e43b9247d85 190-232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "56891a3b6cc5cc258716480425daae161c5610fc",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

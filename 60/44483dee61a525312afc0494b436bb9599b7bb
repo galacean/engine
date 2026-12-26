@@ -1,0 +1,26 @@
+packages/core/src/Component.ts
+  s_256c8f59e45f32::t_97d9b8a5faa1db 26-28,39-44,46-53,132,137,143-148
+  s_256c8f59e45f32::t_5fbf0fca460de0 149-150
+tests/src/core/Script.test.ts
+  s_256c8f59e45f32::t_97d9b8a5faa1db 3,313-371
+  s_256c8f59e45f32::t_dcb24e2f7ae4e1 372
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6044483dee61a525312afc0494b436bb9599b7bb",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_97d9b8a5faa1db": 593
+  }
+}

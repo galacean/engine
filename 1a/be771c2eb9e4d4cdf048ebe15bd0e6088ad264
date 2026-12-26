@@ -1,0 +1,30 @@
+packages/core/src/Camera.ts
+  h_a3c79ce84ffdc2 52-53,89,411-413,425
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_a3c79ce84ffdc2 51,84,87-88,100,116-120,125-131,136,143,169-187,189,191,205,308-314
+packages/core/src/lighting/screenSpaceReflection/ScreenSpaceReflectionPass.ts
+  h_a3c79ce84ffdc2 9-18,39-42,126,138,143,162,246-256,303-313,328,346-356,500
+packages/core/src/texture/Texture.ts
+  h_a3c79ce84ffdc2 11,263
+packages/core/src/texture/TextureUtils.ts
+  h_a3c79ce84ffdc2 15-41
+packages/shader/src/Shaders/Lighting/ScreenSpaceReflection.shader
+  h_a3c79ce84ffdc2 18-58,61-62,64,115-156,160-170
+tests/src/core/BuiltinShaderIdentity.test.ts
+  h_a3c79ce84ffdc2 164,181-183
+tests/src/core/RenderPipeline/BasicRenderPipeline.test.ts
+  h_a3c79ce84ffdc2 16,575,580-581,586,588,591,593-595,598,601-603,605-606,615,620-647,649,652,660,673-681,691,733-734,746-751,753-755,757-759,763-764,766-768,772-791
+tests/src/core/lighting/ScreenSpaceReflection.test.ts
+  h_a3c79ce84ffdc2 19,235,351,353,356,374,380-386,391-394,396,405,420-424,431-435,445,447-449,458-459,461,476,567-572,575,577-581,583-601,607-609,617,623-624,646,649-650,680-681,686-688,694,697,699-700,760,1100,1205-1206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "1abe771c2eb9e4d4cdf048ebe15bd0e6088ad264",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+packages/core/src/Transform.ts
+  s_256c8f59e45f32::t_5a6721ad4a8930 690,706-719,722-733,736-742,745-781,784-797,799-812,899,901
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3ecedb316cddd5f1a2ec9ead62bfe58e8b23be95",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}
