@@ -189,6 +189,10 @@ export class GLTFParserContext {
    * @internal
    */
   _commit(): void {
+    // The complete model now restores textures and meshes from the same buffer reads.
+    for (const { resource } of this.contentRestorer.bufferTextures) {
+      this.resourceManager._deleteContentRestorer(resource);
+    }
     this.resourceManager.addContentRestorer(this.contentRestorer);
     this.glTFResource._isLoading = false;
     this._createdResources.clear();
@@ -215,19 +219,18 @@ export class GLTFParserContext {
       this.glTFResource._isLoading = false;
     }
 
-    // Disassociate explicitly because glTFResource._onDestroy() may be deferred until end of frame
-    for (const info of this.contentRestorer.bufferTextures) {
-      const { texture } = info;
-      // A delivered texture can outlive its failed parent, for example in a cached remapped material.
-      if (!this._createdResources.has(texture) && !texture.destroyed) {
-        texture._disassociationSuperResource(this.glTFResource);
-        this.resourceManager.addContentRestorer(this.contentRestorer.createTextureRestorer(info));
-      }
-    }
+    // Materials can be queried before their textures arrive. Pin their current dependencies
+    // during rollback, just as ResourceManager.gc() does for live roots.
+    const materials = this.glTFResource.materials?.filter(
+      (material) => material && !material.destroyed && !this._createdResources.has(material) && !material.refCount
+    );
+    materials?.forEach((material) => material._addReferCount(1));
+    // Disassociate explicitly because glTFResource._onDestroy() may be deferred until end of frame.
     this._createdResources.forEach((resource) => {
       resource._disassociationSuperResource(this.glTFResource);
       resource.destroy();
     });
+    materials?.forEach((material) => material._addReferCount(-1));
     this._createdResources.clear();
   }
 
@@ -292,7 +295,7 @@ export class GLTFParserContext {
               remoteAssetBaseURL,
               `${glTFResourceKey}${index === undefined ? "" : `[${index}]`}`,
               item,
-              item instanceof Texture2D && this._createdResources.has(item)
+              (item instanceof Texture2D || item instanceof Material) && this._createdResources.has(item)
                 ? () => this._createdResources.delete(item)
                 : undefined
             );

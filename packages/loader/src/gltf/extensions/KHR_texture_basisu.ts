@@ -1,5 +1,4 @@
 import { AssetPromise, AssetType, Texture2D, Utils } from "@galacean/engine-core";
-import { BufferTextureRestoreInfo } from "../../GLTFContentRestorer";
 import { KTX2Loader } from "../../ktx2/KTX2Loader";
 import type { ITexture } from "../GLTFSchema";
 import { GLTFUtils } from "../GLTFUtils";
@@ -64,8 +63,7 @@ class KHR_texture_basisu extends GLTFExtensionParser {
             if (samplerInfo) {
               GLTFUtils.parseSampler(texture, samplerInfo);
             }
-            const bufferTextureRestoreInfo = new BufferTextureRestoreInfo(texture, bufferView, mimeType!);
-            context.contentRestorer.bufferTextures.push(bufferTextureRestoreInfo);
+            context.contentRestorer.addBufferTexture(texture, bufferView, mimeType!);
             return texture;
           });
       });

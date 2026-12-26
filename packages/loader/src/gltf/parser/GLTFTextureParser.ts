@@ -7,7 +7,6 @@ import {
   TextureWrapMode,
   Utils
 } from "@galacean/engine-core";
-import { BufferTextureRestoreInfo } from "../../GLTFContentRestorer";
 import { ImageDecoder } from "../../ImageDecoder";
 import { TextureWrapMode as GLTFTextureWrapMode, IMaterial } from "../GLTFSchema";
 import { GLTFUtils } from "../GLTFUtils";
@@ -85,8 +84,7 @@ export class GLTFTextureParser extends GLTFParser {
           texture.name = textureName || imageName || `texture_${textureIndex}`;
           samplerInfo && GLTFUtils.parseSampler(texture, samplerInfo);
 
-          const bufferTextureRestoreInfo = new BufferTextureRestoreInfo(texture, bufferView, mimeType!);
-          context.contentRestorer.bufferTextures.push(bufferTextureRestoreInfo);
+          context.contentRestorer.addBufferTexture(texture, bufferView, mimeType!);
 
           return texture;
         });
