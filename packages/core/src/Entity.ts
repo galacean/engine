@@ -13,7 +13,7 @@ import { EngineObject } from "./base";
 import { CloneMode, registerDefaultCloneMode } from "./clone/CloneDecorators";
 import { ComponentCloner } from "./clone/ComponentCloner";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
-import { EntityModifyFlags } from "./enums/EntityModifyFlags";
+import { EntityHierarchyModifyFlags, EntityModifyFlags } from "./enums/EntityModifyFlags";
 import { DisorderedArray } from "./utils/DisorderedArray";
 
 /**
@@ -646,9 +646,11 @@ export class Entity extends EngineObject {
   /**
    * @internal
    */
-  _setParentChange() {
+  _setParentChange(): void {
     this._transform._parentChange();
     this._dispatchModify(EntityModifyFlags.Parent, this);
+    // A subtree can move during onDisable before its components have left the scene.
+    this._dispatchModifyToDescendants(EntityHierarchyModifyFlags.AncestorParent);
   }
 
   /**
@@ -670,6 +672,18 @@ export class Entity extends EngineObject {
    */
   _dispatchModify(flag: number, param?: any): void {
     this._modifyFlagManager?.dispatch(flag, param);
+  }
+
+  /**
+   * @internal
+   */
+  _dispatchModifyToDescendants(flag: number): void {
+    const children = this._children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      const child = children[i];
+      child._dispatchModify(flag, child);
+      if (child._children.length > 0) child._dispatchModifyToDescendants(flag);
+    }
   }
 
   private _addToChildrenList(index: number | undefined, child: Entity): void {

@@ -5,6 +5,7 @@ import type { ICloneHook } from "../clone/ICloneHook";
 import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
 import { Entity } from "../Entity";
+import { EntityHierarchyModifyFlags, EntityModifyFlags } from "../enums/EntityModifyFlags";
 import type { Scene } from "../Scene";
 import { Transform } from "../Transform";
 import { Utils } from "../Utils";
@@ -25,6 +26,20 @@ import { PhysicsUtils } from "./PhysicsUtils";
 export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShapeOwner {
   private static readonly _tempVec0 = new Vector3();
 
+  private static _onHierarchyChanged(flag: number, entity?: Entity): void {
+    const affectsParent =
+      flag === EntityModifyFlags.Parent ||
+      flag === EntityHierarchyModifyFlags.AncestorParent ||
+      flag === EntityPhysicsModifyFlags.AncestorRigidbodyChanged;
+    if (!affectsParent || !entity) return;
+
+    const body = entity.getComponent(Rigidbody);
+    if (!body || body._bodyIndex === -1) return;
+    const scene = entity.scene;
+    if (scene) scene.physics._updateParentBody(body);
+    else body._parentBody = null;
+  }
+
   // Vector3 notifies after writing, so invalid components can still be present at creation or cloning.
   private static _hasInitialVelocity(value?: Vector3): value is Vector3 {
     return PhysicsUtils.hasNonZeroComponents(value) && PhysicsUtils.isFiniteVectorF32(value);
@@ -43,6 +58,10 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   /** @internal */
   @ignoreClone
   _bodyIndex = -1;
+  // Nearest ancestor registered in the same physics scene.
+  /** @internal */
+  @ignoreClone
+  _parentBody: Rigidbody | null = null;
   // Whether the last native pose has already been published to the Entity.
   /** @internal */
   @ignoreClone
@@ -403,6 +422,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
 
     this._onTransformChanged = this._onTransformChanged.bind(this);
     entity._updateFlagManager.addListener(this._onTransformChanged);
+    entity._registerModifyListener(Rigidbody._onHierarchyChanged);
   }
 
   /**
@@ -543,6 +563,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
       }
     }
     scene.physics._addRigidbody(this);
+    this.entity._dispatchModifyToDescendants(EntityPhysicsModifyFlags.AncestorRigidbodyChanged);
     if (this._massDirty) scene.physics._queueMassUpdate(this);
     if (hadActor) this.wakeUp();
     this._syncJoints();
@@ -555,6 +576,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
   override _onDisableInScene(): void {
     this._syncJoints();
     this.scene!.physics._removeRigidbody(this);
+    this.entity._dispatchModifyToDescendants(EntityPhysicsModifyFlags.AncestorRigidbodyChanged);
   }
 
   /**
@@ -698,6 +720,7 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     if (this._inertiaTensor) this._inertiaTensor._onValueChanged = null;
     super._onDestroy();
     this.entity._updateFlagManager.removeListener(this._onTransformChanged);
+    this.entity._unRegisterModifyListener(Rigidbody._onHierarchyChanged);
     const joints = this._joints;
     if (joints) {
       this._joints = null;
@@ -850,8 +873,8 @@ export class Rigidbody extends Component implements ICloneHook<Rigidbody>, IShap
     const writer = physics._writingBackBody;
     if (writer === this) return;
     if (writer) {
-      for (let parent = this.entity.parent; parent; parent = parent.parent) {
-        if (parent === writer.entity) {
+      for (let parent = this._parentBody; parent; parent = parent._parentBody) {
+        if (parent === writer) {
           // The parent's simulated motion invalidated this body's local pose, even if it sleeps.
           this._hasSettledPose = false;
           return;

@@ -1,6 +1,7 @@
 import { createPhysics } from "../utils/physics";
 import { Quaternion } from "@galacean/engine";
 import { Entity, EntityModifyFlags, Scene, Script } from "@galacean/engine-core";
+import { EntityHierarchyModifyFlags } from "@galacean/engine-core/src/enums/EntityModifyFlags";
 import { WebGLEngine } from "@galacean/engine";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -593,6 +594,26 @@ describe("Entity", async () => {
   });
 
   describe("modify", () => {
+    it("notifies descendants separately when their ancestor changes parent", () => {
+      const root = scene.createRootEntity();
+      const branch = root.createChild();
+      const leaf = branch.createChild().createChild();
+      const onBranch = vi.fn();
+      const onLeaf = vi.fn();
+      branch._registerModifyListener(onBranch);
+      leaf._registerModifyListener(onLeaf);
+
+      scene.addRootEntity(branch);
+      expect(onBranch).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
+      expect(onLeaf).toHaveBeenCalledExactlyOnceWith(EntityHierarchyModifyFlags.AncestorParent, leaf);
+
+      branch.isActive = false;
+      onLeaf.mockClear();
+      root.addChild(branch);
+      expect(onLeaf).toHaveBeenCalledExactlyOnceWith(EntityHierarchyModifyFlags.AncestorParent, leaf);
+      root.destroy();
+    });
+
     it("ParentAndChild", () => {
       const parentA = scene.createRootEntity("parentA");
       const parentB = scene.createRootEntity("parentB");
