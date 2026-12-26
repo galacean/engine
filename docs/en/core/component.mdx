@@ -102,3 +102,5 @@ directLight.enabled = false;
 If a script requires a `MeshRenderer`, destroy the script before destroying its renderer. You can remove one renderer while another on the same entity still satisfies the dependency. Cloning the entity preserves the order and references of the remaining components.
 
 When you call `destroy()` in `onUpdate`, the engine checks dependencies at the end of the frame, just before removal. If removal would leave a missing dependency or a dependency cycle, the engine throws and the component remains usable. You can call `destroy()` again after resolving the dependency.
+
+Release script resources in `onDestroy()`. The engine does not call your `destroy()` override a second time when it processes the request at the end of the frame.

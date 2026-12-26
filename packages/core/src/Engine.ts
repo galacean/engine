@@ -478,16 +478,23 @@ export class Engine extends EventDispatcher {
   private _processPendingDestroyObjects(): void {
     const pending = this._pendingDestroyObjects;
     this._processingPendingDestroys = true;
-    let next = 0;
-    try {
-      while (next < pending.length) pending[next++].destroy();
-    } finally {
-      // A rejected request is complete. Leave unvisited requests queued for the next frame.
-      if (next === pending.length) pending.length = 0;
-      else pending.splice(0, next);
-      this._processingPendingDestroys = false;
-      this._frameInProcess = false;
+    let error: string | undefined;
+    for (let i = 0, n = pending.length; i < n; i++) {
+      const object = pending[i];
+      // An earlier callback may already have destroyed this object.
+      if (!object._pendingDestroy) continue;
+
+      error = object._destroyNow();
+      if (error) {
+        object._pendingDestroy = false;
+        pending.splice(0, i + 1);
+        break;
+      }
     }
+    this._processingPendingDestroys = false;
+    this._frameInProcess = false;
+    if (error) throw error;
+    pending.length = 0;
   }
 
   private _destroy(): void {

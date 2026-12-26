@@ -136,6 +136,30 @@ describe("Component dependencies", () => {
     entity.destroy();
   });
 
+  it("keeps a queued component pending when a nested removal fails", () => {
+    const root = engine.sceneManager.activeScene.createRootEntity();
+    const renderer = root.addComponent(MeshRenderer);
+    const consumer = root.addComponent(CustomScriptB);
+
+    class Driver extends Script {
+      onUpdate(): void {
+        this.destroy();
+        consumer.destroy();
+        renderer.destroy();
+      }
+
+      onDestroy(): void {
+        expect(() => renderer.destroy()).toThrow("Should remove CustomScriptA");
+        expect(renderer.pendingDestroy).toBe(true);
+      }
+    }
+    root.addComponent(Driver);
+
+    engine.update();
+    expect(renderer.destroyed).toBe(true);
+    root.destroy();
+  });
+
   it("checks dependencies at frame end and keeps later requests queued after a rejection", () => {
     const root = engine.sceneManager.activeScene.createRootEntity();
     const renderer = root.addComponent(MeshRenderer);

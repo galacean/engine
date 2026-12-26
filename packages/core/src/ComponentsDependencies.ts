@@ -48,7 +48,7 @@ export class ComponentsDependencies {
   /**
    * @internal
    */
-  static _removeCheck(component: Component, replacement?: ComponentConstructor): void {
+  static _getRemovalError(component: Component, replacement?: ComponentConstructor): string | undefined {
     const entity = component.entity;
     let type = component.constructor as ComponentConstructor;
     while (type !== Component) {
@@ -68,12 +68,12 @@ export class ComponentsDependencies {
           const remaining = components.slice();
           remaining.splice(index, 1);
           if (!this._hasProvider(remaining, type, remaining.length)) {
-            throw `Should remove ${dependent.name} before remove ${type.name}`;
+            return `Should remove ${dependent.name} before remove ${type.name}`;
           }
 
           // A remaining provider can itself depend on the consumer, leaving a cycle.
-          this._getBuildOrder(remaining);
-          return;
+          const order = this._tryGetBuildOrder(remaining);
+          return typeof order === "string" ? order : undefined;
         }
       }
       type = Object.getPrototypeOf(type);
@@ -84,21 +84,8 @@ export class ComponentsDependencies {
    * @internal
    */
   static _getBuildOrder(components: Component[]): Component[] {
-    let order = components;
-    // Transform always occupies slot zero and cannot declare dependencies.
-    for (let i = 1, n = order.length; i < n; i++) {
-      let next = i;
-      while (next < n && !this._canBuild(order[next], order, i)) next++;
-      if (next === i) continue;
-      if (next === n) {
-        throw new Error(`Cannot resolve component dependency cycle on entity "${order[i].entity.name}".`);
-      }
-
-      if (order === components) order = components.slice();
-      const ready = order[next];
-      for (let j = next; j > i; j--) order[j] = order[j - 1];
-      order[i] = ready;
-    }
+    const order = this._tryGetBuildOrder(components);
+    if (typeof order === "string") throw order;
     return order;
   }
 
@@ -129,6 +116,25 @@ export class ComponentsDependencies {
     } else {
       components.includes(dependentComponent) || components.push(dependentComponent);
     }
+  }
+
+  private static _tryGetBuildOrder(components: Component[]): Component[] | string {
+    let order = components;
+    // Transform always occupies slot zero and cannot declare dependencies.
+    for (let i = 1, n = order.length; i < n; i++) {
+      let next = i;
+      while (next < n && !this._canBuild(order[next], order, i)) next++;
+      if (next === i) continue;
+      if (next === n) {
+        return `Cannot resolve component dependency cycle on entity "${order[i].entity.name}".`;
+      }
+
+      if (order === components) order = components.slice();
+      const ready = order[next];
+      for (let j = next; j > i; j--) order[j] = order[j - 1];
+      order[i] = ready;
+    }
+    return order;
   }
 
   private static _canBuild(component: Component, order: Component[], count: number): boolean {

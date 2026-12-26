@@ -284,7 +284,8 @@ export class Entity extends EngineObject {
     const isTransform = Entity._isTransformType(type);
     if (isTransform) {
       Entity._checkTransformDependencies(type);
-      ComponentsDependencies._removeCheck(this._transform, type);
+      const error = ComponentsDependencies._getRemovalError(this._transform, type);
+      if (error) throw error;
     } else {
       ComponentsDependencies._addCheck(this, type);
     }
@@ -508,11 +509,13 @@ export class Entity extends EngineObject {
     const components = this._components;
     const order = ComponentsDependencies._getBuildOrder(components);
     cloneMap.set(this, cloneEntity);
-    cloneMap.set(this._transform, cloneEntity._transform);
     for (let i = 1, n = order.length; i < n; i++) {
       const source = order[i];
       cloneMap.set(source, cloneEntity.addComponent(source.constructor as ComponentConstructor));
     }
+
+    // A component constructor may have replaced the initial Transform.
+    cloneMap.set(this._transform, cloneEntity._transform);
 
     // Restore source slots for field copying without overwriting components added by constructors.
     const targets = cloneEntity._components;

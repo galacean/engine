@@ -172,8 +172,15 @@ export class Component extends EngineObject {
     }
   }
 
-  protected override _checkDestroy(): void {
-    if (!this._entity.destroyed) ComponentsDependencies._removeCheck(this);
+  /**
+   * @internal
+   */
+  override _destroyNow(): string | undefined {
+    if (!this._entity.destroyed) {
+      const error = ComponentsDependencies._getRemovalError(this);
+      if (error) return error;
+    }
+    return super._destroyNow();
   }
 
   protected override _onDestroy(): void {

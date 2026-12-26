@@ -57,15 +57,20 @@ export class EngineObject {
         engine._pendingDestroyObjects.push(this);
       }
     } else {
-      this._pendingDestroy = false;
-      this._checkDestroy();
-      this._destroyed = true;
-      this._onDestroy();
+      const error = this._destroyNow();
+      if (error) throw error;
     }
   }
 
-  /** Validate removal at the point of destruction, including deferred requests. */
-  protected _checkDestroy(): void {}
+  /**
+   * @internal
+   */
+  _destroyNow(): string | undefined {
+    this._pendingDestroy = false;
+    this._destroyed = true;
+    this._onDestroy();
+    return undefined;
+  }
 
   protected _onDestroy(): void {
     const engine = this._engine;
