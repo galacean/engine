@@ -81,7 +81,7 @@ Soft limits allow the hinge to move past the specified angles. At high speeds or
 | Property            | Description                                                                 |
 | --------------- | -------------------------------------------------------------------- |
 | **targetVelocity** | Target angular velocity (degrees/second). Use `Infinity` or `-Infinity` for continuous drive in the chosen direction, subject to the force limit. |
-| **forceLimit**  | Maximum torque (default `Infinity`)                                                        |
+| **forceLimit**  | Maximum motor torque in N·m. Defaults to `Infinity` (unlimited). |
 | **freeSpin**    | When `true`, the motor only accelerates toward `targetVelocity` and never brakes to slow down |
 | **gearRatio**   | Gear ratio, default `1`. It must round to a positive normal Float32. The effective drive speed is `targetVelocity / gearRatio`. |
 

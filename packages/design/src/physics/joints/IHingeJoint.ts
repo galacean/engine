@@ -46,7 +46,7 @@ export interface IHingeJoint extends IJoint {
 
   /**
    * Set the maximum torque the drive can exert.
-   * @param limit - The maximum torque
+   * @param limit - The maximum torque in N·m
    */
   setDriveForceLimit(limit: number): void;
 

@@ -11,6 +11,7 @@ import {
   Rigidbody,
   Script,
   BoxCollider,
+  Scene,
   Engine
 } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
@@ -301,7 +302,7 @@ describe("HingeJoint", function () {
     joint.useLimits = true;
     const motor = (joint.motor = new JointMotor());
     motor.targetVelocity = velocity;
-    motor.forceLimit = 1;
+    motor.forceLimit = 60;
     joint.useMotor = true;
 
     const physics = engine.sceneManager.activeScene.physics;
@@ -392,7 +393,32 @@ describe("HingeJoint", function () {
     expect(joint.angle - angle).toBeCloseTo(target * physics.fixedTimeStep, 3);
   });
 
-  it("forceLimit", function () {
+  it("keeps the same motor torque when the physics time step changes", ({ onTestFinished }) => {
+    const scene = new Scene(engine);
+    engine.sceneManager.addScene(scene);
+    onTestFinished(() => scene.destroy());
+
+    const joint = scene.createRootEntity().addComponent(HingeJoint);
+    const body = joint.entity.getComponent(Rigidbody)!;
+    body.useGravity = false;
+    body.angularDamping = 0;
+    body.inertiaTensor.set(1, 1, 1);
+    const motor = (joint.motor = new JointMotor());
+    motor.targetVelocity = 3600;
+    motor.forceLimit = 10;
+    joint.useMotor = true;
+
+    const duration = 1 / 60;
+    for (const frequency of [60, 120, 240]) {
+      scene.physics.fixedTimeStep = 1 / frequency;
+      const initialVelocity = joint.velocity;
+      scene.physics._update(duration);
+      // With unit inertia, each equal time interval adds the same angular velocity.
+      expect(MathUtil.degreeToRadian(joint.velocity - initialVelocity)).toBeCloseTo(motor.forceLimit * duration, 6);
+    }
+  });
+
+  it("accelerates a connected body up to the target velocity under a torque limit", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(0.5, 5, 0));
     const collider = boxEntity.getComponent(Rigidbody);
@@ -409,7 +435,7 @@ describe("HingeJoint", function () {
     joint.useMotor = true;
     const motor = new JointMotor();
     motor.targetVelocity = 360;
-    motor.forceLimit = 0.01;
+    motor.forceLimit = 0.6;
     joint.motor = motor;
 
     expect(formatValue(joint.velocity)).eq(0);

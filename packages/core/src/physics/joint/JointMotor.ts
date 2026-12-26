@@ -36,7 +36,7 @@ export class JointMotor extends DataObject {
   }
 
   /**
-   * The maximum motor torque. Defaults to Infinity.
+   * The maximum motor torque in N·m. Defaults to Infinity.
    */
   get forceLimit(): number {
     return this._forceLimit;
