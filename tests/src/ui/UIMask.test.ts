@@ -15,7 +15,7 @@ import {
   Texture2D,
   TextureFilterMode
 } from "@galacean/engine-core";
-import { Matrix, Ray, Rect, Vector4 } from "@galacean/engine-math";
+import { Matrix, Ray, Rect, Vector2, Vector4 } from "@galacean/engine-math";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskMode, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -121,29 +121,36 @@ describe("UIMask core", () => {
   it("shares mask uniforms across materials and switches between bounds and a rotated matrix", async () => {
     const f = await createFixture();
     const mask = addMask(f.ui, 64, 64);
-    addImage(f, mask.entity, 128, 128);
+    const image = addImage(f, mask.entity, 128, 128);
     const other = addImage(f, mask.entity, 128, 128);
     other.setMaterial(other.getMaterial()!.clone());
+    const vectors = vi.spyOn(f.engine._hardwareRenderer.gl, "uniform4f");
     render(f);
+    const boundsUploads = vectors.mock.calls.filter(([, x, y, z, w]) => x === 32 && y === 32 && z === 96 && w === 96);
+    vectors.mockRestore();
+    expect(boundsUploads).toHaveLength(1);
     expect(f.ui.getComponent(UICanvas)!._batchedRenderElements).toHaveLength(2);
-    const data = mask._shaderData!;
-    expect(data.getVector4("renderElement_UIMaskBounds")).toEqual(new Vector4(32, 32, 96, 96));
+    const data = image.shaderData;
+    expect(data).not.toBe(other.shaderData);
+    expect(data.getVector4("renderer_UIMaskBounds")).toBe(other.shaderData.getVector4("renderer_UIMaskBounds"));
+    expect(data.getVector4("renderer_UIMaskBounds")).toEqual(new Vector4(32, 32, 96, 96));
     expect(pixel(f, 90, 90)[0]).toBe(255);
 
     const upload = vi.spyOn(f.engine._hardwareRenderer.gl, "uniformMatrix4fv");
     try {
       mask.entity.transform.setRotation(0, 0, 45);
       render(f);
-      expect(data.getVector4("renderElement_UIMaskBounds")).toBeNull();
-      const matrix = data.getMatrix("renderElement_UIMaskRect0").elements;
-      expect(upload.mock.calls.filter((call) => call[2] === matrix)).toHaveLength(1);
+      expect(data.getVector4("renderer_UIMaskBounds")).toBeNull();
+      const matrix = data.getMatrix("renderer_UIMaskRect0").elements;
+      expect(other.shaderData.getMatrix("renderer_UIMaskRect0").elements).toBe(matrix);
+      expect(upload.mock.calls.filter((call) => call[2] === matrix)).toHaveLength(2);
       expect(pixel(f, 90, 90)[0]).toBe(0);
 
       mask.entity.transform.setRotation(0, 0, 0);
       upload.mockClear();
       render(f);
-      expect(data.getMatrix("renderElement_UIMaskRect0")).toBeNull();
-      expect(data.getVector4("renderElement_UIMaskBounds")).toEqual(new Vector4(32, 32, 96, 96));
+      expect(data.getMatrix("renderer_UIMaskRect0")).toBeNull();
+      expect(data.getVector4("renderer_UIMaskBounds")).toEqual(new Vector4(32, 32, 96, 96));
       expect(upload.mock.calls.some((call) => call[2] === matrix)).toBe(false);
       expect(pixel(f, 90, 90)[0]).toBe(255);
     } finally {
@@ -180,21 +187,21 @@ describe("UIMask core", () => {
     masks[2].enabled = masks[3].enabled = false;
     setSpriteMask(masks[1], makeHalfAlphaSprite(f));
     render(f);
-    const uniforms = masks[1]._shaderData!;
-    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBe(masks[1].sprite!.texture);
+    const uniforms = image.shaderData;
+    expect(uniforms.getTexture("renderer_UIMaskTexture")).toBe(masks[1].sprite!.texture);
 
     setSpriteMask(masks[0], f.sprite);
     render(f);
     expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(true);
-    expect(masks[1]._shaderData).toBeNull();
-    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBeNull();
+    expect(masks[1]._canUseShader).toBe(false);
+    expect(uniforms.getTexture("renderer_UIMaskTexture")).toBeNull();
     expect(pixel(f, 54, 64)[0]).toBeGreaterThan(220);
     expect(pixel(f, 74, 64)[0]).toBe(0);
 
     masks[1].shape = UIMaskShape.Rect;
     render(f);
-    expect(masks[1]._shaderData).toBe(uniforms);
-    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBe(f.sprite.texture);
+    expect(masks[1]._canUseShader).toBe(true);
+    expect(uniforms.getTexture("renderer_UIMaskTexture")).toBe(f.sprite.texture);
     expect(pixel(f, 74, 64)[0]).toBeGreaterThan(220);
   });
 
@@ -299,16 +306,19 @@ describe("UIMask core", () => {
     expect(image._mask).toBe(mask);
     expect(text._mask).toBe(mask);
     expect(image._maskType).toBe(MaskType.UI);
-    const spriteMatrix = mask._shaderData!.getMatrix("renderElement_UIMaskSprite");
-    expect(mask._shaderData?.getTexture("renderElement_UIMaskTexture")).toBe(sprite.texture);
+    const spriteMatrix = image.shaderData.getMatrix("renderer_UIMaskSprite");
+    expect(image.shaderData.getTexture("renderer_UIMaskTexture")).toBe(sprite.texture);
+    expect(text.shaderData.getMatrix("renderer_UIMaskSprite")).toBe(spriteMatrix);
+    expect(text.shaderData.getTexture("renderer_UIMaskTexture")).toBe(sprite.texture);
 
     // Switch back to Rect -> stale texture reference cleared on both mask and shaderData,
     // and Text glyphs render strictly inside the 40x40 mask ([44..84]).
     mask.shape = UIMaskShape.Rect;
     render(f);
-    expect(mask._shaderData?.getTexture("renderElement_UIMaskTexture")).toBeNull();
-    expect(mask._shaderData?.getMatrix("renderElement_UIMaskSprite")).toBeNull();
+    expect(image.shaderData.getTexture("renderer_UIMaskTexture")).toBeNull();
+    expect(image.shaderData.getMatrix("renderer_UIMaskSprite")).toBeNull();
     expect(mask._maskTexture).toBeNull();
+    expect(text.shaderData.getTexture("renderer_UIMaskTexture")).toBeNull();
     const frame = new Uint8Array(128 * 128 * 4);
     const gl = f.engine._hardwareRenderer.gl;
     gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, frame);
@@ -337,36 +347,54 @@ describe("UIMask core", () => {
     // Clone retains sprite reference; reparenting out of mask unclips immediately.
     setSpriteMask(mask, sprite);
     render(f);
-    expect(mask._shaderData!.getMatrix("renderElement_UIMaskSprite")).toBe(spriteMatrix);
+    expect(image.shaderData.getMatrix("renderer_UIMaskSprite")).toBe(spriteMatrix);
     mask.mode = UIMaskMode.VisibleOutside;
     const cloned = mask.entity.clone().getComponent(UIMask)!;
     expect(cloned.mode).toBe(UIMaskMode.VisibleOutside);
     expect(cloned.sprite).toBe(sprite);
     expect(cloned._masks).toHaveLength(0);
-    expect(cloned._shaderData).toBeNull();
-    expect(cloned.entity.findByName("image")!.getComponent(Image)!._maskType).toBe(MaskType.None);
+    expect(cloned._canUseShader).toBe(false);
+    const clonedImage = cloned.entity.findByName("image")!.getComponent(Image)!;
+    expect(clonedImage._maskType).toBe(MaskType.None);
+    expect(clonedImage.shaderData.getTexture("renderer_UIMaskTexture")).toBeNull();
+    expect(image.shaderData.getTexture("renderer_UIMaskTexture")).toBe(sprite.texture);
     cloned.entity.destroy();
     image.entity.parent = f.ui;
     expectVisible(f, image, 10, 64, true);
     expect(image._mask).toBeNull();
+    expect(image.shaderData.getTexture("renderer_UIMaskTexture")).toBeNull();
     expect(image._maskType).toBe(MaskType.None);
   });
 
-  it("uploads a shared mask matrix once across consecutive image batches", async () => {
+  it("reuses one projected matrix across renderers and uploads it per image batch", async () => {
     const f = await createFixture();
     const mask = addMask(f.ui, 80, 80);
     mask.entity.transform.setRotation(0, 0, 30);
-    addImage(f, mask.entity, 32, 32, -16);
-    addImage(f, mask.entity, 32, 32, 16).sprite = makeHalfAlphaSprite(f, 255, 255);
+    const image = addImage(f, mask.entity, 32, 32, -16);
+    const other = addImage(f, mask.entity, 32, 32, 16);
+    other.sprite = makeHalfAlphaSprite(f, 255, 255);
     render(f);
     expect(f.ui.getComponent(UICanvas)!._batchedRenderElements).toHaveLength(2);
 
-    const matrix = mask._shaderData!.getMatrix("renderElement_UIMaskRect0")!;
+    const matrix = image.shaderData.getMatrix("renderer_UIMaskRect0");
+    expect(other.shaderData.getMatrix("renderer_UIMaskRect0")).toBe(matrix);
+    expect(matrix).toBe(mask._inverse);
+    const writes = vi.spyOn(image.shaderData, "setMatrix");
     const uploads = vi.spyOn(f.engine._hardwareRenderer.gl, "uniformMatrix4fv");
-    render(f);
-    const calls = uploads.mock.calls.filter(([, , data]) => data === matrix.elements);
-    uploads.mockRestore();
-    expect(calls).toHaveLength(1);
+    const count = () => uploads.mock.calls.filter(([, , data]) => data === matrix.elements).length;
+    try {
+      render(f);
+      expect(count()).toBe(2);
+      expect(writes.mock.calls.some(([, value]) => value === matrix)).toBe(false);
+      other.sprite = image.sprite;
+      uploads.mockClear();
+      render(f);
+      expect(f.ui.getComponent(UICanvas)!._batchedRenderElements).toHaveLength(1);
+      expect(count()).toBe(1);
+    } finally {
+      writes.mockRestore();
+      uploads.mockRestore();
+    }
   });
 
   it("refreshes a nested mask when only its ancestor's sampling, size or mode changes", async () => {
@@ -380,7 +408,7 @@ describe("UIMask core", () => {
     expect(pixel(f, 84, 64)[0]).toBe(255);
 
     const positions = vi.spyOn(sprite, "_getPositions");
-    const matrices = vi.spyOn(inner._shaderData!, "setMatrix");
+    const matrices = vi.spyOn(image.shaderData, "setMatrix");
     render(f);
     outer.alphaThreshold = 0.8;
     render(f);
@@ -389,7 +417,9 @@ describe("UIMask core", () => {
     render(f);
     expect(pixel(f, 84, 64)[0]).toBe(255);
     expect(positions).not.toHaveBeenCalled();
-    expect(matrices).not.toHaveBeenCalled();
+    expect(matrices.mock.calls.some(([key]) => typeof key !== "string" && key.name === "renderer_UIMaskSprite")).toBe(
+      false
+    );
     positions.mockRestore();
     matrices.mockRestore();
 
@@ -423,7 +453,10 @@ describe("UIMask core", () => {
     const mask = addMask(f.ui, 32, 32);
     const image = addImage(f, mask.entity, 128, 128);
     expectVisible(f, image, 88, 64, false);
+    // A second render in the same frame still needs the new projection.
     camera.orthographicSize = 32;
+    camera.render();
+    expect(pixel(f, 88, 64)[0]).toBe(255);
     expectVisible(f, image, 88, 64, true);
     camera.orthographicSize = 64;
     expectVisible(f, image, 88, 64, false);
@@ -580,12 +613,16 @@ describe("UIMask core", () => {
     image.entity.parent = child.entity;
     image.entity.transform.setPosition(0, 0, 0);
     render(f);
-    const uniforms = child._shaderData!;
-    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBe(f.sprite.texture);
+    const uniforms = image.shaderData;
+    expect(uniforms.getTexture("renderer_UIMaskTexture")).toBe(f.sprite.texture);
     (child.entity.transform as UITransform).size.set(0, 0);
+    const ray = new Ray();
+    camera.screenPointToRay(new Vector2(64, 64), ray);
+    expect(f.ui.getComponent(UICanvas)!._raycast(ray, new UIHitResult(), Infinity, Layer.Everything, camera)).toBe(false);
+    expect(uniforms.getTexture("renderer_UIMaskTexture")).toBe(f.sprite.texture);
     render(f);
     expect(image._mask).toBe(child);
-    expect(child._shaderData).toBeNull();
-    expect(uniforms.getTexture("renderElement_UIMaskTexture")).toBeNull();
+    expect(child._canUseShader).toBe(false);
+    expect(uniforms.getTexture("renderer_UIMaskTexture")).toBeNull();
   });
 });

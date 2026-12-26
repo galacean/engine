@@ -1,6 +1,6 @@
 import type { Engine } from "../Engine";
-import { ShaderData } from "../shader/ShaderData";
-import type { ShaderPass } from "../shader";
+import { ShaderMacro } from "../shader/ShaderMacro";
+import type { ShaderData, ShaderPass } from "../shader";
 import { ColorWriteMask } from "../shader/enums/ColorWriteMask";
 import { CompareFunction } from "../shader/enums/CompareFunction";
 import { CullMode } from "../shader/enums/CullMode";
@@ -12,12 +12,12 @@ import { MaskType } from "./enums/MaskType";
 
 /** @internal One instance per scene and renderer mask type. */
 export interface MaskHandler {
-  /** Return uniforms for shader clipping, receiver states for mask geometry, false to skip, or nothing for a normal draw. */
+  /** Return a pass-local macro, receiver states for mask geometry, false to skip, or nothing for a normal draw. */
   prepare(
     context: RenderContext,
     element: RenderElement,
     pass: ShaderPass
-  ): ShaderData | RenderStateElementMap | false | undefined;
+  ): ShaderMacro | RenderStateElementMap | false | undefined;
   enter?(context: RenderContext, stage: string): void;
   drawMask?(context: RenderContext, stage: string, element: RenderElement): void;
   exit?(context: RenderContext, stage: string): void;
@@ -60,12 +60,12 @@ export class MaskManager {
     stage: string,
     element: RenderElement,
     pass: ShaderPass
-  ): ShaderData | RenderStateElementMap | false | undefined {
+  ): ShaderMacro | RenderStateElementMap | false | undefined {
     const type = element.component._maskType;
     if (type === MaskType.None) return;
     const handler = this.getMaskHandler(type);
     const result = handler.prepare(context, element, pass);
-    if (!result || result instanceof ShaderData) return result;
+    if (!result || result instanceof ShaderMacro) return result;
     if (!handler.drawMask) {
       throw new Error(`Mask handler for type ${type} requested a draw without implementing drawMask`);
     }

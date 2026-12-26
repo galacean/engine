@@ -2,6 +2,7 @@ import {
   Camera,
   CameraClearFlags,
   ColorWriteMask,
+  Font,
   Logger,
   Material,
   RenderQueueType,
@@ -11,7 +12,7 @@ import {
   TextureFormat
 } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, UICanvas, UIMaskMode, UIMaskShape } from "@galacean/engine-ui";
+import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { describe, expect, it, vi } from "vitest";
 import {
   addImage,
@@ -27,6 +28,55 @@ import {
 } from "./uiMaskFixture";
 
 describe("UIMask custom receivers and target fallbacks", () => {
+  it("shares clip bounds with Image while Text switches glyph atlases", async () => {
+    const f = await createFixture();
+    const canvas = f.ui.getComponent(UICanvas)!;
+    canvas.referenceResolutionPerUnit = 100;
+    const mask = addMask(f.ui, 128, 16);
+    const image = addImage(f, mask.entity, 128, 128);
+    const text = mask.entity.createChild("label").addComponent(Text);
+    (text.entity.transform as UITransform).size.set(120, 90);
+    text.font = new Font(f.engine, "sans-serif");
+    text.fontSize = 46;
+    text.color.set(0, 1, 0, 1);
+    const readText = () => {
+      const gl = f.engine._hardwareRenderer.gl;
+      const frame = new Uint8Array(128 * 128 * 4);
+      gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+      return frame.filter((_, i) => i % 4 === 1);
+    };
+
+    // Use the same glyphs on one atlas as the reference, clipped to the central 16 rows.
+    mask.enabled = false;
+    text.text = "Wi";
+    render(f);
+    const expected = readText();
+    expected.fill(0, 0, 56 * 128).fill(0, 72 * 128);
+    expect(expected.some(Boolean)).toBe(true);
+
+    mask.enabled = true;
+    text.font = new Font(f.engine, "sans-serif");
+    text.text = "W";
+    render(f);
+    // Simulate a full atlas so the next glyph lands on a second page.
+    const full = vi.spyOn(text._getSubFont()["_fontAtlases"][0], "uploadCharTexture").mockReturnValueOnce(false);
+    text.text = "Wi";
+    render(f);
+    full.mockRestore();
+
+    const glyphs = canvas._batchedRenderElements.filter((e) => e.component === text);
+    expect(glyphs).toHaveLength(2);
+    expect(glyphs[0].texture).not.toBe(glyphs[1].texture);
+    for (const { texture, shaderData } of glyphs) {
+      expect(shaderData!.getProperties().map((p) => p.name)).toEqual(["renderElement_TextTexture"]);
+      expect(shaderData!.getTexture("renderElement_TextTexture")).toBe(texture);
+    }
+    const bounds = image.shaderData.getVector4("renderer_UIMaskBounds");
+    expect(bounds).toBeTruthy();
+    expect(text.shaderData.getVector4("renderer_UIMaskBounds")).toBe(bounds);
+    expect(readText()).toEqual(expected);
+  });
+
   it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldSpace])(
     "requires uiMask = Shader tag for custom passes and skips when untagged or exceeding Shader capacity (mode=%i)",
     async (mode) => {

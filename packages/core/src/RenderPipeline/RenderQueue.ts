@@ -1,5 +1,5 @@
 import { Utils } from "../Utils";
-import { RenderQueueType, ShaderData } from "../shader";
+import { RenderQueueType, ShaderMacro } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { prepareMaterialStencil } from "./MaskManager";
@@ -63,7 +63,6 @@ export class RenderQueue {
     const rhi = engine._hardwareRenderer;
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
-    let previousMask: ShaderData | undefined;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -80,6 +79,7 @@ export class RenderQueue {
         }
       }
 
+      const { shaderData: renderElementShaderData } = curElement;
       const shaderPasses = curElement.subShader.passes;
       const { shaderData: rendererData, instanceId: rendererId } = component;
       const { shaderData: materialData, instanceId: materialId } = material;
@@ -109,15 +109,13 @@ export class RenderQueue {
         const result = overrideStates ?? maskManager._drawMask(context, pipelineStageTagValue, curElement, shaderPass);
         if (result === false) continue;
         let states: RenderStateElementMap | undefined;
-        let passData: ShaderData | undefined;
         let macros = compileMacros;
-        if (result instanceof ShaderData) {
-          passData = result;
-          // The renderer already includes the macros of a pre-bound mask.
-          if (passData !== curElement.shaderData) {
-            macros = this._passMacros;
-            ShaderMacroCollection.unionCollection(compileMacros, passData._macroCollection, macros);
-          }
+        if (result instanceof ShaderMacro) {
+          // Other passes on this element may not support the same clipping mode.
+          macros = this._passMacros;
+          macros.clear();
+          macros.unionCollection(compileMacros);
+          macros.enable(result);
         } else {
           states = result;
         }
@@ -128,10 +126,6 @@ export class RenderQueue {
           continue;
         }
 
-        const renderElementShaderData = curElement.shaderData ?? passData;
-        // Reuse mask-only uploads across batches. Glyphs still need their own element data.
-        const sharedMask = renderElementShaderData === passData ? passData : undefined;
-        const fallback = sharedMask ? undefined : passData;
         const switchProgram = program.bind();
         const switchRenderCount = renderCount !== program._uploadRenderCount;
 
@@ -145,7 +139,7 @@ export class RenderQueue {
           program.uploadAll(program.rendererUniformBlock, rendererData);
           program._uploadRendererId = isInstanced ? -1 : rendererId;
           program.uploadAll(program.materialUniformBlock, materialData);
-          renderElementShaderData && program.uploadRenderElement(renderElementShaderData, fallback);
+          renderElementShaderData && program.uploadAll(program.renderElementUniformBlock, renderElementShaderData);
           // UnGroup textures should upload default value, texture uint maybe change by logic of texture bind
           program.uploadUnGroupTextures();
           program._uploadSceneId = sceneId;
@@ -185,24 +179,14 @@ export class RenderQueue {
             program.uploadTextures(program.materialUniformBlock, materialData);
           }
 
-          if (renderElementShaderData && (!sharedMask || sharedMask !== previousMask || switchProgram)) {
-            program.uploadRenderElement(renderElementShaderData, fallback);
-          }
+          renderElementShaderData && program.uploadAll(program.renderElementUniformBlock, renderElementShaderData);
 
           // We only consider switchProgram case, because UnGroup texture's value is always default
           if (switchProgram) {
             program.uploadUnGroupTextures();
           }
         }
-        previousMask = sharedMask;
-        program.uploadMultiGroupUniforms(
-          sceneData,
-          cameraData,
-          rendererData,
-          materialData,
-          renderElementShaderData,
-          fallback
-        );
+        program.uploadMultiGroupUniforms(sceneData, cameraData, rendererData, materialData, renderElementShaderData);
 
         // Apply render state
         renderState._applyStates(
@@ -211,7 +195,7 @@ export class RenderQueue {
           shaderPass._renderStateDataMap,
           material.shaderData,
           states,
-          curElement.shaderData
+          renderElementShaderData
         );
         // Draw
         const layout = program._instanceLayout;

@@ -1,7 +1,5 @@
-vec4 renderElement_UIFragCoordToNDC;
-
-vec4 uiMaskSamplePoint() {
-  return vec4(gl_FragCoord.xy * renderElement_UIFragCoordToNDC.xy + renderElement_UIFragCoordToNDC.zw, 1.0, 0.0);
+vec4 uiMaskSamplePoint(vec4 fragCoordToNDC) {
+  return vec4(gl_FragCoord.xy * fragCoordToNDC.xy + fragCoordToNDC.zw, 1.0, 0.0);
 }
 
 vec2 uiMaskUnitXY(vec4 q) {

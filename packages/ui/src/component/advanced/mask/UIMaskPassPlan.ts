@@ -1,9 +1,10 @@
-import { Engine, PipelineStage, RenderQueueType, ShaderTagKey } from "@galacean/engine";
+import { Engine, PipelineStage, RenderQueueType, ShaderMacro, ShaderTagKey } from "@galacean/engine";
 import type { Material, RenderElement, ShaderPass, SubShader } from "@galacean/engine";
 import type { UIRenderer } from "../../UIRenderer";
 import type { UIMask } from "../UIMask";
 
 export const maxUIMaskDepth = 8;
+export const uiMaskMacro = ShaderMacro.getByName("RENDERER_UI_MASK");
 
 const pipelineStageTag = ShaderTagKey.getByName("pipelineStage");
 const uiMaskTag = ShaderTagKey.getByName("uiMask");
@@ -61,7 +62,7 @@ export function getForwardUIClipSupport(subShader: SubShader, material: Material
 /** Only batched draws that exceed the compact shader need to request an attachment. */
 export function needsForwardStencil(element: RenderElement): boolean {
   const mask = getEffectiveMask(element);
-  if (!mask || mask._shaderData) return false;
+  if (!mask || mask._canUseShader) return false;
   for (const pass of element.subShader.passes) {
     if (getMaskPassPlan(pass, mask) === UIMaskPassPlan.Stencil) return true;
   }
@@ -72,15 +73,13 @@ export function needsForwardStencil(element: RenderElement): boolean {
 export function getOverlayMaskPlan(element: RenderElement): UIMaskPassPlan {
   const mask = getEffectiveMask(element);
   if (!mask) return UIMaskPassPlan.None;
-  // A pre-bound mask has already passed the transparent Forward pass check at submission.
-  if (mask._shaderData && element.shaderData === mask._shaderData) return UIMaskPassPlan.Shader;
-  return selectPlan(getForwardUIClipSupport(element.subShader, element.material, true), !!mask._shaderData);
+  return selectPlan(getForwardUIClipSupport(element.subShader, element.material, true), mask._canUseShader);
 }
 
 export function getMaskPassPlan(pass: ShaderPass, mask: UIMask): UIMaskPassPlan {
   const stage = pass.getTagValue(pipelineStageTag);
   const forward = stage === PipelineStage.Forward;
-  const mode = selectPlan(getPassSupport(pass, forward), !!mask._shaderData);
+  const mode = selectPlan(getPassSupport(pass, forward), mask._canUseShader);
   if (mode === UIMaskPassPlan.Skip && !forward && stage !== PipelineStage.DepthOnly) return UIMaskPassPlan.None;
   return mode;
 }

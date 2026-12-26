@@ -22,8 +22,15 @@ import {
 import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } from "@galacean/engine";
 import { Utils } from "../Utils";
 import { intersectRayXYPlane } from "./UIBounds";
-import type { UIMask } from "./advanced/UIMask";
-import { getEffectiveMask, getForwardUIClipSupport, UIClipSupport } from "./advanced/mask/UIMaskPassPlan";
+import { UIMask } from "./advanced/UIMask";
+import {
+  getEffectiveMask,
+  getForwardUIClipSupport,
+  getMaskPassPlan,
+  UIClipSupport,
+  uiMaskMacro,
+  UIMaskPassPlan
+} from "./advanced/mask/UIMaskPassPlan";
 import { UIHitResult } from "../input/UIHitResult";
 import { IGraphics } from "../interface/IGraphics";
 import { EntityUIModifyFlags, UICanvas } from "./UICanvas";
@@ -38,9 +45,9 @@ export class UIRenderer extends Renderer implements IGraphics {
   static _tempVec31: Vector3 = new Vector3();
   /** @internal */
   static _tempNormal: Vector3 = new Vector3();
-  private static readonly _pickScreenPoint = new Vector4();
   /** @internal */
   static _textureProperty: ShaderProperty = ShaderProperty.getByName("renderer_UITexture");
+  private static readonly _pickScreenPoint = new Vector4();
   /** @internal Conservative bounds for sorting in the current view. */
   @ignoreClone
   readonly _projectedBounds = new Vector4();
@@ -158,7 +165,25 @@ export class UIRenderer extends Renderer implements IGraphics {
       this._update(context);
     }
 
-    this._render(context, canvas._renderElements, canvas.referenceResolutionPerUnit);
+    const elements = canvas._renderElements;
+    const start = elements.length;
+    this._render(context, elements, canvas.referenceResolutionPerUnit);
+
+    const mask = this._mask;
+    if (mask) {
+      // Replacement shaders and mixed passes select the macro at draw time.
+      const passes = elements[start]?.subShader.passes;
+      const perPass = context.camera._replacementShader || passes?.length !== 1;
+      const clip =
+        passes && mask._canUseShader && (perPass || getMaskPassPlan(passes[0], mask) === UIMaskPassPlan.Shader);
+      if (clip) {
+        mask._updateRendererShaderData(this.shaderData);
+        if (perPass) this.shaderData.disableMacro(uiMaskMacro);
+        else this.shaderData.enableMacro(uiMaskMacro);
+      } else {
+        this._clearMaskShaderData();
+      }
+    }
 
     // union camera global macro and renderer macro.
     ShaderMacroCollection.unionCollection(
@@ -169,7 +194,16 @@ export class UIRenderer extends Renderer implements IGraphics {
   }
 
   /** @internal */
+  _clearMaskShaderData(): void {
+    if (UIMask._clearRendererShaderData(this.shaderData)) {
+      this.shaderData.disableMacro(uiMaskMacro);
+      this._globalShaderMacro.disable(uiMaskMacro);
+    }
+  }
+
+  /** @internal */
   _setMask(mask: UIMask | null): void {
+    if (this._maskType === MaskType.UI && (!mask || mask !== this._mask)) this._clearMaskShaderData();
     this._mask = mask;
     this._maskType = mask ? MaskType.UI : MaskType.None;
   }
@@ -306,9 +340,7 @@ export class UIRenderer extends Renderer implements IGraphics {
     minDistance: number,
     vp: Matrix | undefined,
     camera: Camera | undefined,
-    overlayOrigin: Vector2 | undefined,
-    clipVersion: number,
-    viewVersion: number
+    overlayOrigin: Vector2 | undefined
   ): boolean {
     const mask = this._mask;
     if (
@@ -316,7 +348,7 @@ export class UIRenderer extends Renderer implements IGraphics {
       overlayOrigin &&
       ray.direction.x === 0 &&
       ray.direction.y === 0 &&
-      mask._rejectsOverlayPoint(ray.origin.x - overlayOrigin.x, ray.origin.y - overlayOrigin.y, viewVersion)
+      mask._rejectsOverlayPoint(ray.origin.x - overlayOrigin.x, ray.origin.y - overlayOrigin.y)
     )
       return false;
     const transform = <UITransform>this._transformEntity!.transform;
@@ -343,8 +375,8 @@ export class UIRenderer extends Renderer implements IGraphics {
         const support =
           material && subShader ? getForwardUIClipSupport(subShader, material, overlay) : UIClipSupport.None;
         const needsShader = !(support & UIClipSupport.Stencil);
-        mask._resolve(vp ?? null, clipVersion, viewVersion, overlayOrigin, needsShader);
-        if (needsShader && mask._masks.length && (!mask._shaderData || !(support & UIClipSupport.Shader))) return false;
+        if (needsShader && mask._masks.length && (!mask._canUseShader || !(support & UIClipSupport.Shader)))
+          return false;
         const screen = UIRenderer._pickScreenPoint;
         const x = vp ? screen.x / screen.w : hitPointWorld.x - (overlayOrigin?.x ?? 0);
         const y = vp ? screen.y / screen.w : hitPointWorld.y - (overlayOrigin?.y ?? 0);
@@ -379,11 +411,11 @@ export class UIRenderer extends Renderer implements IGraphics {
       this._getChunkManager().freeSubChunk(this._subChunk);
       this._subChunk = null;
     }
+    this._setMask(null);
     super._onDestroy();
     //@ts-ignore
     this._color._onValueChanged = null;
     this._color = null!;
-    this._setMask(null);
   }
 }
 

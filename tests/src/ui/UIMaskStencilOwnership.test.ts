@@ -123,7 +123,7 @@ it("switches mask handlers only when a pass requests geometry, even without sten
 
   expect(context.hasStencil).toBe(false);
   draw();
-  const shaderDraw = sprite.shaderData;
+  const shaderDraw = ShaderMacro.getByName("RENDERER_UI_MASK");
   a.prepare.mockReturnValueOnce(false).mockReturnValueOnce(shaderDraw);
   expect(draw()).toBe(false);
   expect(draw()).toBe(shaderDraw);
@@ -139,7 +139,7 @@ it("switches mask handlers only when a pass requests geometry, even without sten
 });
 
 it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
-  "submits compact Image masks through renderer macros and element data without leaking across frames (mode=%i)",
+  "binds compact Image masks through renderer macros and renderer data without leaking across frames (mode=%i)",
   async (mode) => {
     const f = await createFixture(mode);
     const canvas = f.ui.getComponent(UICanvas)!;
@@ -151,7 +151,8 @@ it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
 
     render(f);
     expect(image._globalShaderMacro.isEnable(macro)).toBe(true);
-    expect(element().shaderData).toBe(inner._shaderData);
+    expect(element().shaderData).toBeUndefined();
+    expect(image.shaderData.getVector4("renderer_UIMaskBounds")).toBe(inner._shaderBounds);
     expect(pixel(f, 64, 64)[0]).toBe(255);
     expect(pixel(f, 88, 64)[0]).toBe(0);
 

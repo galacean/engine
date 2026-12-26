@@ -10,6 +10,7 @@ Shader "2D/UIMaskStencil" {
       struct Varyings { vec2 unitXY; };
       mat4 renderElement_MaskMVP;
       mat4 renderElement_UIMaskSprite;
+      vec4 renderElement_UIFragCoordToNDC;
       sampler2D renderElement_MaskTexture;
       vec4 renderElement_MaskUV;
       vec4 renderElement_MaskSampling;
@@ -24,7 +25,7 @@ Shader "2D/UIMaskStencil" {
         #ifdef UI_MASK_STENCIL_SPRITE
           #ifdef UI_MASK_STENCIL_POINT
             // Reconstruct UV just as the receiver does: interpolation can select the adjacent texel at a point-filter boundary.
-            vec2 unitXY = uiMaskUnitXY(renderElement_UIMaskSprite * uiMaskSamplePoint());
+            vec2 unitXY = uiMaskUnitXY(renderElement_UIMaskSprite * uiMaskSamplePoint(renderElement_UIFragCoordToNDC));
           #else
             vec2 unitXY = v.unitXY;
           #endif

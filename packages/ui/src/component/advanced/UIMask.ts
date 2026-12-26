@@ -4,8 +4,7 @@ import {
   DependentMode,
   MathUtil,
   Matrix,
-  ShaderData,
-  ShaderDataGroup,
+  type ShaderData,
   ShaderProperty,
   Sprite,
   SpriteModifyFlags,
@@ -19,6 +18,7 @@ import {
 import { UIMaskMode } from "../../enums/UIMaskMode";
 import { UIMaskShape } from "../../enums/UIMaskShape";
 import { UICanvas } from "../UICanvas";
+import type { UIRenderer } from "../UIRenderer";
 import { UITransform } from "../UITransform";
 import { cameraMaskEdgeTolerance, insideMaskEdge, projectBox, projectOverlayMask } from "../UIBounds";
 
@@ -27,11 +27,6 @@ const projected = new Matrix();
 const local = new Vector3();
 const rectAxes = ["x", "y", "z"] as const;
 const rectSlots = new Uint8Array(rectAxes.length);
-const rectMatrices = rectAxes.map((_, i) => ShaderProperty.getByName(`renderElement_UIMaskRect${i}`));
-const rectBounds = ShaderProperty.getByName("renderElement_UIMaskBounds");
-const directionsProperty = ShaderProperty.getByName("renderElement_UIMaskDirections");
-const spriteMatrix = ShaderProperty.getByName("renderElement_UIMaskSprite");
-const maskTexture = ShaderProperty.getByName("renderElement_UIMaskTexture");
 
 /**
  * Clips descendant graphics and pointer hits to a shape on this entity's XY plane.
@@ -39,6 +34,14 @@ const maskTexture = ShaderProperty.getByName("renderElement_UIMaskTexture");
  */
 @dependentComponents(UITransform, DependentMode.AutoAdd)
 export class UIMask extends Component {
+  private static readonly _rectsProps = [0, 1, 2].map((i) => ShaderProperty.getByName(`renderer_UIMaskRect${i}`));
+  private static readonly _directionsProp = ShaderProperty.getByName("renderer_UIMaskDirections");
+  private static readonly _boundsProp = ShaderProperty.getByName("renderer_UIMaskBounds");
+  private static readonly _spriteProp = ShaderProperty.getByName("renderer_UIMaskSprite");
+  private static readonly _uvProp = ShaderProperty.getByName("renderer_UIMaskUV");
+  private static readonly _samplingProp = ShaderProperty.getByName("renderer_UIMaskSampling");
+  private static readonly _textureProp = ShaderProperty.getByName("renderer_UIMaskTexture");
+
   /** @internal */
   _outside = false;
   /** @internal */
@@ -47,7 +50,10 @@ export class UIMask extends Component {
   /** @internal */
   @ignoreClone
   _depth = 1;
-  /** @internal Exclusive renderer index after this subtree. */
+  /** @internal Range of descendant renderers in the canvas. */
+  @ignoreClone
+  _subtreeStart = 0;
+  /** @internal */
   @ignoreClone
   _subtreeEnd = 0;
   /** @internal End of the outermost culled subtree, or zero when visible. */
@@ -59,9 +65,15 @@ export class UIMask extends Component {
   /** @internal Effective masks in ancestor order for the current view. */
   @ignoreClone
   readonly _masks: UIMask[] = [];
-  /** @internal Null when the effective masks cannot use the compact shader. */
   @ignoreClone
-  _shaderData: ShaderData | null = null;
+  private readonly _shaderDirections = new Vector4();
+  @ignoreClone
+  private readonly _shaderRects: (Matrix | null)[] = [];
+  /** @internal */
+  @ignoreClone
+  _shaderBounds?: Vector4;
+  @ignoreClone
+  private _shaderSprite: UIMask | null = null;
 
   // Cached geometry for this component. Descendants only store references to masks.
   /** @internal */
@@ -90,18 +102,9 @@ export class UIMask extends Component {
   @ignoreClone
   private _dirtyUpdateFlag = UIMaskUpdateFlags.WorldVolumeAndUV;
   @ignoreClone
-  private _viewVersion = -1;
+  private _clipChanged = false;
   @ignoreClone
-  private _shaderCache?: ShaderData;
-  // Reuse uniform storage when a rectangle switches between bounds and a matrix.
-  @ignoreClone
-  private _shaderBounds?: Vector4;
-  @ignoreClone
-  private _shaderMatrices?: Matrix[];
-  @ignoreClone
-  private _clipVersion = -1;
-  @ignoreClone
-  private _changeVersion = -1;
+  private _shaderClip = false;
   @ignoreClone
   private _sprite: Sprite | null = null;
   private _shape = UIMaskShape.Rect;
@@ -172,60 +175,87 @@ export class UIMask extends Component {
     return this._basis;
   }
 
-  /** @internal Rebuilding the hierarchy can also change the end of a culled subtree. */
-  _setParentMask(parent: UIMask | null, depth: number): void {
-    if (this._parentMask !== parent || this._culledEnd) this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
-    this._parentMask = parent;
-    this._depth = depth;
+  /** @internal Only receivers that need shader clipping resolve the shared slot layout. */
+  get _canUseShader(): boolean {
+    if (this._culledEnd) return false;
+    if (this._dirtyUpdateFlag & UIMaskUpdateFlags.ShaderClip) {
+      this._shaderClip = this._updateShaderClip();
+      this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.ShaderClip;
+    }
+    return this._shaderClip;
   }
 
-  /** @internal */
-  _resolve(
-    vp: Matrix | null,
-    version: number,
-    viewVersion: number,
-    overlayOrigin?: Vector2,
-    needsShaderData = true
-  ): void {
-    if (this._clipVersion !== version) {
-      const parent = this._parentMask;
-      parent?._resolve(vp, version, viewVersion, overlayOrigin, false);
-      if (this._viewVersion !== viewVersion) {
-        this._viewVersion = viewVersion;
-        this._dirtyUpdateFlag |= UIMaskUpdateFlags.WorldVolume;
-      }
-      // An ancestor can change while this branch is skipped by culling or picking.
-      if (parent && parent._changeVersion > this._clipVersion) this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
-      this._clipVersion = version;
+  /** @internal The shared clip values change in place. Only rebind references when their source changes. */
+  _updateRendererShaderData(data: ShaderData): void {
+    const directions = this._shaderDirections;
+    if (data.getVector4(UIMask._directionsProp) !== directions) data.setVector4(UIMask._directionsProp, directions);
+    const bounds = directions.x === 2 ? this._shaderBounds : null;
+    if ((data.getVector4(UIMask._boundsProp) ?? null) !== bounds) data.setVector4(UIMask._boundsProp, bounds!);
+    for (let i = 0; i < UIMask._rectsProps.length; i++) {
+      const property = UIMask._rectsProps[i];
+      const matrix = this._shaderRects[i] ?? null;
+      if ((data.getMatrix(property) ?? null) !== matrix) data.setMatrix(property, matrix!);
+    }
+    const sprite = this._shaderSprite;
+    const matrix = sprite?._inverse ?? null;
+    if ((data.getMatrix(UIMask._spriteProp) ?? null) !== matrix) {
+      data.setMatrix(UIMask._spriteProp, matrix!);
+      data.setVector4(UIMask._uvProp, sprite?._maskUV ?? null!);
+      data.setVector4(UIMask._samplingProp, sprite?._sampling ?? null!);
+    }
+    const texture = sprite?._maskTexture ?? null;
+    if ((data.getTexture(UIMask._textureProp) ?? null) !== texture) data.setTexture(UIMask._textureProp, texture);
+  }
 
-      if (this._dirtyUpdateFlag & UIMaskUpdateFlags.UV) this._updateUVs();
-      if (this._dirtyUpdateFlag & UIMaskUpdateFlags.WorldVolume && !parent?._culledEnd) {
-        this._valid = this._resolveGeometry(vp, overlayOrigin);
-        this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.WorldVolume;
-        this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
-      }
-      if (this._dirtyUpdateFlag & UIMaskUpdateFlags.ClipState) {
-        this._updateClipState(parent);
-        this._changeVersion = version;
-        this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.ClipState;
-        this._dirtyUpdateFlag |= UIMaskUpdateFlags.ShaderData;
-      }
+  /** @internal Returns whether the renderer had a shader mask bound. */
+  static _clearRendererShaderData(data: ShaderData): boolean {
+    if (!data.getVector4(UIMask._directionsProp)) return false;
+    data.setVector4(UIMask._directionsProp, null!);
+    if (data.getVector4(UIMask._boundsProp)) data.setVector4(UIMask._boundsProp, null!);
+    for (const property of UIMask._rectsProps) {
+      if (data.getMatrix(property)) data.setMatrix(property, null!);
+    }
+    if (data.getMatrix(UIMask._spriteProp)) {
+      data.setMatrix(UIMask._spriteProp, null!);
+      data.setVector4(UIMask._uvProp, null!);
+      data.setVector4(UIMask._samplingProp, null!);
+    }
+    if (data.getTexture(UIMask._textureProp)) data.setTexture(UIMask._textureProp, null);
+    return true;
+  }
+
+  /** @internal Resolve after the parent. Picking only needs the clip geometry. */
+  _resolve(view: Matrix | Vector2 | undefined, viewChanged: boolean, renderers?: UIRenderer[]): void {
+    const parent = this._parentMask;
+    if (viewChanged) this._dirtyUpdateFlag |= UIMaskUpdateFlags.WorldVolume;
+    if (parent?._clipChanged) this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
+    if (this._dirtyUpdateFlag & UIMaskUpdateFlags.UV) this._updateUVs();
+    if (this._dirtyUpdateFlag & UIMaskUpdateFlags.WorldVolume && !parent?._culledEnd) {
+      this._valid = view instanceof Matrix ? this._resolveGeometry(view) : this._resolveGeometry(null, view);
+      this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.WorldVolume;
+      this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
+    }
+    this._clipChanged = !!(this._dirtyUpdateFlag & UIMaskUpdateFlags.ClipState);
+    if (this._clipChanged) {
+      const wasCulled = this._culledEnd;
+      this._updateClipState(parent);
+      this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.ClipState;
+      if (!wasCulled || !this._culledEnd) this._dirtyUpdateFlag |= UIMaskUpdateFlags.ShaderClip;
     }
 
-    if (needsShaderData && this._dirtyUpdateFlag & UIMaskUpdateFlags.ShaderData) {
-      this._shaderData = this._updateShaderData();
-      if (!this._shaderData) this._shaderCache?.setTexture(maskTexture, null);
-      this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.ShaderData;
+    // Picking can resolve a collapsed mask first. Release its subtree only during rendering.
+    if (renderers && this._culledEnd && !parent?._culledEnd && this._dirtyUpdateFlag & UIMaskUpdateFlags.ShaderClip) {
+      for (let i = this._subtreeStart; i < this._subtreeEnd; i++) renderers[i]._clearMaskShaderData();
+      this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.ShaderClip;
     }
   }
 
   /** @internal Vertical overlay rays have the same projected XY at every depth. */
-  _rejectsOverlayPoint(x: number, y: number, viewVersion: number): boolean {
+  _rejectsOverlayPoint(x: number, y: number): boolean {
     return (
       this._shape === UIMaskShape.Rect &&
       this._valid &&
       !(this._dirtyUpdateFlag & UIMaskUpdateFlags.WorldVolume) &&
-      this._viewVersion === viewVersion &&
       this._containsPoint(x, y, null) === this._outside
     );
   }
@@ -238,6 +268,8 @@ export class UIMask extends Component {
   private _updateClipState(parent: UIMask | null): void {
     const masks = this._masks;
     masks.length = 0;
+    this._shaderRects.length = 0;
+    this._shaderSprite = null;
     this._culledEnd = parent?._culledEnd ?? 0;
     if (this._culledEnd) return;
 
@@ -256,15 +288,16 @@ export class UIMask extends Component {
     if (this._valid) masks.push(this);
   }
 
-  private _updateShaderData(): ShaderData | null {
+  private _updateShaderClip(): boolean {
     const masks = this._masks;
+    const rects = this._shaderRects;
     let rectCount = 0;
     let sprite: UIMask | undefined;
     let folded: Vector4 | undefined;
     for (let i = 0; i < masks.length; i++) {
       const mask = masks[i];
       if (mask._maskTexture) {
-        if (sprite) return null;
+        if (sprite) return false;
         sprite = mask;
       } else if (mask._axisAligned && !mask._outside) {
         const b = mask._maskBounds;
@@ -279,53 +312,23 @@ export class UIMask extends Component {
           );
         }
       } else {
-        if (rectCount === rectSlots.length) return null;
+        if (rectCount === rectSlots.length) return false;
         rectSlots[rectCount++] = i;
       }
     }
-    if (!masks.length || (folded && rectCount === rectSlots.length)) return null;
+    if (!masks.length || (folded && rectCount === rectSlots.length)) return false;
 
-    let data = this._shaderCache;
-    if (!data) {
-      data = this._shaderCache = new ShaderData(ShaderDataGroup.RenderElement);
-      data.enableMacro("RENDERER_UI_MASK");
-      data.setVector4(directionsProperty, new Vector4());
-    }
-    const directions = data.getVector4(directionsProperty);
-    directions.set(0, 0, 0, sprite ? (sprite._outside ? -1 : 1) : 0);
-    let slot = 0;
-    if (folded) {
-      data.setVector4(rectBounds, folded);
-      if (data.getMatrix(rectMatrices[0])) data.setMatrix(rectMatrices[0], null!);
-      // Slot zero uses mode 2 for screen bounds and +/-1 for Inside/Outside matrices.
-      directions.x = 2;
-      slot++;
-    } else if (data.getVector4(rectBounds)) {
-      data.setVector4(rectBounds, null!);
-    }
-    for (let i = 0; i < rectCount; i++, slot++) {
+    const directions = this._shaderDirections;
+    // Slot zero uses mode 2 for intersected bounds. Matrix slots use +/-1 for Inside/Outside.
+    directions.set(folded ? 2 : 0, 0, 0, sprite ? (sprite._outside ? -1 : 1) : 0);
+    if (folded) rects.push(null);
+    for (let i = 0; i < rectCount; i++) {
       const mask = masks[rectSlots[i]];
-      const matrices = (this._shaderMatrices ??= []);
-      const m = (matrices[slot] ??= new Matrix());
-      data.setMatrix(rectMatrices[slot], m.copyFrom(mask._inverse));
-      directions[rectAxes[slot]] = mask._outside ? -1 : 1;
+      directions[rectAxes[rects.length]] = mask._outside ? -1 : 1;
+      rects.push(mask._inverse);
     }
-    for (; slot < rectMatrices.length; slot++) {
-      if (data.getMatrix(rectMatrices[slot])) data.setMatrix(rectMatrices[slot], null!);
-    }
-    if (sprite) {
-      const matrices = (this._shaderMatrices ??= []);
-      const m = (matrices[rectMatrices.length] ??= new Matrix());
-      data.setMatrix(spriteMatrix, m.copyFrom(sprite._inverse));
-      data.setVector4("renderElement_UIMaskUV", sprite._maskUV!);
-      data.setVector4("renderElement_UIMaskSampling", sprite._sampling!);
-    } else if (data.getMatrix(spriteMatrix)) {
-      data.setMatrix(spriteMatrix, null!);
-      data.setVector4("renderElement_UIMaskUV", null!);
-      data.setVector4("renderElement_UIMaskSampling", null!);
-    }
-    data.setTexture(maskTexture, sprite?._maskTexture ?? null);
-    return data;
+    this._shaderSprite = sprite ?? null;
+    return true;
   }
 
   private _updateUVs(): void {
@@ -441,17 +444,15 @@ export class UIMask extends Component {
     this._masks.length = 0;
     this._maskTexture = null;
     this._dirtyUpdateFlag = UIMaskUpdateFlags.WorldVolumeAndUV | UIMaskUpdateFlags.ClipState;
-    this._shaderCache?.setTexture(maskTexture, null);
-    this._shaderData = null;
+    this._shaderClip = false;
+    this._shaderSprite = null;
+    this._shaderRects.length = 0;
     this.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
   }
 
   protected override _onDestroy(): void {
     this.sprite = null;
     super._onDestroy();
-    this._shaderCache = undefined;
-    this._shaderMatrices = undefined;
-    this._shaderBounds = undefined;
   }
 
   @ignoreClone
@@ -482,7 +483,7 @@ const enum UIMaskUpdateFlags {
   WorldVolume = 0x1,
   UV = 0x2,
   ClipState = 0x4,
-  ShaderData = 0x8,
+  ShaderClip = 0x8,
   Inverse = 0x10,
   WorldVolumeAndUV = WorldVolume | UV
 }
