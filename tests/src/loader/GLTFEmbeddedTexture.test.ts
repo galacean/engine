@@ -31,7 +31,11 @@ function encodePixel(color: string) {
   return new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), "image/png"));
 }
 
-async function loadModel(materialType?: "pbr" | "remapped", onNormalRequest?: (resume: () => void) => void) {
+async function loadModel(
+  materialType?: "pbr" | "remapped",
+  onNormalRequest?: (resume: () => void) => void,
+  beforePixels?: Promise<unknown>
+) {
   const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
   onTestFinished(() => {
     vi.restoreAllMocks();
@@ -98,6 +102,9 @@ async function loadModel(materialType?: "pbr" | "remapped", onNormalRequest?: (r
     }
     if (url === normal && onNormalRequest) {
       return new AssetPromise((resolve) => onNormalRequest(() => resolve(request(url, config))));
+    }
+    if (url === pixels && beforePixels) {
+      return AssetPromise.resolve(beforePixels.then(() => request(url, config)));
     }
     return request(url, config);
   });
@@ -247,6 +254,22 @@ describe("glTF embedded texture ownership", () => {
     expectPixel(texture);
   });
 
+  it.each(["single", "batch", "error callback"])("protects a late query from immediate GC (%s)", async (kind) => {
+    const { manager, model, waitForTexture } = await loadModel();
+    const texture = await waitForTexture();
+    const url = "model.gltf?q=textures[0]";
+    const query = kind === "batch" ? manager.load<Texture2D[]>([url]) : manager.load<Texture2D>(url);
+    if (kind === "error callback") model.catch(() => manager.gc());
+    model.cancel();
+    if (kind !== "error callback") manager.gc();
+    await expect(model).rejects.toBe("canceled");
+    const result = await query;
+    expect(Array.isArray(result) ? result[0] : result).toBe(texture);
+    expectPixel(texture);
+    manager.gc();
+    expect(texture.destroyed).toBe(true);
+  });
+
   it.each(["absent", "canceled"])("releases the parsed texture when the query is %s", async (state) => {
     const { manager, model, geometry, positions, waitForTexture } = await loadModel();
     if (state === "canceled") {
@@ -323,6 +346,47 @@ describe("glTF embedded texture ownership", () => {
     };
     return manager.load<Scene>({ url: blobUrl(JSON.stringify(scene)), type: AssetType.Scene });
   }
+
+  it.each(["batch", "scene", "material"])("protects the %s when a preview cancels a shared model", async (kind) => {
+    const normal = Promise.withResolvers<() => void>();
+    // Publish the embedded image after both consumers have subscribed and before the second image arrives.
+    const { manager, model } = await loadModel(
+      kind === "material" ? "remapped" : undefined,
+      normal.resolve,
+      normal.promise
+    );
+    const url = "model.gltf?q=textures[0]";
+    const cleanup = model.catch(() => manager.gc());
+    const preview = manager.load<Texture2D>(url).then((texture) => {
+      model.cancel();
+      return texture;
+    });
+    const loading =
+      kind === "batch"
+        ? manager.load<Texture2D[]>([url, "normal.png"])
+        : kind === "scene"
+          ? loadTextureScene(manager)
+          : undefined;
+    const resume = await normal.promise;
+    const texture = await preview;
+    await cleanup;
+    resume();
+    // For remapping, only the original model requested the material. Retry must reuse a valid cache entry.
+    const result = loading ? await loading : await vi.waitUntil(() => manager.getFromCache<Material>("surface.mat"));
+    if (result instanceof Material) {
+      await expectSceneAfterRetry(manager, result);
+    } else if (result instanceof Scene) {
+      expect(result.rootEntities[0].getComponent(MeshRenderer)!.shaderData.getTextureArray("renderer_maps")![0]).toBe(
+        texture
+      );
+      result.destroy();
+    } else {
+      expect(result[0]).toBe(texture);
+    }
+    expectPixel(texture);
+    manager.gc();
+    expect(texture.destroyed).toBe(true);
+  });
 
   it.each(["batch", "scene"])("keeps a resolved texture through GC while the %s waits for another", async (kind) => {
     const pending = Promise.withResolvers<() => void>();

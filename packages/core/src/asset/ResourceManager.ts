@@ -243,9 +243,24 @@ export class ResourceManager {
       callbacks[assetSubPath] = { resolvedValue: value };
       onDelivered?.();
       pending.resolve(value);
+      this._holdSubAssetForDelivery(value);
     } else {
       // Publication alone does not transfer ownership. A query can arrive later during the main load.
       callbacks[assetSubPath] = { resolvedValue: value, onDelivered };
+    }
+  }
+
+  // Hold each handoff until the reactions queued by resolve() can take their own references.
+  // A late query is already settled before load() returns, so first allow callers to subscribe.
+  private _holdSubAssetForDelivery(value: unknown, ready?: AssetPromise<unknown>): void {
+    if (value instanceof ReferResource) {
+      value._addReferCount(1);
+      const release = () => value._addReferCount(-1);
+      if (ready) {
+        ready.then(() => Promise.resolve().then(release));
+      } else {
+        Promise.resolve().then(release);
+      }
     }
   }
 
@@ -402,7 +417,10 @@ export class ResourceManager {
       const loadingPromise = this._getLoadingPromise<T>(remoteAssetURL);
       if (loadingPromise) {
         return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-          loadingPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then(resolve, reject);
+          loadingPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then((value) => {
+            resolve(value);
+            if (queryPath) this._holdSubAssetForDelivery(value);
+          }, reject);
         });
       }
 
@@ -425,7 +443,9 @@ export class ResourceManager {
     if (subAssetCallback && "resolvedValue" in subAssetCallback) {
       subAssetCallback.onDelivered?.();
       subAssetCallback.onDelivered = undefined;
-      return AssetPromise.resolve(subAssetCallback.resolvedValue);
+      const ready = AssetPromise.resolve(subAssetCallback.resolvedValue);
+      this._holdSubAssetForDelivery(subAssetCallback.resolvedValue, ready);
+      return ready;
     }
 
     const subPromise = new AssetPromise<T>(
