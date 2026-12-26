@@ -85,12 +85,13 @@ export class UIBatchSorter {
       const materialId = element.material.instanceId;
       const textureId = element.texture ? element.texture.instanceId : 0;
 
-      // Floor + clamp guards floating-point edge cases (a `max` exactly on the union
-      // boundary would otherwise produce `cols` or `rows`)
+      // Clamp the outer edge to the last cell. Compressed atlas images can have reversed
+      // bounds. Any rectangle passing _rectOverlap must then contain the min endpoint
+      // on that axis, so keeping its cell is sufficient.
       const minCellX = Math.min(cols - 1, Math.max(0, Math.floor((localBounds.min.x - unionMinX) / cellSizeX)));
-      const maxCellX = Math.min(cols - 1, Math.max(0, Math.floor((localBounds.max.x - unionMinX) / cellSizeX)));
+      const maxCellX = Math.min(cols - 1, Math.max(minCellX, Math.floor((localBounds.max.x - unionMinX) / cellSizeX)));
       const minCellY = Math.min(rows - 1, Math.max(0, Math.floor((localBounds.min.y - unionMinY) / cellSizeY)));
-      const maxCellY = Math.min(rows - 1, Math.max(0, Math.floor((localBounds.max.y - unionMinY) / cellSizeY)));
+      const maxCellY = Math.min(rows - 1, Math.max(minCellY, Math.floor((localBounds.max.y - unionMinY) / cellSizeY)));
 
       // Find the deepest overlapping prior, and whether that shelf has any incompatible occupant
       let maxDepth = -1;
