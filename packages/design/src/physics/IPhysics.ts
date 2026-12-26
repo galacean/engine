@@ -3,7 +3,7 @@ import { MeshColliderCookingFlag } from "./enums/MeshColliderCookingFlag";
 import { DynamicActorOptions, IDynamicActor } from "./IDynamicActor";
 import { IPhysicsActor } from "./IPhysicsActor";
 import { IPhysicsMaterial, IPhysicsMaterialProperties } from "./IPhysicsMaterial";
-import { IPhysicsMesh } from "./IPhysicsMesh";
+import { IPhysicsMesh, PhysicsMeshType } from "./IPhysicsMesh";
 import { IPhysicsScene } from "./IPhysicsScene";
 import {
   IBoxPhysicsShape,
@@ -89,17 +89,17 @@ export interface IPhysics {
 
   /**
    * Cook unscaled mesh geometry into a shared, scale-independent physics mesh.
-   * @remarks `positions` and `indices` are borrowed synchronously during cooking.
+   * @remarks The input arrays are borrowed for the duration of the call. Do not modify or retain them.
    * @param positions - Packed XYZ Float32 vertex coordinates in mesh-local space (`length === vertexCount * 3`)
    * @param indices - Triangle indices, or null for a convex hull
-   * @param isConvex - Whether to cook a convex hull (true) or triangle mesh (false)
-   * @param cookingFlags - Triangle mesh cooking flags. Ignored when `isConvex` is true
+   * @param type - Geometry to cook. For `mirroredConvex`, negate the X coordinate before computing the hull.
+   * @param cookingFlags - Triangle mesh cooking flags. Ignored for convex hulls
    * @returns The cooked mesh, or null if cooking fails
    */
   createPhysicsMesh(
     positions: Float32Array,
     indices: Uint8Array | Uint16Array | Uint32Array | null,
-    isConvex: boolean,
+    type: PhysicsMeshType,
     cookingFlags: MeshColliderCookingFlag
   ): IPhysicsMesh | null;
 

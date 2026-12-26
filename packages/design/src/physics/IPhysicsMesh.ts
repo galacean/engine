@@ -1,3 +1,6 @@
+/** Geometry to cook. A mirrored convex hull reflects the source positions across the local YZ plane. */
+export type PhysicsMeshType = "triangle" | "convex" | "mirroredConvex";
+
 /**
  * Shared, scale-independent cooked mesh geometry for a physics backend.
  */

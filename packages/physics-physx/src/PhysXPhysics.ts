@@ -12,7 +12,8 @@ import {
   IPhysicsScene,
   IPhysicsShape,
   ISpherePhysicsShape,
-  MeshColliderCookingFlag
+  MeshColliderCookingFlag,
+  PhysicsMeshType
 } from "@galacean/engine-design";
 import { PhysXRuntimeMode } from "./enum/PhysXRuntimeMode";
 import { PhysXActor } from "./PhysXActor";
@@ -185,10 +186,10 @@ export class PhysXPhysics implements IPhysics {
   createPhysicsMesh(
     positions: Float32Array,
     indices: Uint8Array | Uint16Array | Uint32Array | null,
-    isConvex: boolean,
+    type: PhysicsMeshType,
     cookingFlags: MeshColliderCookingFlag
   ): PhysXMesh | null {
-    return PhysXMesh._cook(this._physX, positions, indices, isConvex, cookingFlags);
+    return PhysXMesh._cook(this._physX, positions, indices, type, cookingFlags);
   }
 
   /**

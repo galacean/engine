@@ -100,11 +100,11 @@ PlaneCollider has no shape properties. It is an infinite plane facing the Entity
 
 `MeshCollider` requires each absolute world scale component to round in Float32 within `[1e-6, 1e6]`. While outside that range, the collider is excluded from simulation and queries and automatically resumes once the scale returns to range.
 
-For example, if a mesh lies to the right of the origin, setting `scale.x = -1` moves ray hits to the left. Triangle meshes reuse the same cooked geometry across flips. With one or three negative axes, a convex mesh uses a mirrored hull. Otherwise it uses the original hull. Both are cooked on demand.
+Negative scale mirrors the collision geometry. For example, if a mesh lies to the right of the origin, setting `scale.x = -1` moves ray hits to the left. Triangle meshes reuse the same cooked geometry across flips. Convex meshes use a mirrored hull for one or three negative world scale axes and the original hull for zero or two. Both hulls are cooked on demand.
 
 Cooking requires readable vertex positions and, for triangle meshes, indices. If the data is missing, the engine logs an error and excludes the collider from simulation and queries. Colliders with the same mesh revision and cooking options share cooked geometry. As long as a collider holds that geometry, other colliders can reuse existing cooks even after `mesh.uploadData(true)`.
 
-To flip a convex mesh at runtime, keep positions readable or synchronize both orientations with physics before releasing the data. Once the original vertices have been released or edited, the engine can no longer cook a missing hull for that snapshot. Switching back to a cooked orientation restores it. Reassign `collider.mesh = mesh` to use edited vertices.
+If you need both hulls at runtime, keep positions readable or cook both hulls before releasing the data. For example, run a physics query at world scale `(1, 1, 1)` and another at `(-1, 1, 1)`. Once the original vertices have been released or edited, the engine can no longer cook a missing hull for that snapshot. Switching back to a cooked hull restores collision.
 
 Assigning a destroyed mesh throws. If you call `mesh.destroy(true)` in `onUpdate`, the engine destroys the mesh at the end of the frame. The cooked shape may remain active after that. The next time the engine needs to cook the destroyed mesh, it logs an error and excludes the shape from simulation and queries. To remove the shape explicitly, set `collider.mesh = null`.
 
