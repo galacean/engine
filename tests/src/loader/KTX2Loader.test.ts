@@ -82,6 +82,12 @@ describe("ktx2 Loader test", function () {
       const resource = await manager.load<GLTFResource>({ url, type: AssetType.GLTF });
       expect(resource.textures?.map((texture) => texture.width)).toEqual([1, 32]);
       expect(resource.textures![1].wrapModeU).toBe(TextureWrapMode.Mirror);
+      const ktx = resource.textures![1] as Texture2D & { mipmapData: Uint8Array[] };
+      const original = ktx.mipmapData;
+      expect(original).toHaveLength(6);
+      ktx.mipmapData = [];
+      await manager._restoreResourcesContent();
+      expect(ktx.mipmapData).toEqual(original);
       resource.destroy();
 
       URL.revokeObjectURL(buffers[1].uri);

@@ -210,15 +210,16 @@ export class ResourceManager {
   /**
    * @internal
    */
-  _onSubAssetSuccess<T>(remoteAssetBaseURL: string, assetSubPath: string, value: T): void {
-    const subAssetPromiseCallbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
-    const subPromiseCallback = subAssetPromiseCallbacks[assetSubPath];
-    if (subPromiseCallback) {
-      subPromiseCallback.resolve!(value);
+  _onSubAssetSuccess<T>(remoteAssetBaseURL: string, assetSubPath: string, value: T, onDelivered?: () => void): void {
+    const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
+    const pending = callbacks[assetSubPath];
+    if (pending && "resolve" in pending) {
+      callbacks[assetSubPath] = { resolvedValue: value };
+      onDelivered?.();
+      pending.resolve(value);
     } else {
-      subAssetPromiseCallbacks[assetSubPath] = {
-        resolvedValue: value
-      };
+      // Publication alone does not transfer ownership. A query can arrive later during the main load.
+      callbacks[assetSubPath] = { resolvedValue: value, onDelivered };
     }
   }
 
@@ -396,16 +397,23 @@ export class ResourceManager {
     const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
     const subAssetCallback = callbacks[queryPath];
     if (subAssetCallback && "resolvedValue" in subAssetCallback) {
+      subAssetCallback.onDelivered?.();
+      subAssetCallback.onDelivered = undefined;
       return AssetPromise.resolve(subAssetCallback.resolvedValue);
     }
 
-    const subPromise = new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-      callbacks[queryPath] = { resolve, reject };
-      mainPromise
-        .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
-        .then((asset) => this._getResolveResource(asset, paths))
-        .then(resolve, reject);
-    });
+    const subPromise = new AssetPromise<T>(
+      (resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
+        callbacks[queryPath] = { resolve };
+        onCancel(() => {
+          delete callbacks[queryPath];
+        });
+        mainPromise
+          .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
+          .then((asset) => this._getResolveResource(asset, paths))
+          .then(resolve, reject);
+      }
+    );
     return this._addLoadingPromise(remoteAssetURL, subPromise);
   }
 
@@ -695,12 +703,6 @@ type SubAssetPromiseCallbacks<T> = Record<
   Record<
     // sub asset url, ie. "textures[0]"
     string,
-    {
-      // Already resolved
-      resolvedValue?: T;
-      // Pending
-      resolve?: (value: T) => void;
-      reject?: (reason: any) => void;
-    }
+    { resolvedValue: T; onDelivered?: () => void } | { resolve: (value: T) => void }
   >
 >;

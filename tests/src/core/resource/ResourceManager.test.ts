@@ -696,6 +696,41 @@ describe("ResourceManager", () => {
       }
     });
 
+    it("transfers a sub-asset once, only when an active query receives it", async () => {
+      const manager = new ResourceManager(engine);
+      const url = "shared.glb";
+      const query = url + "?q=textures[0]";
+      const texture = new Texture2D(engine, 1, 1);
+      const delivered = vi.fn();
+      const loader = vi
+        .spyOn(ResourceManager._loaders[AssetType.GLTF], "load")
+        .mockReturnValue(new AssetPromise(() => {}));
+      onTestFinished(() => {
+        manager.cancelNotLoaded();
+        loader.mockRestore();
+        texture.destroy();
+      });
+
+      const canceled = manager.load(query);
+      canceled.cancel();
+      await expect(canceled).rejects.toBe("canceled");
+      manager._onSubAssetSuccess(url, "textures[0]", texture, delivered);
+      expect(delivered).not.toHaveBeenCalled();
+
+      const first = manager.load(query);
+      expect(delivered).toHaveBeenCalledTimes(1);
+      await expect(first).resolves.toBe(texture);
+      await expect(manager.load(query)).resolves.toBe(texture);
+      expect(delivered).toHaveBeenCalledTimes(1);
+
+      const next = manager.load(url + "?q=textures[1]");
+      manager._onSubAssetSuccess(url, "textures[1]", texture, delivered);
+      expect(delivered).toHaveBeenCalledTimes(2);
+      await expect(next).resolves.toBe(texture);
+      await expect(manager.load(url + "?q=textures[1]")).resolves.toBe(texture);
+      expect(delivered).toHaveBeenCalledTimes(2);
+    });
+
     it("routes eager sub-asset results through a virtual resource path", async () => {
       const resourceManager = engine.resourceManager;
       const virtualPath = "Assets/Eager/model.glb";

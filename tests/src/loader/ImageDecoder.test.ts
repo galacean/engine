@@ -251,36 +251,60 @@ describe("ImageDecoder", () => {
     }
   });
 
-  it("loads and restores a GLB bufferView texture through ImageDecoder and propagates decode errors", async () => {
-    function encodeGLBTexture(image: Uint8Array, mimeType = "image/png"): ArrayBuffer {
-      const binLength = (image.byteLength + 3) & ~3;
-      const json = new TextEncoder().encode(
-        JSON.stringify({
-          asset: { version: "2.0" },
-          buffers: [{ byteLength: binLength }],
-          bufferViews: [{ buffer: 0, byteLength: image.byteLength }],
-          images: [{ bufferView: 0, mimeType }],
-          textures: [{ source: 0 }]
-        })
-      );
-      const jsonLength = (json.byteLength + 3) & ~3;
-      const buffer = new ArrayBuffer(12 + 8 + jsonLength + 8 + binLength);
-      const view = new DataView(buffer);
-      const bytes = new Uint8Array(buffer);
-      view.setUint32(0, 0x46546c67, true);
-      view.setUint32(4, 2, true);
-      view.setUint32(8, buffer.byteLength, true);
-      view.setUint32(12, jsonLength, true);
-      view.setUint32(16, 0x4e4f534a, true);
-      bytes.fill(0x20, 20, 20 + jsonLength);
-      bytes.set(json, 20);
-      const binOffset = 20 + jsonLength;
-      view.setUint32(binOffset, binLength, true);
-      view.setUint32(binOffset + 4, 0x004e4942, true);
-      bytes.set(image, binOffset + 8);
-      return buffer;
-    }
+  function encodeGLBTexture(image: Uint8Array, mimeType = "image/png", holdMaterial = false): ArrayBuffer {
+    const byteOffset = 4;
+    const binLength = (byteOffset + image.byteLength + 3) & ~3;
+    const json = new TextEncoder().encode(
+      JSON.stringify({
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: binLength }],
+        bufferViews: [{ buffer: 0, byteOffset, byteLength: image.byteLength }],
+        images: [{ bufferView: 0, mimeType }],
+        textures: [{ source: 0 }],
+        extensionsUsed: holdMaterial ? ["GALACEAN_materials_remap"] : undefined,
+        materials: holdMaterial ? [{ extensions: { GALACEAN_materials_remap: { url: "wait.mat" } } }] : undefined
+      })
+    );
+    const jsonLength = (json.byteLength + 3) & ~3;
+    const buffer = new ArrayBuffer(12 + 8 + jsonLength + 8 + binLength);
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    view.setUint32(0, 0x46546c67, true);
+    view.setUint32(4, 2, true);
+    view.setUint32(8, buffer.byteLength, true);
+    view.setUint32(12, jsonLength, true);
+    view.setUint32(16, 0x4e4f534a, true);
+    bytes.fill(0x20, 20, 20 + jsonLength);
+    bytes.set(json, 20);
+    const binOffset = 20 + jsonLength;
+    view.setUint32(binOffset, binLength, true);
+    view.setUint32(binOffset + 4, 0x004e4942, true);
+    bytes.set(image, binOffset + 8 + byteOffset);
+    return buffer;
+  }
 
+  it("restores a delivered texture from its BIN and view offsets after GLB cancellation", async () => {
+    const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const manager = localEngine.resourceManager;
+    const url = URL.createObjectURL(new Blob([encodeGLBTexture(pngBytes, "image/png", true)]));
+    const hold = vi.spyOn(manager, "getResourceByRef").mockReturnValue(new AssetPromise(() => {}));
+    try {
+      const model = manager.load<GLTFResource>({ url, type: AssetType.GLTF });
+      const texture = await manager.load<Texture2D>({ url: url + "?q=textures[0]", type: AssetType.GLTF });
+      model.cancel();
+      await expect(model).rejects.toBe("canceled");
+      expect(texture.destroyed).toBe(false);
+      const upload = vi.spyOn(texture, "setImageSource");
+      await manager._restoreResourcesContent();
+      expect(upload).toHaveBeenCalledOnce();
+    } finally {
+      hold.mockRestore();
+      localEngine.destroy();
+      URL.revokeObjectURL(url);
+    }
+  });
+
+  it("loads and restores a GLB bufferView texture through ImageDecoder and propagates decode errors", async () => {
     const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
     try {
       const glb = encodeGLBTexture(pngBytes);

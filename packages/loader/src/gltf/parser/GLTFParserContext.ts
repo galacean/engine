@@ -164,9 +164,6 @@ export class GLTFParserContext {
           animator.animatorController = animatorController;
         }
 
-        this.resourceManager.addContentRestorer(this.contentRestorer);
-        this._createdResources.clear();
-        this._getPromises.length = 0;
         return glTFResource;
       });
     });
@@ -191,6 +188,16 @@ export class GLTFParserContext {
   /**
    * @internal
    */
+  _commit(): void {
+    this.resourceManager.addContentRestorer(this.contentRestorer);
+    this.glTFResource._isLoading = false;
+    this._createdResources.clear();
+    this._getPromises.length = 0;
+  }
+
+  /**
+   * @internal
+   */
   _abort(): void {
     if (this._aborted) {
       return;
@@ -209,6 +216,14 @@ export class GLTFParserContext {
     }
 
     // Disassociate explicitly because glTFResource._onDestroy() may be deferred until end of frame
+    for (const info of this.contentRestorer.bufferTextures) {
+      const { texture } = info;
+      // A delivered texture can outlive its failed parent, for example in a cached remapped material.
+      if (!this._createdResources.has(texture) && !texture.destroyed) {
+        texture._disassociationSuperResource(this.glTFResource);
+        this.resourceManager.addContentRestorer(this.contentRestorer.createTextureRestorer(info));
+      }
+    }
     this._createdResources.forEach((resource) => {
       resource._disassociationSuperResource(this.glTFResource);
       resource.destroy();
@@ -256,6 +271,7 @@ export class GLTFParserContext {
 
       (<AssetPromise<T>>resource)
         .then((item: T) => {
+          if (this._aborted) return;
           if (index == undefined) {
             this.glTFResource[glTFResourceKey] = item;
           } else {
@@ -275,7 +291,10 @@ export class GLTFParserContext {
             this.resourceManager._onSubAssetSuccess<T>(
               remoteAssetBaseURL,
               `${glTFResourceKey}${index === undefined ? "" : `[${index}]`}`,
-              item
+              item,
+              item instanceof Texture2D && this._createdResources.has(item)
+                ? () => this._createdResources.delete(item)
+                : undefined
             );
 
             if (type === GLTFParserType.Scene && (this.glTF.scene ?? 0) === index) {

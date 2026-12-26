@@ -1,0 +1,210 @@
+import {
+  AssetPromise,
+  AssetType,
+  Engine,
+  GLTFResource,
+  Material,
+  MeshRenderer,
+  Sprite,
+  SpriteRenderer,
+  Texture2D,
+  WebGLEngine,
+  request
+} from "@galacean/engine";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+
+function blobUrl(...parts: BlobPart[]) {
+  const url = URL.createObjectURL(new Blob(parts));
+  onTestFinished(() => URL.revokeObjectURL(url));
+  return url;
+}
+
+function encodePixel(color: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, 1, 1);
+  return new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), "image/png"));
+}
+
+async function loadModel(remap = false) {
+  const engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+    engine.destroy();
+  });
+  const manager = engine.resourceManager;
+  const magenta = await encodePixel("#ff00ff");
+  const green = await encodePixel("#00ff00");
+  const padding = new Uint8Array(Math.ceil(magenta.size / 4) * 4 - magenta.size);
+  const greenOffset = 4 + magenta.size + padding.length;
+  const pixels = blobUrl(new Uint8Array(4), magenta, padding, green);
+  const positions = blobUrl(new Float32Array(3));
+  const glTF = {
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, mode: 0, material: remap ? 0 : undefined }] }],
+    accessors: [{ bufferView: 0, type: "VEC3", componentType: 5126, count: 1, min: [0, 0, 0], max: [0, 0, 0] }],
+    buffers: [
+      { uri: positions, byteLength: 12 },
+      { uri: pixels, byteLength: greenOffset + green.size }
+    ],
+    bufferViews: [
+      { buffer: 0, byteLength: 12 },
+      { buffer: 1, byteOffset: 4, byteLength: magenta.size },
+      { buffer: 1, byteOffset: greenOffset, byteLength: green.size }
+    ],
+    images: [
+      { bufferView: 1, mimeType: "image/png" },
+      { bufferView: 2, mimeType: "image/png" }
+    ],
+    textures: [{ source: 0, name: "embedded" }, { source: 1 }],
+    extensionsUsed: remap ? ["GALACEAN_materials_remap"] : undefined,
+    materials: remap ? [{ extensions: { GALACEAN_materials_remap: { url: "surface.mat" } } }] : undefined
+  };
+  const material = {
+    name: "surface",
+    shader: "Unlit",
+    macros: [{ name: "MATERIAL_HAS_BASETEXTURE" }],
+    shaderData: { material_BaseTexture: { type: "Texture", value: { url: "model.gltf", key: "textures[0]" } } }
+  };
+  manager.registerVirtualResources([
+    { virtualPath: "model.gltf", path: blobUrl(JSON.stringify(glTF)), type: AssetType.GLTF },
+    { virtualPath: "surface.mat", path: blobUrl(JSON.stringify(material)), type: AssetType.Material }
+  ]);
+
+  // Hold only the first geometry request. Retries and restoration use the actual blobs.
+  const geometry = Promise.withResolvers<ArrayBuffer>();
+  const stub = vi.spyOn(manager, "_requestByRemoteUrl").mockImplementation((url, config) => {
+    if (url !== positions) return request(url, config);
+    stub.mockRestore();
+    return AssetPromise.resolve(geometry.promise);
+  });
+  const model = manager.load<GLTFResource>("model.gltf");
+  const waitForTexture = () =>
+    vi.waitUntil(() => manager.findResourcesByType(Texture2D).find((texture) => texture.name === "embedded"));
+  return { manager, model, geometry, pixels, positions, waitForTexture };
+}
+
+async function restoreDevice(engine: Engine) {
+  const lost = new Promise<void>((resolve) => engine.once("devicelost", resolve));
+  engine.forceLoseDevice();
+  await lost;
+  // The browser must finish dispatching the loss event before it accepts a restore.
+  await new Promise(requestAnimationFrame);
+  const restored = new Promise<void>((resolve) => engine.once("devicerestored", resolve));
+  engine.forceRestoreDevice();
+  await restored;
+}
+
+function expectPixel(texture: Texture2D, expected = [255, 0, 255, 255]) {
+  expect(texture.destroyed).toBe(false);
+  const pixel = new Uint8Array(4);
+  texture.getPixelBuffer(pixel);
+  expect(Array.from(pixel)).toEqual(expected);
+}
+
+describe("glTF embedded texture ownership", () => {
+  it.each(["early query", "late query", "sprite"])(
+    "restores the texture after geometry fails (%s)",
+    async (consumer) => {
+      const { manager, model, geometry, pixels, positions, waitForTexture } = await loadModel();
+      if (consumer === "late query") await waitForTexture();
+      const texture = await manager.load<Texture2D>("model.gltf?q=textures[0]");
+      expectPixel(texture);
+      let renderer: SpriteRenderer | undefined;
+      if (consumer === "sprite") {
+        renderer = manager.engine.sceneManager.activeScene!.createRootEntity().addComponent(SpriteRenderer);
+        renderer.sprite = new Sprite(manager.engine, texture);
+      }
+      geometry.reject(new Error(positions));
+      await expect(model).rejects.toThrow(positions);
+      expectPixel(texture);
+
+      const open = vi.spyOn(XMLHttpRequest.prototype, "open");
+      await restoreDevice(manager.engine);
+      expectPixel(texture);
+      expect(open.mock.calls.map(([, url]) => url)).toEqual([pixels]);
+
+      if (renderer) renderer.sprite = null;
+      manager.gc();
+      expect(texture.destroyed).toBe(true);
+      open.mockClear();
+      await restoreDevice(manager.engine);
+      expect(open).not.toHaveBeenCalled();
+    }
+  );
+
+  it("fetches a shared image buffer once per device restoration", async () => {
+    const { manager, model, geometry, pixels, positions } = await loadModel();
+    const [magenta, green] = await manager.load<[Texture2D, Texture2D]>([
+      "model.gltf?q=textures[0]",
+      "model.gltf?q=textures[1]"
+    ]);
+    geometry.reject(new Error(positions));
+    await expect(model).rejects.toThrow(positions);
+
+    const open = vi.spyOn(XMLHttpRequest.prototype, "open");
+    for (let i = 0; i < 2; i++) {
+      open.mockClear();
+      await restoreDevice(manager.engine);
+      expectPixel(magenta);
+      expectPixel(green, [0, 255, 0, 255]);
+      expect(open.mock.calls.map(([, url]) => url)).toEqual([pixels]);
+    }
+  });
+
+  it("keeps a delivered texture readable when the model is canceled", async () => {
+    const { manager, model } = await loadModel();
+    const texture = await manager.load<Texture2D>("model.gltf?q=textures[0]");
+    model.cancel();
+    await expect(model).rejects.toBe("canceled");
+    expectPixel(texture);
+  });
+
+  it.each(["absent", "canceled"])("releases the parsed texture when the query is %s", async (state) => {
+    const { manager, model, geometry, positions, waitForTexture } = await loadModel();
+    if (state === "canceled") {
+      const query = manager.load<Texture2D>("model.gltf?q=textures[0]");
+      query.cancel();
+      await expect(query).rejects.toBe("canceled");
+    }
+    const texture = await waitForTexture();
+    geometry.reject(new Error(positions));
+    await expect(model).rejects.toThrow(positions);
+    expect(texture.destroyed).toBe(true);
+  });
+
+  it("keeps the remapped material usable in the scene instantiated after retry", async () => {
+    const { manager, model, geometry, positions } = await loadModel(true);
+    // Only the material requests the texture. The model itself waits for both the material and geometry.
+    const cached = await vi.waitUntil(() => manager.getFromCache<Material>("surface.mat"));
+    const texture = cached.shaderData.getTexture("material_BaseTexture") as Texture2D;
+    expectPixel(texture);
+    geometry.reject(new Error(positions));
+    await expect(model).rejects.toThrow(positions);
+    expect(manager.getFromCache("model.gltf")).toBeNull();
+    expect(manager.getFromCache("surface.mat")).toBe(cached);
+
+    const retry = await manager.load<GLTFResource>("model.gltf");
+    const scene = retry.instantiateSceneRoot();
+    const material = scene.children[0].getComponent(MeshRenderer)!.getMaterial()!;
+    expect(material).toBe(cached);
+    expectPixel(material.shaderData.getTexture("material_BaseTexture") as Texture2D);
+    scene.destroy();
+  });
+
+  it("restores a successful model and its remapped material's texture together", async () => {
+    const { manager, model, geometry, pixels, positions } = await loadModel(true);
+    geometry.resolve(new ArrayBuffer(12));
+    const resource = await model;
+    const texture = resource.textures![0];
+    expect(resource.materials![0].shaderData.getTexture("material_BaseTexture")).toBe(texture);
+    const open = vi.spyOn(XMLHttpRequest.prototype, "open");
+    await restoreDevice(manager.engine);
+    expect(open.mock.calls.map(([, url]) => url).sort()).toEqual([positions, pixels].sort());
+    expectPixel(texture);
+  });
+});

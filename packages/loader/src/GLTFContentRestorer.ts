@@ -32,6 +32,13 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
     return AssetPromise.resolve(this._restoreContent());
   }
 
+  createTextureRestorer(info: BufferTextureRestoreInfo): ContentRestorer<Texture2D> {
+    const index = info.bufferView.buffer;
+    const source = this.bufferRequests[this.isGLB ? 0 : index];
+    const offset = this.isGLB ? this.glbBufferSlices[index].x : 0;
+    return new EmbeddedTextureRestorer(info, source, offset);
+  }
+
   private async _restoreContent(): Promise<GLTFResource> {
     // Keep glTF buffer indices even when a meshopt fallback buffer was never requested
     let buffers = await AssetPromise.all(
@@ -43,20 +50,7 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
     }
 
     await AssetPromise.all(
-      this.bufferTextures.map(async ({ texture, bufferView, mimeType }) => {
-        const data = new Uint8Array(buffers[bufferView.buffer], bufferView.byteOffset ?? 0, bufferView.byteLength);
-        if (mimeType === "image/ktx2") {
-          const { result } = await KTX2Loader._parseBuffer(data, texture.engine);
-          const mipmaps = result.faces[0];
-          for (let i = 0; i < mipmaps.length; i++) {
-            texture.setPixelBuffer(mipmaps[i].data, i);
-          }
-        } else {
-          const image = await ImageDecoder._decode(data, this.resource.url, mimeType);
-          texture.setImageSource(image);
-          texture.generateMipmaps();
-        }
-      })
+      this.bufferTextures.map((info) => info.restore(buffers[info.bufferView.buffer], this.resource.url))
     );
 
     const decoded = new Map<IBufferView, Uint8Array>();
@@ -103,10 +97,19 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
  * @internal
  */
 export class BufferRequestInfo {
+  private _pending?: AssetPromise<ArrayBuffer>;
+
   constructor(
     public url: string,
     public config: RequestConfig
   ) {}
+
+  // Textures sharing a buffer can be restored independently in the same device recovery.
+  requestBuffer(): AssetPromise<ArrayBuffer> {
+    return (this._pending ??= request<ArrayBuffer>(this.url, this.config).finally(() => {
+      this._pending = undefined;
+    }));
+  }
 }
 
 /**
@@ -118,6 +121,38 @@ export class BufferTextureRestoreInfo {
     public bufferView: IBufferView,
     public mimeType: string
   ) {}
+
+  async restore(buffer: ArrayBuffer, url: string, offset = 0): Promise<Texture2D> {
+    const { texture, bufferView, mimeType } = this;
+    const data = new Uint8Array(buffer, offset + (bufferView.byteOffset ?? 0), bufferView.byteLength);
+    if (mimeType === "image/ktx2") {
+      const { result } = await KTX2Loader._parseBuffer(data, texture.engine);
+      const mipmaps = result.faces[0];
+      for (let i = 0; i < mipmaps.length; i++) {
+        texture.setPixelBuffer(mipmaps[i].data, i);
+      }
+    } else {
+      const image = await ImageDecoder._decode(data, url, mimeType);
+      texture.setImageSource(image);
+      texture.generateMipmaps();
+    }
+    return texture;
+  }
+}
+
+// Retain only the backing request and view, not the failed model and its other resources.
+class EmbeddedTextureRestorer extends ContentRestorer<Texture2D> {
+  constructor(
+    private readonly info: BufferTextureRestoreInfo,
+    private readonly source: BufferRequestInfo,
+    private readonly offset: number
+  ) {
+    super(info.texture);
+  }
+
+  override restoreContent(): AssetPromise<Texture2D> {
+    return this.source.requestBuffer().then((buffer) => this.info.restore(buffer, this.source.url, this.offset));
+  }
 }
 
 /**
