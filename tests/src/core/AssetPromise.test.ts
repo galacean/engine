@@ -300,23 +300,21 @@ describe("Asset Promise test", function () {
         }
       }
       const error = new Error("nested rejection");
-      let finish: () => void;
-      const child = new Promise<number>((resolve, reject) => {
-        finish = () => (outcome === "resolve" ? resolve(42) : reject(error));
-      });
+      const child = Promise.withResolvers<number>();
       const progress = vi.fn();
-      const result = AssetPromise.all([new Forwarded(child), 1]).onProgress(progress);
+      const result = AssetPromise.all([new Forwarded(child.promise), 1]).onProgress(progress);
       await Promise.resolve();
       expect(progress.mock.calls).toEqual([[1, 2]]);
 
-      finish();
       if (outcome === "resolve") {
+        child.resolve(42);
         await expect(result).resolves.toEqual([42, 1]);
         expect(progress.mock.calls).toEqual([
           [1, 2],
           [2, 2]
         ]);
       } else {
+        child.reject(error);
         await expect(result).rejects.toBe(error);
         expect(progress).toHaveBeenCalledOnce();
       }
