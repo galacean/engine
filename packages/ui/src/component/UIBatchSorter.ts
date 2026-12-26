@@ -35,7 +35,6 @@ export class UIBatchSorter {
     const count = elements.length;
     if (count <= 1) return;
 
-    const maxGridDim = this._maxGridDim;
     const entries = this._entries;
     const grid = this._grid;
     const dirtyCells = this._dirtyCells;
@@ -69,12 +68,13 @@ export class UIBatchSorter {
       if (max.x > unionMaxX) unionMaxX = max.x;
       if (max.y > unionMaxY) unionMaxY = max.y;
     }
-    // Size cells near the RMS element extent. This keeps tiny controls in small
-    // buckets and avoids registering large overlapping panels in many cells.
+    // Budget roughly one cell per four elements, rounded up to an even side.
+    // Limit each axis further for large panels that would span many cells.
+    const maxGridDim = Math.min(this._maxGridDim, 2 * Math.ceil(Math.sqrt(count) / 4));
     const extentX = Math.max(1e-6, unionMaxX - unionMinX);
     const extentY = Math.max(1e-6, unionMaxY - unionMinY);
-    const cols = Math.min(maxGridDim, Math.floor(extentX / Math.sqrt(widthSquaredSum / count))) || 1;
-    const rows = Math.min(maxGridDim, Math.floor(extentY / Math.sqrt(heightSquaredSum / count))) || 1;
+    const cols = this._gridDimension(extentX, Math.sqrt(widthSquaredSum / count), maxGridDim);
+    const rows = this._gridDimension(extentY, Math.sqrt(heightSquaredSum / count), maxGridDim);
     const cellSizeX = extentX / cols;
     const cellSizeY = extentY / rows;
 
@@ -127,6 +127,12 @@ export class UIBatchSorter {
 
     Utils._quickSort(entries, 0, count, UIBatchSorter._compareEntries);
     for (let i = 0; i < count; i++) elements[i] = entries[i].element;
+  }
+
+  private static _gridDimension(extent: number, rmsSize: number, limit: number): number {
+    // Keep a split at the center of the layout so a dense central cluster
+    // need not share one cell. Collapse to a single cell for large panels.
+    return Math.min(limit, 2 * Math.floor(extent / (2 * rmsSize))) || 1;
   }
 
   private static _rectOverlap(a: BoundingBox, b: BoundingBox): boolean {
