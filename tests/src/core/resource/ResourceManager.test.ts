@@ -187,6 +187,49 @@ describe("ResourceManager", () => {
   });
 
   describe("load asset", () => {
+    it.each(["success", "failure", "cancellation"])("releases in-flight batch references on %s", async (outcome) => {
+      const manager = engine.resourceManager;
+      const first = new Texture2D(engine, 1, 1);
+      const slow = Promise.withResolvers<Texture2D>();
+      const paths = [`first-${outcome}.png`, `slow-${outcome}.png`];
+      const loader = vi
+        .spyOn(ResourceManager._loaders[AssetType.Texture], "load")
+        .mockReturnValueOnce(AssetPromise.resolve(first))
+        .mockReturnValueOnce(AssetPromise.resolve(slow.promise));
+      onTestFinished(() => {
+        loader.mockRestore();
+      });
+
+      const ready = Promise.withResolvers<void>();
+      const batch = manager.load<Texture2D[]>(paths).onProgress(() => ready.resolve());
+      const shared = manager.load<Texture2D>(paths[1]);
+      await ready.promise;
+      manager.gc();
+      expect.soft(first.destroyed).toBe(false);
+
+      if (outcome === "failure") {
+        const error = new Error("second image failed");
+        slow.reject(error);
+        await expect(batch).rejects.toBe(error);
+        await expect(shared).rejects.toBe(error);
+      } else {
+        if (outcome === "cancellation") {
+          batch.cancel();
+          await expect(batch).rejects.toBe("canceled");
+          manager.gc();
+          expect(first.destroyed).toBe(true);
+        }
+        const second = new Texture2D(engine, 1, 1);
+        slow.resolve(second);
+        await expect(shared).resolves.toBe(second);
+        if (outcome === "success") await expect(batch).resolves.toEqual([first, second]);
+        expect(second.refCount).toBe(0);
+        second.destroy();
+      }
+      manager.gc();
+      expect(first.destroyed).toBe(true);
+    });
+
     it("loads concurrent uncached requests independently", async () => {
       const resourceManager = engine.resourceManager;
       const url = "Assets/concurrent.scene";
@@ -694,6 +737,41 @@ describe("ResourceManager", () => {
         resourceManager.cancelNotLoaded(virtualPath);
         loaderSpy.mockRestore();
       }
+    });
+
+    it("transfers a sub-asset once, only when an active query receives it", async () => {
+      const manager = new ResourceManager(engine);
+      const url = "shared.glb";
+      const query = url + "?q=textures[0]";
+      const texture = new Texture2D(engine, 1, 1);
+      const delivered = vi.fn();
+      const loader = vi
+        .spyOn(ResourceManager._loaders[AssetType.GLTF], "load")
+        .mockReturnValue(new AssetPromise(() => {}));
+      onTestFinished(() => {
+        manager.cancelNotLoaded();
+        loader.mockRestore();
+        texture.destroy();
+      });
+
+      const canceled = manager.load(query);
+      canceled.cancel();
+      await expect(canceled).rejects.toBe("canceled");
+      manager._onSubAssetSuccess(url, "textures[0]", texture, delivered);
+      expect(delivered).not.toHaveBeenCalled();
+
+      const first = manager.load(query);
+      expect(delivered).toHaveBeenCalledTimes(1);
+      await expect(first).resolves.toBe(texture);
+      await expect(manager.load(query)).resolves.toBe(texture);
+      expect(delivered).toHaveBeenCalledTimes(1);
+
+      const next = manager.load(url + "?q=textures[1]");
+      manager._onSubAssetSuccess(url, "textures[1]", texture, delivered);
+      expect(delivered).toHaveBeenCalledTimes(2);
+      await expect(next).resolves.toBe(texture);
+      await expect(manager.load(url + "?q=textures[1]")).resolves.toBe(texture);
+      expect(delivered).toHaveBeenCalledTimes(2);
     });
 
     it("routes eager sub-asset results through a virtual resource path", async () => {

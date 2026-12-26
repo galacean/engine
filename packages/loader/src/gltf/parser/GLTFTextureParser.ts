@@ -7,7 +7,6 @@ import {
   TextureWrapMode,
   Utils
 } from "@galacean/engine-core";
-import { BufferTextureRestoreInfo } from "../../GLTFContentRestorer";
 import { ImageDecoder } from "../../ImageDecoder";
 import { TextureWrapMode as GLTFTextureWrapMode, IMaterial } from "../GLTFSchema";
 import { GLTFUtils } from "../GLTFUtils";
@@ -67,8 +66,7 @@ export class GLTFTextureParser extends GLTFParser {
       context._addTaskCompletePromise(texture);
     } else {
       const bufferView = glTF.bufferViews![bufferViewIndex!];
-      texture = context.get<ArrayBuffer>(GLTFParserType.Buffer).then((buffers) => {
-        const buffer = buffers![bufferView.buffer];
+      texture = context.get<ArrayBuffer>(GLTFParserType.Buffer, bufferView.buffer).then((buffer) => {
         const imageBuffer = new Uint8Array(buffer, bufferView.byteOffset ?? 0, bufferView.byteLength);
         return ImageDecoder._decode(imageBuffer, imageName || textureName || url, mimeType).then((image) => {
           if (context._aborted) throw "canceled";
@@ -86,8 +84,7 @@ export class GLTFTextureParser extends GLTFParser {
           texture.name = textureName || imageName || `texture_${textureIndex}`;
           samplerInfo && GLTFUtils.parseSampler(texture, samplerInfo);
 
-          const bufferTextureRestoreInfo = new BufferTextureRestoreInfo(texture, bufferView, mimeType!);
-          context.contentRestorer.bufferTextures.push(bufferTextureRestoreInfo);
+          context.contentRestorer.addBufferTexture(texture, bufferView, mimeType!);
 
           return texture;
         });

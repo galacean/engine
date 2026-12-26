@@ -43,6 +43,7 @@ export class ResourceManager {
   baseUrl: string | null = null;
 
   private readonly _loadingPromises = new Map<string, Set<AssetPromise<any>>>();
+  private readonly _deliveries = new Set<readonly unknown[]>();
 
   /** Asset path pool, key is the `instanceID` of resource, value is asset path. */
   private _assetPool: Record<number, string> = Object.create(null);
@@ -98,7 +99,39 @@ export class ResourceManager {
     }
     // multi items
     const promises = assetInfo.map((item) => this._loadSingleItem<T>(item));
-    return AssetPromise.all(promises);
+    // Observe the original promises before progress is published. Wrapping each input in
+    // another promise would change when a cached batch can still be canceled.
+    const { retain, release } = this._createDependencyScope();
+    for (const promise of promises) promise.then(retain, release);
+    const batch = AssetPromise.all(promises);
+    batch.then(async (assets) => {
+      // The batch has settled, but an earlier query can trigger gc() before the awaiting caller resumes.
+      this._deliveries.add(assets);
+      release();
+      await Promise.resolve();
+      this._deliveries.delete(assets);
+    }, release);
+    return batch;
+  }
+
+  /**
+   * Keep resolved inputs live through gc() until their consumer settles.
+   * @internal
+   */
+  _createDependencyScope() {
+    let held: Set<ReferResource> | undefined = new Set();
+    return {
+      retain(asset: unknown) {
+        if (held && asset instanceof ReferResource && !held.has(asset)) {
+          asset._addReferCount(1);
+          held.add(asset);
+        }
+      },
+      release() {
+        held?.forEach((asset) => asset._addReferCount(-1));
+        held = undefined;
+      }
+    };
   }
 
   /**
@@ -210,15 +243,30 @@ export class ResourceManager {
   /**
    * @internal
    */
-  _onSubAssetSuccess<T>(remoteAssetBaseURL: string, assetSubPath: string, value: T): void {
-    const subAssetPromiseCallbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
-    const subPromiseCallback = subAssetPromiseCallbacks[assetSubPath];
-    if (subPromiseCallback) {
-      subPromiseCallback.resolve!(value);
+  _onSubAssetSuccess<T>(remoteAssetBaseURL: string, assetSubPath: string, value: T, onDelivered?: () => void): void {
+    const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
+    const pending = callbacks[assetSubPath];
+    if (pending && "resolve" in pending) {
+      callbacks[assetSubPath] = { resolvedValue: value };
+      onDelivered?.();
+      pending.resolve(value);
+      this._holdSubAssetForDelivery(value);
     } else {
-      subAssetPromiseCallbacks[assetSubPath] = {
-        resolvedValue: value
-      };
+      // Publication alone does not transfer ownership. A query can arrive later during the main load.
+      callbacks[assetSubPath] = { resolvedValue: value, onDelivered };
+    }
+  }
+
+  private async _holdSubAssetForDelivery(value: unknown, ready?: AssetPromise<unknown>): Promise<void> {
+    if (value instanceof ReferResource) {
+      // Forwarded queries can overlap. Track each delivery independently, without changing public refCount.
+      const delivery = [value];
+      this._deliveries.add(delivery);
+      // resolve() has queued existing subscribers. For a late query, observe the ready promise
+      // alongside callers subscribing on return. Awaiting a thenable resumes after its then callback.
+      await ready;
+      await Promise.resolve();
+      this._deliveries.delete(delivery);
     }
   }
 
@@ -375,7 +423,10 @@ export class ResourceManager {
       const loadingPromise = this._getLoadingPromise<T>(remoteAssetURL);
       if (loadingPromise) {
         return new AssetPromise((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-          loadingPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then(resolve, reject);
+          loadingPromise.onProgress(setTaskCompleteProgress, setTaskDetailProgress).then((value) => {
+            resolve(value);
+            if (queryPath) this._holdSubAssetForDelivery(value);
+          }, reject);
         });
       }
 
@@ -396,16 +447,25 @@ export class ResourceManager {
     const callbacks = (this._subAssetPromiseCallbacks[remoteAssetBaseURL] ||= {});
     const subAssetCallback = callbacks[queryPath];
     if (subAssetCallback && "resolvedValue" in subAssetCallback) {
-      return AssetPromise.resolve(subAssetCallback.resolvedValue);
+      subAssetCallback.onDelivered?.();
+      subAssetCallback.onDelivered = undefined;
+      const ready = AssetPromise.resolve(subAssetCallback.resolvedValue);
+      this._holdSubAssetForDelivery(subAssetCallback.resolvedValue, ready);
+      return ready;
     }
 
-    const subPromise = new AssetPromise<T>((resolve, reject, setTaskCompleteProgress, setTaskDetailProgress) => {
-      callbacks[queryPath] = { resolve, reject };
-      mainPromise
-        .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
-        .then((asset) => this._getResolveResource(asset, paths))
-        .then(resolve, reject);
-    });
+    const subPromise = new AssetPromise<T>(
+      (resolve, reject, setTaskCompleteProgress, setTaskDetailProgress, onCancel) => {
+        callbacks[queryPath] = { resolve };
+        onCancel(() => {
+          delete callbacks[queryPath];
+        });
+        mainPromise
+          .onProgress(setTaskCompleteProgress, setTaskDetailProgress)
+          .then((asset) => this._getResolveResource(asset, paths))
+          .then(resolve, reject);
+      }
+    );
     return this._addLoadingPromise(remoteAssetURL, subPromise);
   }
 
@@ -479,6 +539,14 @@ export class ResourceManager {
 
     // Temporarily pin zero-ref roots via _addReferCount so downstream references survive gc()
     const pinned: ReferResource[] = [];
+    for (const assets of this._deliveries) {
+      for (const resource of assets) {
+        if (resource instanceof ReferResource && resource._getReferCount() === 0) {
+          resource._addReferCount(1);
+          pinned.push(resource);
+        }
+      }
+    }
     let added: boolean;
     do {
       added = false;
@@ -695,12 +763,6 @@ type SubAssetPromiseCallbacks<T> = Record<
   Record<
     // sub asset url, ie. "textures[0]"
     string,
-    {
-      // Already resolved
-      resolvedValue?: T;
-      // Pending
-      resolve?: (value: T) => void;
-      reject?: (reason: any) => void;
-    }
+    { resolvedValue: T; onDelivered?: () => void } | { resolve: (value: T) => void }
   >
 >;

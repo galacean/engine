@@ -179,36 +179,132 @@ describe("ImageDecoder", () => {
     ).rejects.toThrow("failed to decode texture");
   });
 
-  it("loads and restores a GLB bufferView texture through ImageDecoder and propagates decode errors", async () => {
-    function encodeGLBTexture(image: Uint8Array, mimeType = "image/png"): ArrayBuffer {
-      const binLength = (image.byteLength + 3) & ~3;
-      const json = new TextEncoder().encode(
-        JSON.stringify({
-          asset: { version: "2.0" },
-          buffers: [{ byteLength: binLength }],
-          bufferViews: [{ buffer: 0, byteLength: image.byteLength }],
-          images: [{ bufferView: 0, mimeType }],
-          textures: [{ source: 0 }]
-        })
-      );
-      const jsonLength = (json.byteLength + 3) & ~3;
-      const buffer = new ArrayBuffer(12 + 8 + jsonLength + 8 + binLength);
-      const view = new DataView(buffer);
-      const bytes = new Uint8Array(buffer);
-      view.setUint32(0, 0x46546c67, true);
-      view.setUint32(4, 2, true);
-      view.setUint32(8, buffer.byteLength, true);
-      view.setUint32(12, jsonLength, true);
-      view.setUint32(16, 0x4e4f534a, true);
-      bytes.fill(0x20, 20, 20 + jsonLength);
-      bytes.set(json, 20);
-      const binOffset = 20 + jsonLength;
-      view.setUint32(binOffset, binLength, true);
-      view.setUint32(binOffset + 4, 0x004e4942, true);
-      bytes.set(image, binOffset + 8);
-      return buffer;
+  it("loads an embedded glTF image without requesting a URI-less meshopt fallback buffer", async () => {
+    const pixels = new Uint8Array(4 + pngBytes.length);
+    pixels.set(pngBytes, 4);
+    const glTF = {
+      asset: { version: "2.0" },
+      extensionsUsed: ["EXT_meshopt_compression"],
+      extensionsRequired: ["EXT_meshopt_compression"],
+      buffers: [
+        { byteLength: 32, extensions: { EXT_meshopt_compression: { fallback: true } } },
+        { uri: "pixels.bin", byteLength: pixels.byteLength }
+      ],
+      bufferViews: [{ buffer: 1, byteOffset: 4, byteLength: pngBytes.length }],
+      images: [{ bufferView: 0, mimeType: "image/png" }],
+      textures: [{ source: 0 }, { source: 0 }]
+    };
+    const request = mockRequest(pixels.buffer).mockReturnValueOnce(
+      AssetPromise.resolve(new TextEncoder().encode(JSON.stringify(glTF)).buffer)
+    );
+    const url = "image-decoder/embedded.gltf";
+    const resource = await engine.resourceManager.load<GLTFResource>(url);
+    try {
+      expect(request.mock.calls.map(([path]) => path)).toEqual([url, "image-decoder/pixels.bin"]);
+      expect(resource.textures?.map((texture) => texture.width)).toEqual([1, 1]);
+    } finally {
+      resource.destroy();
     }
+  });
 
+  it.each([
+    ["base", 1],
+    ["indices", 2],
+    ["values", 3]
+  ] as const)("rejects a missing sparse %s buffer alongside an embedded image", async (_, missing) => {
+    const buffers = [pngBytes, new Float32Array(3), new Uint8Array([0]), new Float32Array([1, 2, 3])].map((bytes) => ({
+      uri: URL.createObjectURL(new Blob([bytes])),
+      byteLength: bytes.byteLength
+    }));
+    const glTF = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ mode: 0, attributes: { POSITION: 0 } }] }],
+      buffers,
+      bufferViews: buffers.map(({ byteLength }, buffer) => ({ buffer, byteLength })),
+      images: [{ bufferView: 0, mimeType: "image/png" }],
+      textures: [{ source: 0 }],
+      accessors: [
+        {
+          type: "VEC3",
+          componentType: 5126,
+          count: 1,
+          min: [1, 2, 3],
+          max: [1, 2, 3],
+          bufferView: 1,
+          sparse: { count: 1, indices: { bufferView: 2, componentType: 5121 }, values: { bufferView: 3 } }
+        }
+      ]
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(glTF)]));
+    const missingUrl = buffers[missing].uri;
+    URL.revokeObjectURL(missingUrl);
+    try {
+      const manager = engine.resourceManager;
+      const load = manager.load<GLTFResource>({ url, type: AssetType.GLTF }).then((resource) => resource.url);
+      await expect(load).rejects.toThrow(missingUrl);
+      expect(manager.getFromCache(url)).toBeNull();
+    } finally {
+      URL.revokeObjectURL(url);
+      for (const { uri } of buffers) URL.revokeObjectURL(uri);
+    }
+  });
+
+  function encodeGLBTexture(image: Uint8Array, mimeType = "image/png", holdMaterial = false): ArrayBuffer {
+    const byteOffset = 4;
+    const binLength = (byteOffset + image.byteLength + 3) & ~3;
+    const json = new TextEncoder().encode(
+      JSON.stringify({
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: binLength }],
+        bufferViews: [{ buffer: 0, byteOffset, byteLength: image.byteLength }],
+        images: [{ bufferView: 0, mimeType }],
+        textures: [{ source: 0 }],
+        extensionsUsed: holdMaterial ? ["GALACEAN_materials_remap"] : undefined,
+        materials: holdMaterial ? [{ extensions: { GALACEAN_materials_remap: { url: "wait.mat" } } }] : undefined
+      })
+    );
+    const jsonLength = (json.byteLength + 3) & ~3;
+    const buffer = new ArrayBuffer(12 + 8 + jsonLength + 8 + binLength);
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    view.setUint32(0, 0x46546c67, true);
+    view.setUint32(4, 2, true);
+    view.setUint32(8, buffer.byteLength, true);
+    view.setUint32(12, jsonLength, true);
+    view.setUint32(16, 0x4e4f534a, true);
+    bytes.fill(0x20, 20, 20 + jsonLength);
+    bytes.set(json, 20);
+    const binOffset = 20 + jsonLength;
+    view.setUint32(binOffset, binLength, true);
+    view.setUint32(binOffset + 4, 0x004e4942, true);
+    bytes.set(image, binOffset + 8 + byteOffset);
+    return buffer;
+  }
+
+  it("restores a delivered texture from its BIN and view offsets after GLB cancellation", async () => {
+    const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const manager = localEngine.resourceManager;
+    const url = URL.createObjectURL(new Blob([encodeGLBTexture(pngBytes, "image/png", true)]));
+    const hold = vi.spyOn(manager, "getResourceByRef").mockReturnValue(new AssetPromise(() => {}));
+    try {
+      const model = manager.load<GLTFResource>({ url, type: AssetType.GLTF });
+      const texture = await manager.load<Texture2D>({ url: url + "?q=textures[0]", type: AssetType.GLTF });
+      model.cancel();
+      await expect(model).rejects.toBe("canceled");
+      expect(texture.destroyed).toBe(false);
+      const upload = vi.spyOn(texture, "setImageSource");
+      await manager._restoreResourcesContent();
+      expect(upload).toHaveBeenCalledOnce();
+    } finally {
+      hold.mockRestore();
+      localEngine.destroy();
+      URL.revokeObjectURL(url);
+    }
+  });
+
+  it("loads and restores a GLB bufferView texture through ImageDecoder and propagates decode errors", async () => {
     const localEngine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
     try {
       const glb = encodeGLBTexture(pngBytes);
