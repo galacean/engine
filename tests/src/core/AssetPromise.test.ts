@@ -210,15 +210,78 @@ describe("Asset Promise test", function () {
     ]);
   });
 
-  it("settles already resolved assets before cancellation in the next microtask", async () => {
+  it.each([false, true])(
+    "settles cached assets before the next microtask cancellation (wrapped then: %s)",
+    async (wrapped) => {
+      const progress = vi.fn();
+      const cached = AssetPromise.resolve(42);
+      if (wrapped) vi.spyOn(cached, "then");
+      const task = AssetPromise.all([cached]).onProgress(progress);
+
+      await Promise.resolve();
+
+      expect(progress.mock.calls).toEqual([[1, 1]]);
+      expect(task.cancel()).toBeUndefined();
+      await expect(task).resolves.toEqual([42]);
+    }
+  );
+
+  it("closes the iterator if subscribing to a yielded promise throws", async () => {
+    const error = new Error("invalid promise constructor");
+    const promise = Object.defineProperty(Promise.resolve(1), "constructor", {
+      get() {
+        throw error;
+      }
+    });
+    const close = vi.fn();
+    function* values() {
+      try {
+        yield Promise.resolve(0);
+        yield Promise.reject(new Error("earlier task"));
+        yield promise;
+      } finally {
+        close();
+      }
+    }
+
+    await expect(AssetPromise.all(values())).rejects.toBe(error);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it.each(["asset", "native"])("reads an overridden %s promise's then once and waits for all inputs", async (kind) => {
+    const immediate = kind === "asset" ? AssetPromise.resolve(1) : Promise.resolve(1);
+    const getThen = vi.fn(() => (complete: (value: number) => void, reject: (reason: Error) => void) => {
+      complete(1);
+      complete(99);
+      reject(new Error("late rejection"));
+    });
+    Object.defineProperty(immediate, "then", { get: getThen });
     const progress = vi.fn();
-    const task = AssetPromise.all([AssetPromise.resolve(42)]).onProgress(progress);
+    const result = AssetPromise.all([immediate, 2]).onProgress(progress);
 
-    await Promise.resolve();
+    await expect(result).resolves.toEqual([1, 2]);
+    expect(getThen).toHaveBeenCalledOnce();
+    expect(progress.mock.calls).toEqual([
+      [1, 2],
+      [2, 2]
+    ]);
+  });
 
-    expect(progress.mock.calls).toEqual([[1, 1]]);
-    expect(task.cancel()).toBeUndefined();
-    await expect(task).resolves.toEqual([42]);
+  it("stops iteration when an overridden then throws during subscription", async () => {
+    const error = new Error("subscription failed");
+    const task = Promise.resolve(1);
+    task.then = () => {
+      throw error;
+    };
+    const next = vi.fn();
+    function* values() {
+      yield task;
+      next();
+      throw new Error("unexpected iteration");
+    }
+
+    await expect(AssetPromise.all(values())).rejects.toBe(error);
+    expect(next).not.toHaveBeenCalled();
   });
 
   it("adopts arbitrary thenables and forwards their rejection", async () => {

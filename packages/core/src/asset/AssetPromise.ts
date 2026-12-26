@@ -52,20 +52,36 @@ export class AssetPromise<T> implements PromiseLike<T> {
 
   static all<T>(values: Iterable<T | PromiseLike<T>>): AssetPromise<Awaited<T>[]> {
     return new AssetPromise<Awaited<T>[]>((resolve, reject, setTaskCompleteProgress) => {
-      const results: Awaited<T>[] = [];
-      let count = 0;
       let completed = 0;
-      for (const value of values) {
-        const index = count++;
-        // Assimilating an AssetPromise delays cached loads past the next cancellation checkpoint.
+      let results: (Awaited<T> | undefined)[] | null = null;
+      const onComplete = (index: number, result: Awaited<T>) => {
+        if (!results) return; // Iteration failed after this task was subscribed.
+        results[index] = result;
+        setTaskCompleteProgress(++completed, results.length);
+        if (completed === results.length) resolve(results as Awaited<T>[]);
+      };
+
+      // Array.from closes the iterator on a subscription error even in loose ES5 builds.
+      results = Array.from(values, (value, index) => {
         const task = value instanceof AssetPromise ? value : Promise.resolve(value);
-        task.then((result) => {
-          results[index] = result;
-          setTaskCompleteProgress(++completed, count);
-          if (completed === count) resolve(results);
-        }, reject);
-      }
-      if (count === 0) resolve(results);
+        let settled = false;
+        task.then(
+          (result) => {
+            if (settled) return;
+            settled = true;
+            // Defer only synchronous overrides of then. Cached loads must keep their original timing.
+            if (results) onComplete(index, result);
+            else Promise.resolve().then(() => onComplete(index, result));
+          },
+          (reason) => {
+            if (settled) return;
+            settled = true;
+            reject(reason);
+          }
+        );
+        return undefined;
+      });
+      if (results.length === 0) resolve(results as Awaited<T>[]);
     });
   }
 
