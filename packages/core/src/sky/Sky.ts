@@ -1,4 +1,6 @@
+import { PipelineStage } from "../RenderPipeline/enums/PipelineStage";
 import { MathUtil, Matrix } from "@galacean/engine-math";
+import { prepareMaterialStencil } from "../RenderPipeline/MaskManager";
 import { RenderContext } from "../RenderPipeline/RenderContext";
 import { Logger } from "../base/Logger";
 import { Mesh } from "../graphic/Mesh";
@@ -87,6 +89,9 @@ export class Sky {
     const rhi = engine._hardwareRenderer;
     const { shaderData: materialShaderData, shader } = material;
 
+    const pass = shader.subShaders[0].passes[0];
+    prepareMaterialStencil(context, PipelineStage.Forward, pass, materialShaderData);
+
     // no-scale view matrix
     viewProjMatrix.copyFrom(viewMatrix);
     const e = viewProjMatrix.elements;
@@ -115,7 +120,6 @@ export class Sky {
 
     ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
 
-    const pass = shader.subShaders[0].passes[0];
     const program = pass._getShaderProgram(engine, compileMacros);
     program.bind();
     program.regroupUniformBlocks();

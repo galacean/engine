@@ -532,6 +532,47 @@ describe("Blitter and WebGL render target load/store", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it.each(["screen", "linear render target"] as const)(
+    "preserves background columns in a partial %s viewport",
+    (output) => {
+      const size = 100;
+      engine.canvas.setResolution(size, size);
+      const color = output === "screen" ? null : createColorTexture(engine, size);
+      const target = color ? new RenderTarget(engine, size, size, color, TextureFormat.Depth24Stencil8) : null;
+      const camera = createCamera(engine);
+      camera.renderTarget = target;
+      camera.enableHDR = !!target;
+      camera.msaaSamples = MSAASamples.None;
+      camera.clearFlags = CameraClearFlags.DepthStencil;
+      camera.viewport.set(29 / size, 0, 0.5, 1);
+
+      rhi.activeRenderTarget(target, fullViewport, !!target);
+      rhi.clearRenderTarget(engine, CameraClearFlags.Color, new Color(0, 0, 0, 1));
+      const stripe = new Color(1, 0, 0, 1);
+      for (const x of [28, 43, 77]) {
+        rhi.scissor(x, 0, 1, size);
+        rhi.clearRenderTarget(engine, CameraClearFlags.Color, stripe);
+      }
+      rhi.scissor(0, 0, size, size);
+
+      const copyBackground = vi.spyOn(gl, target ? "blitFramebuffer" : "copyTexSubImage2D");
+      camera.render();
+
+      const pixel = new Uint8Array(4);
+      const readRed = (x: number): number => {
+        if (color) {
+          color.getPixelBuffer(x, 50, 1, 1, pixel);
+        } else {
+          gl.readPixels(x, 50, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        }
+        return pixel[0];
+      };
+      expect(copyBackground).toHaveBeenCalledOnce();
+      expect([28, 29, 43, 44, 77, 78].map(readRed)).toEqual([255, 0, 255, 0, 255, 0]);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  );
+
   it("keeps the resolved MSAA background when a camera clears only depth and stencil", () => {
     const color = createColorTexture(engine);
     fillRed(color);

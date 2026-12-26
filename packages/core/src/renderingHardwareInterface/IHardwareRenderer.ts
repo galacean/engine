@@ -61,6 +61,7 @@ export interface IHardwareRenderer {
   createPlatformRenderTarget(target: RenderTarget): IPlatformRenderTarget;
   createPlatformTransformFeedback(): IPlatformTransformFeedback;
   createPlatformTransformFeedbackPrimitive(): IPlatformTransformFeedbackPrimitive;
+  /** Return the resolved pixel viewport when available. The device may reuse the vector after this call. */
   activeRenderTarget(
     target: RenderTarget | null,
     viewport: Vector4,
@@ -68,7 +69,7 @@ export interface IHardwareRenderer {
     mipLevel?: number,
     faceIndex?: TextureCubeFace,
     colorLoadAction?: RenderBufferLoadAction
-  ): void;
+  ): Vector4 | void;
   /**
    * @internal
    */

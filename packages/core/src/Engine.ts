@@ -30,7 +30,6 @@ import { ShaderFactory } from "./shader/ShaderFactory";
 import { RenderState } from "./shader/state/RenderState";
 import { Texture2D, TextureFormat } from "./texture";
 import type { IHardwareRenderer } from "./renderingHardwareInterface";
-import { UIUtils } from "./ui/UIUtils";
 import { ClearableObjectPool } from "./utils/ClearableObjectPool";
 import { ReturnableObjectPool } from "./utils/ReturnableObjectPool";
 import { XRManager } from "./xr/XRManager";
@@ -95,6 +94,9 @@ export class Engine extends EventDispatcher {
   _textDefaultFont: Font | null;
   /** @internal */
   _renderContext: RenderContext = new RenderContext();
+
+  /** @internal Installed by the UI package. */
+  declare _drawOverlay?: (scene: Scene) => void;
 
   /** @internal */
   _depthTexture2D: Texture2D;
@@ -596,11 +598,7 @@ export class Engine extends EventDispatcher {
         );
       }
 
-      const uiCanvas = componentsManager._overlayCanvases;
-      if (uiCanvas.length > 0) {
-        componentsManager.sortOverlayUICanvases();
-        UIUtils.renderOverlay(this, scene, uiCanvas);
-      }
+      this._drawOverlay?.(scene);
     }
   }
 

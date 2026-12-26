@@ -1,6 +1,5 @@
 import {
   CameraClearFlags,
-  DisorderedArray,
   Entity,
   Layer,
   Pointer,
@@ -45,16 +44,19 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
       const scene = scenes[i];
       if (!scene.isActive || scene.destroyed) continue;
       const componentsManager = scene._componentsManager;
-      let canvasElements = componentsManager._overlayCanvases as DisorderedArray<UICanvas>;
-      // Convert screen coordinates to overlay coordinates.
-      ray.origin.set(position.x, scene.engine.canvas.height - position.y, 1);
-      ray.direction.set(0, 0, -1);
-      for (let j = canvasElements.length - 1; j >= 0; j--) {
-        if (canvasElements.get(j)._raycast(ray, hitResult, Number.MAX_SAFE_INTEGER, Layer.Everything)) {
-          this._updateRaycast(hitResult.component, pointer);
-          return;
+      const overlayCanvases = componentsManager._overlayCanvases;
+      if (overlayCanvases?.length) {
+        // Overlay projects onto XY. Its picking line passes through every Z at this screen point.
+        ray.origin.set(position.x, scene.engine.canvas.height - position.y, 0);
+        ray.direction.set(0, 0, -1);
+        for (let j = overlayCanvases.length - 1; j >= 0; j--) {
+          if (overlayCanvases.get(j)._raycast(ray, hitResult, Infinity, Layer.Everything)) {
+            this._updateRaycast(hitResult.component, pointer);
+            return;
+          }
         }
       }
+      const canvasElements = componentsManager._canvases;
 
       const cameras = componentsManager._activeCameras;
       for (let j = cameras.length - 1; j >= 0; j--) {
@@ -69,26 +71,27 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
         ) {
           continue;
         }
-        camera.screenPointToRay(pointer.position, ray);
+        if (canvasElements?.length) {
+          camera.screenPointToRay(position, ray);
 
-        canvasElements = componentsManager._canvases as DisorderedArray<UICanvas>;
-        const { isOrthographic, farClipPlane, cullingMask } = camera;
-        const { worldPosition, worldForward } = camera.entity.transform;
-        for (let k = 0, n = canvasElements.length; k < n; k++) {
-          canvasElements.get(k)._updateSortDistance(isOrthographic, worldPosition, worldForward);
-        }
-        canvasElements.sort(UIPointerEventEmitter._compareRaycastOrder);
-        // Update registry indices after sorting.
-        for (let k = 0, n = canvasElements.length; k < n; k++) {
-          canvasElements.get(k)._canvasIndex = k;
-        }
-        // Fully tied canvases may differ in hit and draw order.
-        for (let k = 0, n = canvasElements.length; k < n; k++) {
-          const canvas = canvasElements.get(k);
-          if (!canvas._canDispatchEvent(camera)) continue;
-          if (canvas._raycast(ray, hitResult, farClipPlane, cullingMask)) {
-            this._updateRaycast(hitResult.component, pointer);
-            return;
+          const { isOrthographic, farClipPlane, cullingMask } = camera;
+          const { worldPosition, worldForward } = camera.entity.transform;
+          for (let k = 0, n = canvasElements.length; k < n; k++) {
+            canvasElements.get(k)._updateSortDistance(isOrthographic, worldPosition, worldForward);
+          }
+          canvasElements.sort(UIPointerEventEmitter._compareRaycastOrder);
+          // Update registry indices after sorting.
+          for (let k = 0, n = canvasElements.length; k < n; k++) {
+            canvasElements.get(k)._canvasIndex = k;
+          }
+          // Fully tied canvases may differ in hit and draw order.
+          for (let k = 0, n = canvasElements.length; k < n; k++) {
+            const canvas = canvasElements.get(k);
+            if (!canvas._canDispatchEvent(camera)) continue;
+            if (canvas._raycast(ray, hitResult, farClipPlane, cullingMask, camera)) {
+              this._updateRaycast(hitResult.component, pointer);
+              return;
+            }
           }
         }
         if (camera.clearFlags & CameraClearFlags.Color) {
@@ -195,13 +198,14 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
   }
 
   private _composedPath(element: UIRenderer | null, path: Entity[]): Entity[] {
-    if (!element) {
+    const rootCanvas = element?._getRootCanvas();
+    if (!element || !rootCanvas) {
       path.length = 0;
       return path;
     }
     let entity = (path[0] = element.entity);
     let i = 1;
-    const rootEntity = element._getRootCanvas()!.entity;
+    const rootEntity = rootCanvas.entity;
     for (; i < UIPointerEventEmitter._MAX_PATH_DEPTH && !!entity && entity !== rootEntity; i++) {
       entity = path[i] = entity.parent!;
     }

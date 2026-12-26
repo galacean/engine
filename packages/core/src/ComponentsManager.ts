@@ -4,7 +4,6 @@ import { Renderer } from "./Renderer";
 import { ParticleSystemManager } from "./particle/ParticleSystemManager";
 import { Script } from "./Script";
 import { Animator } from "./animation";
-import { IUICanvas } from "./ui/IUICanvas";
 import { DisorderedArray } from "./utils/DisorderedArray";
 
 /**
@@ -19,13 +18,6 @@ export class ComponentsManager {
   _activeCameras = new DisorderedArray<Camera>();
   /** @internal */
   _renderers = new DisorderedArray<Renderer>();
-
-  /** @internal */
-  _overlayCanvases = new DisorderedArray<IUICanvas>();
-  /** @internal */
-  _overlayCanvasesSortingDirty = false;
-  /** @internal */
-  _canvases = new DisorderedArray<IUICanvas>();
 
   // Script
   private _onStartScripts = new DisorderedArray<Script>();
@@ -75,42 +67,6 @@ export class ComponentsManager {
     const replaced = this._renderers.deleteByIndex(renderer._rendererIndex);
     replaced && (replaced._rendererIndex = renderer._rendererIndex);
     renderer._rendererIndex = -1;
-  }
-
-  addUICanvas(uiCanvas: IUICanvas, isOverlay: boolean) {
-    let canvases: DisorderedArray<IUICanvas>;
-    if (isOverlay) {
-      canvases = this._overlayCanvases;
-      this._overlayCanvasesSortingDirty = true;
-    } else {
-      canvases = this._canvases;
-    }
-    uiCanvas._canvasIndex = canvases.length;
-    canvases.add(uiCanvas);
-  }
-
-  removeUICanvas(uiCanvas: IUICanvas, isOverlay: boolean) {
-    let canvases: DisorderedArray<IUICanvas>;
-    if (isOverlay) {
-      canvases = this._overlayCanvases;
-      this._overlayCanvasesSortingDirty = true;
-    } else {
-      canvases = this._canvases;
-    }
-    const replaced = canvases.deleteByIndex(uiCanvas._canvasIndex);
-    replaced && (replaced._canvasIndex = uiCanvas._canvasIndex);
-    uiCanvas._canvasIndex = -1;
-  }
-
-  sortOverlayUICanvases(): void {
-    if (this._overlayCanvasesSortingDirty) {
-      const overlayCanvases = this._overlayCanvases;
-      overlayCanvases.sort((a, b) => a.sortOrder - b.sortOrder);
-      for (let i = 0, n = overlayCanvases.length; i < n; i++) {
-        overlayCanvases.get(i)._canvasIndex = i;
-      }
-      this._overlayCanvasesSortingDirty = false;
-    }
   }
 
   addOnStartScript(script: Script) {
@@ -294,7 +250,5 @@ export class ComponentsManager {
     this._onUpdateAnimations.garbageCollection();
     this._onUpdateRenderers.garbageCollection();
     this._activeCameras.garbageCollection();
-    this._overlayCanvases.garbageCollection();
-    this._canvases.garbageCollection();
   }
 }

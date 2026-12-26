@@ -3,6 +3,7 @@ import { Engine } from "../../Engine";
 import { Entity } from "../../Entity";
 import { VertexMergeBatcher } from "../../RenderPipeline/VertexMergeBatcher";
 import { PrimitiveChunkManager } from "../../RenderPipeline/PrimitiveChunkManager";
+import { MaskType } from "../../RenderPipeline/enums/MaskType";
 import { RenderContext } from "../../RenderPipeline/RenderContext";
 import { SubPrimitiveChunk } from "../../RenderPipeline/SubPrimitiveChunk";
 import { RenderElement } from "../../RenderPipeline/RenderElement";
@@ -32,6 +33,9 @@ export class TextRenderer extends Renderer implements ITextRenderer {
   private static _tempVec31 = new Vector3();
   private static _worldPositions = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
   private static _charRenderInfos: CharRenderInfo[] = [];
+
+  private _maskLayer = SpriteMaskLayer.Layer0;
+  private _maskInteraction = SpriteMaskInteraction.None;
 
   @ignoreClone
   private _textChunks = Array<TextChunk>();
@@ -251,6 +255,7 @@ export class TextRenderer extends Renderer implements ITextRenderer {
   set maskInteraction(value: SpriteMaskInteraction) {
     if (this._maskInteraction !== value) {
       this._maskInteraction = value;
+      this._maskType = value === SpriteMaskInteraction.None ? MaskType.None : MaskType.Sprite;
     }
   }
 

@@ -1,6 +1,6 @@
 import { DataObject } from "../../base/DataObject";
 import { ShaderData, ShaderProperty } from "..";
-import { RenderStateElementMap } from "../../BasicResources";
+import type { RenderStateElementMap } from "../enums/RenderStateElementKey";
 import { Engine } from "../../Engine";
 import { RenderQueueType } from "../enums/RenderQueueType";
 import { RenderStateElementKey } from "../enums/RenderStateElementKey";

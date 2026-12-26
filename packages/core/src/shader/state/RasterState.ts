@@ -1,6 +1,6 @@
 import { DataObject } from "../../base/DataObject";
 import type { IHardwareRenderer } from "../../renderingHardwareInterface";
-import { RenderStateElementMap } from "../../BasicResources";
+import type { RenderStateElementMap } from "../enums/RenderStateElementKey";
 import { ShaderData } from "../ShaderData";
 import { ShaderProperty } from "../ShaderProperty";
 import { CullMode } from "../enums/CullMode";

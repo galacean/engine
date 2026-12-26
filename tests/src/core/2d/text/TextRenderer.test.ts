@@ -5,6 +5,7 @@ import {
   Camera,
   Font,
   FontStyle,
+  MaskType,
   TextHorizontalAlignment,
   TextVerticalAlignment,
   OverflowMode,
@@ -199,9 +200,13 @@ describe("TextRenderer", () => {
     // Test that set mask interaction works correctly.
     textRenderer.maskInteraction = SpriteMaskInteraction.VisibleOutsideMask;
     expect(textRenderer.maskInteraction).to.be.equal(SpriteMaskInteraction.VisibleOutsideMask);
+    expect(textRenderer._maskType).to.eq(MaskType.Sprite);
 
     textRenderer.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
     expect(textRenderer.maskInteraction).to.be.equal(SpriteMaskInteraction.VisibleInsideMask);
+
+    textRenderer.maskInteraction = SpriteMaskInteraction.None;
+    expect(textRenderer._maskType).to.eq(MaskType.None);
   });
 
   it("maskLayer", () => {

@@ -4,11 +4,14 @@ import {
   DependentMode,
   Entity,
   EntityModifyFlags,
+  MaskType,
   Matrix,
-  Plane,
+  ReplacementFailureStrategy,
   Ray,
   Renderer,
   RendererUpdateFlags,
+  RenderElement,
+  type Vector2,
   ShaderMacroCollection,
   ShaderProperty,
   Vector3,
@@ -16,8 +19,18 @@ import {
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
-import type { PrimitiveChunkManager } from "@galacean/engine";
+import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } from "@galacean/engine";
 import { Utils } from "../Utils";
+import { intersectRayXYPlane } from "./UIBounds";
+import { UIMask } from "./advanced/UIMask";
+import {
+  getEffectiveMask,
+  getForwardUIClipSupport,
+  getMaskPassPlan,
+  UIClipSupport,
+  uiMaskMacro,
+  UIMaskPassPlan
+} from "./advanced/mask/UIMaskPassPlan";
 import { UIHitResult } from "../input/UIHitResult";
 import { IGraphics } from "../interface/IGraphics";
 import { EntityUIModifyFlags, UICanvas } from "./UICanvas";
@@ -31,11 +44,18 @@ export class UIRenderer extends Renderer implements IGraphics {
   /** @internal */
   static _tempVec31: Vector3 = new Vector3();
   /** @internal */
-  static _tempMat: Matrix = new Matrix();
-  /** @internal */
-  static _tempPlane: Plane = new Plane();
+  static _tempNormal: Vector3 = new Vector3();
   /** @internal */
   static _textureProperty: ShaderProperty = ShaderProperty.getByName("renderer_UITexture");
+  private static readonly _pickScreenPoint = new Vector4();
+  /** @internal Conservative bounds for sorting in the current view. */
+  @ignoreClone
+  readonly _projectedBounds = new Vector4();
+
+  /** @internal World bounds of the geometry submitted for this view. */
+  _getRenderBounds(_out: BoundingBox): BoundingBox | null {
+    return this.bounds;
+  }
 
   /**
    * Custom boundary for raycast detection.
@@ -67,7 +87,9 @@ export class UIRenderer extends Renderer implements IGraphics {
   /** @internal */
   @ignoreClone
   _subChunk;
-
+  /** @internal */
+  @ignoreClone
+  _mask: UIMask | null = null;
   private _raycastEnabled: boolean = true;
   protected _color: Color = new Color(1, 1, 1, 1);
 
@@ -111,8 +133,12 @@ export class UIRenderer extends Renderer implements IGraphics {
   /**
    * @internal
    */
-  override _canBatch(preElement, curElement): boolean {
-    return VertexMergeBatcher.canBatchSprite(preElement, curElement);
+  override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
+    // 【Mask】 step 05b · UI 合批比较有效遮罩链、顶点缓冲、纹理和材质。
+    return (
+      getEffectiveMask(preElement) === getEffectiveMask(curElement) &&
+      VertexMergeBatcher.canBatch(preElement, curElement)
+    );
   }
 
   /**
@@ -133,13 +159,31 @@ export class UIRenderer extends Renderer implements IGraphics {
   /**
    * @internal
    */
-  override _prepareRender(context): void {
+  override _prepareRender(context, canvas = this._getRootCanvas()!): void {
     // Update once per frame per renderer, not influenced by batched
     if (this._renderFrameCount !== this.engine.time.frameCount) {
       this._update(context);
     }
 
-    this._render(context);
+    const elements = canvas._renderElements;
+    const start = elements.length;
+    this._render(context, elements, canvas.referenceResolutionPerUnit);
+
+    const mask = this._mask;
+    if (mask) {
+      // Replacement shaders and mixed passes select the macro at draw time.
+      const passes = elements[start]?.subShader.passes;
+      const perPass = context.camera._replacementShader || passes?.length !== 1;
+      const clip =
+        passes && mask._canUseShader && (perPass || getMaskPassPlan(passes[0], mask) === UIMaskPassPlan.Shader);
+      if (clip) {
+        mask._updateRendererShaderData(this.shaderData);
+        if (perPass) this.shaderData.disableMacro(uiMaskMacro);
+        else this.shaderData.enableMacro(uiMaskMacro);
+      } else {
+        this._clearMaskShaderData();
+      }
+    }
 
     // union camera global macro and renderer macro.
     ShaderMacroCollection.unionCollection(
@@ -147,6 +191,27 @@ export class UIRenderer extends Renderer implements IGraphics {
       this.shaderData._macroCollection,
       this._globalShaderMacro
     );
+  }
+
+  /** @internal */
+  _clearMaskShaderData(): void {
+    if (UIMask._clearRendererShaderData(this.shaderData)) {
+      this.shaderData.disableMacro(uiMaskMacro);
+      this._globalShaderMacro.disable(uiMaskMacro);
+    }
+  }
+
+  /** @internal */
+  _setMask(mask: UIMask | null): void {
+    if (this._maskType === MaskType.UI && (!mask || mask !== this._mask)) this._clearMaskShaderData();
+    this._mask = mask;
+    this._maskType = mask ? MaskType.UI : MaskType.None;
+  }
+
+  /** @internal */
+  override _onClone(target: UIRenderer): void {
+    super._onClone(target);
+    target._setMask(null);
   }
 
   /**
@@ -165,6 +230,8 @@ export class UIRenderer extends Renderer implements IGraphics {
   override _onDisableInScene(): void {
     this._overrideUpdate && this.scene!._componentsManager.removeOnUpdateRenderers(this);
     this.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
+    this._setMask(null);
+    this._rootCanvas?.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
     Utils.cleanRootCanvas(this);
     Utils.cleanGroup(this);
   }
@@ -240,29 +307,87 @@ export class UIRenderer extends Renderer implements IGraphics {
     return this.engine._batcherManager.primitiveChunkManagerUI;
   }
 
-  /**
-   * @internal
-   */
-  _raycast(ray: Ray, out: UIHitResult, distance: number): boolean {
-    const plane = UIRenderer._tempPlane;
+  protected override _render(context, elements?: RenderElement[], referenceResolutionPerUnit?: number): void {
+    super._render(context);
+  }
+
+  /** @internal Select the subshader used to classify this receiver before preparing its geometry. */
+  _getRenderSubShader(camera?: Camera | null, material = this._getEffectiveMaterial()): SubShader | null {
+    if (!material) return null;
+    const original = material.shader.subShaders[0];
+    const replacement = camera?._replacementShader;
+    if (!replacement) return original;
+    const tag = camera._replacementSubShaderTag;
+    if (!tag) return replacement.subShaders[0];
+    const value = original.getTagValue(tag);
+    for (const candidate of replacement.subShaders) {
+      if (candidate.getTagValue(tag) === value) return candidate;
+    }
+    return camera._replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader ? original : null;
+  }
+
+  /** @internal */
+  _getEffectiveMaterial(): Material | null {
+    const material = this.getMaterial();
+    return material && !material.destroyed && material.shader ? material : null;
+  }
+
+  /** @internal */
+  _raycast(
+    ray: Ray,
+    out: UIHitResult,
+    maxDistance: number,
+    minDistance: number,
+    vp: Matrix | undefined,
+    camera: Camera | undefined,
+    overlayOrigin: Vector2 | undefined
+  ): boolean {
+    const mask = this._mask;
+    if (
+      mask &&
+      overlayOrigin &&
+      ray.direction.x === 0 &&
+      ray.direction.y === 0 &&
+      mask._rejectsOverlayPoint(ray.origin.x - overlayOrigin.x, ray.origin.y - overlayOrigin.y)
+    )
+      return false;
     const transform = <UITransform>this._transformEntity!.transform;
-    const normal = plane.normal.copyFrom(transform.worldForward);
-    plane.distance = -Vector3.dot(normal, transform.worldPosition);
-    const curDistance = ray.intersectPlane(plane);
-    if (curDistance >= 0 && curDistance < distance) {
+    const normal = UIRenderer._tempNormal;
+    const localPosition = UIRenderer._tempVec31;
+    const curDistance = intersectRayXYPlane(
+      ray,
+      transform.worldMatrix,
+      minDistance,
+      maxDistance,
+      localPosition,
+      normal,
+      vp,
+      UIRenderer._pickScreenPoint
+    );
+    if (curDistance !== null) {
       const hitPointWorld = ray.getPoint(curDistance, UIRenderer._tempVec30);
-      const worldMatrixInv = UIRenderer._tempMat;
-      Matrix.invert(transform.worldMatrix, worldMatrixInv);
-      const localPosition = UIRenderer._tempVec31;
-      Vector3.transformCoordinate(hitPointWorld, worldMatrixInv, localPosition);
-      if (this._hitTest(localPosition)) {
-        out.component = this;
-        out.distance = curDistance;
-        out.entity = this.entity;
-        out.normal.copyFrom(normal);
-        out.point.copyFrom(hitPointWorld);
-        return true;
+      const overlay = minDistance === -Infinity;
+      if (!this._hitTest(localPosition)) return false;
+      if (mask) {
+        // 【Mask】 拾取路径同步检查 Forward 裁剪支持度与遮罩几何包含关系，保证被裁掉或跳过绘制的区域无法命中。
+        const material = this._getEffectiveMaterial();
+        const subShader = this._getRenderSubShader(camera, material);
+        const support =
+          material && subShader ? getForwardUIClipSupport(subShader, material, overlay) : UIClipSupport.None;
+        const needsShader = !(support & UIClipSupport.Stencil);
+        if (needsShader && mask._masks.length && (!mask._canUseShader || !(support & UIClipSupport.Shader)))
+          return false;
+        const screen = UIRenderer._pickScreenPoint;
+        const x = vp ? screen.x / screen.w : hitPointWorld.x - (overlayOrigin?.x ?? 0);
+        const y = vp ? screen.y / screen.w : hitPointWorld.y - (overlayOrigin?.y ?? 0);
+        if (!mask._contains(x, y, vp ?? null)) return false;
       }
+      out.component = this;
+      out.distance = Math.abs(curDistance);
+      out.entity = this.entity;
+      out.normal.copyFrom(normal);
+      out.point.copyFrom(hitPointWorld);
+      return true;
     }
     return false;
   }
@@ -286,6 +411,7 @@ export class UIRenderer extends Renderer implements IGraphics {
       this._getChunkManager().freeSubChunk(this._subChunk);
       this._subChunk = null;
     }
+    this._setMask(null);
     super._onDestroy();
     //@ts-ignore
     this._color._onValueChanged = null;

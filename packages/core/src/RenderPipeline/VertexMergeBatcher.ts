@@ -1,5 +1,6 @@
-import { SpriteMask, SpriteMaskInteraction, SpriteRenderer } from "../2d";
-import { ShaderTagKey } from "../shader";
+import { SpriteMask, type SpriteRenderer, type TextRenderer } from "../2d";
+import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
+import { ShaderTagKey, type SubShader } from "../shader";
 import { RenderElement } from "./RenderElement";
 
 /**
@@ -8,19 +9,27 @@ import { RenderElement } from "./RenderElement";
 export class VertexMergeBatcher {
   protected static _disableBatchTag: ShaderTagKey = ShaderTagKey.getByName("spriteDisableBatching");
 
-  static canBatchSprite(preElement: RenderElement, curElement: RenderElement): boolean {
-    const preRenderer = <SpriteRenderer>preElement.component;
-    const renderer = <SpriteRenderer>curElement.component;
-    const maskInteraction = preRenderer.maskInteraction;
+  static disablesBatching(subShader: SubShader): boolean {
+    return subShader.passes.some((pass) => pass.getTagValue(VertexMergeBatcher._disableBatchTag) === true);
+  }
 
-    // Order: cheap reference checks → mask state → tag lookup (rare opt-out)
+  static canBatchSprite(preElement: RenderElement, curElement: RenderElement): boolean {
+    const previous = preElement.component as SpriteRenderer | TextRenderer;
+    const current = curElement.component as SpriteRenderer | TextRenderer;
+    const interaction = current.maskInteraction;
+    return (
+      previous.maskInteraction === interaction &&
+      (interaction === SpriteMaskInteraction.None || previous.maskLayer === current.maskLayer) &&
+      VertexMergeBatcher.canBatch(preElement, curElement)
+    );
+  }
+
+  static canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
     return (
       preElement.subChunk!.chunk === curElement.subChunk!.chunk &&
       preElement.texture === curElement.texture &&
       preElement.material === curElement.material &&
-      maskInteraction === renderer.maskInteraction &&
-      (maskInteraction === SpriteMaskInteraction.None || preRenderer.maskLayer === renderer.maskLayer) &&
-      curElement.subShader.passes[0].getTagValue(VertexMergeBatcher._disableBatchTag) !== true
+      !VertexMergeBatcher.disablesBatching(curElement.subShader)
     );
   }
 

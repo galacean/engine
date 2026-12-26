@@ -28,7 +28,8 @@ import {
   Texture2DArray,
   TextureCube,
   TextureCubeFace,
-  TextureFormat
+  TextureFormat,
+  Utils
 } from "@galacean/engine-core";
 import { Color, Vector4 } from "@galacean/engine-math";
 import { GLBuffer } from "./GLBuffer";
@@ -116,6 +117,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _activeTextureID: number;
   private _activeTextures: (GLTexture | null)[] = new Array(32);
 
+  private readonly _pixelViewport = new Vector4();
   private _lastViewport: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastScissor: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
@@ -420,7 +422,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     mipLevel: number = 0,
     faceIndex?: TextureCubeFace,
     colorLoadAction = RenderBufferLoadAction.Load
-  ): void {
+  ): Vector4 {
     let bufferWidth: number, bufferHeight: number;
     if (renderTarget) {
       renderTarget._isContentLost = false;
@@ -441,10 +443,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     this._activeTargetWidth = bufferWidth;
     this._activeTargetHeight = bufferHeight;
 
-    const width = bufferWidth * viewport.z;
-    const height = bufferHeight * viewport.w;
-    const x = viewport.x * bufferWidth;
-    const y = isFlipProjection ? viewport.y * bufferHeight : bufferHeight - viewport.y * bufferHeight - height;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, bufferWidth, bufferHeight, isFlipProjection, pixels);
+    const { x, y, z: width, w: height } = pixels;
     const isFullViewport = x === 0 && y === 0 && width === bufferWidth && height === bufferHeight;
     this._activeIsFullViewport = isFullViewport;
     this.viewport(x, y, width, height);
@@ -463,6 +464,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, renderTarget, true, false, false);
       }
     }
+    return pixels;
   }
 
   blitInternalRTByBlitFrameBuffer(
@@ -523,12 +525,13 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
       }
     }
 
-    const xStart = viewport.x * srcWidth;
-    const xEnd = xStart + blitWidth;
-    const yStart = needFlipY ? srcHeight - viewport.y * srcHeight : srcHeight - viewport.y * srcHeight - blitHeight;
-    const yEnd = needFlipY ? yStart - blitHeight : yStart + blitHeight;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, srcWidth, srcHeight, !needFlipY, pixels);
+    const { x, y } = pixels;
+    const yStart = needFlipY ? y + blitHeight : y;
+    const yEnd = needFlipY ? y : y + blitHeight;
 
-    gl.blitFramebuffer(xStart, yStart, xEnd, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
+    gl.blitFramebuffer(x, yStart, x + blitWidth, yEnd, 0, 0, blitWidth, blitHeight, blitMask, gl.NEAREST);
   }
 
   copyRenderTargetToSubTexture(srcRT: RenderTarget | null, grabTexture: Texture2D, viewport: Vector4) {
@@ -539,10 +542,9 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     const srcHeight = srcRT ? srcRT.height : bufferHeight;
     const copyWidth = grabTexture.width;
     const copyHeight = grabTexture.height;
-    const flipY = !srcRT;
-
-    const xStart = viewport.x * srcWidth;
-    const yStart = flipY ? srcHeight - viewport.y * srcHeight - copyHeight : viewport.y * srcHeight;
+    const pixels = this._pixelViewport;
+    Utils._getPixelViewport(viewport, srcWidth, srcHeight, !!srcRT, pixels);
+    const { x, y } = pixels;
 
     // @ts-ignore
     const frameBuffer = srcRT?._platformRenderTarget._frameBuffer ?? this._mainFrameBuffer;
@@ -553,7 +555,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
     this.bindTexture(glTexture);
 
-    gl.copyTexSubImage2D(glTexture._target, 0, 0, 0, xStart, yStart, copyWidth, copyHeight);
+    gl.copyTexSubImage2D(glTexture._target, 0, 0, 0, x, y, copyWidth, copyHeight);
   }
 
   activeTexture(textureID: number): void {

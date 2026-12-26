@@ -1,12 +1,14 @@
 import { Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { Utils } from "../Utils";
 import { VirtualCamera } from "../VirtualCamera";
 import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { Shader, ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
 import { RenderTarget, TextureCubeFace } from "../texture";
+import { TextureUtils } from "../texture/TextureUtils";
 
 /**
  * @internal
@@ -33,10 +35,27 @@ export class RenderContext {
   replacementTag: ShaderTagKey | null | undefined;
   replacementFailureStrategy: ReplacementFailureStrategy | null;
 
+  /** Pixel bounds on the bound target, including the active mip level. */
+  readonly pixelViewport = new Vector4(0, 0, 1, 1);
+  /** Current pass target. Null denotes the main framebuffer, including external XR framebuffers. */
+  renderTarget: RenderTarget | null = null;
+  /** The current view cleared stencil and no material has written it since. */
+  canClearStencil = false;
+
   flipProjection: boolean | null = false;
   viewMatrix: Matrix;
   projectionMatrix: Matrix;
   viewProjectionMatrix: Matrix;
+
+  /** Masks only write to render targets, preserving the main framebuffer's stencil. */
+  get hasStencil(): boolean {
+    return !!this.renderTarget && TextureUtils.hasStencil(this.renderTarget._depthFormat);
+  }
+
+  get singleSampleTarget(): boolean {
+    const { renderTarget: target, camera } = this;
+    return !!target && Math.min(target.antiAliasing, camera.engine._hardwareRenderer.capability.maxAntiAliasing) <= 1;
+  }
 
   applyVirtualCamera(virtualCamera: VirtualCamera, flipProjection: boolean | null): void {
     this.virtualCamera = virtualCamera;
@@ -69,13 +88,23 @@ export class RenderContext {
   setRenderTarget(
     destination: RenderTarget | null,
     viewport: Vector4,
-    mipLevel?: number,
+    mipLevel = 0,
     faceIndex?: TextureCubeFace,
     colorLoadAction?: RenderBufferLoadAction
   ) {
     const engine = this.camera.engine;
     const rhi = engine._hardwareRenderer;
-    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
+    const { flipProjection } = this;
+    const pixels = rhi.activeRenderTarget(destination, viewport, flipProjection, mipLevel, faceIndex, colorLoadAction);
+    this.renderTarget = destination;
+    if (pixels) {
+      this.pixelViewport.copyFrom(pixels);
+    } else if (rhi.supportsRendering) {
+      // Backends that do not report the resolved viewport use the target dimensions.
+      const width = destination ? destination.width >> mipLevel : rhi.gl.drawingBufferWidth;
+      const height = destination ? destination.height >> mipLevel : rhi.gl.drawingBufferHeight;
+      Utils._getPixelViewport(viewport, width, height, flipProjection, this.pixelViewport);
+    }
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);
@@ -86,6 +115,7 @@ export class RenderContext {
 
   garbageCollection(): void {
     this.camera = null!;
+    this.renderTarget = null;
   }
 }
 

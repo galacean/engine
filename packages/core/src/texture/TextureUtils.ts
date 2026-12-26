@@ -4,6 +4,18 @@ import { TextureFormat } from "./enums/TextureFormat";
  * @internal
  */
 export class TextureUtils {
+  static hasStencil(format: TextureFormat | null): boolean {
+    switch (format) {
+      case TextureFormat.Stencil:
+      case TextureFormat.DepthStencil:
+      case TextureFormat.Depth24Stencil8:
+      case TextureFormat.Depth32Stencil8:
+        return true;
+      default:
+        return false;
+    }
+  }
+
   static isHDRFormat(format: TextureFormat): boolean {
     return (
       format === TextureFormat.R16G16B16A16_SFloat ||
