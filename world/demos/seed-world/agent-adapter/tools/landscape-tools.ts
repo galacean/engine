@@ -446,7 +446,7 @@ export const terrainPatchApplyInputSchema = z.strictObject({
     .min(0.5)
     .max(500)
     .describe(
-      "平滑笔刷的外半径；中心一半范围应用完整高度差。实际最小值由当前高度场分辨率决定，省略时使用可表达的最小半径。"
+      "平滑笔刷的外半径；中心一半范围应用完整高度差。实际最小值由当前高度场分辨率决定（标准 2 米高度场网格下至少约 5.7 米），省略时自动使用可表达的最小半径。"
     )
     .optional(),
   amount: z.union([

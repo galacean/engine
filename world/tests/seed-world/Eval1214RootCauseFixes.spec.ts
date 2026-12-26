@@ -41,6 +41,7 @@ import { WATER_COMPONENT } from "../../demos/seed-world/src/planning/spatial/Pla
 import { FrozenViewIdentityTexture } from "@galacean/engine-world-planning/world/FrozenViewIdentityTexture";
 import { describe, expect, it, vi } from "vitest";
 import { SeedWorldAgentApplication } from "../../demos/seed-world/agent-adapter/SeedWorldAgentApplication";
+import { createSeedWorldWaterTools } from "../../demos/seed-world/agent-adapter/tools/water-tools";
 import { createSeedWorldKnowledge } from "../../demos/seed-world/agent-adapter/SeedWorldKnowledge";
 import { createSeedWorldEngineDraft } from "../../demos/seed-world/agent-adapter/SeedWorldEngineDraft";
 import type { SeedWorldEnginePort, SeedWorldLiveState } from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort";
@@ -842,5 +843,148 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
     );
     expect(agentLoopSource).toContain("const DEFAULT_MAX_TOOL_CALLS_PER_TASK = 256;");
     expect(agentLoopSource).not.toContain("postCommitSnapshotCount");
+  });
+
+  it("closes decorationsNote static-prop boundary and supports spatial Target in water.digRiver & water.digLake without colliding lateral rivers into anchors", async () => {
+    const createWater = vi.fn(async () => ({
+      status: "accepted" as const,
+      revision: 2,
+      changedIds: ["water:authored:test"],
+      diagnostics: []
+    }));
+    const mockEngine = {
+      readWorldState: () => ({
+        world: { id: "seed-world-42", rootSeed: 42, sizeMetres: 1024 },
+        camera: { mode: "roam", position: [512, 18, 512], forward: [0, 0, -1], yawDegrees: 0, pitchDegrees: 0 },
+        lighting: {
+          timeHours: 12,
+          phase: "day",
+          playing: false,
+          iblPhase: "ready",
+          iblProgress: 1,
+          iblPublishedRevision: 1,
+          iblBakingEnabled: true
+        },
+        environment: {
+          season: "summer",
+          seasonTransitionProgress: 1,
+          precipitation: "none",
+          rainIntensity: 0,
+          snowIntensity: 0,
+          cloudCoverage: 0.2,
+          fogIntensity: 0.05,
+          windSpeed: 2,
+          windIntensity: 0.1,
+          windDirectionDegrees: 0,
+          lightningFrequency: 0,
+          lightningIntensity: 0
+        },
+        plan: { summitCount: 2, riverReachCount: 1, roadCount: 1, poiCount: 1 },
+        population: { residentAcceptedCounts: { trees: 10 } },
+        decorations: {},
+        water: { bodyCount: 0, hostRevision: 1 },
+        objects: []
+      }),
+      readAuthoringSnapshot: () => ({ revision: 1, resources: [] }),
+      resolveSpatialTarget: ({ anchor }: { anchor: { x: number; z: number } }) => ({
+        geometry: "point" as const,
+        position: [anchor.x, 12.5, anchor.z] as const,
+        worldRevision: 1
+      }),
+      queryWorldPoints: ({ positions }: { positions: { x: number; z: number }[] }) => ({
+        samples: positions.map(() => ({
+          insideWorld: true,
+          height: 12.5,
+          slope: 0.02,
+          moisture: 0.3,
+          water: false,
+          riverDistanceMetres: 100,
+          roadDistanceMetres: 50
+        }))
+      })
+    } as unknown as SeedWorldEnginePort;
+
+    const app = new SeedWorldAgentApplication(mockEngine, {
+      createWater,
+      riverPlacementTest: () => () => true,
+      lakePlacementPlanner: () => ({
+        fitsPlan: () => true,
+        referenceLevel: () => 12.4
+      })
+    } as unknown as ConstructorParameters<typeof SeedWorldAgentApplication>[1]);
+
+    const thumbnail = app.getWorldThumbnail() as { scene: { decorationsNote: string } };
+    expect(thumbnail.scene.decorationsNote).toContain("模板静态摆件不进入项目文件、规划配置或结构化查询且不可编辑");
+    expect(thumbnail.scene.decorationsNote).toContain("snapshot");
+
+    // River dug 15m to the right of a front anchor (512, 492) runs tangentially (front-to-back)
+    // instead of slicing horizontally back through the anchor at (512, 492).
+    const lateralRiver = await app.digRiver(
+      {
+        target: {
+          anchor: { kind: "position", x: 512, y: 12.5, z: 492 },
+          frame: "viewer",
+          relation: { kind: "right", distanceMetres: 15 }
+        },
+        lengthMetres: 32,
+        widthMetres: 6
+      },
+      new AbortController().signal
+    );
+    const midpoint = lateralRiver.centerline[4]!;
+    expect(midpoint.x).toBeGreaterThan(522);
+    for (const point of lateralRiver.centerline) {
+      expect(Math.hypot(point.x - 512, point.z - 492)).toBeGreaterThan(10);
+    }
+
+    // Lake dug at explicit lateral offset from viewer
+    const lateralLake = await app.digLake(
+      {
+        target: {
+          anchor: { kind: "viewer" },
+          relation: { kind: "offset", forwardMetres: 24, rightMetres: -18 }
+        },
+        lengthMetres: 18,
+        widthMetres: 14
+      },
+      new AbortController().signal
+    );
+    expect(lateralLake.center.x).toBeCloseTo(494, 3);
+    expect(lateralLake.center.z).toBeCloseTo(488, 3);
+
+    // Simultaneous target + distanceMetres is rejected cleanly at both contract and runtime layers
+    const [digRiverTool, digLakeTool] = createSeedWorldWaterTools(app);
+    expect(() =>
+      digRiverTool!.parseInput({
+        target: { anchor: { kind: "viewer" }, relation: { kind: "right", distanceMetres: 20 } },
+        distanceMetres: 20
+      })
+    ).toThrow(/target 与 distanceMetres 不能同时提供/);
+    expect(() =>
+      digLakeTool!.parseInput({
+        target: { anchor: { kind: "viewer" }, relation: { kind: "left", distanceMetres: 20 } },
+        distanceMetres: 20
+      })
+    ).toThrow(/target 与 distanceMetres 不能同时提供/);
+    await expect(
+      app.digRiver(
+        {
+          target: { anchor: { kind: "viewer" }, relation: { kind: "right", distanceMetres: 20 } },
+          distanceMetres: 20
+        },
+        new AbortController().signal
+      )
+    ).rejects.toThrow(/target 与 distanceMetres 不能同时提供/);
+    await expect(
+      app.digLake(
+        {
+          target: {
+            anchor: { kind: "position", x: 512, y: 12.5, z: 492 },
+            relation: { kind: "around", radiusMetres: 15 }
+          }
+        },
+        new AbortController().signal
+      )
+    ).rejects.toThrow(/不支持圆形区域关系 around/);
   });
 });

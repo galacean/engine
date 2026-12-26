@@ -5,9 +5,9 @@ description: 挖河、创建或编辑湖泊与河流，以及查询海洋、水�
 
 # 水体
 
-在 Seed World 中，使用[挖河接口](declare/editor/world/tools/water.digRiver.d.ts)或[挖湖接口](declare/editor/world/tools/water.digLake.d.ts)在同一事务中同步雕刻水床/湖盆并创建原生水面。快捷挖河与快捷挖湖均以该次输入提交时的玩家位置和朝向为准。用户把落位交给编辑器时，直接调用一次 `tools.water.digRiver`（河流/溪流）或 `tools.water.digLake`（湖泊/池塘/水潭），省略距离会优先尝试玩家正前方 20 米，工具会避开现有水体并按地面高程自动设定安全水位。用户指定正前方距离或尺寸时，传入 `distanceMetres`、`lengthMetres`、`widthMetres`、`depthMetres`。要求精确落位时，在同一次 `execute` 中核对返回的中心线或中心点/岸线；偏离时抛出错误取消草稿并说明可用落位。
+在 Seed World 中，使用[挖河接口](declare/editor/world/tools/water.digRiver.d.ts)或[挖湖接口](declare/editor/world/tools/water.digLake.d.ts)在同一事务中同步雕刻水床/湖盆并创建原生水面。快捷挖河与快捷挖湖均以该次输入提交时的玩家位置和朝向为准。用户把落位交给编辑器时，直接调用一次 `tools.water.digRiver`（河流/溪流）或 `tools.water.digLake`（湖泊/池塘/水潭），省略位置参数会优先尝试玩家正前方 20 米，工具会避开现有水体并按地面高程自动设定安全水位。用户仅指定正前方距离或尺寸时，传入 `distanceMetres`、`lengthMetres`、`widthMetres`、`depthMetres`。
 
-用户给出侧向方位或坐标时，先用 [spatial](skills/spatial/SKILL.md) 解析目标，再按原生水体与地床契约处理该位置。若采用前方快捷挖河作为替代方案，先让用户确认该落位。提交并激活成功后，按返回的中心线汇报实际位置。用户要求核验水深或河道状态时，可用 `tools.water.sample` 抽样返回中心线的 1–2 个点。
+用户给出侧向方位、相对其他对象（如树旁、建筑后）的位置或明确世界坐标时，直接在 `tools.water.digRiver` 或 `tools.water.digLake` 中传入 `target`（遵循 [spatial](skills/spatial/SKILL.md) 空间目标契约，与 `distanceMetres` 二选一），无需手工拼装 `WaterBodyComponent` 控制点。要求精确落位时，在同一次 `execute` 中核对返回的中心线或中心点/岸线；偏离时抛出错误取消草稿并说明可用落位。提交并激活成功后，按返回的中心线或中心点汇报实际位置。用户要求核验水深或河道状态时，可用 `tools.water.sample` 抽样返回中心线或湖心的 1–2 个点。
 
 编辑已有水体组件和手动配置水体直接走公共 `editor.entity`、`editor.component` 和 `editor.asset`（不要去找不存在的 `water.create`/`update`/`delete`）。先读[原生编辑 API](declare/editor/native/api.d.ts)，查询 `WaterBodyComponent` 并读取 `props.authoring`。资产 Ref 和运行时 `waterId` 都不是 Source 组件身份。读写湖泊/河流规划参数可用 `tools.water.config.get/update/reset`。
 
@@ -15,7 +15,7 @@ description: 挖河、创建或编辑湖泊与河流，以及查询海洋、水�
 
 ## 创建与修改
 
-- 在玩家前方新建湖泊/池塘优先用 `tools.water.digLake`。若需在指定世界坐标或自定义多边形岸线新建湖泊，用 `editor.entity.create` 后 `editor.component.add({scene,entityId,type:"WaterBodyComponent",props:{authoring}})`：宿主地形模式（`terrain: { mode: "host" }`）下，在 `shape` 中配置 `basin: { depthM, bankWidthM, carve: true }` 并确保 `referenceLevel` 低于岸线最低地面高程约 `0.1` 米，宿主准备阶段会自动雕刻可逆湖盆；**不要**先调 `terrain.patch({ operation: "lower" })` 再叠加不雕刻的 `WaterBodyComponent`（那样既难对齐岸线，又无法在删除水体时自动复原地面）。
+- 新建常规河流/溪流或湖泊/池塘（含玩家前方、侧向、对象相对方位或指定坐标）优先用 `tools.water.digRiver` 或 `tools.water.digLake`。仅当需用自定义多边形岸线顶点新建湖泊时，用 `editor.entity.create` 后 `editor.component.add({scene,entityId,type:"WaterBodyComponent",props:{authoring}})`：宿主地形模式（`terrain: { mode: "host" }`）下，在 `shape` 中配置 `basin: { depthM, bankWidthM, carve: true }` 并确保 `referenceLevel` 低于岸线最低地面高程约 `0.1` 米，宿主准备阶段会自动雕刻可逆湖盆；**不要**先调 `terrain.patch({ operation: "lower" })` 再叠加不雕刻的 `WaterBodyComponent`（那样既难对齐岸线，又无法在删除水体时自动复原地面）。
 - 配置字段为 `shape`、`terrain`、`quality`、`material`、`connections`、`visible`、`priority`、`interaction`。组件的启用状态写在 `props.enabled`，与 `props.authoring` 同级。
 - `component.update` 只合并顶层 props，嵌套值整体替换。先读取当前草稿，合并需要修改的子字段，再写回完整 authoring。Quality 内的预算组也要保留其他字段；不要把局部 Quality 对象当作深合并补丁。
 - 批量修改在同一次 execute 中多次调用公共 API；新建后可立即在当前草稿继续读取或修改。整个事务通过校验后统一提交。

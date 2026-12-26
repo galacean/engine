@@ -1558,7 +1558,8 @@ export class SeedWorldAgentApplication {
           counts: freezeClone(state.population.residentAcceptedCounts)
         },
         decorations: freezeClone(state.decorations),
-        decorationsNote: "仅统计程序化装饰实例，不含世界模板自带的静态摆件；0 不代表画面中无此类物体。"
+        decorationsNote:
+          "仅统计程序化装饰计数；模板静态摆件不进入项目文件、规划配置或结构化查询且不可编辑，仅在画面观察（snapshot）可用时通过画面与 pick 识别。"
       })
     });
   }
@@ -1958,43 +1959,79 @@ export class SeedWorldAgentApplication {
     });
   }
 
-  /** Stage a local river in front of the instruction's frozen player pose. */
-  async digRiver(input: Readonly<{
-    distanceMetres?: number;
-    lengthMetres?: number;
-    widthMetres?: number;
-    depthMetres?: number;
-  }>, signal: AbortSignal) {
+  /** Stage a local river in front of the instruction's frozen player pose or at an explicit spatial target. */
+  async digRiver(
+    input: Readonly<{
+      target?: SeedWorldKernelSpatialTarget;
+      distanceMetres?: number;
+      lengthMetres?: number;
+      widthMetres?: number;
+      depthMetres?: number;
+    }>,
+    signal: AbortSignal
+  ) {
     signal.throwIfAborted();
     if (!this.planning) throw new Error("Planning editor is not mounted");
+    if (input.target !== undefined && input.distanceMetres !== undefined) {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message: "target 与 distanceMetres 不能同时提供；指定空间目标时请只传 target（距离写在 target.relation 中）。",
+        executed: false
+      });
+    }
     const { position, forward } = this._viewerCamera();
-    const [fx, fz] = normalizeHorizontal(forward);
+    const viewerForward = normalizeHorizontal(forward);
     const distance = input.distanceMetres ?? SEED_WORLD_FRONT_RELATION_DISTANCE_METRES;
     const length = input.lengthMetres ?? 32;
     const width = input.widthMetres ?? 6;
     const depth = input.depthMetres ?? 0.8;
-    const forwardDistances = input.distanceMetres === undefined ? [distance, 12, 28, 36, 48, 64, 80, 100, 120] : [distance];
-    const sidewaysDistances = input.distanceMetres === undefined ? [0, -10, 10, -20, 20, -32, 32, -48, 48, -64, 64] : [0];
-    const sites = forwardDistances.flatMap(along => sidewaysDistances
-      .filter(across => Math.abs(across) <= along)
-      .map(across => ({ along, across })))
-      .sort((a, b) => Math.hypot(a.along - distance, a.across) - Math.hypot(b.along - distance, b.across));
+    const { targetCenter, normal: [fx, fz] } = this._resolveWaterPlacementTarget(
+      input.target,
+      position,
+      viewerForward
+    );
+    const candidateCenters = targetCenter
+      ? [targetCenter]
+      : (() => {
+          const forwardDistances =
+            input.distanceMetres === undefined ? [distance, 12, 28, 36, 48, 64, 80, 100, 120] : [distance];
+          const sidewaysDistances =
+            input.distanceMetres === undefined ? [0, -10, 10, -20, 20, -32, 32, -48, 48, -64, 64] : [0];
+          return forwardDistances
+            .flatMap((along) =>
+              sidewaysDistances.filter((across) => Math.abs(across) <= along).map((across) => ({ along, across }))
+            )
+            .sort((a, b) => Math.hypot(a.along - distance, a.across) - Math.hypot(b.along - distance, b.across))
+            .map(({ along, across }) => ({
+              x: position[0] + fx * along - fz * across,
+              z: position[2] + fz * along + fx * across
+            }));
+        })();
     const isDry = (positions: { x: number; z: number }[]) => {
       for (let i = 0; i < positions.length; i += 32) {
-        if (!this.checkSpatial({ positions: positions.slice(i, i + 32), constraints: { water: false } }).items.every(({ matches }) => matches)) {
+        if (
+          !this.checkSpatial({ positions: positions.slice(i, i + 32), constraints: { water: false } }).items.every(
+            ({ matches }) => matches
+          )
+        ) {
           return false;
         }
       }
       return true;
     };
     const fitsPlan = this.planning.riverPlacementTest();
-    const seed = this._requireState().world.rootSeed;
+    const state = this._requireState();
+    const seed = state.world.rootSeed;
     let centerline: { x: number; z: number }[] | undefined;
-    placement: for (const { along, across } of sites) {
+    placement: for (const center of candidateCenters) {
       signal.throwIfAborted();
-      const center = { x: position[0] + fx * along - fz * across, z: position[2] + fz * along + fx * across };
       for (const positions of seedWorldRiverCenterlines(seed, center, [fx, fz], length)) {
-        const outline = ribbonOutline(positions, positions.map(() => width), undefined, true);
+        const outline = ribbonOutline(
+          positions,
+          positions.map(() => width),
+          undefined,
+          true
+        );
         if (!fitsPlan(outline) || !isDry(positions) || !isDry(outline)) continue;
         centerline = positions;
         break placement;
@@ -2002,15 +2039,21 @@ export class SeedWorldAgentApplication {
     }
     if (!centerline) {
       // Player/LLM intent overrides natural placement avoidance: fall back directly to the
-      // requested spot in front of the viewer, shifting the whole curve inward so it stays inside
-      // physical world bounds without flattening points against a boundary wall.
-      const size = this._requireState().world.sizeMetres;
+      // requested spot, shifting the whole curve inward so it stays inside physical world bounds
+      // without flattening points against a boundary wall.
+      const size = state.world.sizeMetres;
+      const { minWorld, maxWorld } = this._planningWorldBounds(size);
       const margin = Math.max(8, width);
       const centerMargin = Math.min(size * 0.45, Math.max(margin, length * 0.5 + width));
-      const clampCenter = (value: number) => Math.max(centerMargin, Math.min(size - centerMargin, value));
+      const clampCenter = (value: number) =>
+        Math.max(minWorld + centerMargin, Math.min(maxWorld - centerMargin, value));
+      const requested = targetCenter ?? {
+        x: position[0] + fx * distance,
+        z: position[2] + fz * distance
+      };
       const directCenter = {
-        x: clampCenter(position[0] + fx * distance),
-        z: clampCenter(position[2] + fz * distance)
+        x: clampCenter(requested.x),
+        z: clampCenter(requested.z)
       };
       const directCandidate = seedWorldRiverCenterlines(seed, directCenter, [fx, fz], length).next().value;
       if (directCandidate?.length) {
@@ -2024,20 +2067,32 @@ export class SeedWorldAgentApplication {
           if (pt.z < minZ) minZ = pt.z;
           if (pt.z > maxZ) maxZ = pt.z;
         }
-        const shiftX = minX < margin ? margin - minX : maxX > size - margin ? size - margin - maxX : 0;
-        const shiftZ = minZ < margin ? margin - minZ : maxZ > size - margin ? size - margin - maxZ : 0;
-        const clampCoord = (value: number) => Math.max(margin, Math.min(size - margin, value));
+        const shiftX =
+          minX < minWorld + margin
+            ? minWorld + margin - minX
+            : maxX > maxWorld - margin
+              ? maxWorld - margin - maxX
+              : 0;
+        const shiftZ =
+          minZ < minWorld + margin
+            ? minWorld + margin - minZ
+            : maxZ > maxWorld - margin
+              ? maxWorld - margin - maxZ
+              : 0;
+        const clampCoord = (value: number) => Math.max(minWorld + margin, Math.min(maxWorld - margin, value));
         centerline = (directCandidate as { x: number; z: number }[]).map((point) => ({
           x: clampCoord(point.x + shiftX),
           z: clampCoord(point.z + shiftZ)
         }));
       }
     }
-    if (!centerline) throw new AgentToolExecutionError({
-      code: "INVALID_ARGUMENT",
-      message: "玩家前方河道坐标超出世界物理边界。",
-      executed: false
-    });
+    if (!centerline) {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message: input.target ? "目标河道坐标超出世界物理边界。" : "玩家前方河道坐标超出世界物理边界。",
+        executed: false
+      });
+    }
     const id = `river:authored:${crypto.randomUUID()}`;
     const receipt = await this.planning.createWater({
       kind: "river",
@@ -2053,9 +2108,10 @@ export class SeedWorldAgentApplication {
     return { id, centerline };
   }
 
-  /** Stage a local lake or pond in front of the instruction's frozen player pose. */
+  /** Stage a local lake or pond in front of the instruction's frozen player pose or at an explicit spatial target. */
   async digLake(
     input: Readonly<{
+      target?: SeedWorldKernelSpatialTarget;
       distanceMetres?: number;
       lengthMetres?: number;
       widthMetres?: number;
@@ -2065,8 +2121,15 @@ export class SeedWorldAgentApplication {
   ) {
     signal.throwIfAborted();
     if (!this.planning) throw new Error("Planning editor is not mounted");
+    if (input.target !== undefined && input.distanceMetres !== undefined) {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message: "target 与 distanceMetres 不能同时提供；指定空间目标时请只传 target（距离写在 target.relation 中）。",
+        executed: false
+      });
+    }
     const { position, forward } = this._viewerCamera();
-    const [fx, fz] = normalizeHorizontal(forward);
+    const viewerForward = normalizeHorizontal(forward);
     const distance = input.distanceMetres ?? SEED_WORLD_FRONT_RELATION_DISTANCE_METRES;
     const length = input.lengthMetres ?? 24;
     const width = input.widthMetres ?? 18;
@@ -2075,9 +2138,18 @@ export class SeedWorldAgentApplication {
     const state = this._requireState();
     const seed = state.world.rootSeed;
     const size = state.world.sizeMetres;
+    const { targetCenter, normal: [fx, fz] } = this._resolveWaterPlacementTarget(
+      input.target,
+      position,
+      viewerForward
+    );
     const isDry = (positions: { x: number; z: number }[]) => {
       for (let i = 0; i < positions.length; i += 32) {
-        if (!this.checkSpatial({ positions: positions.slice(i, i + 32), constraints: { water: false } }).items.every(({ matches }) => matches)) {
+        if (
+          !this.checkSpatial({ positions: positions.slice(i, i + 32), constraints: { water: false } }).items.every(
+            ({ matches }) => matches
+          )
+        ) {
           return false;
         }
       }
@@ -2111,21 +2183,28 @@ export class SeedWorldAgentApplication {
         };
       });
     };
-    const forwardDistances =
-      input.distanceMetres === undefined ? [distance, 14, 28, 36, 48, 64, 80, 100, 120] : [distance];
-    const sidewaysDistances =
-      input.distanceMetres === undefined ? [0, -10, 10, -20, 20, -32, 32, -48, 48, -64, 64] : [0];
-    const sites = forwardDistances
-      .flatMap((along) =>
-        sidewaysDistances.filter((across) => Math.abs(across) <= along).map((across) => ({ along, across }))
-      )
-      .sort((a, b) => Math.hypot(a.along - distance, a.across) - Math.hypot(b.along - distance, b.across));
+    const candidateCenters = targetCenter
+      ? [targetCenter]
+      : (() => {
+          const forwardDistances =
+            input.distanceMetres === undefined ? [distance, 14, 28, 36, 48, 64, 80, 100, 120] : [distance];
+          const sidewaysDistances =
+            input.distanceMetres === undefined ? [0, -10, 10, -20, 20, -32, 32, -48, 48, -64, 64] : [0];
+          return forwardDistances
+            .flatMap((along) =>
+              sidewaysDistances.filter((across) => Math.abs(across) <= along).map((across) => ({ along, across }))
+            )
+            .sort((a, b) => Math.hypot(a.along - distance, a.across) - Math.hypot(b.along - distance, b.across))
+            .map(({ along, across }) => ({
+              x: position[0] + fx * along - fz * across,
+              z: position[2] + fz * along + fx * across
+            }));
+        })();
     let chosen:
       | { center: { x: number; z: number }; outline: { x: number; z: number }[]; referenceLevel: number; scale: number }
       | undefined;
-    for (const { along, across } of sites) {
+    for (const center of candidateCenters) {
       signal.throwIfAborted();
-      const center = { x: position[0] + fx * along - fz * across, z: position[2] + fz * along + fx * across };
       const outline = buildShoreline(center, 1);
       if (!planner.fitsPlan(outline, bankWidthM) || !isDry([center]) || !isDry(outline)) continue;
       const referenceLevel = planner.referenceLevel(outline);
@@ -2134,23 +2213,39 @@ export class SeedWorldAgentApplication {
       break;
     }
     if (!chosen) {
+      const { minWorld, maxWorld } = this._planningWorldBounds(size);
       const margin = Math.max(8, bankWidthM + 2);
-      const fallbackOffsets = [
-        { along: distance, across: 0 },
-        { along: distance, across: -10 },
-        { along: distance, across: 10 },
-        { along: Math.max(10, distance - 8), across: 0 },
-        { along: distance + 12, across: 0 }
-      ];
+      const fallbackCenters = targetCenter
+        ? [
+            { along: 0, across: 0 },
+            { along: 0, across: -10 },
+            { along: 0, across: 10 },
+            { along: -8, across: 0 },
+            { along: 12, across: 0 }
+          ].map(({ along, across }) => ({
+            x: targetCenter.x + fx * along - fz * across,
+            z: targetCenter.z + fz * along + fx * across
+          }))
+        : [
+            { along: distance, across: 0 },
+            { along: distance, across: -10 },
+            { along: distance, across: 10 },
+            { along: Math.max(10, distance - 8), across: 0 },
+            { along: distance + 12, across: 0 }
+          ].map(({ along, across }) => ({
+            x: position[0] + fx * along - fz * across,
+            z: position[2] + fz * along + fx * across
+          }));
       fallback: for (const scale of [1, 0.75]) {
         const radius = Math.max(length, width) * 0.5 * scale * 1.1 + margin;
         const centerMargin = Math.min(size * 0.45, radius);
-        const clampCenter = (value: number) => Math.max(centerMargin, Math.min(size - centerMargin, value));
-        for (const { along, across } of fallbackOffsets) {
+        const clampCenter = (value: number) =>
+          Math.max(minWorld + centerMargin, Math.min(maxWorld - centerMargin, value));
+        for (const rawCenter of fallbackCenters) {
           signal.throwIfAborted();
           const center = {
-            x: clampCenter(position[0] + fx * along - fz * across),
-            z: clampCenter(position[2] + fz * along + fx * across)
+            x: clampCenter(rawCenter.x),
+            z: clampCenter(rawCenter.z)
           };
           const outline = buildShoreline(center, scale);
           if (!planner.fitsPlan(outline, bankWidthM, { allowFootprintOverlap: true }) || !isDry(outline)) continue;
@@ -2164,7 +2259,9 @@ export class SeedWorldAgentApplication {
     if (!chosen) {
       throw new AgentToolExecutionError({
         code: "INVALID_ARGUMENT",
-        message: "玩家前方可用陆地不足或与现有水体冲突，无法在该位置开挖湖泊。",
+        message: input.target
+          ? "目标位置可用陆地不足或与现有水体冲突，无法在该位置开挖湖泊。"
+          : "玩家前方可用陆地不足或与现有水体冲突，无法在该位置开挖湖泊。",
         executed: false
       });
     }
@@ -2206,11 +2303,14 @@ export class SeedWorldAgentApplication {
     const constraints = this._engine.readTerrainPatchConstraints();
     const radiusMetres = input.radiusMetres ?? constraints.minimumRadiusMetres;
     if (radiusMetres + Number.EPSILON < constraints.minimumRadiusMetres) {
-      throw new RangeError(
-        `terrain.patch radiusMetres=${radiusMetres} cannot preserve its requested centre height on the current ` +
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENTS",
+        message:
+          `terrain.patch radiusMetres=${radiusMetres} cannot preserve its requested centre height on the current ` +
           `${constraints.heightSampleSpacingMetres}-metre Heightmap lattice; use radiusMetres >= ` +
-          `${constraints.minimumRadiusMetres}.`
-      );
+          `${constraints.minimumRadiusMetres}.`,
+        executed: false
+      });
     }
     const placement = this._resolveAreaPlacement(input.target, radiusMetres);
     const magnitude =
@@ -3099,7 +3199,15 @@ export class SeedWorldAgentApplication {
         orderBy: [{ field: "distance", direction: "asc" }],
         limit: 1
       }).objects[0];
-      if (collision) throw new Error("目标位置与现有世界对象冲突");
+      if (collision) {
+        throw new AgentToolExecutionError({
+          code: "TOOL_EXECUTION_FAILED",
+          message:
+            `目标位置与现有世界对象冲突：(${x.toFixed(1)}, ${z.toFixed(1)}) 距离现有 ${collision.objectKind} ` +
+            `(${collision.position[0].toFixed(1)}, ${collision.position[2].toFixed(1)}) 小于 1.5 米`,
+          executed: false
+        });
+      }
     }
     if (!placement.requireWater && !placement.avoidWater && placement.maxSlope === undefined) return;
     const sample = this._engine.queryWorldPoints({
@@ -3114,6 +3222,58 @@ export class SeedWorldAgentApplication {
     if (placement.maxSlope !== undefined && (point.slope ?? 0) > placement.maxSlope) {
       throw new Error(`目标坡度 ${(point.slope ?? 0).toFixed(1)} 超过 ${placement.maxSlope}`);
     }
+  }
+
+  private _resolveWaterPlacementTarget(
+    target: Readonly<SeedWorldKernelSpatialTarget> | undefined,
+    viewerPosition: readonly [number, number, number],
+    viewerForward: readonly [number, number]
+  ): Readonly<{
+    targetCenter?: Readonly<{ x: number; z: number }>;
+    normal: readonly [number, number];
+  }> {
+    if (!target) return Object.freeze({ normal: viewerForward });
+    if (target.relation.kind === "around") {
+      throw new AgentToolExecutionError({
+        code: "INVALID_ARGUMENT",
+        message:
+          "water.digRiver 与 water.digLake 的 target 表示水体中心点，不支持圆形区域关系 around；要放在锚点旁请使用 near、left、right、front、behind 或 offset。",
+        executed: false
+      });
+    }
+    const resolved = this._resolveSpatialTarget(target);
+    const targetCenter = Object.freeze({ x: resolved.position[0], z: resolved.position[2] });
+    const anchor = this._resolveKernelAnchor(target.anchor, target.origin ?? "surface");
+    const dxAnchor = targetCenter.x - anchor.position[0];
+    const dzAnchor = targetCenter.z - anchor.position[2];
+    const anchorDist = Math.hypot(dxAnchor, dzAnchor);
+    if (anchorDist >= 1e-3) {
+      return Object.freeze({
+        targetCenter,
+        normal: Object.freeze([dxAnchor / anchorDist, dzAnchor / anchorDist] as const)
+      });
+    }
+    const dxViewer = targetCenter.x - viewerPosition[0];
+    const dzViewer = targetCenter.z - viewerPosition[2];
+    const viewerDist = Math.hypot(dxViewer, dzViewer);
+    return Object.freeze({
+      targetCenter,
+      normal:
+        viewerDist >= 1e-3 ? Object.freeze([dxViewer / viewerDist, dzViewer / viewerDist] as const) : viewerForward
+    });
+  }
+
+  private _planningWorldBounds(size: number): Readonly<{ minWorld: number; maxWorld: number }> {
+    const land =
+      typeof this.planning?.document === "function"
+        ? (this.planning.document() as { plan?: { land?: readonly { x: number; z: number }[] } } | undefined)?.plan
+            ?.land
+        : undefined;
+    const centeredOrigin = Boolean(land?.some((pt) => pt.x < 0 || pt.z < 0));
+    return Object.freeze({
+      minWorld: centeredOrigin ? -size * 0.5 : 0,
+      maxWorld: centeredOrigin ? size * 0.5 : size
+    });
   }
 
   private _resolveAreaPlacement(
