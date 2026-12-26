@@ -57,6 +57,12 @@ jobs:
       - name: Test packed shader packages
         if: matrix.os == 'ubuntu-latest'
         run: pnpm run test:package-consumer
+      - name: Install Chromium headless shell
+        if: matrix.os == 'macos-latest'
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Spine packed consumers
+        if: matrix.os == 'macos-latest'
+        run: npm run test:spine:packages
 
   codecov:
     runs-on: macos-latest
@@ -71,12 +77,10 @@ jobs:
 
       - name: Install
         run: pnpm install
-      - name: Install Playwright Browsers
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium headless shell
+        run: pnpm exec playwright install --with-deps --only-shell chromium
       - name: Build
         run: npm run build
-      - name: Spine packed consumers
-        run: npm run test:spine:packages
       - name: Test
         run: npm run coverage
       - name: Upload coverage to Codecov
@@ -109,35 +113,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Get installed Playwright version
-        id: playwright-version
-        run: echo "PLAYWRIGHT_VERSION=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> $GITHUB_ENV
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v6
-        id: playwright-cache
-        with:
-          path: |
-            ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
-
-      - name: Install Playwright Browsers
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
+      - name: Install Chromium headless shell
         timeout-minutes: 15
-        run: |
-          echo "🔧 Installing Playwright chromium browser..."
-          npx playwright install chromium
-          npx playwright install-deps chromium
-          echo "✅ Playwright installation completed"
-      - name: Build project
-        run: npm run build
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Build modules
+        run: npm run b:module
       - name: Pull baseline images
         run: git lfs pull
-      - name: Verify browser installation
-        run: |
-          echo "🔍 Verifying browser installation..."
-          ls -la ~/.cache/ms-playwright/ || echo "Browser cache directory not found"
-          find ~/.cache/ms-playwright -name "*headless_shell*" || echo "Headless shell not found"
       - name: Create artifact folders
         run: |
           mkdir -p e2e/test-results
