@@ -593,41 +593,6 @@ describe("Entity", async () => {
   });
 
   describe("modify", () => {
-    it("notifies each affected scene once for the moved branch only", () => {
-      const source = new Scene(engine);
-      const destination = new Scene(engine);
-      const parent = source.createRootEntity();
-      const target = destination.createRootEntity();
-      const branch = parent.createChild();
-      const child = branch.createChild();
-      const onSource = vi.fn();
-      const onDestination = vi.fn();
-      const onChild = vi.fn();
-      source._entityParentChanged!.addListener(onSource);
-      destination._entityParentChanged!.addListener(onDestination);
-      child._registerModifyListener(onChild);
-
-      source.addRootEntity(branch);
-      expect(onSource).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
-      onSource.mockClear();
-
-      target.addChild(branch);
-      expect(onSource).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
-      expect(onDestination).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
-      onDestination.mockClear();
-
-      target.removeChild(branch);
-      expect(onDestination).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
-      target.addChild(branch);
-      onDestination.mockClear();
-      target.clearChildren();
-      expect(onDestination).toHaveBeenCalledExactlyOnceWith(EntityModifyFlags.Parent, branch);
-      expect(onChild).not.toHaveBeenCalled();
-      branch.destroy();
-      source.destroy();
-      destination.destroy();
-    });
-
     it("ParentAndChild", () => {
       const parentA = scene.createRootEntity("parentA");
       const parentB = scene.createRootEntity("parentB");

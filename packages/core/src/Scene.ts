@@ -5,7 +5,6 @@ import { Engine } from "./Engine";
 import { Entity } from "./Entity";
 import { MaskManager } from "./RenderPipeline/MaskManager";
 import { SceneManager } from "./SceneManager";
-import type { UpdateFlagManager } from "./UpdateFlagManager";
 import { EngineObject, Logger } from "./base";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
 import { FogMode } from "./enums/FogMode";
@@ -62,9 +61,6 @@ export class Scene extends EngineObject {
    */
   readonly ambientOcclusion = new AmbientOcclusion(this);
 
-  // PhysicsScene can subscribe during field initialization. Do not overwrite that subscription.
-  /** @internal */
-  declare _entityParentChanged?: UpdateFlagManager;
   /** @internal */
   _lightManager: LightManager = new LightManager();
   /** @internal */
@@ -339,7 +335,6 @@ export class Scene extends EngineObject {
     if (!isRoot) {
       rootEntity._isRoot = true;
       rootEntity._removeFromParent();
-      rootEntity._notifyScenesOfParentChange(this);
       rootEntity._setParentChange();
     }
 

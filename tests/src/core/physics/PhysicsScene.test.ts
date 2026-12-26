@@ -546,8 +546,9 @@ describe("Physics Test", () => {
         root = enginePhysX.sceneManager.activeScene.createRootEntity();
       });
 
-      it("skips unrelated ancestor lookups during motion, queries and pooled spawns", () => {
+      it("skips Rigidbody lookups on unrelated ancestors and Transform-only children of pooled objects", () => {
         const branch = root.createChild();
+        branch.addComponent(Script);
         const moving = branch.createChild();
         moving.addComponent(Rigidbody).isKinematic = true;
         const pooled = root.createChild();
@@ -568,6 +569,58 @@ describe("Physics Test", () => {
         expect(trailLookup).not.toHaveBeenCalledWith(Rigidbody);
       });
 
+      it("uses the new parent when a pooled branch moves while inactive", () => {
+        const branch = root.createChild();
+        const child = branch.createChild().addComponent(Rigidbody);
+        child.isKinematic = true;
+        step();
+
+        branch.isActive = false;
+        const target = root.createChild();
+        target.addChild(branch);
+        branch.isActive = true;
+        const parent = target.addComponent(Rigidbody);
+        parent.useGravity = false;
+        parent.linearVelocity.x = 6;
+        child.move(new Vector3(5, 0, 0));
+        step();
+
+        expect(target.transform.worldPosition.x).toBeCloseTo(0.1, 4);
+        expect(child.entity.transform.worldPosition.x).toBeCloseTo(5, 4);
+      });
+
+      it("orders an existing child even if an intermediate body never finishes activation", () => {
+        const child = root.createChild().addComponent(Rigidbody);
+        child.isKinematic = true;
+        const branch = root.createChild();
+        branch.isActive = false;
+        const parent = branch.createChild().addComponent(Rigidbody);
+        parent.useGravity = false;
+        parent.linearVelocity.x = 6;
+        const controller = parent.entity.createChild();
+        const middle = controller.createChild().addComponent(Rigidbody);
+        branch.addComponent(
+          class extends Script {
+            override onEnable(): void {
+              middle.entity.addChild(child.entity);
+            }
+          }
+        );
+        controller.addComponent(
+          class extends Script {
+            override onEnable(): void {
+              middle.enabled = false;
+            }
+          }
+        );
+
+        branch.isActive = true;
+        child.move(new Vector3(5, 0, 0));
+        step();
+        expect(parent.entity.transform.worldPosition.x).toBeCloseTo(0.1, 4);
+        expect(child.entity.transform.worldPosition.x).toBeCloseTo(5, 4);
+      });
+
       it("keeps a move target when the intermediate body is disabled before writeback", () => {
         const branch = root.createChild();
         const middle = branch.addComponent(Rigidbody);
@@ -585,17 +638,20 @@ describe("Physics Test", () => {
         expect(child.entity.transform.worldPosition.x).toBeCloseTo(5, 4);
       });
 
-      it("keeps a child independent after a script reparents it during deactivation", () => {
+      it.each(["active", "inactive"])("keeps a child independent when moved to an %s target in onDisable", (state) => {
         const branch = root.createChild();
         const child = branch.createChild();
         child.addComponent(Rigidbody).useGravity = false;
         const parent = root.createChild().addComponent(Rigidbody);
         parent.useGravity = false;
         parent.linearVelocity.x = 6;
+        const target = state === "active" ? parent.entity : parent.entity.createChild();
+        target.isActive = state === "active";
         branch.createChild().addComponent(
           class extends Script {
             override onDisable(): void {
-              parent.entity.addChild(child);
+              target.addChild(child);
+              target.isActive = true;
             }
           }
         );
@@ -657,7 +713,7 @@ describe("Physics Test", () => {
         expect(parent.entity.transform.worldPosition.x).toBeCloseTo(x, 4);
       });
 
-      it("keeps a shared branch tracked when one sibling leaves before the parent gains a body", () => {
+      it("writes a new parent before the remaining child when a sibling is disabled", () => {
         const branch = root.createChild();
         const child = branch.createChild().addComponent(Rigidbody);
         child.isKinematic = true;
