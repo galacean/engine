@@ -19,7 +19,7 @@ import { PhysXActor } from "./PhysXActor";
 import { PhysXDynamicActor } from "./PhysXDynamicActor";
 import { PhysXPhysicsMaterial } from "./PhysXPhysicsMaterial";
 import { PhysXPhysicsScene } from "./PhysXPhysicsScene";
-import { PhysXMeshShape } from "./shape/PhysXMeshShape";
+import { PhysXMesh, PhysXMeshShape } from "./shape/PhysXMeshShape";
 import { PhysXShape } from "./shape/PhysXShape";
 
 /**
@@ -180,18 +180,27 @@ export class PhysXPhysics implements IPhysics {
   }
 
   /**
+   * {@inheritDoc IPhysics.createPhysicsMesh }
+   */
+  createPhysicsMesh(
+    positions: Float32Array,
+    indices: Uint8Array | Uint16Array | Uint32Array | null,
+    isConvex: boolean,
+    cookingFlags: MeshColliderCookingFlag
+  ): PhysXMesh | null {
+    return PhysXMesh._cook(this._physX, positions, indices, isConvex, cookingFlags);
+  }
+
+  /**
    * {@inheritDoc IPhysics.createMeshShape }
    */
   createMeshShape(
     uniqueID: number,
-    positions: Vector3[],
-    indices: Uint8Array | Uint16Array | Uint32Array | null,
-    isConvex: boolean,
+    mesh: PhysXMesh,
     material: PhysXPhysicsMaterial,
-    cookingFlags: MeshColliderCookingFlag,
     scale: Vector3
-  ): IMeshPhysicsShape | null {
-    return PhysXMeshShape._create(this._physX, uniqueID, positions, indices, isConvex, material, cookingFlags, scale);
+  ): IMeshPhysicsShape {
+    return PhysXMeshShape._create(this._physX, uniqueID, mesh, material, scale);
   }
 
   private async _initialize(attempt: Promise<void>): Promise<void> {

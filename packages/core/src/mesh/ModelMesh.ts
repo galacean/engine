@@ -26,6 +26,9 @@ export class ModelMesh extends Mesh {
   private _vertexCount: number = 0;
   private _dataVersionCounter: number = 0;
 
+  private _positionVersion = -1;
+  private _indicesVersion = -1;
+
   private _positions: Vector3[] | null = null;
   private _normals: Vector3[] | null = null;
   private _colors: Color[] | null = null;
@@ -110,11 +113,12 @@ export class ModelMesh extends Mesh {
    * @param positions - The positions for the mesh
    */
   setPositions(positions: Vector3[] | null): void {
-    if (!this._positions && !positions) {
+    if (!this._positions && !positions && !this._primitive._vertexElementMap[VertexAttribute.Position]) {
       return;
     }
 
     this._updateAdvancedVertexDataMarks(VertexElementFlags.Position, VertexElementIndex.Position);
+    this._positionVersion = this._advancedVertexDataVersions[VertexElementIndex.Position];
     this._positions = positions;
 
     this._vertexCount = positions?.length ?? 0;
@@ -415,10 +419,12 @@ export class ModelMesh extends Mesh {
     }
 
     this._indicesChangeFlag = true;
+    this._indicesVersion = this._dataVersionCounter++;
   }
 
   /**
    * Get indices for the mesh.
+   * @remarks Call {@link setIndices} after modifying the returned array to submit the changes.
    */
   getIndices(): Uint8Array | Uint16Array | Uint32Array | null {
     if (!this._accessible) {
@@ -432,9 +438,10 @@ export class ModelMesh extends Mesh {
    * @param elements - Vertex element collection
    *
    * @remarks
-   * Call this method will clear the vertex data set by the setPositions(), setNormals(), setColors(), setBoneWeights(), setBoneIndices(), setTangents(), setUVs() methods.
+   * Retains pending positions if the new layout declares them and no newer buffer write supersedes them.
    */
   setVertexElements(elements: VertexElement[]): void {
+    const vertexElementMap = this._primitive._vertexElementMap;
     this._vertexElementsChanged = false;
     this._setVertexElements(elements);
     const applied = this._primitive.vertexElements;
@@ -444,8 +451,6 @@ export class ModelMesh extends Mesh {
     }
 
     // Clear data if vertex element not contains
-    const vertexElementMap = this._primitive._vertexElementMap;
-    vertexElementMap[VertexAttribute.Position] || this.setPositions(null);
     vertexElementMap[VertexAttribute.Normal] || this.setNormals(null);
     vertexElementMap[VertexAttribute.Color] || this.setColors(null);
     vertexElementMap[VertexAttribute.BoneWeight] || this.setBoneWeights(null);
@@ -468,6 +473,18 @@ export class ModelMesh extends Mesh {
 
     this._advancedElementUpdateFlag = VertexElementFlags.None;
     const position = vertexElementMap[VertexAttribute.Position];
+    // A new layout can select different positions from an unchanged buffer.
+    if (
+      !position ||
+      !this._positions ||
+      !(this._advancedDataUpdateFlag & VertexElementFlags.Position) ||
+      this._advancedVertexDataVersions[VertexElementIndex.Position] <= this._getBufferDataVersion(position)
+    ) {
+      this._positions = null;
+      this._advancedDataUpdateFlag &= ~VertexElementFlags.Position;
+      this._advancedVertexDataVersions[VertexElementIndex.Position] = -1;
+      this._positionVersion = this._dataVersionCounter++;
+    }
     const binding = position && this._primitive.vertexBufferBindings[position.bindingIndex];
     if (binding || !(this._advancedDataUpdateFlag & VertexElementFlags.Position)) this._updateVertexCount(binding);
 
@@ -652,6 +669,79 @@ export class ModelMesh extends Mesh {
   /**
    * @internal
    */
+  _getGeometryVersion(includeIndices: boolean): number {
+    return includeIndices ? Math.max(this._positionVersion, this._indicesVersion) : this._positionVersion;
+  }
+
+  /**
+   * @internal
+   */
+  _readPhysicsPositions(): Float32Array | null | false | undefined {
+    // Returns packed XYZ floats, null when empty, false when non-finite/overflowing Float32, or undefined when unreadable.
+    const posEl = this._primitive._vertexElementMap[VertexAttribute.Position];
+    const bufVersion = this._getBufferDataVersion(posEl);
+    if ((this._advancedVertexDataVersions[VertexElementIndex.Position] ?? -1) >= bufVersion) {
+      const positions = this._positions;
+      const count = positions?.length ?? 0;
+      if (count === 0) return null;
+      const out = new Float32Array(count * 3);
+      for (let i = 0, o = 0; i < count; i++, o += 3) {
+        const point = positions![i];
+        if (!point) return false;
+        out[o] = point.x;
+        out[o + 1] = point.y;
+        out[o + 2] = point.z;
+        // Storing into Float32Array rounds like Math.fround; summing 3 finite float32s never overflows float64.
+        if (!Number.isFinite(out[o] + out[o + 1] + out[o + 2])) return false;
+      }
+      return out;
+    }
+
+    const binding = posEl ? this._primitive.vertexBufferBindings[posEl.bindingIndex] : undefined;
+    if (!binding) return null;
+    const buffer = binding.buffer;
+    if (!buffer.readable) return undefined;
+    const stride = binding.stride;
+    const count = stride > 0 ? Math.floor(buffer.byteLength / stride) : 0;
+    if (count === 0) return null;
+
+    const format = posEl!._formatMetaInfo;
+    const byteOffset = posEl!.offset;
+    if (
+      format.type === DataType.FLOAT &&
+      format.size === 3 &&
+      !format.normalized &&
+      byteOffset === 0 &&
+      stride === 12
+    ) {
+      const view = new Float32Array(buffer.data!.buffer, 0, count * 3);
+      for (let i = 0, n = view.length; i < n; i++) {
+        if (!Number.isFinite(view[i])) return false;
+      }
+      return view;
+    }
+
+    const reader = this._getVertexTypedArray(buffer.data!.buffer, format.type)!;
+    const elemStride = stride / reader.BYTES_PER_ELEMENT;
+    const scale = format.normalized ? format.normalizedScaleFactor : 1;
+    const size = format.size;
+    const out = new Float32Array(count * 3);
+    let src = byteOffset / reader.BYTES_PER_ELEMENT;
+    for (let i = 0, o = 0; i < count; i++, src += elemStride, o += 3) {
+      const x = reader[src] * scale;
+      const y = size > 1 ? reader[src + 1] * scale : 0;
+      const z = size > 2 ? reader[src + 2] * scale : 0;
+      if (!Number.isFinite(x + y + z)) return false;
+      out[o] = x;
+      out[o + 1] = y;
+      out[o + 2] = z;
+    }
+    return out;
+  }
+
+  /**
+   * @internal
+   */
   override _setVertexBufferBinding(index: number, binding: VertexBufferBinding | null): void {
     const vertexBufferBindings = this._primitive.vertexBufferBindings;
     const updateInfos = this._vertexBufferInfos;
@@ -674,15 +764,24 @@ export class ModelMesh extends Mesh {
       if (!updateInfo) {
         updateInfo = updateInfos[index] = new BufferUpdateInfo(() => {
           if (!this._advancedDataSyncToBuffer) {
-            updateInfos[index].dataVersion = this._dataVersionCounter++;
+            const version = this._dataVersionCounter++;
+            updateInfos[index].dataVersion = version;
+            // Internal repacking can reset the buffer version before the next physics sync.
+            if (this._primitive._vertexElementMap[VertexAttribute.Position]?.bindingIndex === index) {
+              this._positionVersion = version;
+              this._advancedDataUpdateFlag &= ~VertexElementFlags.Position;
+            }
           }
         });
       }
       binding.buffer._dataUpdateManager.addListener(updateInfo.onBufferChanged);
       updateInfo.reset();
       updateInfo.onBufferChanged();
-    } else if (index + 1 == vertexBufferBindings.length) {
-      vertexBufferBindings.length--;
+    } else {
+      updateInfo?.reset();
+      if (index + 1 == vertexBufferBindings.length) {
+        vertexBufferBindings.length--;
+      }
     }
   }
 
@@ -696,30 +795,12 @@ export class ModelMesh extends Mesh {
       case DataType.UNSIGNED_BYTE:
         return new Uint8Array(vertexDataBuffer);
       case DataType.SHORT:
-        return new Int16Array(vertexDataBuffer);
+        return new Int16Array(vertexDataBuffer, 0, Math.floor(vertexDataBuffer.byteLength / 2));
       case DataType.UNSIGNED_SHORT:
-        return new Uint16Array(vertexDataBuffer);
+        return new Uint16Array(vertexDataBuffer, 0, Math.floor(vertexDataBuffer.byteLength / 2));
       case DataType.FLOAT:
-        return new Float32Array(vertexDataBuffer);
+        return new Float32Array(vertexDataBuffer, 0, Math.floor(vertexDataBuffer.byteLength / 4));
     }
-  }
-
-  /**
-   * @internal
-   */
-  _tryGetPositions(): Vector3[] | null {
-    const positions = this._getVertexElementData(
-      this._positions,
-      VertexAttribute.Position,
-      VertexElementIndex.Position,
-      this._readVector3VertexData,
-      false
-    );
-    if (positions === undefined) {
-      return null;
-    }
-    this._positions = positions;
-    return positions;
   }
 
   /**
@@ -747,31 +828,21 @@ export class ModelMesh extends Mesh {
     return null;
   }
 
+  private _getBufferDataVersion(element?: VertexElement): number {
+    return element ? (this._vertexBufferInfos[element.bindingIndex]?.dataVersion ?? -1) : -1;
+  }
+
   private _getVertexElementData<T extends VertexType>(
     vertices: T[] | null,
     vertexAttribute: VertexAttribute,
     elementIndex: VertexElementIndex,
-    onVertexParse: (dataReader: TypedArray, offset: number) => T
-  ): T[] | null;
-  private _getVertexElementData<T extends VertexType>(
-    vertices: T[] | null,
-    vertexAttribute: VertexAttribute,
-    elementIndex: VertexElementIndex,
-    onVertexParse: (dataReader: TypedArray, offset: number) => T,
-    throwOnUnreadable: false
-  ): T[] | null | undefined;
-  private _getVertexElementData<T extends VertexType>(
-    vertices: T[] | null,
-    vertexAttribute: VertexAttribute,
-    elementIndex: VertexElementIndex,
-    onVertexParse: (dataReader: TypedArray, offset: number) => T,
-    throwOnUnreadable: boolean = true
-  ): T[] | null | undefined {
+    onVertexParse: (dataReader: TypedArray, offset: number, size: number) => T
+  ): T[] | null {
     let element = this._getVertexElement(vertexAttribute);
     if (!element) return vertices;
 
     const versions = this._advancedVertexDataVersions;
-    const bufferDataVersion = this._vertexBufferInfos[element.bindingIndex]?.dataVersion ?? -1;
+    const bufferDataVersion = this._getBufferDataVersion(element);
     if ((versions[elementIndex] ?? -1) >= bufferDataVersion) return vertices;
     // The internal buffer still uses the last uploaded layout until it is repacked.
     if (element.bindingIndex === this._internalVertexBufferIndex) {
@@ -779,9 +850,6 @@ export class ModelMesh extends Mesh {
       if (!element) return vertices;
     }
 
-    if (!throwOnUnreadable && this._primitive.vertexBufferBindings[element.bindingIndex]?.buffer.readable === false) {
-      return undefined;
-    }
     const data = this._readVertexData(element, onVertexParse);
     versions[elementIndex] = bufferDataVersion;
     return data;
@@ -871,8 +939,12 @@ export class ModelMesh extends Mesh {
     return new Vector2(dataReader[offset], dataReader[offset + 1]);
   }
 
-  private _readVector3VertexData(dataReader: TypedArray, offset: number): Vector3 {
-    return new Vector3(dataReader[offset], dataReader[offset + 1], dataReader[offset + 2]);
+  private _readVector3VertexData(dataReader: TypedArray, offset: number, size: number): Vector3 {
+    return new Vector3(
+      dataReader[offset],
+      size > 1 ? dataReader[offset + 1] : 0,
+      size > 2 ? dataReader[offset + 2] : 0
+    );
   }
 
   private _readVector4VertexData(dataReader: TypedArray, offset: number): Vector4 {
@@ -885,7 +957,7 @@ export class ModelMesh extends Mesh {
 
   private _readVertexData<T extends VertexType>(
     vertexElement: VertexElement,
-    onVertexParse: (dataReader: TypedArray, offset: number) => T
+    onVertexParse: (dataReader: TypedArray, offset: number, size: number) => T
   ): T[] | null {
     const bufferBinding = this._primitive.vertexBufferBindings[vertexElement.bindingIndex];
     const buffer = bufferBinding?.buffer;
@@ -905,7 +977,7 @@ export class ModelMesh extends Mesh {
 
     for (let i = 0; i < vertexCount; i++) {
       const offset = (i * byteStride + byteOffset) / dataReader.BYTES_PER_ELEMENT;
-      const vertex = onVertexParse(dataReader, offset);
+      const vertex = onVertexParse(dataReader, offset, formatMetaInfo.size);
       formatMetaInfo.normalized && vertex.scale(formatMetaInfo.normalizedScaleFactor);
       vertices[i] = vertex;
     }
@@ -1171,8 +1243,8 @@ export class ModelMesh extends Mesh {
     // prettier-ignore
     const { _positions, _normals, _colors, _advancedDataUpdateFlag, _boneWeights, _boneIndices, _tangents, _uv, _uv1, _uv2, _uv3, _uv4, _uv5, _uv6, _uv7 } = this;
 
-    if (_advancedDataUpdateFlag & VertexElementFlags.Position) {
-      this._writeVector3AdvancedVertexData(VertexAttribute.Position, VertexElementIndex.Position, _positions!);
+    if (_positions && _advancedDataUpdateFlag & VertexElementFlags.Position) {
+      this._writeVector3AdvancedVertexData(VertexAttribute.Position, VertexElementIndex.Position, _positions);
     }
 
     if (_normals && _advancedDataUpdateFlag & VertexElementFlags.Normal) {
@@ -1291,13 +1363,8 @@ export class ModelMesh extends Mesh {
     if (!isDestroy) {
       this._primitive.vertexBufferBindings[this._internalVertexBufferIndex]?.buffer.markAsUnreadable();
 
-      // If release data, we need update buffer data version to ensure get data method can read buffer
-      const dataVersion = this._dataVersionCounter++;
-      const vertexBufferInfos = this._vertexBufferInfos;
-      for (let i = 0, n = vertexBufferInfos.length; i < n; i++) {
-        const vertexBufferInfo = vertexBufferInfos[i];
-        vertexBufferInfo && (vertexBufferInfo.dataVersion = dataVersion);
-      }
+      // Invalidate CPU caches without changing the geometry revision of the uploaded buffers.
+      this._advancedVertexDataVersions.fill(-2);
     }
   }
 
