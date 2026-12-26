@@ -74,8 +74,7 @@ describe("ReferResource", () => {
     expect(texture.pendingDestroy).eq(true);
     expect(texture.destroyed).eq(false);
 
-    // End-of-frame: _processPendingDestroyObjects calls destroy() without args,
-    // force flag must not be lost, otherwise refCount=3 would block destruction
+    // The frame-end queue must honor the accepted request even while the texture is referenced.
     // @ts-ignore
     engine._processPendingDestroyObjects();
 

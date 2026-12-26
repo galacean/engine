@@ -293,8 +293,22 @@ describe("Transform test", function () {
     );
   });
 
+  it("remaps references to the Transform installed by a component constructor", () => {
+    class ReplaceTransform extends Script {
+      target = this.entity.addComponent(Transform);
+    }
+
+    const source = new Entity(engine);
+    source.addComponent(ReplaceTransform);
+    const clone = source.clone();
+    expect(clone.getComponent(ReplaceTransform).target).toBe(clone.transform);
+    clone.destroy();
+    source.destroy();
+  });
+
   it("keeps a single Transform while destruction is deferred", () => {
     const deferredEntity = new Entity(engine, "deferred-transform");
+    deferredEntity.addComponent(MeshRenderer);
     const previous = deferredEntity.transform;
     let replacement: SubClassOfTransform;
 
