@@ -155,6 +155,7 @@ export class GLTFMeshParser extends GLTFParser {
       return Promise.all(promises).then(() => {
         if (context._aborted) throw "canceled";
         mesh.uploadData(!keepMeshData);
+        meshRestoreInfo.geometryVersion = mesh._geometryVersion;
         return mesh;
       });
     });

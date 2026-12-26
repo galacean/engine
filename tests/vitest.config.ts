@@ -11,6 +11,7 @@ export default defineProject({
     exclude: [
       "@esotericsoftware/spine-core",
       "@galacean/engine",
+      "@galacean/engine-cloth",
       "@galacean/engine-loader",
       "@galacean/engine-rhi-null",
       "@galacean/engine-rhi-webgl",

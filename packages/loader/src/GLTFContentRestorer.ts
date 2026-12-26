@@ -80,9 +80,15 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
                   bufferRestoreInfo.buffer.setData(vertexData);
                 }
 
-                if (meshInfo.indexBuffer) {
-                  const indexData = this._getBufferData(buffers, meshInfo.indexBuffer);
-                  mesh.setIndices(<Uint8Array | Uint16Array | Uint32Array>indexData);
+                // Refilling unchanged GPU buffers must not invalidate consumers of the mesh topology.
+                const edited = mesh._geometryVersion !== meshInfo.geometryVersion;
+                const indices = meshInfo.indexBuffer
+                  ? (this._getBufferData(buffers, meshInfo.indexBuffer) as Uint8Array | Uint16Array | Uint32Array)
+                  : null;
+                if (edited) {
+                  mesh.setIndices(indices);
+                } else if (indices) {
+                  mesh._primitive.indexBufferBinding!.buffer.setData(indices);
                 }
 
                 for (const restoreInfo of meshInfo.blendShapes) {
@@ -121,7 +127,10 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
                     );
                   }
                 }
-                mesh.uploadData(true);
+                if (edited || meshInfo.blendShapes.length) {
+                  mesh.uploadData(!mesh.accessible);
+                  meshInfo.geometryVersion = mesh._geometryVersion;
+                }
               }
               resolve(this.resource);
             })
@@ -190,6 +199,7 @@ export class BufferTextureRestoreInfo {
  */
 export class ModelMeshRestoreInfo {
   public mesh: ModelMesh;
+  public geometryVersion: number;
   public vertexBuffers: BufferRestoreInfo[] = [];
   public indexBuffer: BufferDataRestoreInfo;
   public blendShapes: BlendShapeRestoreInfo[] = [];

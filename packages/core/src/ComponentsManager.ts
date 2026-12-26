@@ -7,6 +7,10 @@ import { Animator } from "./animation";
 import { IUICanvas } from "./ui/IUICanvas";
 import { DisorderedArray } from "./utils/DisorderedArray";
 
+interface PreRenderUpdatable {
+  _onPreRenderUpdate(deltaTime: number): void;
+}
+
 /**
  * The manager of the components.
  */
@@ -37,6 +41,7 @@ export class ComponentsManager {
   private _onUpdateAnimations = new DisorderedArray<Animator>();
 
   // Render
+  private _preRenderUpdates?: DisorderedArray<PreRenderUpdatable>;
   private _onUpdateRenderers = new DisorderedArray<Renderer>();
 
   // Delay dispose active/inActive Pool
@@ -285,7 +290,29 @@ export class ComponentsManager {
   /**
    * @internal
    */
+  _addPreRenderUpdate(updatable: PreRenderUpdatable): void {
+    (this._preRenderUpdates ||= new DisorderedArray()).add(updatable);
+  }
+
+  /**
+   * @internal
+   */
+  _removePreRenderUpdate(updatable: PreRenderUpdatable): void {
+    this._preRenderUpdates!.delete(updatable);
+  }
+
+  /**
+   * @internal
+   */
+  _callPreRenderUpdate(deltaTime: number): void {
+    this._preRenderUpdates?.forEach((updatable) => updatable._onPreRenderUpdate(deltaTime));
+  }
+
+  /**
+   * @internal
+   */
   _gc() {
+    this._preRenderUpdates?.garbageCollection();
     this._renderers.garbageCollection();
     this._onStartScripts.garbageCollection();
     this._onUpdateScripts.garbageCollection();

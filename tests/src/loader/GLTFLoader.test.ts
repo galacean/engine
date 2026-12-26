@@ -653,6 +653,101 @@ describe("glTF Loader test", function () {
     }
   });
 
+  it("keeps unchanged geometry stable and invalidates edits on device restore", async () => {
+    // The third primitive uses the second primitive’s normals as positions.
+    const data = new Uint8Array(78);
+    new Float32Array(data.buffer, 0, 18).set([0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1]);
+    const indices = new Uint16Array(data.buffer, 72, 3);
+    indices.set([0, 1, 2]);
+    const uri = `data:application/octet-stream;base64,${btoa(String.fromCharCode(...data))}`;
+    const glTF = {
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: data.length, uri }],
+      bufferViews: [
+        { buffer: 0, byteLength: 72, byteStride: 24 },
+        { buffer: 0, byteOffset: 72, byteLength: 6 }
+      ],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] },
+        { bufferView: 1, componentType: 5123, count: 3, type: "SCALAR" },
+        { bufferView: 0, byteOffset: 12, componentType: 5126, count: 3, type: "VEC3", min: [0, 0, 1], max: [0, 0, 1] }
+      ],
+      meshes: [
+        {
+          primitives: [
+            { attributes: { POSITION: 0 }, indices: 1 },
+            { attributes: { POSITION: 0, NORMAL: 2 } },
+            { attributes: { POSITION: 2 } }
+          ]
+        }
+      ],
+      nodes: [{ mesh: 0 }],
+      scenes: [{ nodes: [0] }],
+      scene: 0
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(glTF)]));
+    const isolated = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    const manager = isolated.resourceManager;
+    try {
+      const resource = await manager.load<GLTFResource>({ type: AssetType.GLTF, url, params: { keepMeshData: true } });
+      const [mesh, plain, other] = resource.meshes![0];
+      const restore = async () => {
+        manager._lostGraphicResources();
+        manager._restoreGraphicResources();
+        await manager._restoreResourcesContent();
+        const buffer = mesh._primitive.indexBufferBinding!.buffer;
+        expect(buffer.isContentLost).toBe(false);
+        const restored = new Uint16Array(3);
+        buffer.getData(restored);
+        expect(restored).toEqual(indices);
+        expect(mesh.getIndices()).toEqual(indices);
+      };
+
+      const version = mesh._geometryVersion;
+      await restore();
+      expect(mesh._geometryVersion).toBe(version);
+
+      // Same binding, different index format with the same byte length, then a new buffer.
+      for (const replacement of [new Uint16Array([2, 1, 0]), new Uint8Array([2, 1, 0, 0, 1, 2]), new Uint16Array(6)]) {
+        mesh.setIndices(replacement);
+        mesh.uploadData(false);
+        const edited = mesh._geometryVersion;
+        await restore();
+        expect(mesh._geometryVersion).toBeGreaterThan(edited);
+      }
+      const restored = mesh._geometryVersion;
+      await restore();
+      expect(mesh._geometryVersion).toBe(restored);
+
+      const beforeNormal = other._geometryVersion;
+      const normals = plain.getNormals()!;
+      normals[0].set(0, 1, 0);
+      plain.setNormals(normals);
+      plain.uploadData(false);
+      expect(mesh._geometryVersion).toBe(restored);
+
+      const afterNormal = other._geometryVersion;
+      expect(afterNormal).toBeGreaterThan(beforeNormal);
+      const positions = plain.getPositions()!;
+      positions[1].copyFrom(positions[0]);
+      plain.setPositions(positions);
+      plain.setIndices(Uint16Array.of(2, 1, 0));
+      plain.uploadData(false);
+      const edited = mesh._geometryVersion;
+      expect(other._geometryVersion).toBe(afterNormal);
+      expect(edited).toBeGreaterThan(restored);
+      expect(mesh.getPositions()![1].x).toBe(0);
+      await restore();
+      expect(mesh._geometryVersion).toBeGreaterThan(edited);
+      expect(plain.getPositions()![1].x).toBe(1);
+      expect(plain.getIndices()).toBeNull();
+      expect(plain._primitive.indexBufferBinding).toBeNull();
+    } finally {
+      isolated.destroy();
+      URL.revokeObjectURL(url);
+    }
+  });
+
   it("applies KHR_materials_emissive_strength to linear emissive RGB", async () => {
     const extension = "KHR_materials_emissive_strength";
     const emissiveFactor = [0.25, 0.5, 1];

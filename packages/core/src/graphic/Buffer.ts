@@ -179,6 +179,21 @@ export class Buffer extends GraphicsResource {
 
   setData(
     data: ArrayBuffer | ArrayBufferView,
+    bufferByteOffset?: number,
+    dataOffset?: number,
+    dataLength?: number,
+    options?: SetDataOptions
+  ): void {
+    this._setData(data, undefined, bufferByteOffset, dataOffset, dataLength, options);
+  }
+
+  /**
+   * @internal
+   * Offsets identify changed fields in an interleaved buffer. Raw writes can change any field.
+   */
+  _setData(
+    data: ArrayBuffer | ArrayBufferView,
+    offsets: readonly number[] | undefined,
     bufferByteOffset: number = 0,
     dataOffset: number = 0,
     dataLength?: number,
@@ -198,8 +213,9 @@ export class Buffer extends GraphicsResource {
         this._data!.set(srcData, bufferByteOffset);
       }
     }
+    const restored = this._isContentLost;
     this._isContentLost = false;
-    this._dataUpdateManager.dispatch();
+    this._dataUpdateManager.dispatch(undefined, restored ? [] : offsets);
   }
 
   /**

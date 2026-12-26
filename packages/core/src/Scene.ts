@@ -468,6 +468,7 @@ export class Scene extends EngineObject {
   _updateRendering(deltaTime: number): void {
     const componentsManager = this._componentsManager;
     componentsManager._particleSystemManager.update(deltaTime);
+    componentsManager._callPreRenderUpdate(deltaTime);
     componentsManager.callRendererOnUpdate(deltaTime);
 
     const shaderData = this.shaderData;
