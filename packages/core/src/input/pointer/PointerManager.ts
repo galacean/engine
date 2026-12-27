@@ -11,6 +11,23 @@ import { PointerEventData } from "./PointerEventData";
 import { PhysicsPointerEventEmitter } from "./emitter/PhysicsPointerEventEmitter";
 import { PointerEventEmitter } from "./emitter/PointerEventEmitter";
 
+const phaseByType: Record<string, PointerPhase> = {
+  pointerdown: PointerPhase.Down,
+  pointermove: PointerPhase.Move,
+  pointerup: PointerPhase.Up,
+  pointerleave: PointerPhase.Leave,
+  pointercancel: PointerPhase.Leave
+};
+
+function ended(pointer: Pointer): boolean {
+  const events = pointer._events;
+  return events.length > 0 && endsPointer(events[events.length - 1]);
+}
+
+function endsPointer(event: PointerEvent): boolean {
+  return phaseByType[event.type] === PointerPhase.Leave;
+}
+
 type PointerEventEmitterConstructor = new (pool: ClearableObjectPool<PointerEventData>) => PointerEventEmitter;
 
 /**
@@ -41,6 +58,11 @@ export class PointerManager implements IInput {
   private _engine: Engine;
   private _canvas: Canvas;
   private _nativeEvents: PointerEvent[] = [];
+  private _contactOrder: Pointer[] = [];
+  private _left: number;
+  private _top: number;
+  private _widthDPR: number;
+  private _heightDPR: number;
   private _pointerPool: Pointer[];
   private _htmlCanvas: HTMLCanvasElement;
   private _eventPool = new ClearableObjectPool(PointerEventData);
@@ -78,8 +100,10 @@ export class PointerManager implements IInput {
     const { width, height } = this._canvas;
     const { clientWidth, clientHeight } = htmlCanvas;
     const { left, top } = htmlCanvas.getBoundingClientRect();
-    const widthDPR = width / clientWidth;
-    const heightDPR = height / clientHeight;
+    this._left = left;
+    this._top = top;
+    this._widthDPR = width / clientWidth;
+    this._heightDPR = height / clientHeight;
 
     // Clear the pointer event data pool
     eventPool.clear();
@@ -95,14 +119,23 @@ export class PointerManager implements IInput {
       }
     }
 
+    const order = this._contactOrder;
+    order.length = 0;
     // Generate the pointer received for this frame
     for (let i = 0, n = nativeEvents.length; i < n; i++) {
       const evt = nativeEvents[i];
       const { pointerId } = evt;
       let pointer = this._getPointerByID(pointerId);
-      if (pointer) {
-        pointer._events.push(evt);
-      } else {
+      if (!pointer) {
+        // A touch ignored while another finger was down must not become active on move or up.
+        if (evt.pointerType === "touch" && evt.type !== "pointerdown") continue;
+        // Reuse only a finished contact, never the slot of another active finger.
+        if (evt.type === "pointerdown") {
+          pointer = pointers.find(ended) ?? null;
+          if (pointer) pointer._uniqueID = pointerId;
+        }
+      }
+      if (!pointer) {
         const lastCount = pointers.length;
         if (lastCount === 0 || this._multiPointerEnabled) {
           const { _pointerPool: pointerPool } = this;
@@ -122,10 +155,14 @@ export class PointerManager implements IInput {
             });
           }
           pointer._uniqueID = pointerId;
-          pointer._events.push(evt);
-          pointer.position.set((evt.clientX - left) * widthDPR, (evt.clientY - top) * heightDPR);
+          this._setPosition(pointer, evt);
           pointers.splice(j, 0, pointer);
         }
+      }
+      if (pointer) {
+        // Reusing a low-numbered slot must not move a new down ahead of another finger's up.
+        if (!pointer._events.length || (evt.type === "pointerdown" && ended(pointer))) order.push(pointer);
+        pointer._events.push(evt);
       }
     }
     nativeEvents.length = 0;
@@ -136,7 +173,8 @@ export class PointerManager implements IInput {
     const frameCount = engine.time.frameCount;
     for (let i = 0, n = pointers.length; i < n; i++) {
       const pointer = pointers[i];
-      this._updatePointerInfo(frameCount, pointer, left, top, widthDPR, heightDPR);
+      if (!pointer._events.length) order.push(pointer);
+      this._updatePointerInfo(frameCount, pointer);
       this._buttons |= pointer.pressedButtons;
     }
   }
@@ -145,51 +183,68 @@ export class PointerManager implements IInput {
    * @internal
    */
   _firePointerScript(scenes: readonly Scene[]) {
-    const { _pointers: pointers } = this;
-    for (let i = 0, n = pointers.length; i < n; i++) {
-      const pointer = pointers[i];
-      const { _events: events, _emitters: emitters } = pointer;
+    // Keep ordinary frames in pointer order. A reused slot occurs once per contact in the event order.
+    const order = this._contactOrder.length > this._pointers.length ? this._contactOrder : this._pointers;
+    for (let i = 0, n = order.length; i < n; i++) {
+      const pointer = order[i];
+      const { _events: events, _emitters: emitters, _frameEvents: frameEvents, _contactStart: start } = pointer;
       const emittersLength = emitters.length;
+      const length = events.length;
+      let end = length;
+      let moved = !!(frameEvents & PointerEventType.Move);
+      // A leave clears the hit path. Only split the frame when a new contact follows it.
+      if (frameEvents & PointerEventType.Restart) {
+        moved = false;
+        for (let j = start; j < length; j++) {
+          if (events[j].type === "pointermove") moved = true;
+          if (j > start && events[j].type === "pointerdown" && endsPointer(events[j - 1])) {
+            end = j;
+            break;
+          }
+        }
+        if (start) this._setPosition(pointer, events[start]);
+        else pointer.position.copyFrom(pointer._frameStartPosition);
+        this._setState(pointer, events[end - 1]);
+      }
+
       for (let k = 0; k < emittersLength; k++) {
         emitters[k].processRaycast(scenes, pointer);
       }
-      const length = events.length;
-      if (length > 0) {
-        if (pointer._frameEvents & PointerEventType.Move) {
-          // `Drag` must be processed first, otherwise `EndDrag` may be triggered first.
-          pointer.phase = PointerPhase.Move;
-          for (let k = 0; k < emittersLength; k++) {
-            emitters[k].processDrag(pointer);
-          }
+      if (moved) {
+        // `Drag` must be processed first, otherwise `EndDrag` may be triggered first.
+        pointer.phase = PointerPhase.Move;
+        for (let k = 0; k < emittersLength; k++) {
+          emitters[k].processDrag(pointer);
         }
-        for (let j = 0; j < length; j++) {
-          const event = events[j];
-          pointer.button = _pointerDec2BinMap[event.button] || PointerButton.None;
-          pointer.pressedButtons = event.buttons;
-          switch (event.type) {
-            case "pointerdown":
-              pointer.phase = PointerPhase.Down;
-              for (let k = 0; k < emittersLength; k++) {
-                emitters[k].processDown(pointer);
-              }
-              break;
-            case "pointerup":
-              pointer.phase = PointerPhase.Up;
-              for (let k = 0; k < emittersLength; k++) {
-                emitters[k].processUp(pointer);
-              }
-              break;
-            case "pointerleave":
-            case "pointercancel":
-              pointer.phase = PointerPhase.Leave;
-              for (let k = 0; k < emittersLength; k++) {
-                emitters[k].processLeave(pointer);
-              }
-              break;
-          }
-        }
-        events.length = 0;
       }
+      for (let j = start; j < end; j++) {
+        const event = events[j];
+        pointer.button = _pointerDec2BinMap[event.button] || PointerButton.None;
+        pointer.pressedButtons = event.buttons;
+        switch (event.type) {
+          case "pointerdown":
+            pointer.phase = PointerPhase.Down;
+            for (let k = 0; k < emittersLength; k++) {
+              emitters[k].processDown(pointer);
+            }
+            break;
+          case "pointerup":
+            pointer.phase = PointerPhase.Up;
+            for (let k = 0; k < emittersLength; k++) {
+              emitters[k].processUp(pointer);
+            }
+            break;
+          case "pointerleave":
+          case "pointercancel":
+            pointer.phase = PointerPhase.Leave;
+            for (let k = 0; k < emittersLength; k++) {
+              emitters[k].processLeave(pointer);
+            }
+            break;
+        }
+      }
+      if (end < length) pointer._contactStart = end;
+      else events.length = 0;
     }
   }
 
@@ -215,36 +270,41 @@ export class PointerManager implements IInput {
     return null;
   }
 
-  private _updatePointerInfo(
-    frameCount: number,
-    pointer: Pointer,
-    left: number,
-    top: number,
-    widthPixelRatio: number,
-    heightPixelRatio: number
-  ) {
-    const { _events: events, position } = pointer;
+  private _setPosition(pointer: Pointer, event: PointerEvent) {
+    pointer.position.set((event.clientX - this._left) * this._widthDPR, (event.clientY - this._top) * this._heightDPR);
+  }
+
+  private _setState(pointer: Pointer, event: PointerEvent) {
+    const { x, y } = pointer.position;
+    this._setPosition(pointer, event);
+    pointer.deltaPosition.set(pointer.position.x - x, pointer.position.y - y);
+    pointer.button = _pointerDec2BinMap[event.button] || PointerButton.None;
+    pointer.pressedButtons = event.buttons;
+    pointer.phase = phaseByType[event.type];
+  }
+
+  private _updatePointerInfo(frameCount: number, pointer: Pointer) {
+    const events = pointer._events;
     const length = events.length;
     if (length > 0) {
       const { _upList, _upMap, _downList, _downMap } = this;
-      const latestEvent = events[length - 1];
-      const currX = (latestEvent.clientX - left) * widthPixelRatio;
-      const currY = (latestEvent.clientY - top) * heightPixelRatio;
-      pointer.deltaPosition.set(currX - position.x, currY - position.y);
-      position.set(currX, currY);
-      pointer.button = _pointerDec2BinMap[latestEvent.button] || PointerButton.None;
-      pointer.pressedButtons = latestEvent.buttons;
       for (let i = 0; i < length; i++) {
         const event = events[i];
         switch (event.type) {
           case "pointerdown": {
+            if (i > 0 && endsPointer(events[i - 1])) {
+              if (!(pointer._frameEvents & PointerEventType.Restart)) {
+                pointer._frameStartPosition.copyFrom(pointer.position);
+                pointer._frameEvents |= PointerEventType.Restart;
+              }
+              this._setPosition(pointer, event);
+            }
             const button = event.button;
             _downList.add(button);
             _downMap[button] = frameCount;
             pointer._downList.add(button);
             pointer._downMap[button] = frameCount;
             pointer._frameEvents |= PointerEventType.Down;
-            pointer.phase = PointerPhase.Down;
             break;
           }
           case "pointerup": {
@@ -254,25 +314,22 @@ export class PointerManager implements IInput {
             pointer._upList.add(button);
             pointer._upMap[button] = frameCount;
             pointer._frameEvents |= PointerEventType.Up;
-            pointer.phase = PointerPhase.Up;
             break;
           }
           case "pointermove":
             pointer._frameEvents |= PointerEventType.Move;
-            pointer.phase = PointerPhase.Move;
             break;
           case "pointerleave":
             pointer._frameEvents |= PointerEventType.Leave;
-            pointer.phase = PointerPhase.Leave;
             break;
           case "pointercancel":
             pointer._frameEvents |= PointerEventType.Cancel;
-            pointer.phase = PointerPhase.Leave;
             break;
           default:
             break;
         }
       }
+      this._setState(pointer, events[length - 1]);
     } else {
       pointer.deltaPosition.set(0, 0);
       pointer.phase = PointerPhase.Stationary;
@@ -296,7 +353,7 @@ export class PointerManager implements IInput {
     target.removeEventListener("pointermove", onPointerEvent);
     target.removeEventListener("pointercancel", onPointerEvent);
     this._eventPool.garbageCollection();
-    this._nativeEvents.length = 0;
+    this._nativeEvents.length = this._contactOrder.length = 0;
     this._pointers.length = 0;
     this._downList.length = 0;
     this._downMap.length = 0;
