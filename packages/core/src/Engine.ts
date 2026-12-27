@@ -621,20 +621,34 @@ export class Engine extends EventDispatcher {
   protected _initialize(configuration: EngineConfiguration): Promise<this> {
     const { shaderCompiler, physics } = configuration;
 
-    if (shaderCompiler && !Shader._shaderCompiler) {
-      // Bind the runtime include map so the preprocessor sees every chunk
-      // the umbrella package's ShaderPool registered into ShaderFactory.
-      // shader-compiler defaults to an empty map and stays free of any direct
-      // ShaderFactory dependency, so the binding has to be wired here at the
-      // runtime boundary.
-      shaderCompiler._setIncludeMap(ShaderFactory.includeMap);
-      Shader._shaderCompiler = shaderCompiler;
+    const initializePromises: (Promise<unknown> | void)[] = [];
+    try {
+      if (shaderCompiler && !Shader._shaderCompiler) {
+        // Bind the runtime include map so the preprocessor sees every chunk
+        // the umbrella package's ShaderPool registered into ShaderFactory.
+        // shader-compiler defaults to an empty map and stays free of any direct
+        // ShaderFactory dependency, so the binding has to be wired here at the
+        // runtime boundary.
+        shaderCompiler._setIncludeMap(ShaderFactory.includeMap);
+        Shader._shaderCompiler = shaderCompiler;
+      }
+
+      if (physics) initializePromises.push(physics.initialize());
+
+      const loaders = ResourceManager._loaders;
+      for (const key in loaders) {
+        const loader = loaders[key];
+        if (loader.initialize) initializePromises.push(loader.initialize(this, configuration));
+      }
+      initializePromises.push(this._basicResources._initialize());
+    } catch (error) {
+      // Observe already-started promises even if a later initializer throws synchronously.
+      initializePromises.unshift(Promise.reject(error));
     }
 
-    const initializePromises: (Promise<unknown> | void)[] = [];
-    if (physics) {
-      initializePromises.push(
-        physics.initialize().then(() => {
+    return Promise.all(initializePromises)
+      .then(() => {
+        if (physics) {
           if (Engine._nativePhysics !== physics) {
             if (Engine._nativePhysics) {
               console.warn(
@@ -646,22 +660,19 @@ export class Engine extends EventDispatcher {
           }
           this._nativePhysicsManager = physics.createPhysicsManager();
           this._physicsInitialized = true;
-          return this;
-        })
-      );
-    }
-
-    const loaders = ResourceManager._loaders;
-    for (const key in loaders) {
-      const loader = loaders[key];
-      if (loader.initialize) initializePromises.push(loader.initialize(this, configuration));
-    }
-
-    initializePromises.push(this._basicResources._initialize());
-    return Promise.all(initializePromises).then(() => {
-      this.sceneManager.addScene(new Scene(this, "DefaultScene"));
-      return this;
-    });
+        }
+        this.sceneManager.addScene(new Scene(this, "DefaultScene"));
+        return this;
+      })
+      .catch((error) => {
+        // Creation failed before the caller could take ownership of the engine.
+        try {
+          this.destroy();
+        } catch (cleanupError) {
+          Logger.error(cleanupError);
+        }
+        throw error;
+      });
   }
 
   private _getRequestAnimationFrame(): ((callback: FrameRequestCallback) => number) | undefined {
