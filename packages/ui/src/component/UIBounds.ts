@@ -123,12 +123,12 @@ export function projectBounds(box: BoundingBox, vp: Matrix | null, out: Vector4,
   }
 }
 
-/** NDC roundoff band shared with the camera clip shader. */
+/** NDC roundoff band for camera mask edges and pointer hits. */
 export function cameraMaskEdgeTolerance(coordinate: number): number {
   return (1 + Math.abs(coordinate)) * 4.7683716e-7;
 }
 
-// Matches the screen-space edge ownership and precision band in MaskClip.glsl.
+// Resolve points on a shared edge consistently, accounting for camera projection orientation.
 export function insideMaskEdge(
   edge: number,
   gx: number,

@@ -4,8 +4,6 @@ import { WebGLEngine } from "@galacean/engine-rhi-webgl";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { afterEach, expect } from "vitest";
 
-export { needsForwardStencil as requestsUIStencil } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskPassPlan";
-
 class ClickCounter extends Script {
   count = 0;
   override onPointerClick(): void {
@@ -148,11 +146,11 @@ export function expectClick(f: Fixture, graphic: Image | Text, x: number, y: num
   expect(counter.count - before, `click at (${x}, ${y})`).toBe(visible ? 1 : 0);
 }
 
-export function createCustomShader(name: string, tagged: boolean, extraPass = "", stencilBlock = ""): Shader {
+export function createCustomShader(name: string, extraPass = "", stencilBlock = ""): Shader {
   return Shader.create(`Shader "${name}" {
     SubShader "Default" {
       Pass "Main" {
-        Tags { pipelineStage = "Forward"${tagged ? ', uiMask = "Shader"' : ""} }
+        Tags { pipelineStage = "Forward" }
         BlendState = { Enabled = true; SourceColorBlendFactor = BlendFactor.SourceAlpha; DestinationColorBlendFactor = BlendFactor.OneMinusSourceAlpha; }
         DepthState = { WriteEnabled = false; }
         RasterState = { CullMode = CullMode.Off; }
@@ -160,14 +158,10 @@ export function createCustomShader(name: string, tagged: boolean, extraPass = ""
         RenderQueueType = Transparent;
         VertexShader = v;
         FragmentShader = f;
-        #include "ShaderLibrary/UI/MaskClip.glsl"
         mat4 renderer_MVPMat;
         struct A { vec3 POSITION; };
         void v(A a) { gl_Position = renderer_MVPMat * vec4(a.POSITION, 1.0); }
         void f() {
-          #ifdef RENDERER_UI_MASK
-          clipUI();
-          #endif
           gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
         }
       }

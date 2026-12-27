@@ -24,7 +24,6 @@ import {
   pixel,
   render,
   setSpriteMask,
-  requestsUIStencil,
   type Fixture
 } from "./uiMaskFixture";
 
@@ -39,14 +38,17 @@ function addTwoSpriteMask(f: Fixture, parent = f.ui, size = 48) {
 describe("UIOverlayPass routing and lifecycle", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("uses 0 RT and 0 Blit when Overlay masks fit in Shader", async () => {
-    const f = await createFixture();
+  it("scissors an Overlay rectangle directly without a stencil attachment or blit", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { stencil: false });
+    const { gl } = f.engine._hardwareRenderer;
+    const scissor = vi.spyOn(gl, "scissor");
     const mask = addMask(f.ui, 40, 40);
     const image = addImage(f, mask.entity, 120, 120);
     const blitSpy = vi.spyOn(Blitter, "blitTexture");
     render(f);
     expect(blitSpy).not.toHaveBeenCalled();
-    expect(requestsUIStencil(f.ui.getComponent(UICanvas)!._renderElements[0])).toBe(false);
+    expect(scissor).toHaveBeenCalledWith(44, 44, 40, 40);
+    expect(gl.isEnabled(gl.SCISSOR_TEST)).toBe(false);
     expectVisible(f, image, 64, 64, true);
     expectVisible(f, image, 10, 64, false);
   });
@@ -165,6 +167,21 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expect(material.destroyed).toBe(true);
   });
 
+  it("restores the screen scissor after a failed Overlay draw", async () => {
+    const f = await createFixture();
+    const { engine } = f;
+    const mask = addMask(f.ui, 40, 40);
+    addImage(f, mask.entity, 120, 120);
+    render(f);
+    const { gl } = engine._hardwareRenderer;
+    vi.spyOn(engine._hardwareRenderer, "drawPrimitive").mockImplementationOnce(() => {
+      expect(gl.isEnabled(gl.SCISSOR_TEST)).toBe(true);
+      throw new Error("scissored draw failed");
+    });
+    expect(() => engine._drawOverlay!(f.root.scene!)).toThrow("scissored draw failed");
+    expect(gl.isEnabled(gl.SCISSOR_TEST)).toBe(false);
+  });
+
   it.each([false, true])("recovers from a failed Overlay draw with screen stencil %s", async (existingStencil) => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { existingStencil });
     const { inner } = addTwoSpriteMask(f, f.ui, 40);
@@ -206,7 +223,8 @@ describe("UIOverlayPass routing and lifecycle", () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
     const { gl } = f.engine._hardwareRenderer;
     f.engine.sceneManager.activeScene.background.solidColor.set(0, 0, 1, 1);
-    const { inner } = addTwoSpriteMask(f, f.ui, 112);
+    const outer = addMask(f.ui, 112, 112);
+    const inner = setSpriteMask(addMask(outer.entity, 112, 112), f.sprite);
     const image = addImage(f, inner.entity, 64, 64);
     image.entity.transform.setRotation(0, 0, 25);
     image.color.a = alpha;
@@ -426,17 +444,18 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expect(rhi.gl.getError()).toBe(rhi.gl.NO_ERROR);
   });
 
-  it("uses the same pixel boundary for shader and stencil masks on MSAA", async () => {
+  it("keeps the same half-pixel edge when a Scissor rectangle moves into a stencil layer on MSAA", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
     const outer = setSpriteMask(addMask(f.ui, 100, 100), f.sprite);
-    const inner = setSpriteMask(addMask(outer.entity, 40, 60), f.sprite);
-    inner.mode = UIMaskMode.VisibleOutside;
+    const inner = addMask(outer.entity, 40, 60);
     inner.entity.transform.setPosition(20.5, 0, 0);
     addImage(f, inner.entity, 120, 120, -20.5);
+    const blit = vi.spyOn(Blitter, "blitTexture");
     for (const enabled of [false, true]) {
       outer.enabled = enabled;
       render(f);
-      expect([63, 64, 65].map((x) => pixel(f, x, 64)[0])).toEqual([255, 0, 0]);
+      expect(blit).toHaveBeenCalledTimes(enabled ? 1 : 0);
+      expect([63, 64, 65].map((x) => pixel(f, x, 64)[0])).toEqual([0, 255, 255]);
     }
   });
 
@@ -574,7 +593,8 @@ describe("UIOverlayPass routing and lifecycle", () => {
         }
       }
     }`)!;
-    addImage(f, f.ui, 120, 120).setMaterial(new Material(f.engine, multiplyRed));
+    const rect = addMask(f.ui, 96, 96);
+    addImage(f, rect.entity, 120, 120).setMaterial(new Material(f.engine, multiplyRed));
 
     const right = addTwoSpriteMask(f, f.ui, 36);
     right.outer.entity.transform.setPosition(30, 0, 0);
@@ -583,6 +603,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
 
     const blit = vi.spyOn(Blitter, "blitTexture");
     render(f);
+    expect(Array.from(pixel(f, 10, 64))).toEqual([255, 255, 255, 255]);
     expect(Array.from(pixel(f, 64, 64))).toEqual([255, 0, 0, 255]);
     expect(Array.from(pixel(f, 34, 64))).toEqual([0, 0, 0, 255]);
     expect(Array.from(pixel(f, 94, 64))).toEqual([0, 0, 255, 255]);

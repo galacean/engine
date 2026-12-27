@@ -16,7 +16,6 @@ import {
   Matrix,
   Ray,
   RenderElement,
-  ShaderProperty,
   Vector2,
   Vector3,
   dependentComponents,
@@ -30,13 +29,14 @@ import { ResolutionAdaptationMode } from "../enums/ResolutionAdaptationMode";
 import { UIHitResult } from "../input/UIHitResult";
 import { IElement } from "../interface/IElement";
 import { IGroupAble } from "../interface/IGroupAble";
-import { getMaskBatchId, maxUIMaskDepth } from "./advanced/mask/UIMaskPassPlan";
 import { UIMask } from "./advanced/UIMask";
 import { getAxisAlignedFrustumBounds, isBehindEye, preservesWorldXYOverlap, projectBounds } from "./UIBounds";
 import { UIGroup } from "./UIGroup";
 import { UIRenderer } from "./UIRenderer";
 import { UITransform } from "./UITransform";
 import { UIInteractive } from "./interactive/UIInteractive";
+
+const maxUIMaskDepth = 8;
 
 /**
  * The UI Canvas component serves as the root node for UI elements,
@@ -51,7 +51,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   private static readonly _renderBounds = new BoundingBox();
   private static readonly _frustumBounds = new BoundingBox();
   private static _tempMat: Matrix = new Matrix();
-  private static readonly _clipViewportProperty = ShaderProperty.getByName("camera_UIClipViewport");
   private static readonly _overlayOrigin = new Vector2();
   private static readonly _overlayRay = new Ray();
   private static readonly _pickingVP = new Matrix();
@@ -316,7 +315,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       vp = UICanvas._pickingVP;
       Matrix.multiply(camera.projectionMatrix, camera.viewMatrix, vp);
     }
-    const renderers = this._getRenderers(vp ?? overlayOrigin, false);
+    const renderers = this._getRenderers(vp ?? overlayOrigin);
     for (let i = renderers.length - 1; i >= 0; i--) {
       const element = renderers[i];
       if (element._getRootCanvas() === this && (cullingMask & element.entity.layer) !== 0 && element.raycastEnabled) {
@@ -375,13 +374,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       if (this._needsBatchSort()) UIBatchSorter.sort(renderElements);
     } else {
       this._collectCamera(context);
-    }
-    if (this._orderedMasks.length) {
-      // Forward binds its target later. RenderContext updates this vector in place before the draw.
-      const data = context.camera.shaderData;
-      if (data.getVector4(UICanvas._clipViewportProperty) !== context.pixelViewport) {
-        data.setVector4(UICanvas._clipViewportProperty, context.pixelViewport);
-      }
     }
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
@@ -621,20 +613,20 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const elements = this._renderElements;
     if (elements.length < 2) return false;
     const first = elements[0];
-    const firstMask = getMaskBatchId(first);
+    const firstMask = (first.component as UIRenderer)._mask?._effectiveMask;
     for (let i = 1, n = elements.length; i < n; i++) {
       const element = elements[i];
       if (
         element.material !== first.material ||
         element.texture !== first.texture ||
-        getMaskBatchId(element) !== firstMask
+        (element.component as UIRenderer)._mask?._effectiveMask !== firstMask
       )
         return true;
     }
     return false;
   }
 
-  private _getRenderers(view?: Matrix | Vector2, rendering = true): UIRenderer[] {
+  private _getRenderers(view?: Matrix | Vector2): UIRenderer[] {
     const { _orderedRenderers: renderers, _orderedMasks: masks, entity } = this;
     const uiHierarchyVersion = entity._uiHierarchyVersion;
     const hierarchyChanged = this._hierarchyVersion !== uiHierarchyVersion;
@@ -654,7 +646,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     if (masks.length) {
       const viewChanged = this._updateMaskView(view) || hierarchyChanged;
       for (let i = 0; i < masks.length; i++) {
-        masks[i]._resolve(view, viewChanged, rendering ? renderers : undefined);
+        masks[i]._resolve(view, viewChanged);
       }
     }
     return renderers;
@@ -783,14 +775,12 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     for (let i = 0; i < groupAbleCount; i++) {
       Utils.setGroup(tempGroupAbleList[i], group);
     }
-    const start = depth;
     const children = entity.children;
     for (let i = 0, n = children.length; i < n; i++) {
       const child = children[i];
       if (child.isActive) depth = this._walk(child, renderers, depth, group, childMask);
     }
     for (let current = childMask; current && current !== mask; current = current._parentMask) {
-      current._subtreeStart = start;
       current._subtreeEnd = depth;
     }
     return depth;

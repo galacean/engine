@@ -20,7 +20,7 @@ function addStencilReader(f: Fixture, shaderName: string, reference = 128, mask 
     Enabled = true; ReferenceValue = ${reference}; Mask = ${mask};
     CompareFunctionFront = CompareFunction.Equal; CompareFunctionBack = CompareFunction.Equal;
   }`;
-  reader.setMaterial(new Material(f.engine, createCustomShader(shaderName, false, "", readStencil)));
+  reader.setMaterial(new Material(f.engine, createCustomShader(shaderName, "", readStencil)));
 }
 
 it("preserves material stencil across target aliases and a partial stencil clear", async () => {
@@ -38,7 +38,7 @@ it("preserves material stencil across target aliases and a partial stencil clear
     Enabled = true; ReferenceValue = 128; WriteMask = 128;
     PassOperationFront = StencilOperation.Replace; PassOperationBack = StencilOperation.Replace;
   }`;
-  writer.setMaterial(new Material(engine, createCustomShader("Test/SharedStencilWrite", false, "", writeStencil)));
+  writer.setMaterial(new Material(engine, createCustomShader("Test/SharedStencilWrite", "", writeStencil)));
   camera.renderTarget = targetA;
   camera.clearFlags = CameraClearFlags.All;
   render(f);
@@ -82,7 +82,7 @@ it.each(["mip", "viewport"])("clips inside a %s and preserves high bits and neig
     const key = read ? "CompareFunction" : "PassOperation";
     const block = `StencilState = { Enabled = true; ReferenceValue = ${value}; WriteMask = ${read ? 0 : 255};
       ${key}Front = ${op}; ${key}Back = ${op}; }`;
-    return new Material(engine, createCustomShader(`Test/StencilView/${change}/${value}/${read}`, false, "", block));
+    return new Material(engine, createCustomShader(`Test/StencilView/${change}/${value}/${read}`, "", block));
   };
   writer.setMaterial(stencilMaterial(127));
   render(f);

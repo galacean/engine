@@ -24,12 +24,12 @@ Shader "2D/UIMaskStencil" {
       void frag(Varyings v) {
         #ifdef UI_MASK_STENCIL_SPRITE
           #ifdef UI_MASK_STENCIL_POINT
-            // Reconstruct UV just as the receiver does: interpolation can select the adjacent texel at a point-filter boundary.
+            // Reconstruct UV at the pixel center to avoid interpolating across a point-filter boundary.
             vec2 unitXY = uiMaskUnitXY(renderElement_UIMaskSprite * uiMaskSamplePoint(renderElement_UIFragCoordToNDC));
           #else
             vec2 unitXY = v.unitXY;
           #endif
-          if (!sampleUIMask(renderElement_MaskTexture, unitXY, renderElement_MaskUV, renderElement_MaskSampling, true)) discard;
+          if (!sampleUIMask(renderElement_MaskTexture, unitXY, renderElement_MaskUV, renderElement_MaskSampling)) discard;
         #endif
         gl_FragColor = vec4(0.0);
       }

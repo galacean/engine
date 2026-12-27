@@ -1,3 +1,4 @@
+import { Vector4 } from "@galacean/engine-math";
 import type { Engine } from "../Engine";
 import type { ShaderData, ShaderPass } from "../shader";
 import { ColorWriteMask } from "../shader/enums/ColorWriteMask";
@@ -11,8 +12,13 @@ import { MaskType } from "./enums/MaskType";
 
 /** @internal One instance per scene and renderer mask type. */
 export interface MaskHandler {
-  /** Return receiver states to draw mask geometry, false to skip, or nothing for a normal draw. */
-  prepare(context: RenderContext, element: RenderElement, pass: ShaderPass): RenderStateElementMap | false | undefined;
+  /** Return a pixel scissor, mask geometry states, false to skip, or nothing for a normal draw. */
+  prepare(
+    context: RenderContext,
+    element: RenderElement,
+    pass: ShaderPass,
+    stage: string
+  ): Vector4 | RenderStateElementMap | false | undefined;
   enter?(context: RenderContext, stage: string): void;
   drawMask?(context: RenderContext, stage: string, element: RenderElement): void;
   exit?(context: RenderContext, stage: string): void;
@@ -55,12 +61,12 @@ export class MaskManager {
     stage: string,
     element: RenderElement,
     pass: ShaderPass
-  ): RenderStateElementMap | false | undefined {
+  ): Vector4 | RenderStateElementMap | false | undefined {
     const type = element.component._maskType;
     if (type === MaskType.None) return;
     const handler = this.getMaskHandler(type);
-    const states = handler.prepare(context, element, pass);
-    if (!states) return states;
+    const states = handler.prepare(context, element, pass, stage);
+    if (!states || states instanceof Vector4) return states;
     if (!handler.drawMask) {
       throw new Error(`Mask handler for type ${type} requested a draw without implementing drawMask`);
     }
@@ -142,8 +148,7 @@ export function prepareMaterialStencil(
   if (!context.canClearStencil && !masks.activeHandler) return;
   const { stencilState: state, depthState } = pass._renderState;
   const bindings = pass._renderStateDataMap;
-  const enabled = bindings[Key.StencilStateEnabled];
-  if (!(enabled ? data.getFloat(enabled) : state.enabled)) return;
+  if (!state._isEnabled(bindings, data)) return;
   state._applyShaderDataValue(bindings, data);
   let writes = false;
   if (state.writeMask) {

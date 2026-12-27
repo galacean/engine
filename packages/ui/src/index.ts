@@ -7,12 +7,12 @@ import {
   Loader,
   MaskType,
   Material,
+  PipelineStage,
   registerMaskHandler,
   type Scene
 } from "@galacean/engine";
 import * as GUIComponent from "./component";
 import type { UICanvas } from "./component/UICanvas";
-import { needsForwardStencil } from "./component/advanced/mask/UIMaskPassPlan";
 import { UIMaskHandler } from "./component/advanced/mask/UIMaskHandler";
 import { UIOverlayPass } from "./rendering/UIOverlayPass";
 export * from "./component";
@@ -93,15 +93,15 @@ class ComponentsManagerExtension {
 }
 
 class BasicRenderPipelineExtension {
-  _prepareUIRender(this: BasicRenderPipeline, context: Engine["_renderContext"]): boolean {
-    // 【Mask】 相机路径入口 · 从 UI 登记表收集非 Overlay Canvas，返回本帧 Forward 是否需要模板附件。
+  _prepareUIRender(this: BasicRenderPipeline, context: Engine["_renderContext"], depthPassEnabled: boolean) {
     const camera = context.camera;
     const canvases = camera.scene!._componentsManager._canvases;
-    if (!canvases) return false;
+    if (!canvases?.length) return;
 
     const elements = canvases._elements;
     const { cullingMask } = camera;
-    let needsStencil = false;
+    let forward = false,
+      depthOnly = false;
     for (let i = canvases.length - 1; i >= 0; i--) {
       const canvas = elements[i];
       if (!(cullingMask & canvas.entity.layer) || !canvas._canRender(camera)) continue;
@@ -110,11 +110,16 @@ class BasicRenderPipelineExtension {
       const canvasElements = canvas._batchedRenderElements;
       for (let j = 0, n = canvasElements.length; j < n; j++) {
         const element = canvasElements[j];
-        needsStencil ||= needsForwardStencil(element);
+        const mask = (element.component as GUIComponent.UIRenderer)._mask?._effectiveMask;
+        if (mask && !mask._canUseScissor) {
+          forward ||= mask._hasPass(element.subShader, element.material, PipelineStage.Forward);
+          if (depthPassEnabled)
+            depthOnly ||= mask._hasPass(element.subShader, element.material, PipelineStage.DepthOnly);
+        }
         this._pushRenderElementByType(element, element.subShader);
       }
     }
-    return needsStencil;
+    if (forward || depthOnly) return { forward, depthOnly };
   }
 }
 

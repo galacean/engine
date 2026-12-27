@@ -1,7 +1,6 @@
 import { RenderElement, Utils, Vector4 } from "@galacean/engine";
 
 import type { UIRenderer } from "./UIRenderer";
-import { getMaskBatchId } from "./advanced/mask/UIMaskPassPlan";
 
 /**
  * @internal
@@ -73,9 +72,10 @@ export class UIBatchSorter {
     // Pass 2: register each element into grid cells and compute its depth
     for (let i = 0; i < count; i++) {
       const element = elements[i];
-      const bounds = (element.component as UIRenderer)._projectedBounds;
+      const renderer = element.component as UIRenderer;
+      const bounds = renderer._projectedBounds;
       const materialId = element.material.instanceId;
-      const clipId = getMaskBatchId(element);
+      const clipId = renderer._mask?._effectiveMask?.instanceId ?? 0;
       const textureId = element.texture ? element.texture.instanceId : 0;
 
       const entry = entries[i];

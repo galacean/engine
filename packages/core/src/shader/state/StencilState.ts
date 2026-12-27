@@ -111,15 +111,17 @@ export class StencilState extends DataObject {
     );
   }
 
+  /** @internal Resolve the material binding without mutating the shared pass state. */
+  _isEnabled(renderStateDataMap: Record<number, ShaderProperty>, shaderData: ShaderData): boolean {
+    const property = renderStateDataMap[RenderStateElementKey.StencilStateEnabled];
+    return property !== undefined ? !!shaderData.getFloat(property) : this.enabled;
+  }
+
   /**
    * @internal
    */
   _applyShaderDataValue(renderStateDataMap: Record<number, ShaderProperty>, shaderData: ShaderData): void {
-    const enabledProp = renderStateDataMap[RenderStateElementKey.StencilStateEnabled];
-    if (enabledProp !== undefined) {
-      const enabled = shaderData.getFloat(enabledProp);
-      this.enabled = enabled !== undefined ? !!enabled : false;
-    }
+    this.enabled = this._isEnabled(renderStateDataMap, shaderData);
     const referenceValueProp = renderStateDataMap[RenderStateElementKey.StencilStateReferenceValue];
     if (referenceValueProp !== undefined) {
       this.referenceValue = shaderData.getFloat(referenceValueProp) ?? 0;

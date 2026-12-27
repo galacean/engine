@@ -28,7 +28,7 @@ function stencilShader(name: string, write: boolean, reference = 255): Shader {
   }`)!;
 }
 
-it.each([2, 8])("clips %i Sprite masks and clears only the low bits assigned to the chain", async (count) => {
+it.each([1, 2, 8])("clips %i Sprite masks and clears only the low bits assigned to the chain", async (count) => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
   f.ui.getComponent(UICanvas)!.referenceResolutionPerUnit = 100;
   // Pre-fill the left side with stale ones, including each level used by this chain.
@@ -67,8 +67,8 @@ it.each([2, 8])("clips %i Sprite masks and clears only the low bits assigned to 
   reader.setMaterial(new Material(f.engine, stencilShader(`Test/ReservedReader${count}`, false, remaining)));
   render(f);
 
-  expect(pixel(f, 40, 64)[0]).toBe(count === 2 ? 255 : 0);
-  expect(pixel(f, 84, 64)[0]).toBe(count === 2 ? 0 : 255);
+  expect(pixel(f, 40, 64)[0]).toBe(count < 8 ? 255 : 0);
+  expect(pixel(f, 84, 64)[0]).toBe(count < 8 ? 0 : 255);
   expect(pixel(f, 12, 64)[0]).toBe(0);
   if (count === 8) {
     for (let i = 0; i < 7; i++) {
@@ -101,6 +101,6 @@ it.each([2, 8])("clips %i Sprite masks and clears only the low bits assigned to 
       }
     }
   }
-  expect(leftBlue > 0).toBe(count === 2);
+  expect(leftBlue > 0).toBe(count < 8);
   expect(rightBlue > 0).toBe(count === 8);
 });

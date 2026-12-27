@@ -133,14 +133,14 @@ export class BasicRenderPipeline {
     cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.viewProjectionMatrix);
     context.applyVirtualCamera(camera._virtualCamera, depthPassEnabled);
     this._prepareRender(context);
-    const uiNeedsStencil = this._prepareUIRender?.(context) ?? false;
+    const uiStencil = this._prepareUIRender?.(context, depthPassEnabled);
 
     const batcherManager = engine._batcherManager;
     cullingResults.sortBatch(batcherManager);
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
-      depthOnlyPass.onRender(context, cullingResults);
+      depthOnlyPass.onRender(context, cullingResults, uiStencil?.depthOnly);
     } else {
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
       depthOnlyPass.release();
@@ -154,7 +154,7 @@ export class BasicRenderPipeline {
       if (camera.renderTarget) {
         depthFormat = camera.renderTarget._depthFormat;
       } else {
-        const needsStencil = rhi._options.stencil || uiNeedsStencil;
+        const needsStencil = rhi._options.stencil || uiStencil?.forward;
         if (rhi._options.depth) {
           depthFormat = needsStencil ? TextureFormat.Depth24Stencil8 : TextureFormat.Depth24;
         } else {
@@ -479,8 +479,11 @@ export class BasicRenderPipeline {
     rhi.drawPrimitive(mesh._primitive, mesh.subMesh, program);
   }
 
-  /** @internal Installed by the UI package. Returns whether any submitted Forward UI draw requires stencil. */
-  declare _prepareUIRender?: (context: RenderContext) => boolean;
+  /** @internal Installed by the UI package. Only the stages with stencil-clipped UI draws need a stencil attachment. */
+  declare _prepareUIRender?: (
+    context: RenderContext,
+    depthPassEnabled: boolean
+  ) => { forward: boolean; depthOnly: boolean } | undefined;
 
   private _prepareRender(context: RenderContext): void {
     const camera = context.camera;

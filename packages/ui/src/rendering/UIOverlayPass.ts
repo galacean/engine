@@ -26,7 +26,7 @@ import {
 } from "@galacean/engine";
 import type { Camera, DisorderedArray, Scene } from "@galacean/engine";
 import type { UICanvas } from "../component/UICanvas";
-import { getOverlayMaskPlan, UIMaskPassPlan } from "../component/advanced/mask/UIMaskPassPlan";
+import type { UIRenderer } from "../component/UIRenderer";
 
 type RenderContext = Engine["_renderContext"];
 
@@ -76,9 +76,9 @@ export class UIOverlayPass {
         const elements = ui._batchedRenderElements;
         for (let j = 0; j < elements.length; j++) {
           const element = elements[j];
-          const mode = getOverlayMaskPlan(element);
-          if (mode === UIMaskPassPlan.Skip) continue;
-          const needsLayer = mode === UIMaskPassPlan.Stencil && !screenHasStencil;
+          const mask = screenHasStencil ? null : (element.component as UIRenderer)._mask?._effectiveMask;
+          const needsLayer = !!mask && !mask._canUseScissor;
+          if (needsLayer && !mask._hasPass(element.subShader, element.material, PipelineStage.Forward, true)) continue;
           if (needsLayer !== inLayer) {
             this._flushQueue(context);
             if (needsLayer) {

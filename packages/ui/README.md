@@ -67,34 +67,21 @@ Easier operations in the [Editor](https://galacean.antgroup.com/editor/).
 
 Place a `UIMask` on a parent UI entity. Its `UITransform` defines the rectangle used by `UIMaskShape.Rect`. For `UIMaskShape.Sprite`, assign a `sprite` and set `alphaThreshold` to control which pixels count as inside. The default mode is `UIMaskMode.VisibleInside`. Use `VisibleOutside` to keep the area outside the shape. Each descendant uses the first eight enabled ancestor masks, counted from its root Canvas toward the descendant. Further masks are ignored. A change to a mask's shape or size does not free its place in the chain. Rendering and picking use the same ancestors. Sprite mask rendering tests alpha, while pointer picking uses the Sprite's trimmed rectangle.
 
-Pointer hits use the pointer's continuous position on the projected mask. On a single-sample camera target, axis-aligned rectangular masks that lie within the camera's depth range use the same pixel-center edge rule for Shader and Stencil clipping. For tilted masks, Sprite geometry, and multisampled targets, Stencil rasterization uses the GPU's subpixel grid. Samples next to those edges can differ from a pointer hit at the same position.
+### Clipping and batching
 
-Built-in `Image` and `Text` passes use Shader clipping for up to three effective rectangles and one Sprite. Compatible inside rectangles can share one slot. For larger chains on camera render targets, supply a stencil attachment. Each active level uses one bit starting at the least significant bit. Two levels use `0x03` and eight levels use `0xff`. Keep custom stencil values out of these bits while sharing the target. SpriteMask uses the original full-byte overlap counter.
+When every effective mask is an Inside rectangle aligned with the viewport axes after projection, the renderer intersects their bounds and applies one hardware scissor. Images and text under the same mask can batch together when their other render state matches. Different masks use separate batches.
 
-In all three Canvas modes, built-in Image and Text shaders can batch draws across Inside rectangles that remain axis-aligned after projection. Each vertex carries the intersection of its ancestor rectangles. The vertex shader aligns the edges to the active viewport and accounts for perspective and render target orientation. Other supported shapes, custom passes and Overlay framebuffers with a different resolution from the canvas use uniforms for Shader clipping.
+A Sprite, a rotated or tilted rectangle whose projection is not axis-aligned, or a VisibleOutside mask uses stencil for the entire chain. Each active level uses one bit starting at the least significant bit. Two levels use `0x03` and eight use `0xff`. Keep custom stencil values out of those bits while sharing the target. The separate 2D SpriteMask uses a full-byte overlap counter.
 
-For larger chains, ScreenSpaceOverlay uses the screen's stencil attachment when available. It clears the low bits used by the chain before use and on release, preserving the other bits and screen depth. If the screen has no known stencil attachment, consecutive built-in draws share a single-sample layer that is composited in draw order. Geometry drawn into this fallback layer loses screen MSAA along its edges.
+Pointer hits use the continuous position on the projected mask. Scissors snap to pixel centers. Stencil geometry uses the GPU's rasterization rules, so hits very close to an edge can differ from the visible samples.
 
-### Custom shaders under UIMask
+### Targets and custom shaders
 
-Keep the mask chain within the Shader capacity. Add the `uiMask = "Shader"` tag to each custom Pass that participates in the masked draw. In ScreenSpaceOverlay, keep all transparent Forward passes of the element on the Shader path.
+For ScreenSpaceCamera and WorldSpace, supply a stencil attachment when rendering complex masks to a custom camera target. Without it, the engine warns and skips affected draws. The engine requests stencil independently for its internal Forward and DepthOnly targets.
 
-In a transparent Forward pass, add the tag and include below. If your pass already has a `Tags` block, add `uiMask` to that block.
+ScreenSpaceOverlay uses the screen's stencil attachment when available and clears only the low bits used by the mask chain. Otherwise, consecutive stencil draws share a single-sample layer composited in draw order. Geometry in that layer loses screen MSAA along its edges.
 
-```glsl
-Tags { pipelineStage = "Forward", uiMask = "Shader" }
-#include "ShaderLibrary/UI/MaskClip.glsl"
-```
-
-Call `clipUI()` after texture samples that use implicit LOD and other operations that depend on derivatives, before writing the fragment output. The conditional `discard` in `clipUI()` can make subsequent derivatives undefined. The engine enables the macro and supplies the clip data for a masked draw.
-
-```glsl
-#ifdef RENDERER_UI_MASK
-  clipUI();
-#endif
-```
-
-Apply the same tag and fragment call to a custom `DepthOnly` pass when it should write masked depth. Use the render state appropriate for your Shader pass. Automatic Stencil fallback is available through the built-in `Image` and `Text` passes. A masked custom Forward or DepthOnly pass is skipped when it omits the tag or the clip exceeds Shader capacity. In Overlay, a masked element is skipped as a whole when its transparent Forward passes cannot use a single clipping mode.
+Custom Forward and DepthOnly passes are clipped automatically. Scissor preserves the material's stencil state. When a chain requires stencil, the engine skips passes with their own enabled stencil test to avoid replacing that test. Other compatible passes still render.
 
 ## Documentation
 

@@ -6,6 +6,7 @@ import {
   Matrix,
   MeshTopology,
   ModelMesh,
+  PipelineStage,
   RenderStateElementKey as Key,
   ShaderData,
   ShaderDataGroup,
@@ -15,14 +16,14 @@ import {
   StencilOperation,
   TextureFilterMode,
   Vector3,
-  type Vector4,
+  Vector4,
   maskReadStates,
   maskWriteStates
 } from "@galacean/engine";
 import type { MaskHandler, RenderElement, RenderStateElementMap, ShaderPass } from "@galacean/engine";
 import { cameraMaskEdgeTolerance } from "../../UIBounds";
 import type { UIMask } from "../UIMask";
-import { getEffectiveMask, getMaskPassPlan, rectMaskMacro, UIMaskPassPlan } from "./UIMaskPassPlan";
+import type { UIRenderer } from "../../UIRenderer";
 
 type RenderContext = Engine["_renderContext"];
 const overlayMacro = ShaderMacro.getByName("CAMERA_UI_OVERLAY");
@@ -33,20 +34,24 @@ const maskMVP = new Matrix();
 const overlayVP = new Matrix();
 const compileMacros = new ShaderMacroCollection();
 
-/** A matching lower and upper edge include and exclude the same first pixel center. */
-function snappedEdge(edge: number, pixels: number): number {
-  if (edge <= -1 || pixels === 0) return -1;
-  if (edge >= 1) return 1;
+/** First pixel center on or beyond an NDC edge. Shared by Scissor and single-sample Stencil. */
+function pixelEdge(edge: number, pixels: number): number {
+  if (edge <= -1 || pixels === 0) return 0;
+  if (edge >= 1) return pixels;
   const pixel = Math.floor((edge + 1) * 0.5 * pixels);
-  // Match the Float32 pixel-center comparison in MaskClip.glsl, including the order of operations.
   const center = Math.fround((pixel + 0.5 - 0.5 * pixels) * Math.fround(2 / pixels));
   const tolerance = Math.fround(cameraMaskEdgeTolerance(center));
-  const boundary = center >= Math.fround(Math.fround(edge) - tolerance) ? pixel : pixel + 1;
-  return (2 * boundary) / pixels - 1;
+  return center >= Math.fround(Math.fround(edge) - tolerance) ? pixel : pixel + 1;
 }
 
-/** @internal Sets target-dependent sample coordinates or renders the UI chain using one stencil bit per level. */
+function overlayEdge(edge: number, scale: number, pixels: number): number {
+  return Math.max(0, Math.min(pixels, Math.ceil((edge - 1 / 1024) * scale - 0.5)));
+}
+
+/** @internal Clips a receiver with one scissor or draws its full mask chain into stencil. */
 export class UIMaskHandler implements MaskHandler {
+  private readonly _pixelRect = new Vector4();
+  private readonly _fragCoordToNDC = new Vector4();
   private readonly _read = maskReadStates(CompareFunction.Equal, 0, 0);
   private readonly _write = maskWriteStates(StencilOperation.Replace, 0, 0);
   private _activeMasks?: readonly UIMask[];
@@ -72,18 +77,18 @@ export class UIMaskHandler implements MaskHandler {
     return (this._quadMesh = mesh);
   }
 
-  prepare(context: RenderContext, element: RenderElement, pass: ShaderPass): RenderStateElementMap | false | undefined {
-    const mask = getEffectiveMask(element);
+  prepare(
+    context: RenderContext,
+    element: RenderElement,
+    pass: ShaderPass,
+    stage: string
+  ): Vector4 | RenderStateElementMap | false | undefined {
+    if (stage !== PipelineStage.Forward && stage !== PipelineStage.DepthOnly) return;
+    const mask = (element.component as UIRenderer)._mask?._effectiveMask;
     if (!mask) return;
-    const mode = getMaskPassPlan(pass, mask);
-    if (mode === UIMaskPassPlan.Shader) {
-      if (!element.component._globalShaderMacro.isEnable(rectMaskMacro)) {
-        this._setSampleCoordinates(context, mask._fragCoordToNDC);
-      }
-      return;
-    }
-    if (mode === UIMaskPassPlan.Skip) return false;
-    if (mode === UIMaskPassPlan.None) return;
+    if (mask._canUseScissor) return this._getPixelRect(context, mask._insideBounds);
+    // A custom stencil test cannot be replaced with the UI mask comparison.
+    if (pass._renderState.stencilState._isEnabled(pass._renderStateDataMap, element.material.shaderData)) return false;
     if (context.hasStencil) return this._read;
     if (!this._warnedAttachment) {
       Logger.warn("UI stencil clipping requires a stencil attachment on the camera render target.");
@@ -96,7 +101,7 @@ export class UIMaskHandler implements MaskHandler {
     if (context.canClearStencil) {
       this._engine._hardwareRenderer.clearRenderTarget(this._engine, CameraClearFlags.Stencil, null);
     } else if (this._activeMasks) {
-      this._drawBits(context, (1 << this._activeMasks.length) - 1, 0);
+      this._drawBits(context, (1 << this._activeMasks.length) - 1);
     }
     this.discard();
   }
@@ -110,7 +115,7 @@ export class UIMaskHandler implements MaskHandler {
   }
 
   drawMask(context: RenderContext, _stage: string, element: RenderElement): void {
-    const masks = getEffectiveMask(element)!._masks;
+    const masks = (element.component as UIRenderer)._mask!._effectiveMask!._masks;
     const previous = this._activeMasks;
     if (previous === masks) return;
     // Consecutive chains share their ancestor bits. Clear only the replaced or popped levels.
@@ -118,28 +123,47 @@ export class UIMaskHandler implements MaskHandler {
     while (shared < masks.length && previous?.[shared] === masks[shared]) shared++;
     if (previous || !context.canClearStencil) {
       const changed = (1 << Math.max(previous?.length ?? 0, masks.length)) - (1 << shared);
-      if (changed) this._drawBits(context, changed, 0);
+      if (changed) this._drawBits(context, changed);
     }
     this._activeMasks = masks;
-    this._drawMasks(context, masks, shared);
-  }
 
-  /** Test Inside bits for one and Outside bits for zero. */
-  private _drawMasks(context: RenderContext, masks: readonly UIMask[], shared: number): void {
+    // Test Inside bits for one and Outside bits for zero.
     let reference = 0;
     for (let i = 0; i < masks.length; i++) {
       const bit = 1 << i;
-      if (i >= shared) this._drawBits(context, bit, bit, masks[i]);
+      if (i >= shared) this._drawBits(context, bit, masks[i]);
       if (!masks[i]._outside) reference |= bit;
     }
-    const bits = (1 << masks.length) - 1;
-    this._read[Key.StencilStateMask] = bits;
+    this._read[Key.StencilStateMask] = (1 << masks.length) - 1;
     this._read[Key.StencilStateReferenceValue] = reference;
   }
 
-  private _setSampleCoordinates(context: RenderContext, fragCoord: Vector4): void {
-    const vp = context.pixelViewport;
+  private _getPixelRect(context: RenderContext, b: Vector4): Vector4 | false {
+    const { x, y, z: width, w: height } = context.pixelViewport;
+    let left: number, right: number, bottom: number, top: number;
     if (context.camera._globalShaderMacro.isEnable(overlayMacro)) {
+      // An external framebuffer can have a different resolution from the canvas.
+      const { canvas } = this._engine;
+      const sx = width / canvas.width;
+      const sy = height / canvas.height;
+      left = overlayEdge(b.x, sx, width);
+      right = overlayEdge(b.z, sx, width);
+      bottom = overlayEdge(b.y, sy, height);
+      top = overlayEdge(b.w, sy, height);
+    } else {
+      left = pixelEdge(b.x, width);
+      right = pixelEdge(b.z, width);
+      bottom = pixelEdge(context.flipProjection ? -b.w : b.y, height);
+      top = pixelEdge(context.flipProjection ? -b.y : b.w, height);
+    }
+    if (right <= left || top <= bottom) return false;
+    return this._pixelRect.set(x + left, y + bottom, right - left, top - bottom);
+  }
+
+  private _setSampleCoordinates(context: RenderContext, overlay: boolean): void {
+    const fragCoord = this._fragCoordToNDC;
+    const vp = context.pixelViewport;
+    if (overlay) {
       const { canvas } = this._engine;
       fragCoord.set(canvas.width / vp.z, canvas.height / vp.w, 0, 0);
     } else {
@@ -150,7 +174,7 @@ export class UIMaskHandler implements MaskHandler {
     }
   }
 
-  private _drawBits(context: RenderContext, bits: number, reference: number, mask?: UIMask): void {
+  private _drawBits(context: RenderContext, bits: number, mask?: UIMask): void {
     const engine = this._engine;
     const data = (this._stencilUniforms ??= new ShaderData(ShaderDataGroup.RenderElement));
     const pass = Engine._builtinShaders.uiMaskStencil.subShaders[0].passes[mask ? 0 : 1];
@@ -160,15 +184,14 @@ export class UIMaskHandler implements MaskHandler {
     if (mask) {
       const overlay = context.camera._globalShaderMacro.isEnable(overlayMacro);
       if (mask._axisAligned && !overlay && context.singleSampleTarget) {
-        const { z: width, w: height } = context.pixelViewport;
-        const b = mask._maskBounds;
-        const left = snappedEdge(b.x, width);
-        const right = snappedEdge(b.z, width);
-        const bottom = snappedEdge(context.flipProjection ? -b.w : b.y, height);
-        const top = snappedEdge(context.flipProjection ? -b.y : b.w, height);
-        // The stencil writer has no depth test. axisAligned guarantees the entire mask passes depth clipping.
+        // Snap the stencil quad to the same pixel centers as Scissor.
+        const rect = this._getPixelRect(context, mask._maskBounds);
+        if (!rect) return;
+        const { x, y, z: width, w: height } = context.pixelViewport;
+        const sx = 2 / width,
+          sy = 2 / height;
         // prettier-ignore
-        maskMVP.set(right - left, 0, 0, 0, 0, top - bottom, 0, 0, 0, 0, 0, 0, left, bottom, 0, 1);
+        maskMVP.set(rect.z * sx, 0, 0, 0, 0, rect.w * sy, 0, 0, 0, 0, 0, 0, (rect.x - x) * sx - 1, (rect.y - y) * sy - 1, 0, 1);
       } else {
         let vp = context.viewProjectionMatrix;
         if (overlay) {
@@ -183,8 +206,8 @@ export class UIMaskHandler implements MaskHandler {
         if (texture.filterMode === TextureFilterMode.Point && (texture.width > 1 || texture.height > 1)) {
           compileMacros.enable(pointMacro);
           if (overlay) compileMacros.enable(overlayMacro);
-          this._setSampleCoordinates(context, mask._fragCoordToNDC);
-          data.setVector4(stencilFragCoordProperty, mask._fragCoordToNDC);
+          this._setSampleCoordinates(context, overlay);
+          data.setVector4(stencilFragCoordProperty, this._fragCoordToNDC);
           data.setMatrix("renderElement_UIMaskSprite", mask._inverse);
         }
         data.setVector4("renderElement_MaskUV", mask._maskUV!);
@@ -199,7 +222,7 @@ export class UIMaskHandler implements MaskHandler {
       program.uploadAll(program.renderElementUniformBlock, data);
       program.uploadMultiGroupUniforms(undefined, undefined, undefined, undefined, data);
       this._write[Key.StencilStateWriteMask] = bits;
-      this._write[Key.StencilStateReferenceValue] = reference;
+      this._write[Key.StencilStateReferenceValue] = mask ? bits : 0;
       pass._renderState._applyStates(engine, false, pass._renderStateDataMap, data, this._write, data);
       const mesh = mask ? this.quadMesh : engine._basicResources.blitMesh;
       engine._hardwareRenderer.drawPrimitive(mesh._primitive, mesh.subMesh, program);

@@ -8,13 +8,12 @@ import {
   PipelineStage,
   RenderElement,
   Scene,
-  ShaderMacro,
   SpriteMask,
   SpriteMaskInteraction,
   SpriteRenderer
 } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, UICanvas, UIMaskMode } from "@galacean/engine-ui";
+import { CanvasRenderMode, UIMaskMode } from "@galacean/engine-ui";
 import type { UIMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskHandler";
 import { expect, it, vi } from "vitest";
 import { addImage, addMask, createCustomShader, createFixture, pixel, render, setSpriteMask } from "./uiMaskFixture";
@@ -24,7 +23,6 @@ it("assigns consecutive low bits to nested Inside and Outside masks and preserve
   const writer = addImage(f, f.ui, 120, 120);
   const write = createCustomShader(
     "Test/WriteNonContiguousStencilBits",
-    false,
     "",
     `StencilState = {
       Enabled = true; ReferenceValue = 133; WriteMask = 133;
@@ -40,18 +38,24 @@ it("assigns consecutive low bits to nested Inside and Outside masks and preserve
   hole.mode = UIMaskMode.VisibleOutside;
   addImage(f, hole.entity, 120, 120);
 
-  // Overlap the masked draw so the reader observes the stencil handoff.
-  const reader = addImage(f, f.ui, 32, 40, -32);
+  // Releasing the stencil chain must happen before installing the reader's scissor.
+  const rect = addMask(f.ui, 32, 40);
+  rect.entity.transform.setPosition(-32, 0, 0);
+  const reader = addImage(f, rect.entity, 120, 120);
   const read = createCustomShader(
     "Test/ReadNonContiguousStencilBits",
-    false,
     "",
     `StencilState = {
       Enabled = true; ReferenceValue = 132; Mask = 255; WriteMask = 0;
       CompareFunctionFront = CompareFunction.Equal; CompareFunctionBack = CompareFunction.Equal;
     }`
   );
-  reader.setMaterial(new Material(f.engine, read));
+  const material = new Material(f.engine, read);
+  reader.setMaterial(material);
+  // Probe the former hole outside the scissor. Its stencil must also be back to 0x84.
+  const probe = addImage(f, f.ui, 36, 4, -6);
+  probe.entity.transform.position.y = 8;
+  probe.setMaterial(material);
   const gl = f.engine._hardwareRenderer.gl;
   const stencilFunc = vi.spyOn(gl, "stencilFuncSeparate");
   render(f);
@@ -59,6 +63,7 @@ it("assigns consecutive low bits to nested Inside and Outside masks and preserve
   expect(stencilFunc).toHaveBeenCalledWith(gl.FRONT, gl.EQUAL, 0b01, 0b11);
   expect(pixel(f, 26, 64)[0]).toBe(255); // 0x85 becomes 0x84 after releasing levels 0 and 1
   expect(pixel(f, 64, 64)[0]).toBe(0); // Outside mask cuts a hole
+  expect(pixel(f, 64, 72)[0]).toBe(255); // unscissored probe
   expect(pixel(f, 88, 64)[0]).toBe(255); // Inside × Outside ring
   expect(pixel(f, 104, 64)[0]).toBe(0); // beyond Inside
 });
@@ -75,7 +80,6 @@ it("only hands stencil to an intervening material when its resolved comparison r
     f.engine,
     createCustomShader(
       "Test/ConditionalStencilReader",
-      false,
       "",
       `CompareFunction readComparison;
        StencilState = {
@@ -84,7 +88,8 @@ it("only hands stencil to an intervening material when its resolved comparison r
        }`
     )
   );
-  addImage(f, f.ui, 120, 120).setMaterial(material);
+  const rect = addMask(f.ui, 24, 24);
+  addImage(f, rect.entity, 120, 120).setMaterial(material);
   addMaskedImage();
   const clear = vi.spyOn(f.engine._hardwareRenderer, "clearRenderTarget");
   for (const [comparison, expectedClears] of [
@@ -138,41 +143,28 @@ it("switches mask handlers only when a pass requests geometry, even without sten
 });
 
 it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
-  "clears the Image shader mask when switching to Stencil and then disabling masks (mode=%i)",
+  "switches between Scissor, Stencil and no mask as the same chain changes (mode=%i)",
   async (mode) => {
     const f = await createFixture(mode);
-    const canvas = f.ui.getComponent(UICanvas)!;
-    const outer = addMask(f.ui, 48, 48);
+    const outer = addMask(f.ui, 64, 64);
     const inner = addMask(outer.entity, 32, 32);
-    const image = addImage(f, inner.entity, 96, 96);
-    const macro = ShaderMacro.getByName("RENDERER_UI_RECT_MASK");
-    const element = () => canvas._renderElements.find((e) => e.component === image)!;
+    addImage(f, inner.entity, 96, 96);
+    const sample = () => {
+      render(f);
+      return [64, 88, 104].map((x) => pixel(f, x, 64)[0]);
+    };
 
-    render(f);
-    expect(image._globalShaderMacro.isEnable(macro)).toBe(true);
-    expect(element().shaderData).toBeUndefined();
-    expect(image.shaderData.getVector4("renderer_UIMaskBounds")).toBeUndefined();
-    expect(image.shaderData.getVector4("renderer_UIFragCoordToNDC")).toBeUndefined();
-    expect(pixel(f, 64, 64)[0]).toBe(255);
-    expect(pixel(f, 88, 64)[0]).toBe(0);
-
-    setSpriteMask(outer, f.sprite);
-    setSpriteMask(inner, f.sprite);
-    render(f);
-    expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
-    expect(element().shaderData).toBeUndefined();
-    expect(image.shaderData.getVector4("renderer_UIFragCoordToNDC")).toBeUndefined();
-    expect(pixel(f, 88, 64)[0]).toBe(0);
-
+    expect(sample()).toEqual([255, 0, 0]);
+    inner.mode = UIMaskMode.VisibleOutside;
+    expect(sample()).toEqual([0, 255, 0]);
+    inner.mode = UIMaskMode.VisibleInside;
+    expect(sample()).toEqual([255, 0, 0]);
     outer.enabled = inner.enabled = false;
-    render(f);
-    expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
-    expect(element().shaderData).toBeUndefined();
-    expect(pixel(f, 88, 64)[0]).toBe(255);
+    expect(sample()).toEqual([255, 255, 255]);
   }
 );
 
-it("keeps the sprite stencil across an intervening shader-only UI draw", async () => {
+it("keeps the sprite stencil across an intervening scissored UI draw", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace);
   const mask = f.root.createChild().addComponent(SpriteMask);
   mask.entity.transform.setPosition(64, 64, 0);

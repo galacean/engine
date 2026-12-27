@@ -236,6 +236,9 @@ describe("RenderState per-property priority", () => {
         [RenderStateElementKey.StencilStatePassOperationFront]: passOpProp
       };
 
+      expect(state._isEnabled(dataMap, shaderData)).to.eq(true);
+      expect(state.enabled).to.eq(false);
+
       state._applyShaderDataValue(dataMap, shaderData);
 
       expect(state.enabled).to.eq(true);

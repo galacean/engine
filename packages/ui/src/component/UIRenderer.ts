@@ -2,7 +2,8 @@ import {
   VertexMergeBatcher,
   Color,
   DependentMode,
-  Engine,
+  PipelineStage,
+  TextureUtils,
   Entity,
   EntityModifyFlags,
   MaskType,
@@ -13,7 +14,6 @@ import {
   RendererUpdateFlags,
   RenderElement,
   type Vector2,
-  ShaderMacro,
   ShaderMacroCollection,
   ShaderProperty,
   Vector3,
@@ -23,17 +23,8 @@ import {
 } from "@galacean/engine";
 import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } from "@galacean/engine";
 import { Utils } from "../Utils";
-import { CanvasRenderMode } from "../enums/CanvasRenderMode";
 import { intersectRayXYPlane } from "./UIBounds";
-import { UIMask } from "./advanced/UIMask";
-import {
-  getMaskBatchId,
-  getForwardUIClipSupport,
-  getMaskPassPlan,
-  rectMaskMacro,
-  UIClipSupport,
-  UIMaskPassPlan
-} from "./advanced/mask/UIMaskPassPlan";
+import type { UIMask } from "./advanced/UIMask";
 import { UIHitResult } from "../input/UIHitResult";
 import { IGraphics } from "../interface/IGraphics";
 import { EntityUIModifyFlags, UICanvas } from "./UICanvas";
@@ -50,7 +41,6 @@ export class UIRenderer extends Renderer implements IGraphics {
   static _tempNormal: Vector3 = new Vector3();
   /** @internal */
   static _textureProperty: ShaderProperty = ShaderProperty.getByName("renderer_UITexture");
-  private static readonly _maskMacro = ShaderMacro.getByName("RENDERER_UI_MASK");
   private static readonly _pickScreenPoint = new Vector4();
   /** @internal Conservative bounds for sorting in the current view. */
   @ignoreClone
@@ -138,9 +128,9 @@ export class UIRenderer extends Renderer implements IGraphics {
    * @internal
    */
   override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
-    // 【Mask】 step 05b · 顶点裁剪允许跨矩形合批，其余遮罩按有效遮罩链分批。
+    const next = curElement.component as UIRenderer;
     return (
-      getMaskBatchId(preElement) === getMaskBatchId(curElement) && VertexMergeBatcher.canBatch(preElement, curElement)
+      this._mask?._effectiveMask === next._mask?._effectiveMask && VertexMergeBatcher.canBatch(preElement, curElement)
     );
   }
 
@@ -188,8 +178,6 @@ export class UIRenderer extends Renderer implements IGraphics {
     }
     if (camera._replacementShader) elements.length = next;
 
-    if (this._mask) this._prepareMask(this._mask, canvas, start, context.pixelViewport);
-
     // union camera global macro and renderer macro.
     ShaderMacroCollection.unionCollection(
       camera._globalShaderMacro,
@@ -199,18 +187,7 @@ export class UIRenderer extends Renderer implements IGraphics {
   }
 
   /** @internal */
-  _clearMaskShaderData(): void {
-    this.shaderData.disableMacro(rectMaskMacro);
-    this._globalShaderMacro.disable(rectMaskMacro);
-    if (UIMask._clearRendererShaderData(this.shaderData)) {
-      this.shaderData.disableMacro(UIRenderer._maskMacro);
-      this._globalShaderMacro.disable(UIRenderer._maskMacro);
-    }
-  }
-
-  /** @internal */
   _setMask(mask: UIMask | null): void {
-    if (this._maskType === MaskType.UI && (!mask || mask !== this._mask)) this._clearMaskShaderData();
     this._mask = mask;
     this._maskType = mask ? MaskType.UI : MaskType.None;
   }
@@ -302,48 +279,6 @@ export class UIRenderer extends Renderer implements IGraphics {
     }
   }
 
-  private _prepareMask(mask: UIMask, canvas: UICanvas, first: number, viewport: Vector4): void {
-    const elements = canvas._renderElements;
-    const { ui, text } = Engine._builtinShaders;
-    // All draws share the renderer's macros. Only built-in draws that all use shader clipping can share rectangles.
-    let shaderClip = false;
-    let vertexClip = true;
-    for (let i = first; i < elements.length; i++) {
-      const { subShader, subChunk } = elements[i];
-      if (!subChunk || (subShader !== ui.subShaders[0] && subShader !== text.subShaders[0])) vertexClip = false;
-      const passes = subShader.passes;
-      for (let j = 0; j < passes.length; j++) {
-        if (getMaskPassPlan(passes[j], mask) === UIMaskPassPlan.Shader) shaderClip = true;
-        else vertexClip = false;
-      }
-      if (shaderClip && !vertexClip) break;
-    }
-    if (!shaderClip) {
-      this._clearMaskShaderData();
-      return;
-    }
-
-    let rect = vertexClip ? mask._clipRect : null;
-    if (rect && canvas._realRenderMode === CanvasRenderMode.ScreenSpaceOverlay) {
-      // Overlay bounds are canvas pixels. A scaled external framebuffer needs the uniform conversion.
-      const { x, y, z, w } = viewport;
-      if (x || y || z !== this.engine.canvas.width || w !== this.engine.canvas.height) rect = null;
-    }
-
-    if (rect) {
-      for (let i = first; i < elements.length; i++) {
-        const { chunk, vertexArea } = elements[i].subChunk!;
-        chunk.setExtraVertex4("CLIP_RECT", vertexArea, rect);
-      }
-      if (this._globalShaderMacro.isEnable(UIRenderer._maskMacro)) this._clearMaskShaderData();
-      this.shaderData.enableMacro(rectMaskMacro);
-    } else {
-      this.shaderData.disableMacro(rectMaskMacro);
-      mask._updateRendererShaderData(this.shaderData);
-      this.shaderData.enableMacro(UIRenderer._maskMacro);
-    }
-  }
-
   @ignoreClone
   private _onColorChanged(): void {
     this._dirtyUpdateFlag |= UIRendererUpdateFlags.Color;
@@ -391,7 +326,8 @@ export class UIRenderer extends Renderer implements IGraphics {
     camera: Camera | undefined,
     overlayOrigin: Vector2 | undefined
   ): boolean {
-    const mask = this._mask;
+    if (this._mask?._culledEnd) return false;
+    const mask = this._mask?._effectiveMask;
     if (
       mask &&
       overlayOrigin &&
@@ -418,13 +354,11 @@ export class UIRenderer extends Renderer implements IGraphics {
       const overlay = minDistance === -Infinity;
       if (!this._hitTest(localPosition)) return false;
       if (mask) {
-        // 【Mask】 拾取路径同步检查 Forward 裁剪支持度与遮罩几何包含关系，保证被裁掉或跳过绘制的区域无法命中。
         const material = this._getEffectiveMaterial();
         const subShader = this._getRenderSubShader(camera, material);
-        const support =
-          material && subShader ? getForwardUIClipSupport(subShader, material, overlay) : UIClipSupport.None;
-        const needsShader = !(support & UIClipSupport.Stencil);
-        if (needsShader && mask._masks.length && (!mask._canUseShader || !(support & UIClipSupport.Shader)))
+        if (!material || !subShader || !mask._hasPass(subShader, material, PipelineStage.Forward, overlay))
+          return false;
+        if (!mask._canUseScissor && camera?.renderTarget && !TextureUtils.hasStencil(camera.renderTarget._depthFormat))
           return false;
         const screen = UIRenderer._pickScreenPoint;
         const x = vp ? screen.x / screen.w : hitPointWorld.x - (overlayOrigin?.x ?? 0);

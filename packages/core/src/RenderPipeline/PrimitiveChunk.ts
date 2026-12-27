@@ -1,4 +1,3 @@
-import type { Vector4 } from "@galacean/engine-math";
 import { Engine } from "../Engine";
 import {
   Buffer,
@@ -35,8 +34,6 @@ export class PrimitiveChunk {
   updateIndexLength = 0;
 
   vertexFreeAreas: Array<VertexArea>;
-
-  private _extraVertex4?: { attribute: string; data: Float32Array; start: number; end: number };
 
   constructor(engine: Engine, maxVertexCount: number) {
     const primitive = new Primitive(engine);
@@ -90,52 +87,6 @@ export class PrimitiveChunk {
     PrimitiveChunk.subChunkPool.return(subChunk);
   }
 
-  /** Write a constant float4 to a vertex range, allocating the extra stream on first use. */
-  setExtraVertex4(attribute: string, area: VertexArea, value: Vector4): void {
-    let stream = this._extraVertex4;
-    if (!stream) {
-      const primitive = this.primitive;
-      const buffer = new Buffer(
-        primitive.engine,
-        BufferBindFlag.VertexBuffer,
-        (this.vertices.length / 9) * 16,
-        BufferUsage.Dynamic,
-        true
-      );
-      primitive.engine.resourceManager.addContentRestorer({
-        resource: buffer,
-        restoreContent: () => buffer.setData(buffer.data!)
-      });
-      primitive.addVertexElement(new VertexElement(attribute, 0, VertexElementFormat.Vector4, 1));
-      primitive.setVertexBufferBinding(1, new VertexBufferBinding(buffer, 16));
-      stream = this._extraVertex4 = { attribute, data: new Float32Array(buffer.data!.buffer), start: Infinity, end: 0 };
-    } else if (stream.attribute !== attribute) {
-      throw new Error(`Vertex buffer slot 1 is already bound to ${stream.attribute}.`);
-    }
-
-    const { data } = stream;
-    const x = Math.fround(value.x),
-      y = Math.fround(value.y),
-      z = Math.fround(value.z),
-      w = Math.fround(value.w);
-    let start = (area.start / 9) * 4;
-    const end = start + (area.size / 9) * 4;
-    // A reused range can span several previous allocations, especially for glyphs.
-    while (
-      start < end &&
-      data[start] === x &&
-      data[start + 1] === y &&
-      data[start + 2] === z &&
-      data[start + 3] === w
-    ) {
-      start += 4;
-    }
-    if (start === end) return;
-    for (let i = start; i < end; i += 4) value.copyToArray(data, i);
-    stream.start = Math.min(stream.start, start);
-    stream.end = Math.max(stream.end, end);
-  }
-
   uploadBuffer(): void {
     // Set data option use Discard, or will resulted in performance slowdown when open antialias and cross-rendering of 3D and 2D elements.
     // Device: iphone X(16.7.2)、iphone 15 pro max(17.1.1)、iphone XR(17.1.2) etc.
@@ -153,15 +104,6 @@ export class PrimitiveChunk {
       this.updateVertexEnd = Number.MIN_SAFE_INTEGER;
     }
 
-    const stream = this._extraVertex4;
-    if (stream && stream.end > stream.start) {
-      const { data, start, end } = stream;
-      // A partial upload must preserve unchanged ranges in this stream.
-      primitive.vertexBufferBindings[1]!.buffer.setData(data, start * 4, start, end - start);
-      stream.start = Infinity;
-      stream.end = 0;
-    }
-
     if (this.updateIndexLength > 0) {
       primitive.indexBufferBinding!.buffer.setData(this.indices, 0, 0, this.updateIndexLength, SetDataOptions.Discard);
       this.updateIndexLength = 0;
@@ -173,7 +115,6 @@ export class PrimitiveChunk {
     this.primitive.destroy();
     this.primitive = null!;
     this.vertices = null!;
-    this._extraVertex4 = undefined;
     this.indices = null!;
   }
 

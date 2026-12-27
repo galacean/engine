@@ -12,8 +12,7 @@ vec2 uiMaskUnitXY(vec4 q) {
 }
 
 // UV endpoints preserve the sprite's Y orientation. Only the texture lookup is inset.
-bool sampleUIMask(sampler2D tex, vec2 unitXY, vec4 uvRect, vec4 sampling, bool inBounds) {
-  if (!inBounds) return false;
+bool sampleUIMask(sampler2D tex, vec2 unitXY, vec4 uvRect, vec4 sampling) {
   vec2 uv = mix(uvRect.xy, uvRect.zw, unitXY);
   vec2 center = 0.5 * (uvRect.xy + uvRect.zw);
   vec2 lo = min(min(uvRect.xy, uvRect.zw) + sampling.xy, center);

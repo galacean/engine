@@ -8,7 +8,6 @@ import {
   Material,
   RenderQueueType,
   RenderTarget,
-  ShaderMacro,
   Texture2D,
   TextureFormat
 } from "@galacean/engine-core";
@@ -24,17 +23,16 @@ import {
   expectVisible,
   pixel,
   render,
-  setSpriteMask,
-  type Fixture
+  setSpriteMask
 } from "./uiMaskFixture";
 
 describe("UIMask custom receivers and target fallbacks", () => {
-  it("clips Image and every Text atlas using the rectangle vertex attribute", async () => {
+  it("clips Image and every Text atlas with the same scissor", async () => {
     const f = await createFixture();
     const canvas = f.ui.getComponent(UICanvas)!;
     canvas.referenceResolutionPerUnit = 100;
     const mask = addMask(f.ui, 128, 16);
-    const image = addImage(f, mask.entity, 128, 128);
+    addImage(f, mask.entity, 128, 128);
     const text = mask.entity.createChild("label").addComponent(Text);
     (text.entity.transform as UITransform).size.set(120, 90);
     text.font = new Font(f.engine, "sans-serif");
@@ -72,86 +70,70 @@ describe("UIMask custom receivers and target fallbacks", () => {
       expect(shaderData!.getProperties().map((p) => p.name)).toEqual(["renderElement_TextTexture"]);
       expect(shaderData!.getTexture("renderElement_TextTexture")).toBe(texture);
     }
-    const rectMask = ShaderMacro.getByName("RENDERER_UI_RECT_MASK");
-    for (const renderer of [image, text]) {
-      expect(renderer._globalShaderMacro.isEnable(rectMask)).toBe(true);
-      expect(renderer.shaderData.getVector4("renderer_UIMaskBounds")).toBeUndefined();
-    }
+    expect(pixel(f, 8, 64)[0]).toBe(255);
+    expect(pixel(f, 8, 48)[0]).toBe(0);
     expect(readText()).toEqual(expected);
   });
 
   it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
-    "keeps disjoint masks visible when the built-in pass switches between Shader and Stencil (mode=%i)",
+    "keeps disjoint masks visible when the built-in pass switches between Scissor and Stencil (mode=%i)",
     async (mode) => {
       const f = await createFixture(mode, { stencil: false });
       const canvas = f.ui.getComponent(UICanvas)!;
       // Force an internal target so the camera must request its stencil attachment.
       if (mode !== CanvasRenderMode.ScreenSpaceOverlay) canvas.camera.opaqueTextureEnabled = true;
-      const images = [-32, 32].map((x) => {
+      const masks = [-32, 32].map((x) => {
         const mask = addMask(f.ui, 16, 16);
         mask.entity.transform.setPosition(x, 0, 0);
-        return addImage(f, mask.entity, 40, 40);
+        addImage(f, mask.entity, 40, 40);
+        return mask;
       });
-      const pass = images[0].getMaterial()!.shader.subShaders[0].passes[0];
-      const tag = pass.getTagValue("uiMask");
-      const check = (batches: number) => {
+      const mask = masks[0];
+      for (const shape of [UIMaskShape.Rect, UIMaskShape.Sprite, UIMaskShape.Rect]) {
+        mask.sprite = f.sprite;
+        mask.shape = shape;
         render(f);
         expect([32, 44, 84, 96].map((x) => pixel(f, x, 64)[0])).toEqual([255, 0, 0, 255]);
-        expect(canvas._batchedRenderElements).toHaveLength(batches);
-      };
-      check(1);
-      pass.deleteTag("uiMask");
-      try {
-        check(2);
-      } finally {
-        pass.setTag("uiMask", tag);
+        expect(canvas._batchedRenderElements).toHaveLength(2);
       }
-      check(1);
     }
   );
 
   it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldSpace])(
-    "requires uiMask = Shader tag for custom passes and skips when untagged or exceeding Shader capacity (mode=%i)",
+    "clips custom passes without shader tags and skips incompatible material stencil tests (mode=%i)",
     async (mode) => {
       const f = await createFixture(mode, { shaderCompiler: new ShaderCompiler() });
       const outer = addMask(f.ui, 64, 64);
       const inner = addMask(outer.entity, 48, 48);
       const image = addImage(f, inner.entity, 120, 120);
-
-      // Untagged custom pass -> skipped in both rendering and picking.
-      image.setMaterial(new Material(f.engine, createCustomShader(`Test/Untagged_${mode}`, false)));
-      render(f);
-      expect(image._globalShaderMacro.isEnable(ShaderMacro.getByName("RENDERER_UI_MASK"))).toBe(false);
-      expect(pixel(f, 64, 64)[0]).toBe(0);
-      expectClick(f, image, 64, 64, false);
-
-      // An empty Outside mask leaves the untagged draw unclipped. An empty Inside mask culls it.
-      outer.enabled = false;
-      setSpriteMask(inner, null);
-      inner.mode = UIMaskMode.VisibleOutside;
-      expectVisible(f, image, 64, 64, true);
-      inner.mode = UIMaskMode.VisibleInside;
-      expectVisible(f, image, 64, 64, false);
-      inner.shape = UIMaskShape.Rect;
-      outer.enabled = true;
-
-      // Tagged custom pass -> Shader clipped in both rendering and picking.
-      image.setMaterial(new Material(f.engine, createCustomShader(`Test/Tagged_${mode}`, true)));
+      image.setMaterial(new Material(f.engine, createCustomShader(`Test/CustomMask_${mode}`)));
       expectVisible(f, image, 64, 64, true);
       expectVisible(f, image, 10, 64, false);
 
-      // 2 Sprite masks exceed Shader capacity -> custom pass safely skipped (no Stencil fallback).
+      // An empty Outside mask leaves the draw unclipped. An empty Inside mask culls it.
+      outer.enabled = false;
+      setSpriteMask(inner, null);
+      inner.mode = UIMaskMode.VisibleOutside;
+      expectVisible(f, image, 10, 64, true);
+      inner.mode = UIMaskMode.VisibleInside;
+      expectVisible(f, image, 64, 64, false);
+      outer.enabled = true;
       setSpriteMask(outer, f.sprite);
       setSpriteMask(inner, f.sprite);
-      render(f);
-      expect(pixel(f, 64, 64)[0]).toBe(0);
-      expectClick(f, image, 64, 64, false);
+      expectVisible(f, image, 64, 64, true);
+      expectVisible(f, image, 10, 64, false);
+
+      const conflict = createCustomShader(`Test/MaterialStencil_${mode}`, "", "StencilState = { Enabled = true; }");
+      image.setMaterial(new Material(f.engine, conflict));
+      expectVisible(f, image, 64, 64, false);
+      inner.shape = outer.shape = UIMaskShape.Rect;
+      expectVisible(f, image, 64, 64, true);
     }
   );
 
-  it("enforces shared mode across Overlay transparent Forward passes and supports replacement shaders", async () => {
+  it("clips all Overlay transparent Forward passes and follows camera replacement shaders", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
-    const extraUntagged = `Pass "Extra" {
+    const extraPass = `Pass "Extra" {
       Tags { pipelineStage = "Forward" }
       RenderQueueType = Transparent;
       VertexShader = v;
@@ -163,10 +145,11 @@ describe("UIMask custom receivers and target fallbacks", () => {
     }`;
     const mask = addMask(f.ui, 48, 48);
     const image = addImage(f, mask.entity, 120, 120);
-    image.setMaterial(new Material(f.engine, createCustomShader("Test/OverlayMultiPass", true, extraUntagged)));
+    image.setMaterial(new Material(f.engine, createCustomShader("Test/OverlayMultiPass", extraPass)));
     render(f);
     expect(pixel(f, 64, 64)[0]).toBe(0);
-    expect(pixel(f, 64, 64)[1]).toBe(0);
+    expect(pixel(f, 64, 64)[1]).toBe(255);
+    expect(pixel(f, 10, 64)[1]).toBe(0);
 
     // Destroying custom material falls back cleanly to built-in default UI material.
     image.getMaterial()!.destroy(true);
@@ -179,18 +162,19 @@ describe("UIMask custom receivers and target fallbacks", () => {
     const camMask = addMask(camFixture.ui, 48, 48);
     const camImg = addImage(camFixture, camMask.entity, 120, 120);
     const defaultMaterial = camImg.getMaterial();
-    camImg.setMaterial(new Material(camFixture.engine, createCustomShader("Test/OriginalUntagged", false)));
-    cam.setReplacementShader(createCustomShader("Test/ReplacementTagged", true));
+    camImg.setMaterial(new Material(camFixture.engine, createCustomShader("Test/Original")));
+    cam.setReplacementShader(createCustomShader("Test/Replacement"));
     expectVisible(camFixture, camImg, 64, 64, true);
     expectVisible(camFixture, camImg, 10, 64, false);
     camImg.setMaterial(defaultMaterial);
-    cam.setReplacementShader(createCustomShader("Test/ReplacementUntagged", false));
+    setSpriteMask(camMask, camFixture.sprite);
+    cam.setReplacementShader(createCustomShader("Test/ReplacementStencil", "", "StencilState = { Enabled = true; }"));
     render(camFixture);
     expect(pixel(camFixture, 64, 64)[0]).toBe(0);
     expectClick(camFixture, camImg, 64, 64, false);
   });
 
-  it("clips the transparent queue clone and skips the untagged opaque pass of the same UI draw", async () => {
+  it("clips the transparent queue clone and skips only the conflicting opaque pass", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace, {
       stencil: false,
       shaderCompiler: new ShaderCompiler()
@@ -199,29 +183,29 @@ describe("UIMask custom receivers and target fallbacks", () => {
     const inner = setSpriteMask(addMask(outer.entity, 40, 40), f.sprite);
     const image = addImage(f, inner.entity, 120, 120);
     image.color.set(0, 1, 0, 1);
-    const shader = createCustomShader("Test/MaskedQueueClone", false, 'UsePass "2D/UIDefault/Default/Default"');
+    const shader = createCustomShader(
+      "Test/MaskedQueueClone",
+      'UsePass "2D/UIDefault/Default/Default"',
+      "StencilState = { Enabled = true; }"
+    );
     shader.subShaders[0].passes[0]._renderState.renderQueueType = RenderQueueType.Opaque;
     image.setMaterial(new Material(f.engine, shader));
     const opaqueProgram = vi.spyOn(shader.subShaders[0].passes[0], "_getShaderProgram");
-    const macro = ShaderMacro.getByName("RENDERER_UI_MASK");
 
     render(f);
     // Only the built-in UI pass can draw this chain using stencil.
-    expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
     expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
     expect([...pixel(f, 16, 64)]).toEqual([0, 0, 0, 255]);
 
-    // The renderer enables clipping, but the untagged pass must still be skipped.
+    // A single Sprite still requires stencil and the incompatible pass must stay skipped.
     inner.enabled = false;
     render(f);
-    expect(image._globalShaderMacro.isEnable(macro)).toBe(true);
     expect(opaqueProgram).not.toHaveBeenCalled();
     expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
     expect([...pixel(f, 16, 64)]).toEqual([0, 0, 0, 255]);
 
     outer.enabled = false;
     render(f);
-    expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
     expect(opaqueProgram).toHaveBeenCalled();
     opaqueProgram.mockRestore();
   });
@@ -235,7 +219,7 @@ describe("UIMask custom receivers and target fallbacks", () => {
     camera.viewport.set(0.5, 0, 0.5, 1);
     camera.depthTextureMode = DepthTextureMode.PrePass;
     const image = addImage(f, addMask(f.ui, 32, 32).entity, 120, 120);
-    const shader = createCustomShader("Test/MaskedOffsetViewport", true);
+    const shader = createCustomShader("Test/MaskedOffsetViewport");
     shader.subShaders[0].passes[0]._renderState.renderQueueType = RenderQueueType.Opaque;
     image.setMaterial(new Material(f.engine, shader));
     try {
@@ -256,7 +240,10 @@ describe("UIMask custom receivers and target fallbacks", () => {
     const mask = addMask(f.ui, 48, 48);
     const image = addImage(f, mask.entity, 120, 120);
     const camera = f.root.findByName("camera")!.getComponent(Camera)!;
-    camera.setReplacementShader(createCustomShader("Test/OverlayReplacementUntagged", false));
+    setSpriteMask(mask, f.sprite);
+    camera.setReplacementShader(
+      createCustomShader("Test/OverlayReplacement", "", "StencilState = { Enabled = true; }")
+    );
     expectVisible(f, image, 64, 64, true);
 
     const canvas = f.ui.getComponent(UICanvas)!;
@@ -265,11 +252,11 @@ describe("UIMask custom receivers and target fallbacks", () => {
     expectVisible(f, image, 64, 64, true);
   });
 
-  it("preserves custom StencilState under Shader clipping and warns/skips Stencil when camera RT lacks stencil", async () => {
+  it("preserves custom StencilState under scissor clipping and warns/skips Stencil when camera RT lacks stencil", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
     const camera = f.root.findByName("camera")!.getComponent(Camera)!;
 
-    // 1. Custom StencilState write + read alongside Shader UIMask.
+    // 1. Custom StencilState write + read alongside a scissor.
     const mask = addMask(f.ui, 80, 80);
     const writer = addImage(f, mask.entity, 40, 40);
     const writeStencil = `StencilState = {
@@ -277,14 +264,14 @@ describe("UIMask custom receivers and target fallbacks", () => {
       CompareFunctionFront = CompareFunction.Always; CompareFunctionBack = CompareFunction.Always;
       PassOperationFront = StencilOperation.Replace; PassOperationBack = StencilOperation.Replace;
     }`;
-    writer.setMaterial(new Material(f.engine, createCustomShader("Test/CustomStencilWrite", true, "", writeStencil)));
+    writer.setMaterial(new Material(f.engine, createCustomShader("Test/CustomStencilWrite", "", writeStencil)));
 
     const reader = addImage(f, mask.entity, 80, 80);
     const readStencil = `StencilState = {
       Enabled = true; ReferenceValue = 5; WriteMask = 0;
       CompareFunctionFront = CompareFunction.Equal; CompareFunctionBack = CompareFunction.Equal;
     }`;
-    reader.setMaterial(new Material(f.engine, createCustomShader("Test/CustomStencilRead", true, "", readStencil)));
+    reader.setMaterial(new Material(f.engine, createCustomShader("Test/CustomStencilRead", "", readStencil)));
     render(f);
     expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);
     expect(pixel(f, 34, 64)[0]).toBe(0);
@@ -294,10 +281,8 @@ describe("UIMask custom receivers and target fallbacks", () => {
     const color = new Texture2D(f.engine, 128, 128, TextureFormat.R8G8B8A8_UNorm, false, false);
     const rt = new RenderTarget(f.engine, 128, 128, color, null);
     camera.renderTarget = rt;
-    const m2 = addMask(mask.entity, 80, 80);
     setSpriteMask(mask, f.sprite);
-    setSpriteMask(m2, f.sprite);
-    const builtin = addImage(f, m2.entity, 120, 120);
+    const builtin = addImage(f, mask.entity, 120, 120);
     const warn = vi.spyOn(Logger, "warn").mockImplementation(() => {});
     try {
       render(f);
@@ -320,7 +305,6 @@ describe("UIMask custom receivers and target fallbacks", () => {
     const writer = addImage(f, f.ui, 32, 32, -36);
     const writeShader = createCustomShader(
       "Test/StencilBeforeUIMask",
-      false,
       "",
       `StencilState = {
       Enabled = true; ReferenceValue = 128; WriteMask = 128;
@@ -336,7 +320,6 @@ describe("UIMask custom receivers and target fallbacks", () => {
     const reader = addImage(f, f.ui, 120, 120);
     const readShader = createCustomShader(
       "Test/StencilAfterUIMask",
-      false,
       "",
       `StencilState = {
       Enabled = true; ReferenceValue = 128; Mask = 128; WriteMask = 0;

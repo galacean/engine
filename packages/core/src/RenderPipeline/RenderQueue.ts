@@ -1,3 +1,4 @@
+import { Vector4 } from "@galacean/engine-math";
 import { Utils } from "../Utils";
 import { RenderQueueType } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
@@ -105,8 +106,13 @@ export class RenderQueue {
           }
         }
 
-        const states = overrideStates ?? maskManager.drawMask(context, pipelineStageTagValue, curElement, shaderPass);
+        let states = overrideStates ?? maskManager.drawMask(context, pipelineStageTagValue, curElement, shaderPass);
         if (states === false) continue;
+        let scissor: Vector4 | undefined;
+        if (states instanceof Vector4) {
+          scissor = states;
+          states = undefined;
+        }
         prepareMaterialStencil(context, pipelineStageTagValue, shaderPass, materialData, states);
 
         const program = shaderPass._getShaderProgram(engine, compileMacros);
@@ -187,7 +193,16 @@ export class RenderQueue {
         );
         // Draw
         const layout = program._instanceLayout;
-        if (isInstanced && layout) {
+        if (scissor) {
+          // Scope the clip to this UI draw, after any previous stencil owner has been released.
+          const viewport = context.pixelViewport;
+          rhi.scissor(scissor.x, scissor.y, scissor.z, scissor.w);
+          try {
+            rhi.drawPrimitive(curElement.primitive, curElement.subPrimitive, program);
+          } finally {
+            rhi.scissor(viewport.x, viewport.y, viewport.z, viewport.w);
+          }
+        } else if (isInstanced && layout) {
           const { primitive, subPrimitive, instancedRenderers } = curElement;
           const totalCount = instancedRenderers.length;
           const maxCount = layout.instanceMaxCount;
