@@ -47,8 +47,10 @@ export class PointerManager implements IInput {
   private _engine: Engine;
   private _canvas: Canvas;
   private _nativeEvents: PointerEvent[] = [];
-  // Only the latest contact per slot stays in _pointers. Keep all contacts for dispatch.
+  // _pointers exposes the final contact per slot. Keep every contact until the next frame for recycling.
   private _contacts: Pointer[] = [];
+  // One entry per transition. Moves are coalesced into one drag per contact.
+  private _dispatchOrder: Pointer[] = [];
   private _pointerPool: Pointer[][];
   private _htmlCanvas: HTMLCanvasElement;
   private _eventPool = new ClearableObjectPool(PointerEventData);
@@ -80,6 +82,7 @@ export class PointerManager implements IInput {
       _pointers: pointers,
       _nativeEvents: nativeEvents,
       _contacts: contacts,
+      _dispatchOrder: order,
       _htmlCanvas: htmlCanvas,
       _engine: engine,
       _eventPool: eventPool
@@ -105,7 +108,7 @@ export class PointerManager implements IInput {
         pointer._resetOnFrameBegin();
       }
     }
-    contacts.length = 0;
+    contacts.length = order.length = 0;
 
     const frameCount = engine.time.frameCount;
     this._upList.length = this._downList.length = 0;
@@ -121,13 +124,14 @@ export class PointerManager implements IInput {
         if (index >= 0) {
           // Finalize the old contact before reusing its slot. It still needs its own hit test.
           this._updatePointerInfo(frameCount, pointers[index], left, top, widthDPR, heightDPR);
+          contacts.push(pointers[index]);
           pointers.splice(index, 1);
           pointer = null;
         }
       }
       if (!pointer) {
         const lastCount = pointers.length;
-        if (lastCount === 0 || this._multiPointerEnabled) {
+        if (this._multiPointerEnabled || pointers.every(hasEnded)) {
           const { _pointerPool: pointerPool } = this;
           // Get Pointer smallest index
           let j = 0;
@@ -151,19 +155,23 @@ export class PointerManager implements IInput {
         }
       }
       if (pointer) {
-        // An earlier move must not advance one finger's release ahead of another's.
-        if (evt.type !== "pointermove" && !contacts.includes(pointer)) contacts.push(pointer);
+        if (evt.type !== "pointermove") order.push(pointer);
         pointer._events.push(evt);
       }
     }
     nativeEvents.length = 0;
 
+    const reused = contacts.length > 0;
     this._buttons = PointerButton.None;
     for (let i = 0, n = pointers.length; i < n; i++) {
       const pointer = pointers[i];
       this._updatePointerInfo(frameCount, pointer, left, top, widthDPR, heightDPR);
-      if (pointer._frameEvents === PointerEventType.None || pointer._frameEvents === PointerEventType.Move) {
-        contacts.push(pointer);
+      contacts.push(pointer);
+      if (
+        reused &&
+        (pointer._frameEvents === PointerEventType.None || pointer._frameEvents === PointerEventType.Move)
+      ) {
+        order.push(pointer);
       }
       this._buttons |= pointer.pressedButtons;
     }
@@ -173,17 +181,17 @@ export class PointerManager implements IInput {
    * @internal
    */
   _firePointerScript(scenes: readonly Scene[]) {
-    // Preserve pointer order on ordinary frames and contact order when a slot was reused.
-    const pointers = this._contacts.length > this._pointers.length ? this._contacts : this._pointers;
+    // Keep ordinary frames in slot order. Reused slots can interleave one contact's down with another's up.
+    const ordered = this._contacts.length > this._pointers.length;
+    const pointers = ordered ? this._dispatchOrder : this._pointers;
     for (let i = 0, n = pointers.length; i < n; i++) {
       const pointer = pointers[i];
-      const { _events: events, _emitters: emitters, phase } = pointer;
+      const { _events: events, _emitters: emitters, _eventIndex: start, phase, button, pressedButtons } = pointer;
       const emittersLength = emitters.length;
-      for (let k = 0; k < emittersLength; k++) {
-        emitters[k].processRaycast(scenes, pointer);
-      }
-      const length = events.length;
-      if (length > 0) {
+      if (start === 0) {
+        for (let k = 0; k < emittersLength; k++) {
+          emitters[k].processRaycast(scenes, pointer);
+        }
         if (pointer._frameEvents & PointerEventType.Move) {
           // `Drag` must be processed first, otherwise `EndDrag` may be triggered first.
           pointer.phase = PointerPhase.Move;
@@ -191,7 +199,10 @@ export class PointerManager implements IInput {
             emitters[k].processDrag(pointer);
           }
         }
-        for (let j = 0; j < length; j++) {
+      }
+      const length = events.length;
+      if (length > 0) {
+        for (let j = start; j < length; j++) {
           const event = events[j];
           pointer.button = _pointerDec2BinMap[event.button] || PointerButton.None;
           pointer.pressedButtons = event.buttons;
@@ -216,10 +227,16 @@ export class PointerManager implements IInput {
               }
               break;
           }
+          if (ordered && event.type !== "pointermove") {
+            pointer._eventIndex = j + 1;
+            break;
+          }
         }
-        // Callbacks use individual event phases. Polling sees the frame's final phase.
+        // Callbacks use individual events. Polling sees the frame's final state.
         pointer.phase = phase;
-        events.length = 0;
+        pointer.button = button;
+        pointer.pressedButtons = pressedButtons;
+        if (!ordered || pointer._eventIndex === length) events.length = 0;
       }
     }
   }
@@ -327,7 +344,7 @@ export class PointerManager implements IInput {
     target.removeEventListener("pointermove", onPointerEvent);
     target.removeEventListener("pointercancel", onPointerEvent);
     this._eventPool.garbageCollection();
-    this._nativeEvents.length = this._contacts.length = 0;
+    this._nativeEvents.length = this._contacts.length = this._dispatchOrder.length = 0;
     this._pointers.length = 0;
     this._downList.length = 0;
     this._downMap.length = 0;

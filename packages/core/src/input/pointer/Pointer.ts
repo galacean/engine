@@ -28,6 +28,8 @@ export class Pointer {
   /** @internal */
   _events: PointerEvent[] = [];
   /** @internal */
+  _eventIndex = 0;
+  /** @internal */
   _uniqueID: number;
   /** @internal */
   _upMap: number[] = [];
@@ -63,6 +65,7 @@ export class Pointer {
    * @internal
    */
   _resetOnFrameBegin(): void {
+    this._eventIndex = 0;
     this._frameEvents = PointerEventType.None;
     this._events.length = this._upList.length = this._downList.length = 0;
   }

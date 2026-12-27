@@ -28,6 +28,7 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
   private static _tempArray0: Entity[] = [];
   private static _tempArray1: Entity[] = [];
 
+  protected declare _hitResult: UIHitResult;
   private _enteredPath: Entity[] = [];
   private _pressedPath: Entity[] = [];
   private _draggedPath: Entity[] = [];
@@ -38,7 +39,7 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
 
   override processRaycast(scenes: readonly Scene[], pointer: Pointer): void {
     const { _tempRay: ray } = PointerEventEmitter;
-    const hitResult = this._hitResult as UIHitResult;
+    const hitResult = this._hitResult;
     const { position } = pointer;
     const { x, y } = position;
     for (let i = scenes.length - 1; i >= 0; i--) {
@@ -169,6 +170,7 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
 
   override dispose(): void {
     this._enteredPath.length = this._pressedPath.length = this._draggedPath.length = 0;
+    this._hitResult.entity = this._hitResult.component = null;
   }
 
   private _updateRaycast(element: UIRenderer | null, pointer: Pointer | null = null): void {

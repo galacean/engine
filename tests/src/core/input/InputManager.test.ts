@@ -151,6 +151,11 @@ describe("InputManager", async () => {
     expect(inputManager.isPointerDown()).to.eq(false);
     expect(inputManager.isPointerHeldDown()).to.eq(false);
 
+    const hit = pointers[0]._emitters[0]["_hitResult"];
+    expect(hit.entity).toBe(boxEntity);
+    engine.update();
+    expect(hit).toMatchObject({ entity: null, shape: null });
+
     target.dispatchEvent(generatePointerEvent("pointerdown", 3, left + 200, top + 200));
     target.dispatchEvent(generatePointerEvent("pointerup", 3, left + 200, top + 200, 0, 0));
     target.dispatchEvent(generatePointerEvent("pointerleave", 3, left + 200, top + 200, -1, 0));

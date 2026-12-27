@@ -157,8 +157,7 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     }
   }
 
-  it.each([false, true])("dispatches consecutive contacts in order (multiPointerEnabled=%s)", (multi) => {
-    inputManager.multiPointerEnabled = multi;
+  function setupTouches() {
     const root = createRoot("touches");
     const canvas = root.addComponent(UICanvas);
     canvas.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
@@ -183,6 +182,42 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
       if (action === "up") canvasDOM.dispatchEvent(new PointerEvent("pointerleave", init));
     };
 
+    return { send, events, enters };
+  }
+
+  it("keeps interleaved releases in order when a new press reuses a slot", () => {
+    const { send, events } = setupTouches();
+    send("down", 0, 75);
+    send("down", 1, 225);
+    engine.update();
+    send("up", 0, 75);
+    send("down", 2, 75);
+    send("up", 1, 225);
+    send("up", 2, 75);
+    engine.update();
+    expect(events).toEqual(["down", "click 75", "click 225", "click 75"]);
+  });
+
+  it.each([false, true])("checks active touches after disabling multi-pointer (both released=%s)", (bothReleased) => {
+    const { send, events } = setupTouches();
+    send("down", 0, 75);
+    send("down", 1, 225);
+    engine.update();
+    inputManager.multiPointerEnabled = false;
+    send("up", 0, 75);
+    if (bothReleased) send("up", 1, 225);
+    send("down", 2, 75);
+    engine.update();
+    expect(inputManager.isPointerDown()).toBe(bothReleased);
+    send("up", 2, 75);
+    if (!bothReleased) send("up", 1, 225);
+    engine.update();
+    expect(events.slice(1)).toEqual(bothReleased ? ["click 75", "click 225", "click 75"] : ["click 75", "click 225"]);
+  });
+
+  it.each([false, true])("dispatches consecutive contacts in order (multiPointerEnabled=%s)", (multi) => {
+    inputManager.multiPointerEnabled = multi;
+    const { send, events, enters } = setupTouches();
     // Reuse either the first finger's native ID or a new one before the next update.
     for (const id of [0, 2]) {
       send("down", 0, 75);
@@ -209,8 +244,11 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
       send("up", id, 225);
       engine.update();
       expect(enters).toEqual([PointerPhase.Down, PointerPhase.Move, PointerPhase.Leave]);
+      const hit = inputManager.pointers[0]._emitters[0]["_hitResult"];
+      expect(hit.entity).not.toBeNull();
       engine.update();
       expect(inputManager.pointers).toHaveLength(0);
+      expect(hit).toMatchObject({ entity: null, component: null });
     }
   });
 
