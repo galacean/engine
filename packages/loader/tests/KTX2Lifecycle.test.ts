@@ -53,31 +53,59 @@ it("skips worker creation when released while fetching Basis", async () => {
   expect(Worker).not.toHaveBeenCalled();
 });
 
-it("terminates all workers on failed startup and creates a fresh pool on retry", async () => {
-  const transcoder = new BinomialLLCTranscoder(2);
-  const terminate = vi.fn();
-  let failed = false;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => new Response(""))
-  );
-  vi.stubGlobal(
-    "Worker",
-    class extends EventTarget {
-      terminate = terminate;
-      postMessage() {
-        if (!failed) {
-          failed = true;
-          this.dispatchEvent(new MessageEvent("message", { data: { error: new Error("invalid WASM") } }));
-        } else {
-          this.dispatchEvent(new MessageEvent("message", { data: "init-completed" }));
-        }
-      }
+async function startWorkers(count: number) {
+  const workers: TestWorker[] = [];
+  class TestWorker extends EventTarget {
+    terminate = vi.fn();
+    postMessage = vi.fn();
+    constructor() {
+      super();
+      workers.push(this);
     }
-  );
-  await expect(transcoder.init()).rejects.toThrow("invalid WASM");
-  expect(terminate).toHaveBeenCalledTimes(2);
-  await transcoder.init();
+    reply(data: unknown = "init-completed") {
+      this.dispatchEvent(new MessageEvent("message", { data }));
+    }
+  }
+  vi.stubGlobal("fetch", async () => new Response(""));
+  vi.stubGlobal("Worker", TestWorker);
+  const transcoder = new BinomialLLCTranscoder(count);
+  const pending = transcoder.init();
+  await vi.waitFor(() => expect(workers).toHaveLength(count));
+  return { transcoder, workers, pending };
+}
+
+it("terminates both ready and unresponsive workers immediately on release", async () => {
+  const { transcoder, workers, pending } = await startWorkers(2);
+  workers[0].reply();
   transcoder.destroy();
-  expect(terminate).toHaveBeenCalledTimes(4);
+  for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
+  await expect(pending).rejects.toThrow("released");
+  for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it("terminates all workers on failed startup and creates a fresh pool on retry", async () => {
+  const { transcoder, workers, pending } = await startWorkers(2);
+  workers[0].reply({ error: new Error("invalid WASM") });
+  await expect(pending).rejects.toThrow("invalid WASM");
+  for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
+  const retry = transcoder.init();
+  await vi.waitFor(() => expect(workers).toHaveLength(4));
+  workers[2].reply();
+  workers[3].reply();
+  await retry;
+  transcoder.destroy();
+  for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
+it("rejects active and queued transcodes on release", async () => {
+  const { transcoder, workers, pending } = await startWorkers(1);
+  workers[0].reply();
+  await pending;
+  const active = transcoder.transcode(new Uint8Array(1), 0);
+  const queued = transcoder.transcode(new Uint8Array(1), 0);
+  await Promise.resolve();
+  expect(workers[0].postMessage).toHaveBeenCalledTimes(2);
+  transcoder.destroy();
+  await expect(active).rejects.toThrow("released");
+  await expect(queued).rejects.toThrow("released");
 });
