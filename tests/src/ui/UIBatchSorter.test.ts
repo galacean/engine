@@ -1,6 +1,6 @@
 import { UIBatchSorter } from "@galacean/engine-ui/src/component/UIBatchSorter";
 import { BoundingBox, Matrix, Quaternion, Vector3 } from "@galacean/engine-math";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 function rect(minX: number, minY: number, maxX: number, maxY: number): BoundingBox {
   return new BoundingBox(new Vector3(minX, minY, 0), new Vector3(maxX, maxY, 0));
@@ -41,6 +41,45 @@ describe("UIBatchSorter", () => {
     UIBatchSorter.sort(elements, identity);
     expect(elements.length).to.equal(1);
     expect(elements[0].material.instanceId).to.equal(1);
+  });
+
+  it("skips overlap checks for a shared atlas and resumes them when the last texture changes", () => {
+    const first = fakeElement(1, 2, rect(0, 0, 10, 10));
+    const second = { ...first, component: { bounds: rect(5, 0, 15, 10) } };
+    const last = { ...first, component: { bounds: rect(20, 0, 30, 10) } };
+    const elements = [first, second, last];
+    const overlap = vi.spyOn(UIBatchSorter as any, "_rectOverlap");
+    try {
+      UIBatchSorter.sort(elements, identity);
+      expect(overlap).not.toHaveBeenCalled();
+      expect(elements).toEqual([first, second, last]);
+
+      // The last, disjoint element now sorts ahead of both overlapping atlas elements.
+      last.texture = { instanceId: 1 };
+      UIBatchSorter.sort(elements, identity);
+      expect(overlap).toHaveBeenCalled();
+      expect(elements).toEqual([last, first, second]);
+      expect(UIBatchSorter["_entries"].every((entry) => entry.element === null)).toBe(true);
+    } finally {
+      overlap.mockRestore();
+    }
+  });
+
+  it("uses the final material keys after evaluating lazy bounds, even without textures", () => {
+    const first = fakeElement(2, null, rect(0, 0, 10, 10));
+    const last = {
+      ...first,
+      component: {
+        get bounds() {
+          last.material = { instanceId: 1 };
+          return rect(20, 0, 30, 10);
+        }
+      }
+    };
+    const elements = [first, last];
+    UIBatchSorter.sort(elements, identity);
+    expect(elements[0]).toBe(last);
+    expect(elements[1]).toBe(first);
   });
 
   it("non-overlapping interleaved buttons cluster by material", () => {

@@ -48,22 +48,6 @@ export class UIBatchSorter {
     const localBoundsPool = this._localBoundsPool;
     const worldToLocal = this._worldToLocal;
     Matrix.invert(canvasWorldMatrix, worldToLocal);
-    while (entries.length < count) entries.push(new SortEntry());
-
-    // Allocate grid once, reuse forever (each cell must be a real [], not a sparse hole)
-    if (grid.length < gridDim) {
-      while (grid.length < gridDim) grid.push([]);
-      for (let i = 0; i < gridDim; i++) {
-        const row = grid[i];
-        while (row.length < gridDim) row.push([]);
-      }
-    }
-
-    // Clear only previously-used cells (no full sweep)
-    for (let k = 0, n = dirtyCells.length; k < n; k += 2) {
-      grid[dirtyCells[k]][dirtyCells[k + 1]].length = 0;
-    }
-    dirtyCells.length = 0;
 
     // Pass 1: transform world bounds to canvas-local + accumulate the union AABB.
     // Transform is already required to do precise overlap, so the union accumulation
@@ -81,6 +65,29 @@ export class UIBatchSorter {
       if (max.x > unionMaxX) unionMaxX = max.x;
       if (max.y > unionMaxY) unionMaxY = max.y;
     }
+
+    // Evaluate lazy bounds before inspecting the sort keys, as in the depth pass.
+    // With one material and texture, even overlapping elements stay at depth 0
+    // and the last sort key is the input hierarchy order.
+    if (this._hasUniformKeys(elements)) return;
+
+    while (entries.length < count) entries.push(new SortEntry());
+
+    // Allocate grid once, reuse forever (each cell must be a real [], not a sparse hole)
+    if (grid.length < gridDim) {
+      while (grid.length < gridDim) grid.push([]);
+      for (let i = 0; i < gridDim; i++) {
+        const row = grid[i];
+        while (row.length < gridDim) row.push([]);
+      }
+    }
+
+    // Clear only previously-used cells (no full sweep)
+    for (let k = 0, n = dirtyCells.length; k < n; k += 2) {
+      grid[dirtyCells[k]][dirtyCells[k + 1]].length = 0;
+    }
+    dirtyCells.length = 0;
+
     // Guard against a degenerate union (all elements collapsed onto a single point /
     // axis); the grid then collapses to cell 0 which is semantically correct
     const cellSizeX = Math.max(1e-6, unionMaxX - unionMinX) / gridDim;
@@ -141,7 +148,21 @@ export class UIBatchSorter {
     }
 
     Utils._quickSort(entries, 0, count, UIBatchSorter._compareEntries);
-    for (let i = 0; i < count; i++) elements[i] = entries[i].element;
+    for (let i = 0; i < count; i++) {
+      const entry = entries[i];
+      elements[i] = entry.element!;
+      // A later uniform canvas may never reuse these pooled entries.
+      entry.element = null;
+    }
+  }
+
+  private static _hasUniformKeys(elements: RenderElement[]): boolean {
+    const { material, texture } = elements[0];
+    for (let i = 1, n = elements.length; i < n; i++) {
+      const element = elements[i];
+      if (element.material !== material || element.texture !== texture) return false;
+    }
+    return true;
   }
 
   private static _rectOverlap(a: BoundingBox, b: BoundingBox): boolean {
@@ -163,7 +184,7 @@ type GridCell = SortEntry[];
 // materialId/textureId/bounds are flattened from RenderElement to avoid
 // multi-hop property access in the hot inner loop and the sort comparator.
 class SortEntry {
-  element: RenderElement;
+  element: RenderElement | null;
   hierarchyIndex = 0;
   depth = 0;
   materialId = 0;
