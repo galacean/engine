@@ -1,8 +1,49 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { KTX2Loader } from "../src/ktx2/KTX2Loader";
 import { BinomialLLCTranscoder } from "../src/ktx2/transcoder/BinomialLLCTranscoder";
 import { _init } from "../src/ktx2/transcoder/BinomialLLCWorkerCode";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  KTX2Loader.release();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const initialize = (workerCount?: number) => new KTX2Loader(true).initialize(null!, { ktx2Loader: { workerCount } });
+
+it("retains the selected worker count on lazy reload until explicitly reconfigured", async () => {
+  vi.spyOn(BinomialLLCTranscoder.prototype, "_initTranscodeWorkerPool").mockResolvedValue(undefined);
+  for (const count of [0, 2, undefined]) {
+    await initialize(count);
+    KTX2Loader.release();
+    expect(KTX2Loader["_getBinomialLLCTranscoder"]().workerLimitCount).toBe(count ?? 4);
+    KTX2Loader.release();
+  }
+});
+
+it("allows a new mode after startup fails and ignores failures from a released instance", async () => {
+  const init = vi.spyOn(BinomialLLCTranscoder.prototype, "_initTranscodeWorkerPool");
+  init.mockRejectedValueOnce(Error("blocked")).mockRejectedValueOnce(Error("stale")).mockResolvedValue(undefined);
+  await expect(initialize(2)).rejects.toThrow("blocked");
+  const old = initialize(0);
+  expect(KTX2Loader["_getBinomialLLCTranscoder"]().workerLimitCount).toBe(0);
+  KTX2Loader.release();
+  const current = initialize(2);
+  await expect(old).rejects.toThrow("stale");
+  await current;
+  await initialize(2);
+  expect(init).toHaveBeenCalledTimes(3);
+});
+
+it("rejects invalid worker counts before starting or reusing a transcoder", async () => {
+  const init = vi.spyOn(BinomialLLCTranscoder.prototype, "_initTranscodeWorkerPool").mockResolvedValue(undefined);
+  for (const invalid of [-1, NaN, 1.5, Infinity]) {
+    expect(() => initialize(invalid)).toThrow(/workerCount/);
+  }
+  expect(init).not.toHaveBeenCalled();
+  await initialize(0);
+  expect(() => initialize(-1)).toThrow(RangeError);
+});
 
 it("shares an initialization attempt but retries after Basis rejects", async () => {
   const init = _init();
