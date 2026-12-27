@@ -185,6 +185,43 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     return { send, events, enters };
   }
 
+  it("accepts a first move but ignores a rejected touch after the slot frees up", () => {
+    const { send, events } = setupTouches();
+    inputManager.multiPointerEnabled = false;
+    send("move", 0, 225);
+    send("down", 1, 75);
+    engine.update();
+    expect(inputManager.pointers[0].phase).toBe(PointerPhase.Move);
+    expect(inputManager.isPointerHeldDown()).toBe(true);
+    expect(inputManager.isPointerDown()).toBe(false);
+    send("up", 0, 225);
+    engine.update();
+    expect(inputManager.isPointerUp()).toBe(true);
+    send("move", 1, 75);
+    send("up", 1, 75);
+    engine.update();
+    expect(inputManager.pointers).toHaveLength(0);
+    expect(events).toEqual([]);
+  });
+
+  it.each([1, 2])("reuses a cancelled slot above a gap (next ID=%i)", (id) => {
+    const { send } = setupTouches();
+    send("down", 0, 75);
+    send("down", 1, 225);
+    engine.update();
+    send("up", 0, 75);
+    engine.update();
+    engine.update();
+    send("cancel", 1, 225);
+    send("leave", 1, 225);
+    send("down", id, 75);
+    engine.update();
+    expect(inputManager.pointers.map((pointer) => pointer.id)).toEqual([1]);
+    expect(inputManager.pointers[0].deltaPosition.x).toBe(0);
+    send("up", id, 75);
+    engine.update();
+  });
+
   it("keeps interleaved releases in order when a new press reuses a slot", () => {
     const { send, events } = setupTouches();
     send("down", 0, 75);

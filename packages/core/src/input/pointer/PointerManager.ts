@@ -47,6 +47,7 @@ export class PointerManager implements IInput {
   private _engine: Engine;
   private _canvas: Canvas;
   private _nativeEvents: PointerEvent[] = [];
+  private _rejectedTouches = new Set<number>();
   // _pointers exposes the final contact per slot. Keep every contact until the next frame for recycling.
   private _contacts: Pointer[] = [];
   // One entry per transition. Moves are coalesced into one drag per contact.
@@ -120,32 +121,36 @@ export class PointerManager implements IInput {
       const down = evt.type === "pointerdown";
       const touch = evt.pointerType === "touch";
       if (!pointer || ((down || touch) && hasEnded(pointer))) {
-        // A rejected touch must not replace or update a released contact, even if it reuses its ID.
-        if (touch && !down) continue;
-        if (!this._multiPointerEnabled && !pointers.every(hasEnded)) continue;
+        if (touch) {
+          // Listening can start mid-touch. Only a new down can restart an ended or rejected touch.
+          if (evt.type === "pointermove") {
+            if (pointer || this._rejectedTouches.has(pointerId)) continue;
+          } else {
+            this._rejectedTouches.delete(pointerId);
+            if (!down) continue;
+          }
+        }
+        if (!this._multiPointerEnabled && !pointers.every(hasEnded)) {
+          if (touch) this._rejectedTouches.add(pointerId);
+          continue;
+        }
 
-        if (down) {
-          const index = pointer ? pointers.indexOf(pointer) : pointers.findIndex(hasEnded);
-          if (index >= 0) {
-            // Finalize the old contact before reusing its slot. It still needs its own hit test.
-            this._updatePointerInfo(frameCount, pointers[index], left, top, widthDPR, heightDPR);
-            contacts.push(pointers[index]);
-            pointers.splice(index, 1);
-          }
+        let index = -1;
+        if (down || touch) index = pointer ? pointers.indexOf(pointer) : pointers.findIndex(hasEnded);
+        const previous = index >= 0 ? pointers[index] : null;
+        if (previous) {
+          // Keep the old contact for dispatch and reuse its slot even when a lower ID is free.
+          this._updatePointerInfo(frameCount, previous, left, top, widthDPR, heightDPR);
+          contacts.push(previous);
+        } else {
+          index = 0;
+          while (index < pointers.length && pointers[index].id === index) index++;
         }
-        const lastCount = pointers.length;
-        const { _pointerPool: pointerPool } = this;
-        // Get Pointer smallest index
-        let j = 0;
-        for (; j < lastCount; j++) {
-          if (pointers[j].id > j) {
-            break;
-          }
-        }
-        const pool = (pointerPool[j] ??= []);
+        const id = previous?.id ?? index;
+        const pool = (this._pointerPool[id] ??= []);
         pointer = pool.pop() ?? null;
         if (!pointer) {
-          pointer = new Pointer(j);
+          pointer = new Pointer(id);
           if (engine._physicsInitialized) pointer._addEmitters(PhysicsPointerEventEmitter, eventPool);
           PointerManager._pointerEventEmitters.forEach((emitter) => {
             pointer!._addEmitters(emitter, eventPool);
@@ -153,7 +158,8 @@ export class PointerManager implements IInput {
         }
         pointer._uniqueID = pointerId;
         pointer.position.set((evt.clientX - left) * widthDPR, (evt.clientY - top) * heightDPR);
-        pointers.splice(j, 0, pointer);
+        if (previous) pointers[index] = pointer;
+        else pointers.splice(index, 0, pointer);
       }
       if (evt.type !== "pointermove") order.push(pointer);
       pointer._events.push(evt);
@@ -343,6 +349,7 @@ export class PointerManager implements IInput {
     target.removeEventListener("pointermove", onPointerEvent);
     target.removeEventListener("pointercancel", onPointerEvent);
     this._eventPool.garbageCollection();
+    this._rejectedTouches.clear();
     this._nativeEvents.length = this._contacts.length = this._dispatchOrder.length = 0;
     this._pointers.length = 0;
     this._downList.length = 0;
