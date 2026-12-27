@@ -117,47 +117,46 @@ export class PointerManager implements IInput {
       const evt = nativeEvents[i];
       const { pointerId } = evt;
       let pointer = this._getPointerByID(pointerId);
-      // Ignore move/up from a touch filtered out in single-pointer mode.
-      if (!pointer && evt.pointerType === "touch" && evt.type !== "pointerdown") continue;
-      if (evt.type === "pointerdown" && (!pointer || hasEnded(pointer))) {
-        const index = pointer ? pointers.indexOf(pointer) : pointers.findIndex(hasEnded);
-        if (index >= 0) {
-          // Finalize the old contact before reusing its slot. It still needs its own hit test.
-          this._updatePointerInfo(frameCount, pointers[index], left, top, widthDPR, heightDPR);
-          contacts.push(pointers[index]);
-          pointers.splice(index, 1);
-          pointer = null;
+      const down = evt.type === "pointerdown";
+      const touch = evt.pointerType === "touch";
+      if (!pointer || ((down || touch) && hasEnded(pointer))) {
+        // A rejected touch must not replace or update a released contact, even if it reuses its ID.
+        if (touch && !down) continue;
+        if (!this._multiPointerEnabled && !pointers.every(hasEnded)) continue;
+
+        if (down) {
+          const index = pointer ? pointers.indexOf(pointer) : pointers.findIndex(hasEnded);
+          if (index >= 0) {
+            // Finalize the old contact before reusing its slot. It still needs its own hit test.
+            this._updatePointerInfo(frameCount, pointers[index], left, top, widthDPR, heightDPR);
+            contacts.push(pointers[index]);
+            pointers.splice(index, 1);
+          }
         }
-      }
-      if (!pointer) {
         const lastCount = pointers.length;
-        if (this._multiPointerEnabled || pointers.every(hasEnded)) {
-          const { _pointerPool: pointerPool } = this;
-          // Get Pointer smallest index
-          let j = 0;
-          for (; j < lastCount; j++) {
-            if (pointers[j].id > j) {
-              break;
-            }
+        const { _pointerPool: pointerPool } = this;
+        // Get Pointer smallest index
+        let j = 0;
+        for (; j < lastCount; j++) {
+          if (pointers[j].id > j) {
+            break;
           }
-          const pool = (pointerPool[j] ??= []);
-          pointer = pool.pop() ?? null;
-          if (!pointer) {
-            pointer = new Pointer(j);
-            engine._physicsInitialized && pointer._addEmitters(PhysicsPointerEventEmitter, eventPool);
-            PointerManager._pointerEventEmitters.forEach((emitter) => {
-              pointer!._addEmitters(emitter, eventPool);
-            });
-          }
-          pointer._uniqueID = pointerId;
-          pointer.position.set((evt.clientX - left) * widthDPR, (evt.clientY - top) * heightDPR);
-          pointers.splice(j, 0, pointer);
         }
+        const pool = (pointerPool[j] ??= []);
+        pointer = pool.pop() ?? null;
+        if (!pointer) {
+          pointer = new Pointer(j);
+          if (engine._physicsInitialized) pointer._addEmitters(PhysicsPointerEventEmitter, eventPool);
+          PointerManager._pointerEventEmitters.forEach((emitter) => {
+            pointer!._addEmitters(emitter, eventPool);
+          });
+        }
+        pointer._uniqueID = pointerId;
+        pointer.position.set((evt.clientX - left) * widthDPR, (evt.clientY - top) * heightDPR);
+        pointers.splice(j, 0, pointer);
       }
-      if (pointer) {
-        if (evt.type !== "pointermove") order.push(pointer);
-        pointer._events.push(evt);
-      }
+      if (evt.type !== "pointermove") order.push(pointer);
+      pointer._events.push(evt);
     }
     nativeEvents.length = 0;
 

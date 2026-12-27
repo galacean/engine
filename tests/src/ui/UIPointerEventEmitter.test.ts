@@ -198,7 +198,12 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     expect(events).toEqual(["down", "click 75", "click 225", "click 75"]);
   });
 
-  it.each([false, true])("checks active touches after disabling multi-pointer (both released=%s)", (bothReleased) => {
+  it.each([
+    { bothReleased: false, id: 0 },
+    { bothReleased: false, id: 2 },
+    { bothReleased: true, id: 0 },
+    { bothReleased: true, id: 2 }
+  ])("checks single-pointer admission (both released=$bothReleased, next ID=$id)", ({ bothReleased, id }) => {
     const { send, events } = setupTouches();
     send("down", 0, 75);
     send("down", 1, 225);
@@ -206,10 +211,14 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     inputManager.multiPointerEnabled = false;
     send("up", 0, 75);
     if (bothReleased) send("up", 1, 225);
-    send("down", 2, 75);
+    send("down", id, 75);
+    if (!bothReleased) send("move", id, 225);
     engine.update();
     expect(inputManager.isPointerDown()).toBe(bothReleased);
-    send("up", 2, 75);
+    expect(inputManager.pointers.map((pointer) => pointer.phase)).toEqual(
+      bothReleased ? [PointerPhase.Down, PointerPhase.Leave] : [PointerPhase.Leave, PointerPhase.Stationary]
+    );
+    send("up", id, 75);
     if (!bothReleased) send("up", 1, 225);
     engine.update();
     expect(events.slice(1)).toEqual(bothReleased ? ["click 75", "click 225", "click 75"] : ["click 75", "click 225"]);
