@@ -25,6 +25,10 @@ export abstract class AbstractTranscoder {
   protected abstract _initTranscodeWorkerPool(): Promise<any>;
 
   protected _createTranscodePool(workerURL: string, wasmBuffer: ArrayBuffer) {
+    if (this._destroyed) {
+      return Promise.reject(new Error("KTX2 transcoder released during initialization"));
+    }
+
     // A failed startup must also terminate workers that have not reported ready yet.
     const starting: Worker[] = [];
     const pool = new WorkerPool(this.workerLimitCount, () => {

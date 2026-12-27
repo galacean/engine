@@ -43,6 +43,16 @@ it("allows a main-thread transcoder to fail, retry and release without a pool", 
   expect(() => transcoder.destroy()).not.toThrow();
 });
 
+it("skips worker creation when released while fetching Basis", async () => {
+  vi.stubGlobal("fetch", async () => new Response(""));
+  vi.stubGlobal("Worker", vi.fn());
+  const transcoder = new BinomialLLCTranscoder(2);
+  const pending = transcoder.init();
+  transcoder.destroy();
+  await expect(pending).rejects.toThrow("released during initialization");
+  expect(Worker).not.toHaveBeenCalled();
+});
+
 it("terminates all workers on failed startup and creates a fresh pool on retry", async () => {
   const transcoder = new BinomialLLCTranscoder(2);
   const terminate = vi.fn();
