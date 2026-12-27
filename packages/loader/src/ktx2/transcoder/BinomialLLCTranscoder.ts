@@ -1,6 +1,6 @@
 import { KTX2TargetFormat } from "../KTX2TargetFormat";
 import { AbstractTranscoder, TranscodeResult } from "./AbstractTranscoder";
-import { TranscodeWorkerCode, init, transcode } from "./BinomialLLCWorkerCode";
+import { TranscodeWorkerCode, _init, init, transcode } from "./BinomialLLCWorkerCode";
 
 /** @internal */
 export class BinomialLLCTranscoder extends AbstractTranscoder {
@@ -18,32 +18,28 @@ export class BinomialLLCTranscoder extends AbstractTranscoder {
       )
     ]).then(([jsCode, wasmBuffer]) => {
       if (this.workerLimitCount === 0) {
-        return new Promise<any>((resolve, reject) => {
-          const scriptDom = document.createElement("script");
-          scriptDom.src = URL.createObjectURL(new Blob([jsCode], { type: "application/javascript" }));
-          document.body.appendChild(scriptDom);
-          scriptDom.onload = () => {
-            init(wasmBuffer).then(() => {
-              resolve(null);
-            });
-          };
-          scriptDom.onerror = () => {
-            reject();
-          };
-        });
+        const script = document.createElement("script");
+        script.src = URL.createObjectURL(new Blob([jsCode], { type: "application/javascript" }));
+        return new Promise<void>((resolve, reject) => {
+          script.onload = () => resolve();
+          script.onerror = () => reject(new Error("Failed to load Basis transcoder"));
+          document.body.appendChild(script);
+        })
+          .finally(() => {
+            URL.revokeObjectURL(script.src);
+            script.remove();
+          })
+          .then(() => init(wasmBuffer));
       } else {
-        const funcCode = TranscodeWorkerCode.toString();
-        const transcodeString = funcCode.substring(funcCode.indexOf("{"), funcCode.lastIndexOf("}") + 1);
-
+        // Pass both functions explicitly so bundler renaming cannot break worker references.
         const workerCode = `
         ${jsCode}
-        ${transcode.toString()}
-        ${transcodeString}
+        ;(${TranscodeWorkerCode.toString()})((${_init.toString()})(), ${transcode.toString()});
         `;
 
         const workerURL = URL.createObjectURL(new Blob([workerCode], { type: "application/javascript" }));
 
-        return this._createTranscodePool(workerURL, wasmBuffer);
+        return this._createTranscodePool(workerURL, wasmBuffer).finally(() => URL.revokeObjectURL(workerURL));
       }
     });
   }
