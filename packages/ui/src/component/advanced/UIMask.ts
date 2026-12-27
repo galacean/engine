@@ -9,7 +9,7 @@ import {
   Sprite,
   SpriteModifyFlags,
   type Texture2D,
-  type Vector2,
+  Vector2,
   Vector3,
   Vector4,
   dependentComponents,
@@ -36,6 +36,7 @@ const rectSlots = new Uint8Array(rectAxes.length);
 export class UIMask extends Component {
   private static readonly _rectsProps = [0, 1, 2].map((i) => ShaderProperty.getByName(`renderer_UIMaskRect${i}`));
   private static readonly _directionsProp = ShaderProperty.getByName("renderer_UIMaskDirections");
+  private static readonly _fragCoordProp = ShaderProperty.getByName("renderer_UIFragCoordToNDC");
   private static readonly _boundsProp = ShaderProperty.getByName("renderer_UIMaskBounds");
   private static readonly _spriteProp = ShaderProperty.getByName("renderer_UIMaskSprite");
   private static readonly _uvProp = ShaderProperty.getByName("renderer_UIMaskUV");
@@ -67,6 +68,9 @@ export class UIMask extends Component {
   readonly _masks: UIMask[] = [];
   @ignoreClone
   private readonly _shaderDirections = new Vector4();
+  /** @internal Shared by receivers and filled when the pass viewport is bound. */
+  @ignoreClone
+  readonly _fragCoordToNDC = new Vector4();
   @ignoreClone
   private readonly _shaderRects: (Matrix | null)[] = [];
   /** @internal */
@@ -185,10 +189,19 @@ export class UIMask extends Component {
     return this._shaderClip;
   }
 
+  /** @internal A single intersected rectangle can travel with the vertices of a batch. */
+  get _clipRect(): Vector4 | null {
+    const rects = this._shaderRects;
+    return rects.length === 1 && rects[0] === null && !this._shaderSprite ? this._shaderBounds! : null;
+  }
+
   /** @internal The shared clip values change in place. Only rebind references when their source changes. */
   _updateRendererShaderData(data: ShaderData): void {
     const directions = this._shaderDirections;
-    if (data.getVector4(UIMask._directionsProp) !== directions) data.setVector4(UIMask._directionsProp, directions);
+    if (data.getVector4(UIMask._directionsProp) !== directions) {
+      data.setVector4(UIMask._directionsProp, directions);
+      data.setVector4(UIMask._fragCoordProp, this._fragCoordToNDC);
+    }
     const bounds = directions.x === 2 ? this._shaderBounds : null;
     if ((data.getVector4(UIMask._boundsProp) ?? null) !== bounds) data.setVector4(UIMask._boundsProp, bounds!);
     for (let i = 0; i < UIMask._rectsProps.length; i++) {
@@ -211,6 +224,7 @@ export class UIMask extends Component {
   static _clearRendererShaderData(data: ShaderData): boolean {
     if (!data.getVector4(UIMask._directionsProp)) return false;
     data.setVector4(UIMask._directionsProp, null!);
+    data.setVector4(UIMask._fragCoordProp, null!);
     if (data.getVector4(UIMask._boundsProp)) data.setVector4(UIMask._boundsProp, null!);
     for (const property of UIMask._rectsProps) {
       if (data.getMatrix(property)) data.setMatrix(property, null!);

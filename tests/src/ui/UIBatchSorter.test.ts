@@ -1,5 +1,13 @@
 import { UIBatchSorter } from "@galacean/engine-ui/src/component/UIBatchSorter";
-import { Camera, Material, RenderElement, Shader, Sprite, Texture2D } from "@galacean/engine-core";
+import {
+  Camera,
+  Material,
+  RenderElement,
+  Shader,
+  ShaderMacroCollection,
+  Sprite,
+  Texture2D
+} from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, Image, UICanvas, UITransform } from "@galacean/engine-ui";
 import { addImage, addMask, createFixture, render } from "./uiMaskFixture";
@@ -21,7 +29,7 @@ function fakeElement(
   mask: ReturnType<typeof fakeMask> | null = null
 ): any {
   return Object.assign(new RenderElement(), {
-    component: { _projectedBounds: bounds, _mask: mask },
+    component: { _projectedBounds: bounds, _mask: mask, _globalShaderMacro: new ShaderMacroCollection() },
     material: { instanceId: materialId },
     texture: textureId === null ? null : { instanceId: textureId }
   });

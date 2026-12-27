@@ -289,7 +289,7 @@ export class BasicRenderPipeline {
 
     // Copy opaque texture
     if (camera.opaqueTextureEnabled) {
-      maskManager._exitMask(context, PipelineStage.Forward);
+      maskManager.exitMask(context, PipelineStage.Forward);
       // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
       rhi.finishRenderTarget(
         colorTarget,
@@ -308,7 +308,7 @@ export class BasicRenderPipeline {
     }
 
     transparentQueue.render(context, PipelineStage.Forward);
-    maskManager._exitMask(context, PipelineStage.Forward);
+    maskManager.exitMask(context, PipelineStage.Forward);
     context.canClearStencil = false;
 
     // Resolve internal MSAA color and discard transient depth/stencil before post-processing or final blit

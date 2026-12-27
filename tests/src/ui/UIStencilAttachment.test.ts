@@ -14,10 +14,10 @@ import {
   type Fixture
 } from "./uiMaskFixture";
 
-function addStencilReader(f: Fixture, shaderName: string, bit = 128): void {
+function addStencilReader(f: Fixture, shaderName: string, reference = 128, mask = reference): void {
   const reader = addImage(f, f.ui, 120, 120);
   const readStencil = `StencilState = {
-    Enabled = true; ReferenceValue = ${bit}; Mask = ${bit}; WriteMask = 0;
+    Enabled = true; ReferenceValue = ${reference}; Mask = ${mask};
     CompareFunctionFront = CompareFunction.Equal; CompareFunctionBack = CompareFunction.Equal;
   }`;
   reader.setMaterial(new Material(f.engine, createCustomShader(shaderName, false, "", readStencil)));
@@ -145,7 +145,7 @@ it("keeps uploaded stencil separate from another mip and a multisample renderbuf
   expect([...pixel]).toEqual([255, 0, 0, 255]);
 });
 
-it("preserves externally written stencil on a caller-provided WebGL canvas", async () => {
+it("clears only the two low screen stencil bits used by a two-level overlay mask", async () => {
   const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, {
     existingStencil: true,
     preserveDrawingBuffer: true,
@@ -157,11 +157,11 @@ it("preserves externally written stencil on a caller-provided WebGL canvas", asy
   const full = new Vector4(0, 0, 1, 1);
   device.activeRenderTarget(null, full, false);
   expect(gl.getParameter(gl.STENCIL_BITS)).toBeGreaterThanOrEqual(8);
-  gl.clearStencil(1);
+  gl.clearStencil(0xa7);
   gl.clear(gl.STENCIL_BUFFER_BIT);
   gl.clearStencil(0);
 
-  // Reset with a different target bound before compositing onto the caller's framebuffer.
+  // Reset with a different target bound before drawing to the caller's framebuffer.
   const color = new Texture2D(engine, 16, 16);
   const colorOnly = new RenderTarget(engine, 16, 16, color, null);
   device.activeRenderTarget(colorOnly, full, false);
@@ -169,8 +169,15 @@ it("preserves externally written stencil on a caller-provided WebGL canvas", asy
 
   const outer = setSpriteMask(addMask(f.ui, 60, 60), f.sprite);
   const inner = setSpriteMask(addMask(outer.entity, 60, 60), f.sprite);
-  addImage(f, inner.entity, 120, 120);
-  addStencilReader(f, "Test/ExternalScreenStencilRead", 1);
+  addImage(f, inner.entity, 120, 120).color.set(0, 1, 0, 1);
+  render(f);
+  // Both low bits were set everywhere. They must not let the receiver render outside the masks.
+  expect([...pixel(f, 28, 64)]).toEqual([0, 0, 0, 255]);
+  expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
+
+  // The next material reads all bits with the default write mask and Keep operations.
+  addStencilReader(f, "Test/ExternalScreenStencilRead", 0xa4, 0xff);
   render(f);
   expect([...pixel(f, 28, 64)]).toEqual([255, 0, 0, 255]);
+  expect([...pixel(f, 64, 64)]).toEqual([255, 0, 0, 255]);
 });

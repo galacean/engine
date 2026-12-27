@@ -15,20 +15,19 @@ import {
   StencilOperation,
   TextureFilterMode,
   Vector3,
-  Vector4,
+  type Vector4,
   maskReadStates,
   maskWriteStates
 } from "@galacean/engine";
 import type { MaskHandler, RenderElement, RenderStateElementMap, ShaderPass } from "@galacean/engine";
 import { cameraMaskEdgeTolerance } from "../../UIBounds";
 import type { UIMask } from "../UIMask";
-import { getEffectiveMask, getMaskPassPlan, uiMaskMacro, UIMaskPassPlan } from "./UIMaskPassPlan";
+import { getEffectiveMask, getMaskPassPlan, rectMaskMacro, UIMaskPassPlan } from "./UIMaskPassPlan";
 
 type RenderContext = Engine["_renderContext"];
 const overlayMacro = ShaderMacro.getByName("CAMERA_UI_OVERLAY");
 const spriteMacro = ShaderMacro.getByName("UI_MASK_STENCIL_SPRITE");
 const pointMacro = ShaderMacro.getByName("UI_MASK_STENCIL_POINT");
-const fragCoordProperty = ShaderProperty.getByName("renderer_UIFragCoordToNDC");
 const stencilFragCoordProperty = ShaderProperty.getByName("renderElement_UIFragCoordToNDC");
 const maskMVP = new Matrix();
 const overlayVP = new Matrix();
@@ -39,8 +38,10 @@ function snappedEdge(edge: number, pixels: number): number {
   if (edge <= -1 || pixels === 0) return -1;
   if (edge >= 1) return 1;
   const pixel = Math.floor((edge + 1) * 0.5 * pixels);
-  const center = (2 * pixel + 1) / pixels - 1;
-  const boundary = center + cameraMaskEdgeTolerance(center) >= edge ? pixel : pixel + 1;
+  // Match the Float32 pixel-center comparison in MaskClip.glsl, including the order of operations.
+  const center = Math.fround((pixel + 0.5 - 0.5 * pixels) * Math.fround(2 / pixels));
+  const tolerance = Math.fround(cameraMaskEdgeTolerance(center));
+  const boundary = center >= Math.fround(Math.fround(edge) - tolerance) ? pixel : pixel + 1;
   return (2 * boundary) / pixels - 1;
 }
 
@@ -71,19 +72,15 @@ export class UIMaskHandler implements MaskHandler {
     return (this._quadMesh = mesh);
   }
 
-  prepare(
-    context: RenderContext,
-    element: RenderElement,
-    pass: ShaderPass
-  ): ShaderMacro | RenderStateElementMap | false | undefined {
+  prepare(context: RenderContext, element: RenderElement, pass: ShaderPass): RenderStateElementMap | false | undefined {
     const mask = getEffectiveMask(element);
     if (!mask) return;
-    const renderer = element.component;
-    const enabled = renderer.shaderData._macroCollection.isEnable(uiMaskMacro);
-    const mode = enabled ? UIMaskPassPlan.Shader : getMaskPassPlan(pass, mask);
+    const mode = getMaskPassPlan(pass, mask);
     if (mode === UIMaskPassPlan.Shader) {
-      this._setSampleCoordinates(context, renderer.shaderData, fragCoordProperty);
-      return enabled ? undefined : uiMaskMacro;
+      if (!element.component._globalShaderMacro.isEnable(rectMaskMacro)) {
+        this._setSampleCoordinates(context, mask._fragCoordToNDC);
+      }
+      return;
     }
     if (mode === UIMaskPassPlan.Skip) return false;
     if (mode === UIMaskPassPlan.None) return;
@@ -98,8 +95,8 @@ export class UIMaskHandler implements MaskHandler {
   exit(context: RenderContext): void {
     if (context.canClearStencil) {
       this._engine._hardwareRenderer.clearRenderTarget(this._engine, CameraClearFlags.Stencil, null);
-    } else {
-      this._drawBits(context, (1 << this._activeMasks!.length) - 1, 0);
+    } else if (this._activeMasks) {
+      this._drawBits(context, (1 << this._activeMasks.length) - 1, 0);
     }
     this.discard();
   }
@@ -140,10 +137,8 @@ export class UIMaskHandler implements MaskHandler {
     this._read[Key.StencilStateReferenceValue] = reference;
   }
 
-  private _setSampleCoordinates(context: RenderContext, data: ShaderData, property: ShaderProperty): void {
+  private _setSampleCoordinates(context: RenderContext, fragCoord: Vector4): void {
     const vp = context.pixelViewport;
-    let fragCoord = data.getVector4(property);
-    if (!fragCoord) data.setVector4(property, (fragCoord = new Vector4()));
     if (context.camera._globalShaderMacro.isEnable(overlayMacro)) {
       const { canvas } = this._engine;
       fragCoord.set(canvas.width / vp.z, canvas.height / vp.w, 0, 0);
@@ -188,7 +183,8 @@ export class UIMaskHandler implements MaskHandler {
         if (texture.filterMode === TextureFilterMode.Point && (texture.width > 1 || texture.height > 1)) {
           compileMacros.enable(pointMacro);
           if (overlay) compileMacros.enable(overlayMacro);
-          this._setSampleCoordinates(context, data, stencilFragCoordProperty);
+          this._setSampleCoordinates(context, mask._fragCoordToNDC);
+          data.setVector4(stencilFragCoordProperty, mask._fragCoordToNDC);
           data.setMatrix("renderElement_UIMaskSprite", mask._inverse);
         }
         data.setVector4("renderElement_MaskUV", mask._maskUV!);

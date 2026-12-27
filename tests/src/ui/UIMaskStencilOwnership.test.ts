@@ -119,40 +119,40 @@ it("switches mask handlers only when a pass requests geometry, even without sten
   const b = makeHandler("b");
   const getHandler = vi.spyOn(masks, "getMaskHandler").mockReturnValue(a);
   const pass = sprite.getMaterial()!.shader.subShaders[0].passes[0];
-  const draw = () => masks._drawMask(context, PipelineStage.Forward, element, pass);
+  const draw = () => masks.drawMask(context, PipelineStage.Forward, element, pass);
 
   expect(context.hasStencil).toBe(false);
   draw();
-  const shaderDraw = ShaderMacro.getByName("RENDERER_UI_MASK");
-  a.prepare.mockReturnValueOnce(false).mockReturnValueOnce(shaderDraw);
+  a.prepare.mockReturnValueOnce(false).mockReturnValueOnce(undefined);
   expect(draw()).toBe(false);
-  expect(draw()).toBe(shaderDraw);
-  getHandler.mockReturnValueOnce({ prepare: () => shaderDraw });
-  expect(draw()).toBe(shaderDraw);
+  expect(draw()).toBeUndefined();
+  getHandler.mockReturnValueOnce({ prepare: () => undefined });
+  expect(draw()).toBeUndefined();
   expect(masks.activeHandler).toBe(a);
   draw();
   getHandler.mockReturnValue(b);
   draw();
-  masks._discardMasks();
-  masks._exitMask(context, PipelineStage.Forward);
+  masks.discardMasks();
+  masks.exitMask(context, PipelineStage.Forward);
   expect(events).toEqual(["a.enter", "a.draw", "a.draw", "a.exit", "b.enter", "b.draw", "b.discard"]);
 });
 
 it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
-  "binds compact Image masks through renderer macros and renderer data without leaking across frames (mode=%i)",
+  "clears the Image shader mask when switching to Stencil and then disabling masks (mode=%i)",
   async (mode) => {
     const f = await createFixture(mode);
     const canvas = f.ui.getComponent(UICanvas)!;
     const outer = addMask(f.ui, 48, 48);
     const inner = addMask(outer.entity, 32, 32);
     const image = addImage(f, inner.entity, 96, 96);
-    const macro = ShaderMacro.getByName("RENDERER_UI_MASK");
+    const macro = ShaderMacro.getByName("RENDERER_UI_RECT_MASK");
     const element = () => canvas._renderElements.find((e) => e.component === image)!;
 
     render(f);
     expect(image._globalShaderMacro.isEnable(macro)).toBe(true);
     expect(element().shaderData).toBeUndefined();
-    expect(image.shaderData.getVector4("renderer_UIMaskBounds")).toBe(inner._shaderBounds);
+    expect(image.shaderData.getVector4("renderer_UIMaskBounds")).toBeUndefined();
+    expect(image.shaderData.getVector4("renderer_UIFragCoordToNDC")).toBeUndefined();
     expect(pixel(f, 64, 64)[0]).toBe(255);
     expect(pixel(f, 88, 64)[0]).toBe(0);
 
@@ -161,6 +161,7 @@ it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
     render(f);
     expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
     expect(element().shaderData).toBeUndefined();
+    expect(image.shaderData.getVector4("renderer_UIFragCoordToNDC")).toBeUndefined();
     expect(pixel(f, 88, 64)[0]).toBe(0);
 
     outer.enabled = inner.enabled = false;

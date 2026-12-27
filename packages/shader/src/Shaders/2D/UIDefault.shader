@@ -34,11 +34,17 @@ Shader "2D/UIDefault" {
           vec3 POSITION;
           vec2 TEXCOORD_0;
           vec4 COLOR_0;
+          #ifdef RENDERER_UI_RECT_MASK
+            vec4 CLIP_RECT;
+          #endif
       };
 
       struct Varyings {
           vec2 v_uv;
           vec4 v_color;
+          #ifdef RENDERER_UI_RECT_MASK
+            vec4 v_clip;
+          #endif
       };
 
       Varyings vert(Attributes attr) {
@@ -47,6 +53,9 @@ Shader "2D/UIDefault" {
           gl_Position = renderer_MVPMat * vec4(attr.POSITION, 1.0);
           v.v_uv = attr.TEXCOORD_0;
           v.v_color = attr.COLOR_0;
+          #ifdef RENDERER_UI_RECT_MASK
+            v.v_clip = getUIClipPosition(gl_Position, attr.CLIP_RECT);
+          #endif
 
           return v;
       }
@@ -55,8 +64,10 @@ Shader "2D/UIDefault" {
           vec4 baseColor = texture2D(renderer_UITexture, v.v_uv);
           vec4 finalColor = baseColor * v.v_color;
 
-          #ifdef RENDERER_UI_MASK
-              clipUI();
+          #ifdef RENDERER_UI_RECT_MASK
+            clipUIRect(v.v_clip);
+          #elif defined(RENDERER_UI_MASK)
+            clipUI();
           #endif
           #ifdef ENGINE_SHOULD_SRGB_CORRECT
               finalColor = outputSRGBCorrection(finalColor);

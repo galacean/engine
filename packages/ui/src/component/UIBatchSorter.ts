@@ -1,7 +1,7 @@
 import { RenderElement, Utils, Vector4 } from "@galacean/engine";
 
 import type { UIRenderer } from "./UIRenderer";
-import { getEffectiveMask } from "./advanced/mask/UIMaskPassPlan";
+import { getMaskBatchId } from "./advanced/mask/UIMaskPassPlan";
 
 /**
  * @internal
@@ -75,7 +75,7 @@ export class UIBatchSorter {
       const element = elements[i];
       const bounds = (element.component as UIRenderer)._projectedBounds;
       const materialId = element.material.instanceId;
-      const clipId = getEffectiveMask(element)?.instanceId ?? 0;
+      const clipId = getMaskBatchId(element);
       const textureId = element.texture ? element.texture.instanceId : 0;
 
       const entry = entries[i];

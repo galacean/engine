@@ -6,6 +6,7 @@ import {
   Layer,
   Logger,
   MaskType,
+  Material,
   MSAASamples,
   Sprite,
   SpriteMask,
@@ -15,12 +16,14 @@ import {
   Texture2D,
   TextureFilterMode
 } from "@galacean/engine-core";
+import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { Matrix, Ray, Rect, Vector2, Vector4 } from "@galacean/engine-math";
 import { CanvasRenderMode, Image, Text, UICanvas, UIMask, UIMaskMode, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { describe, expect, it, vi } from "vitest";
 import {
   addImage,
   addMask,
+  createCustomShader,
   createFixture,
   expectClick,
   expectVisible,
@@ -118,12 +121,13 @@ describe("UIMask core", () => {
     }
   });
 
-  it("shares mask uniforms across materials and switches between bounds and a rotated matrix", async () => {
-    const f = await createFixture();
+  it("shares mask uniforms across custom materials and switches between bounds and a rotated matrix", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
     const mask = addMask(f.ui, 64, 64);
     const image = addImage(f, mask.entity, 128, 128);
     const other = addImage(f, mask.entity, 128, 128);
-    other.setMaterial(other.getMaterial()!.clone());
+    image.setMaterial(new Material(f.engine, createCustomShader("Test/SharedMaskBounds", true)));
+    other.setMaterial(image.getMaterial()!.clone());
     const vectors = vi.spyOn(f.engine._hardwareRenderer.gl, "uniform4f");
     render(f);
     const boundsUploads = vectors.mock.calls.filter(([, x, y, z, w]) => x === 32 && y === 32 && z === 96 && w === 96);

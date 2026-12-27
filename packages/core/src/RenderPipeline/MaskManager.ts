@@ -1,5 +1,4 @@
 import type { Engine } from "../Engine";
-import { ShaderMacro } from "../shader/ShaderMacro";
 import type { ShaderData, ShaderPass } from "../shader";
 import { ColorWriteMask } from "../shader/enums/ColorWriteMask";
 import { CompareFunction } from "../shader/enums/CompareFunction";
@@ -12,12 +11,8 @@ import { MaskType } from "./enums/MaskType";
 
 /** @internal One instance per scene and renderer mask type. */
 export interface MaskHandler {
-  /** Return a pass-local macro, receiver states for mask geometry, false to skip, or nothing for a normal draw. */
-  prepare(
-    context: RenderContext,
-    element: RenderElement,
-    pass: ShaderPass
-  ): ShaderMacro | RenderStateElementMap | false | undefined;
+  /** Return receiver states to draw mask geometry, false to skip, or nothing for a normal draw. */
+  prepare(context: RenderContext, element: RenderElement, pass: ShaderPass): RenderStateElementMap | false | undefined;
   enter?(context: RenderContext, stage: string): void;
   drawMask?(context: RenderContext, stage: string, element: RenderElement): void;
   exit?(context: RenderContext, stage: string): void;
@@ -55,43 +50,43 @@ export class MaskManager {
     return handler;
   }
 
-  _drawMask(
+  drawMask(
     context: RenderContext,
     stage: string,
     element: RenderElement,
     pass: ShaderPass
-  ): ShaderMacro | RenderStateElementMap | false | undefined {
+  ): RenderStateElementMap | false | undefined {
     const type = element.component._maskType;
     if (type === MaskType.None) return;
     const handler = this.getMaskHandler(type);
-    const result = handler.prepare(context, element, pass);
-    if (!result || result instanceof ShaderMacro) return result;
+    const states = handler.prepare(context, element, pass);
+    if (!states) return states;
     if (!handler.drawMask) {
       throw new Error(`Mask handler for type ${type} requested a draw without implementing drawMask`);
     }
 
     if (this._maskHandler !== handler) {
-      this._exitMask(context, stage);
+      this.exitMask(context, stage);
       handler.enter?.(context, stage);
       this._maskHandler = handler;
     }
     handler.drawMask(context, stage, element);
-    return result;
+    return states;
   }
 
-  _exitMask(context: RenderContext, stage: string): void {
+  exitMask(context: RenderContext, stage: string): void {
     const handler = this._maskHandler;
     this._maskHandler = undefined;
     handler?.exit?.(context, stage);
   }
 
-  _discardMasks(): void {
+  discardMasks(): void {
     this._maskHandler?.discard?.();
     this._maskHandler = undefined;
   }
 
   destroy(): void {
-    this._discardMasks();
+    this.discardMasks();
     for (const handler of this._handlers.values()) handler.destroy?.();
     this._handlers.clear();
   }
@@ -153,8 +148,8 @@ export function prepareMaterialStencil(
   let writes = false;
   if (state.writeMask) {
     depthState._applyShaderDataValue(bindings, data);
-    writes = state._canWrite(depthState, context.renderTarget!._hasDepth);
+    writes = state._canWrite(depthState, context.hasDepth);
   }
-  if (writes || state._canRead()) masks._exitMask(context, stage);
+  if (writes || state._canRead()) masks.exitMask(context, stage);
   if (writes) context.canClearStencil = false;
 }

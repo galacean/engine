@@ -55,6 +55,9 @@ export class UIOverlayPass {
     let layer: RenderTarget | undefined;
     try {
       context.setRenderTarget(null, UIOverlayPass._viewport);
+      const screenHasStencil = context.hasStencil;
+      // The screen is shared. Only clear the low bits used by the active mask chain.
+      context.canClearStencil = false;
       macros.enable(UIOverlayPass._shouldSRGBCorrect);
       const { z: width, w: height } = context.pixelViewport;
       if (!width || !height) return;
@@ -75,7 +78,7 @@ export class UIOverlayPass {
           const element = elements[j];
           const mode = getOverlayMaskPlan(element);
           if (mode === UIMaskPassPlan.Skip) continue;
-          const needsLayer = mode === UIMaskPassPlan.Stencil;
+          const needsLayer = mode === UIMaskPassPlan.Stencil && !screenHasStencil;
           if (needsLayer !== inLayer) {
             this._flushQueue(context);
             if (needsLayer) {
@@ -108,12 +111,12 @@ export class UIOverlayPass {
       this._renderQueue.clear();
       if (layer && context.renderTarget === layer) {
         // A failed draw left the disposable layer bound. Do not draw cleanup geometry into it.
-        scene._maskManager._discardMasks();
+        scene._maskManager.discardMasks();
         context.canClearStencil = false;
         context.setRenderTarget(null, UIOverlayPass._viewport);
       }
       if (layer) engine._renderTargetPool.freeRenderTarget(layer);
-      scene._maskManager._exitMask(context, PipelineStage.Forward);
+      scene._maskManager.exitMask(context, PipelineStage.Forward);
       context.camera = null!;
       this._camera.scene = null;
       engine._renderCount++;
@@ -146,7 +149,7 @@ export class UIOverlayPass {
       this._compositeMaterial.isGCIgnored = true;
     }
     engine._hardwareRenderer.finishRenderTarget(target, RenderBufferStoreAction.Store, RenderBufferStoreAction.Discard);
-    scene._maskManager._discardMasks();
+    scene._maskManager.discardMasks();
     engine._renderContext.canClearStencil = false;
     Blitter.blitTexture(
       engine,

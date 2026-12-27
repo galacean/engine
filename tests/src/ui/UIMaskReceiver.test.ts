@@ -2,6 +2,7 @@ import {
   Camera,
   CameraClearFlags,
   ColorWriteMask,
+  DepthTextureMode,
   Font,
   Logger,
   Material,
@@ -28,7 +29,7 @@ import {
 } from "./uiMaskFixture";
 
 describe("UIMask custom receivers and target fallbacks", () => {
-  it("shares clip bounds with Image while Text switches glyph atlases", async () => {
+  it("clips Image and every Text atlas using the rectangle vertex attribute", async () => {
     const f = await createFixture();
     const canvas = f.ui.getComponent(UICanvas)!;
     canvas.referenceResolutionPerUnit = 100;
@@ -71,11 +72,43 @@ describe("UIMask custom receivers and target fallbacks", () => {
       expect(shaderData!.getProperties().map((p) => p.name)).toEqual(["renderElement_TextTexture"]);
       expect(shaderData!.getTexture("renderElement_TextTexture")).toBe(texture);
     }
-    const bounds = image.shaderData.getVector4("renderer_UIMaskBounds");
-    expect(bounds).toBeTruthy();
-    expect(text.shaderData.getVector4("renderer_UIMaskBounds")).toBe(bounds);
+    const rectMask = ShaderMacro.getByName("RENDERER_UI_RECT_MASK");
+    for (const renderer of [image, text]) {
+      expect(renderer._globalShaderMacro.isEnable(rectMask)).toBe(true);
+      expect(renderer.shaderData.getVector4("renderer_UIMaskBounds")).toBeUndefined();
+    }
     expect(readText()).toEqual(expected);
   });
+
+  it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
+    "keeps disjoint masks visible when the built-in pass switches between Shader and Stencil (mode=%i)",
+    async (mode) => {
+      const f = await createFixture(mode, { stencil: false });
+      const canvas = f.ui.getComponent(UICanvas)!;
+      // Force an internal target so the camera must request its stencil attachment.
+      if (mode !== CanvasRenderMode.ScreenSpaceOverlay) canvas.camera.opaqueTextureEnabled = true;
+      const images = [-32, 32].map((x) => {
+        const mask = addMask(f.ui, 16, 16);
+        mask.entity.transform.setPosition(x, 0, 0);
+        return addImage(f, mask.entity, 40, 40);
+      });
+      const pass = images[0].getMaterial()!.shader.subShaders[0].passes[0];
+      const tag = pass.getTagValue("uiMask");
+      const check = (batches: number) => {
+        render(f);
+        expect([32, 44, 84, 96].map((x) => pixel(f, x, 64)[0])).toEqual([255, 0, 0, 255]);
+        expect(canvas._batchedRenderElements).toHaveLength(batches);
+      };
+      check(1);
+      pass.deleteTag("uiMask");
+      try {
+        check(2);
+      } finally {
+        pass.setTag("uiMask", tag);
+      }
+      check(1);
+    }
+  );
 
   it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.WorldSpace])(
     "requires uiMask = Shader tag for custom passes and skips when untagged or exceeding Shader capacity (mode=%i)",
@@ -88,6 +121,7 @@ describe("UIMask custom receivers and target fallbacks", () => {
       // Untagged custom pass -> skipped in both rendering and picking.
       image.setMaterial(new Material(f.engine, createCustomShader(`Test/Untagged_${mode}`, false)));
       render(f);
+      expect(image._globalShaderMacro.isEnable(ShaderMacro.getByName("RENDERER_UI_MASK"))).toBe(false);
       expect(pixel(f, 64, 64)[0]).toBe(0);
       expectClick(f, image, 64, 64, false);
 
@@ -144,9 +178,12 @@ describe("UIMask custom receivers and target fallbacks", () => {
     const cam = camFixture.root.findByName("camera")!.getComponent(Camera)!;
     const camMask = addMask(camFixture.ui, 48, 48);
     const camImg = addImage(camFixture, camMask.entity, 120, 120);
+    const defaultMaterial = camImg.getMaterial();
+    camImg.setMaterial(new Material(camFixture.engine, createCustomShader("Test/OriginalUntagged", false)));
     cam.setReplacementShader(createCustomShader("Test/ReplacementTagged", true));
     expectVisible(camFixture, camImg, 64, 64, true);
     expectVisible(camFixture, camImg, 10, 64, false);
+    camImg.setMaterial(defaultMaterial);
     cam.setReplacementShader(createCustomShader("Test/ReplacementUntagged", false));
     render(camFixture);
     expect(pixel(camFixture, 64, 64)[0]).toBe(0);
@@ -165,18 +202,53 @@ describe("UIMask custom receivers and target fallbacks", () => {
     const shader = createCustomShader("Test/MaskedQueueClone", false, 'UsePass "2D/UIDefault/Default/Default"');
     shader.subShaders[0].passes[0]._renderState.renderQueueType = RenderQueueType.Opaque;
     image.setMaterial(new Material(f.engine, shader));
+    const opaqueProgram = vi.spyOn(shader.subShaders[0].passes[0], "_getShaderProgram");
+    const macro = ShaderMacro.getByName("RENDERER_UI_MASK");
 
     render(f);
-    // Only the built-in UI pass can draw this chain. The custom pass would paint the exterior red.
+    // Only the built-in UI pass can draw this chain using stencil.
+    expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
     expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
     expect([...pixel(f, 16, 64)]).toEqual([0, 0, 0, 255]);
 
-    // With one Sprite the transparent pass clips in the shader. Its macro must stay local to that pass.
+    // The renderer enables clipping, but the untagged pass must still be skipped.
     inner.enabled = false;
     render(f);
-    expect(image._globalShaderMacro.isEnable(ShaderMacro.getByName("RENDERER_UI_MASK"))).toBe(false);
+    expect(image._globalShaderMacro.isEnable(macro)).toBe(true);
+    expect(opaqueProgram).not.toHaveBeenCalled();
     expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
     expect([...pixel(f, 16, 64)]).toEqual([0, 0, 0, 255]);
+
+    outer.enabled = false;
+    render(f);
+    expect(image._globalShaderMacro.isEnable(macro)).toBe(false);
+    expect(opaqueProgram).toHaveBeenCalled();
+    opaqueProgram.mockRestore();
+  });
+
+  it("clips an opaque Forward pass using its offset viewport after a depth prepass", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
+    const camera = f.root.findByName("camera")!.getComponent(Camera)!;
+    const color = new Texture2D(f.engine, 128, 128, TextureFormat.R8G8B8A8_UNorm, false, false);
+    const target = new RenderTarget(f.engine, 128, 128, color, TextureFormat.Depth24);
+    camera.renderTarget = target;
+    camera.viewport.set(0.5, 0, 0.5, 1);
+    camera.depthTextureMode = DepthTextureMode.PrePass;
+    const image = addImage(f, addMask(f.ui, 32, 32).entity, 120, 120);
+    const shader = createCustomShader("Test/MaskedOffsetViewport", true);
+    shader.subShaders[0].passes[0]._renderState.renderQueueType = RenderQueueType.Opaque;
+    image.setMaterial(new Material(f.engine, shader));
+    try {
+      camera.render();
+      // The depth viewport starts at x=0. The Forward viewport starts at x=64 and centers the mask at x=96.
+      const rgba = new Uint8Array(64 * 4);
+      color.getPixelBuffer(64, 64, 64, 1, 0, rgba);
+      expect([rgba[15 * 4], rgba[16 * 4], rgba[47 * 4], rgba[48 * 4]]).toEqual([0, 255, 255, 0]);
+    } finally {
+      camera.renderTarget = null;
+      target.destroy(true);
+      color.destroy(true);
+    }
   });
 
   it("ignores the assigned camera's replacement shader when picking an Overlay", async () => {

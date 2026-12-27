@@ -97,6 +97,39 @@ it("keeps the center pixel on the inclusive edge of an offset viewport in both m
   }
 });
 
+it("keeps the same WorldSpace edge tolerance when switching between Shader and Stencil", async () => {
+  const { f, camera, canvas, outer, inner, transform } = await createEdge();
+  const color = new Texture2D(f.engine, 25, 16, TextureFormat.R8G8B8A8_UNorm, false, false);
+  const target = new RenderTarget(f.engine, 25, 16, color, TextureFormat.Depth24Stencil8);
+  camera.renderTarget = target;
+  camera.entity.transform.setPosition(0, 0, 10);
+  camera.orthographicSize = 8;
+  camera.aspectRatio = 25 / 16;
+  f.ui.transform.setPosition(0, 0, 0);
+  transform.size.set(8, 10);
+  // Pixel 2 is centered at x = -10. This offset is just within the edge tolerance at NDC x = -0.8.
+  transform.setPosition(-10 + 0.0000102, 0, 0);
+  const rgba = new Uint8Array(12);
+  try {
+    for (const right of [false, true]) {
+      transform.pivot.set(right ? 1 : 0, 0.5);
+      for (const stencil of [false, true]) {
+        outer.enabled = inner.enabled = stencil;
+        camera.render();
+        expect(requestsUIStencil(canvas._renderElements[0])).toBe(stencil);
+        color.getPixelBuffer(1, 8, 3, 1, 0, rgba);
+        expect([rgba[0], rgba[4], rgba[8]], `right=${right}, stencil=${stencil}`).toEqual(
+          right ? [255, 0, 0] : [0, 255, 255]
+        );
+      }
+    }
+  } finally {
+    camera.renderTarget = null;
+    target.destroy(true);
+    color.destroy(true);
+  }
+});
+
 it("matches camera Shader clipping on an unflipped single-sample cube face", async () => {
   const { f, camera, outer, inner, transform } = await createEdge();
   const color = new TextureCube(f.engine, 128, TextureFormat.R8G8B8A8_UNorm, false, false);

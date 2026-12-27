@@ -16,6 +16,7 @@ import {
   Matrix,
   Ray,
   RenderElement,
+  ShaderProperty,
   Vector2,
   Vector3,
   dependentComponents,
@@ -29,7 +30,7 @@ import { ResolutionAdaptationMode } from "../enums/ResolutionAdaptationMode";
 import { UIHitResult } from "../input/UIHitResult";
 import { IElement } from "../interface/IElement";
 import { IGroupAble } from "../interface/IGroupAble";
-import { getEffectiveMask, maxUIMaskDepth } from "./advanced/mask/UIMaskPassPlan";
+import { getMaskBatchId, maxUIMaskDepth } from "./advanced/mask/UIMaskPassPlan";
 import { UIMask } from "./advanced/UIMask";
 import { getAxisAlignedFrustumBounds, isBehindEye, preservesWorldXYOverlap, projectBounds } from "./UIBounds";
 import { UIGroup } from "./UIGroup";
@@ -50,6 +51,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   private static readonly _renderBounds = new BoundingBox();
   private static readonly _frustumBounds = new BoundingBox();
   private static _tempMat: Matrix = new Matrix();
+  private static readonly _clipViewportProperty = ShaderProperty.getByName("camera_UIClipViewport");
   private static readonly _overlayOrigin = new Vector2();
   private static readonly _overlayRay = new Ray();
   private static readonly _pickingVP = new Matrix();
@@ -374,6 +376,13 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     } else {
       this._collectCamera(context);
     }
+    if (this._orderedMasks.length) {
+      // Forward binds its target later. RenderContext updates this vector in place before the draw.
+      const data = context.camera.shaderData;
+      if (data.getVector4(UICanvas._clipViewportProperty) !== context.pixelViewport) {
+        data.setVector4(UICanvas._clipViewportProperty, context.pixelViewport);
+      }
+    }
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
     (engine as any)._batcherManager.batch(renderElements, batchedRenderElements);
@@ -495,7 +504,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           bounds.set(Math.max(0, left), Math.max(0, bottom), Math.min(width, right), Math.min(height, top));
         }
       }
-      this._submitRenderer(context, renderer, null, false);
+      renderer._prepareRender(context, this);
       renderer._renderFrameCount = frameCount;
     }
   }
@@ -507,7 +516,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const { _renderElements: renderElements, _pendingSortProjections: pendingProjections } = this;
     pendingProjections.length = 0;
     const vp = context.virtualCamera.viewProjectionMatrix;
-    const replacement = camera._replacementShader;
     const worldXY = enableFrustumCulling && preservesWorldXYOverlap(vp);
     const view = vp.elements;
     const frustumBounds =
@@ -556,7 +564,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         } else if (bounds.x > bounds.z || bounds.y > bounds.w) continue;
       }
       const start = renderElements.length;
-      this._submitRenderer(context, renderer, camera, !!replacement);
+      renderer._prepareRender(context, this);
       const next = renderElements.length;
       if (next > start) {
         if (plainCameraDraw && !outsideFrustum)
@@ -609,37 +617,17 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     pendingProjections.length = 0;
   }
 
-  private _submitRenderer(context, renderer: UIRenderer, camera: Camera | null, replacement: boolean): void {
-    const elements = this._renderElements;
-    const start = elements.length;
-    renderer._prepareRender(context, this);
-    let next = start;
-    for (let i = start; i < elements.length; i++) {
-      const element = elements[i];
-      if (replacement) {
-        const selected = renderer._getRenderSubShader(camera, element.material);
-        if (!selected) continue;
-        element.subShader = selected;
-        elements[next] = element;
-      }
-      element.priority = this.sortOrder;
-      element.distanceForSort = this._sortDistance;
-      next++;
-    }
-    if (replacement) elements.length = next;
-  }
-
   private _needsBatchSort(): boolean {
     const elements = this._renderElements;
     if (elements.length < 2) return false;
     const first = elements[0];
-    const firstMask = getEffectiveMask(first);
+    const firstMask = getMaskBatchId(first);
     for (let i = 1, n = elements.length; i < n; i++) {
       const element = elements[i];
       if (
         element.material !== first.material ||
         element.texture !== first.texture ||
-        getEffectiveMask(element) !== firstMask
+        getMaskBatchId(element) !== firstMask
       )
         return true;
     }

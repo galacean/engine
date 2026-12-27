@@ -1,5 +1,5 @@
 import { Utils } from "../Utils";
-import { RenderQueueType, ShaderMacro } from "../shader";
+import { RenderQueueType } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { prepareMaterialStencil } from "./MaskManager";
@@ -31,7 +31,6 @@ export class RenderQueue {
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
   private readonly _compileMacros = new ShaderMacroCollection();
-  private readonly _passMacros = new ShaderMacroCollection();
 
   constructor(public renderQueueType: RenderQueueType) {}
 
@@ -106,22 +105,11 @@ export class RenderQueue {
           }
         }
 
-        const result = overrideStates ?? maskManager._drawMask(context, pipelineStageTagValue, curElement, shaderPass);
-        if (result === false) continue;
-        let states: RenderStateElementMap | undefined;
-        let macros = compileMacros;
-        if (result instanceof ShaderMacro) {
-          // Other passes on this element may not support the same clipping mode.
-          macros = this._passMacros;
-          macros.clear();
-          macros.unionCollection(compileMacros);
-          macros.enable(result);
-        } else {
-          states = result;
-        }
+        const states = overrideStates ?? maskManager.drawMask(context, pipelineStageTagValue, curElement, shaderPass);
+        if (states === false) continue;
         prepareMaterialStencil(context, pipelineStageTagValue, shaderPass, materialData, states);
 
-        const program = shaderPass._getShaderProgram(engine, macros);
+        const program = shaderPass._getShaderProgram(engine, compileMacros);
         if (!program.isValid) {
           continue;
         }

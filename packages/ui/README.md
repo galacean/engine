@@ -71,7 +71,9 @@ Pointer hits use the pointer's continuous position on the projected mask. On a s
 
 Built-in `Image` and `Text` passes use Shader clipping for up to three effective rectangles and one Sprite. Compatible inside rectangles can share one slot. For larger chains on camera render targets, supply a stencil attachment. Each active level uses one bit starting at the least significant bit. Two levels use `0x03` and eight levels use `0xff`. Keep custom stencil values out of these bits while sharing the target. SpriteMask uses the original full-byte overlap counter.
 
-ScreenSpaceOverlay draws simple masks directly with the shader. For larger mask chains, consecutive built-in draws share a single-sample layer with its own stencil attachment. The layer is composited in draw order and leaves the screen's stencil contents intact. On multisampled screens, geometry rendered into this layer loses screen MSAA along its edges.
+In all three Canvas modes, built-in Image and Text shaders can batch draws across Inside rectangles that remain axis-aligned after projection. Each vertex carries the intersection of its ancestor rectangles. The vertex shader aligns the edges to the active viewport and accounts for perspective and render target orientation. Other supported shapes, custom passes and Overlay framebuffers with a different resolution from the canvas use uniforms for Shader clipping.
+
+For larger chains, ScreenSpaceOverlay uses the screen's stencil attachment when available. It clears the low bits used by the chain before use and on release, preserving the other bits and screen depth. If the screen has no known stencil attachment, consecutive built-in draws share a single-sample layer that is composited in draw order. Geometry drawn into this fallback layer loses screen MSAA along its edges.
 
 ### Custom shaders under UIMask
 

@@ -1,4 +1,31 @@
-#ifdef RENDERER_UI_MASK
+#ifdef RENDERER_UI_RECT_MASK
+#include "ShaderLibrary/Common/Common.glsl"
+vec4 camera_UIClipViewport;
+
+// Snap both edges to the first covered/excluded pixel of the bound viewport.
+vec4 getUIClipPosition(vec4 position, vec4 bounds) {
+  vec2 size = camera_UIClipViewport.zw;
+  #ifdef CAMERA_UI_OVERLAY
+    vec4 edges = ceil(bounds - (1.0 / 1024.0) - 0.5);
+  #else
+    // Mask bounds use the unflipped camera. Apply the target flip before breaking edge ties.
+    vec4 b = camera_ProjectionParams.x < 0.0 ? vec4(bounds.x, -bounds.w, bounds.z, -bounds.y) : bounds;
+    vec4 pixel = floor((b + 1.0) * (0.5 * size.xyxy));
+    vec4 center = (pixel + 0.5 - 0.5 * size.xyxy) * (2.0 / size.xyxy);
+    vec4 tolerance = (1.0 + abs(center)) * 4.7683716e-7;
+    vec4 edges = pixel + (1.0 - step(b - tolerance, center));
+  #endif
+  edges = clamp(edges, vec4(0.0), size.xyxy);
+  vec2 span = edges.zw - edges.xy;
+  // Scale both sides by W for perspective interpolation. A zero span excludes every fragment.
+  vec2 offset = size - edges.xy - edges.zw;
+  return vec4(position.xy * size + position.w * offset, position.w * span);
+}
+
+void clipUIRect(vec4 relativePosition) {
+  if (any(greaterThanEqual(abs(relativePosition.xy), relativePosition.zw))) discard;
+}
+#elif defined(RENDERER_UI_MASK)
 #include "ShaderLibrary/UI/MaskSampling.glsl"
 vec4 renderer_UIFragCoordToNDC;
 vec4 renderer_UIMaskDirections;

@@ -47,9 +47,14 @@ export class RenderContext {
   projectionMatrix: Matrix;
   viewProjectionMatrix: Matrix;
 
-  /** Masks only write to render targets, preserving the main framebuffer's stencil. */
   get hasStencil(): boolean {
-    return !!this.renderTarget && TextureUtils.hasStencil(this.renderTarget._depthFormat);
+    return this.renderTarget
+      ? TextureUtils.hasStencil(this.renderTarget._depthFormat)
+      : !!this.camera?.engine._hardwareRenderer._mainFrameBufferAttachments?.stencil;
+  }
+
+  get hasDepth(): boolean {
+    return this.renderTarget?._hasDepth ?? !!this.camera?.engine._hardwareRenderer._mainFrameBufferAttachments?.depth;
   }
 
   get singleSampleTarget(): boolean {

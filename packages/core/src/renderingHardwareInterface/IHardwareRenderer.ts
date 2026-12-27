@@ -25,6 +25,8 @@ export interface IHardwareRenderer {
   readonly maxUniformBlockSize: number;
   /** Whether this device can execute rendering commands. */
   readonly supportsRendering: boolean;
+  /** @internal Attachments available on the main framebuffer, if known. */
+  readonly _mainFrameBufferAttachments?: { readonly depth?: boolean; readonly stencil?: boolean } | null;
   readonly capability: {
     readonly maxTextureSize: number;
     readonly maxAntiAliasing: number;

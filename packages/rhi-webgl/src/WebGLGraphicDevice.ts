@@ -107,6 +107,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private static readonly _zeroUIntClearColor = new Uint32Array(4);
 
   private _webGLOptions: WebGLContextAttributes;
+  private _canvasAttributes: WebGLContextAttributes | null;
   private _gl: WebGL2RenderingContext;
   private _renderStates: GLRenderStates;
   private _extensions: GLExtensions;
@@ -135,6 +136,11 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   get renderer(): string {
     return this._renderer;
+  }
+
+  /** @internal XR can replace the canvas framebuffer with its own attachments. */
+  get _mainFrameBufferAttachments(): WebGLContextAttributes | null {
+    return this._mainFrameBuffer ? null : this._canvasAttributes;
   }
 
   /**
@@ -628,6 +634,8 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   }
 
   protected _initGLState(gl: WebGL2RenderingContext): void {
+    // A caller may have created the context before the engine requested its attributes.
+    this._canvasAttributes = gl.getContextAttributes();
     this._activeTextureID = gl.TEXTURE0;
     this._fboDepthAttachment = [gl.DEPTH_ATTACHMENT];
     this._fboStencilAttachment = [gl.STENCIL_ATTACHMENT];

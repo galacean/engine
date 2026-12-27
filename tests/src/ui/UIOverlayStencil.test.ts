@@ -51,7 +51,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expectVisible(f, image, 10, 64, false);
   });
 
-  it("uses a separate stencil layer even when the screen has stencil", async () => {
+  it("draws directly to the screen without a layer or blit when stencil is available", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { existingStencil: true });
     const { gl } = f.engine._hardwareRenderer;
     expect(gl.getParameter(gl.STENCIL_BITS)).toBeGreaterThanOrEqual(8);
@@ -63,9 +63,11 @@ describe("UIOverlayPass routing and lifecycle", () => {
     const top = addImage(f, f.ui, 16, 16, -40);
     top.color.set(0, 1, 0, 1);
 
+    const allocate = vi.spyOn(f.engine._renderTargetPool, "allocateRenderTarget");
     const blitSpy = vi.spyOn(Blitter, "blitTexture");
     render(f);
-    expect(blitSpy).toHaveBeenCalledTimes(1);
+    expect(allocate.mock.calls.some(([, , , depth]) => depth === TextureFormat.Stencil)).toBe(false);
+    expect(blitSpy).not.toHaveBeenCalled();
     expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);
     expect(pixel(f, 24, 64)[1]).toBeGreaterThan(220);
     expect(pixel(f, 100, 64)[2]).toBeGreaterThan(220);
@@ -73,7 +75,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expectClick(f, fg, 100, 64, false);
   });
 
-  it("uses all eight offscreen stencil bits when the screen has MSAA and stencil", async () => {
+  it("uses all eight screen stencil bits directly with MSAA", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true, existingStencil: true });
     const { gl } = f.engine._hardwareRenderer;
     expect(gl.getParameter(gl.SAMPLES)).toBeGreaterThan(1);
@@ -84,12 +86,14 @@ describe("UIOverlayPass routing and lifecycle", () => {
     }
     const last = setSpriteMask(addMask(parent, 40, 40), f.sprite);
     addImage(f, last.entity, 120, 120);
+    const blit = vi.spyOn(Blitter, "blitTexture");
     const row = () => [64, 94, 120].map((x) => pixel(f, x, 64)[0]);
     render(f);
     expect(row()).toEqual([255, 0, 0]);
     last.mode = UIMaskMode.VisibleOutside;
     render(f);
     expect(row()).toEqual([0, 255, 0]);
+    expect(blit).not.toHaveBeenCalled();
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
@@ -161,8 +165,8 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expect(material.destroyed).toBe(true);
   });
 
-  it("returns the layer and restores the screen when an overlay draw throws", async () => {
-    const f = await createFixture();
+  it.each([false, true])("recovers from a failed Overlay draw with screen stencil %s", async (existingStencil) => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { existingStencil });
     const { inner } = addTwoSpriteMask(f, f.ui, 40);
     addImage(f, inner.entity, 120, 120);
     render(f);
@@ -178,7 +182,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
     });
 
     expect(() => engine._drawOverlay!(scene)).toThrow("overlay draw failed");
-    expect(free).toHaveBeenCalledTimes(1);
+    expect(free).toHaveBeenCalledTimes(existingStencil ? 0 : 1);
     expect(context.renderTarget).toBeNull();
     expect(context.camera).toBeNull();
     expect(context.canClearStencil).toBe(false);
@@ -189,7 +193,11 @@ describe("UIOverlayPass routing and lifecycle", () => {
 
     const blit = vi.spyOn(Blitter, "blitTexture");
     render(f);
-    expect(blit.mock.calls[0][1]).toBe(free.mock.calls[0][0]!.getColorTexture(0));
+    if (existingStencil) {
+      expect(blit).not.toHaveBeenCalled();
+    } else {
+      expect(blit.mock.calls[0][1]).toBe(free.mock.calls[0][0]!.getColorTexture(0));
+    }
     expect(pixel(f, 64, 64)[0]).toBe(255);
     expect(pixel(f, 10, 64)[0]).toBe(0);
   });
@@ -334,8 +342,13 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expect(f.engine._hardwareRenderer.gl.getError()).toBe(0);
   });
 
-  it.each([false, true])("preserves screen depth for shared and ordinary receivers with MSAA %s", async (antialias) => {
-    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias, existingDepth: true });
+  it.each([
+    { antialias: false, existingStencil: false },
+    { antialias: true, existingStencil: false },
+    { antialias: false, existingStencil: true },
+    { antialias: true, existingStencil: true }
+  ])("preserves screen depth with MSAA $antialias and screen stencil $existingStencil", async (options) => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { ...options, existingDepth: true });
     const { gl } = f.engine._hardwareRenderer;
     class Occluder extends Script {
       override onBeginRender() {

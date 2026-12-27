@@ -4,7 +4,7 @@ import type { UIRenderer } from "../../UIRenderer";
 import type { UIMask } from "../UIMask";
 
 export const maxUIMaskDepth = 8;
-export const uiMaskMacro = ShaderMacro.getByName("RENDERER_UI_MASK");
+export const rectMaskMacro = ShaderMacro.getByName("RENDERER_UI_RECT_MASK");
 
 const pipelineStageTag = ShaderTagKey.getByName("pipelineStage");
 const uiMaskTag = ShaderTagKey.getByName("uiMask");
@@ -26,6 +26,13 @@ export enum UIClipSupport {
 export function getEffectiveMask(element: RenderElement): UIMask | null {
   const mask = (element.component as UIRenderer)._mask;
   return mask?._masks.length ? mask : null;
+}
+
+/** Vertex-clipped rectangles share a batch. Uniform and stencil draws still depend on the mask instance. */
+export function getMaskBatchId(element: RenderElement): number {
+  const mask = getEffectiveMask(element);
+  if (!mask) return 0;
+  return element.component._globalShaderMacro.isEnable(rectMaskMacro) ? -1 : mask.instanceId;
 }
 
 function selectPlan(support: UIClipSupport, hasShaderClip: boolean): UIMaskPassPlan {
@@ -59,10 +66,10 @@ export function getForwardUIClipSupport(subShader: SubShader, material: Material
   return support ?? UIClipSupport.None;
 }
 
-/** Only batched draws that exceed the compact shader need to request an attachment. */
+/** A built-in Forward pass can require stencil even when the mask fits the shader. */
 export function needsForwardStencil(element: RenderElement): boolean {
   const mask = getEffectiveMask(element);
-  if (!mask || mask._canUseShader) return false;
+  if (!mask || element.component._globalShaderMacro.isEnable(rectMaskMacro)) return false;
   for (const pass of element.subShader.passes) {
     if (getMaskPassPlan(pass, mask) === UIMaskPassPlan.Stencil) return true;
   }
