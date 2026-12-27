@@ -1005,6 +1005,106 @@ describe("Physics Test", () => {
       }
     });
 
+    describe("queries during and after a query tree rebuild", () => {
+      let scene: Scene;
+
+      beforeEach(() => {
+        // A fresh scene keeps the query tree rebuild independent of earlier tests.
+        scene = new Scene(enginePhysX);
+        enginePhysX.sceneManager.addScene(scene);
+        vi.spyOn(enginePhysX.time, "deltaTime", "get").mockReturnValue(scene.physics.fixedTimeStep);
+      });
+
+      function checkFinalPose(collider: Collider, moveTo: (x: number) => void) {
+        // In a one-object scene the second move lands between the full refit and the tree swap.
+        enginePhysX.update();
+        moveTo(3);
+        for (let i = 0; i < 6; i++) enginePhysX.update();
+        moveTo(6);
+
+        const center = new Vector3(6, 0, 0);
+        const ray = new Ray(new Vector3(6, 5, 0), new Vector3(0, -1, 0));
+        const hit = new HitResult();
+        for (let i = 0; i < 12; i++) {
+          enginePhysX.update();
+          expect(scene.physics.raycast(ray, hit)).toBe(true);
+          expect(hit.collider).toBe(collider);
+          expect(scene.physics.overlapSphereAll(center, 0.1)).toContain(collider);
+        }
+      }
+
+      it("keeps a kinematic move visible from the first simulated step", () => {
+        const entity = scene.createRootEntity();
+        const body = entity.addComponent(RigidBody);
+        body.isKinematic = true;
+        checkFinalPose(entity.addComponent(BoxCollider), (x) => body.move(new Vector3(x, 0, 0)));
+      });
+
+      it("keeps a stopped character visible", () => {
+        const entity = scene.createRootEntity();
+        const controller = entity.addComponent(CharacterController);
+        checkFinalPose(controller, (x) => {
+          controller.move(new Vector3(x - entity.transform.worldPosition.x, 0, 0), 0.0001, scene.physics.fixedTimeStep);
+        });
+      });
+
+      it.each(["static", "kinematic", "sleeping"])("keeps a %s collider visible after a teleport", (kind) => {
+        const entity = scene.createRootEntity();
+        const body = kind === "static" ? null : entity.addComponent(RigidBody);
+        if (body) body.isKinematic = kind === "kinematic";
+        checkFinalPose(entity.addComponent(BoxCollider), (x) => {
+          entity.transform.setPosition(x, 0, 0);
+          if (kind === "sleeping") body!.sleep();
+        });
+      });
+
+      function addBox(x: number) {
+        const entity = scene.createRootEntity();
+        entity.transform.setPosition(x, 0, 0);
+        entity.addComponent(RigidBody).isKinematic = true;
+        return entity.addComponent(BoxCollider);
+      }
+
+      function prepareTreeForRefit() {
+        // A fifth box starts a rebuild with the first and last boxes in separate leaves.
+        const first = addBox(-20);
+        for (let i = 1; i < 4; i++) addBox(-20 + i * 0.05);
+        enginePhysX.update();
+        const last = addBox(3);
+        for (let i = 0; i < 7; i++) enginePhysX.update();
+        return { first, last };
+      }
+
+      function expectBoxAt(x: number, box: BoxCollider) {
+        const ray = new Ray(new Vector3(x, 5, 0), new Vector3(0, -1, 0));
+        const hit = new HitResult();
+        expect(scene.physics.raycast(ray, hit)).toBe(true);
+        expect(hit.collider).toBe(box);
+      }
+
+      it("keeps a stationary collider visible when a new collider reuses its slot before refit", () => {
+        const { first, last } = prepareTreeForRefit();
+        first.entity.destroy();
+        const replacement = addBox(30);
+        enginePhysX.update(); // Refit the new tree.
+        enginePhysX.update(); // Switch queries to it.
+        expectBoxAt(3, last);
+        expectBoxAt(30, replacement);
+      });
+
+      it("keeps a moved collider visible when another collider is removed before the tree swap", () => {
+        const { first, last } = prepareTreeForRefit();
+        enginePhysX.update(); // Refit the new tree.
+
+        // Flush the move before deletion relocates the last box into the first slot.
+        last.entity.transform.position.x = 6;
+        expectBoxAt(6, last);
+        first.entity.destroy();
+        enginePhysX.update();
+        expectBoxAt(6, last);
+      });
+    });
+
     it("raycast", () => {
       const scene = enginePhysX.sceneManager.activeScene;
       const physicsScene = scene.physics;

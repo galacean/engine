@@ -110,7 +110,7 @@ PhysX 对动态刚体使用线性扫掠，对运动学刚体使用推测式接�
 | [**applyForce**](/apis/core/#RigidBody-applyForce) | 在质心施加世界空间中的力 |
 | [**applyForceAtPosition**](/apis/core/#RigidBody-applyForceAtPosition) | 在世界空间中的指定位置施加力 |
 | [**applyTorque**](/apis/core/#RigidBody-applyTorque) | 施加世界空间中的扭矩 |
-| [**move**](/apis/core/#RigidBody-move) | 把运动学刚体移动到指定位置和/或旋转，会影响路径上的其他刚体。场景查询立即使用运动学目标。`isKinematic` 为 `false` 时在控制台报错并忽略本次调用。 |
+| [**move**](/apis/core/#RigidBody-move) | 设置运动学刚体在下一物理步的目标位置和/或旋转。步进前，Transform 和场景查询仍反映当前位姿。移动过程中可以推动其他刚体。`isKinematic` 为 `false` 时在控制台报错并忽略本次调用。 |
 | [**sleep**](/apis/core/#RigidBody-sleep) | 强制休眠并清零速度（请在 `onStart()` 或之后调用；未启用或未入场时仅清零速度） |
 | [**wakeUp**](/apis/core/#RigidBody-wakeUp) | 唤醒刚体 |
 | [**isSleeping**](/apis/core/#RigidBody-isSleeping) | 是否处于休眠状态 |

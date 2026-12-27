@@ -440,24 +440,24 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
 
   /**
    * Sets the world-space target position for the next kinematic simulation step, preserving the target rotation.
-   * @remarks An unregistered kinematic body ignores the request. Otherwise scene queries use the target
-   * immediately, and the Entity's transform advances during simulation.
+   * @remarks Scene queries and the entity's transform reflect the current pose until the next simulation step.
+   * An unregistered kinematic body ignores the request.
    * Calling this on a dynamic body logs an error and leaves its motion unchanged.
    */
   move(position: Vector3): void;
 
   /**
    * Sets the world-space target rotation for the next kinematic simulation step, preserving the target position.
-   * @remarks An unregistered kinematic body ignores the request. Otherwise scene queries use the target
-   * immediately, and the Entity's transform advances during simulation.
+   * @remarks Scene queries and the entity's transform reflect the current pose until the next simulation step.
+   * An unregistered kinematic body ignores the request.
    * Calling this on a dynamic body logs an error and leaves its motion unchanged.
    */
   move(rotation: Quaternion): void;
 
   /**
    * Sets the world-space target position and rotation for the next kinematic simulation step.
-   * @remarks An unregistered kinematic body ignores the request. Otherwise scene queries use the target
-   * immediately, and the Entity's transform advances during simulation.
+   * @remarks Scene queries and the entity's transform reflect the current pose until the next simulation step.
+   * An unregistered kinematic body ignores the request.
    * Calling this on a dynamic body logs an error and leaves its motion unchanged.
    */
   move(position: Vector3, rotation: Quaternion): void;

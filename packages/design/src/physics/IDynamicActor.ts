@@ -163,7 +163,7 @@ export interface IDynamicActor extends IPhysicsActor {
   addTorque(torque: Vector3): void;
 
   /**
-   * Set a world-space target pose for the next simulation step.
+   * Set a world-space target pose for the next simulation step. Queries use the current pose until then.
    * @param position - The target position, or null to preserve the pending or current position
    * @param rotation - The target rotation, or null to preserve the pending or current rotation
    */

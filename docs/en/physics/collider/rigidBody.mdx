@@ -110,7 +110,7 @@ PhysX uses a linear sweep for dynamic bodies and speculative contacts for kinema
 | [**applyForce**](/apis/core/#RigidBody-applyForce) | Apply a world-space force at the center of mass |
 | [**applyForceAtPosition**](/apis/core/#RigidBody-applyForceAtPosition) | Apply a world-space force at a world-space position |
 | [**applyTorque**](/apis/core/#RigidBody-applyTorque) | Apply a world-space torque |
-| [**move**](/apis/core/#RigidBody-move) | Move a kinematic RigidBody to a position and/or rotation, affecting rigid bodies along the path. Queries use the pending target immediately. If `isKinematic` is `false`, the call logs an error and has no effect. |
+| [**move**](/apis/core/#RigidBody-move) | Set a target position and/or rotation for the next physics step. Until then, the Transform and scene queries still reflect the current pose. The moving body can push other rigid bodies. If `isKinematic` is `false`, the call logs an error and has no effect. |
 | [**sleep**](/apis/core/#RigidBody-sleep) | Force the RigidBody to sleep and clear velocities (call in `onStart()` or later; inactive bodies only clear velocities) |
 | [**wakeUp**](/apis/core/#RigidBody-wakeUp) | Wake the RigidBody up |
 | [**isSleeping**](/apis/core/#RigidBody-isSleeping) | Whether the RigidBody is sleeping |

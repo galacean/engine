@@ -1720,19 +1720,27 @@ describe("RigidBody", function () {
     expect(body.inertiaTensor.y).toBeCloseTo(10 / 3 + offset ** 2, 5);
   });
 
-  it("uses a pending kinematic target for physics queries before simulation", () => {
-    const box = addBox(new Vector3(1, 1, 1), true, new Vector3(-2, 0, 0));
-    const body = box.getComponent(RigidBody);
+  it("keeps scene queries and closest points at the current pose until the kinematic step", () => {
+    useFixedTimeStep();
+    const entity = rootEntity.createChild();
+    entity.transform.setPosition(-2, 0, 0);
+    const body = entity.addComponent(RigidBody);
     body.isKinematic = true;
-    const physics = engine.sceneManager.activeScene.physics;
-    const ray = new Ray(new Vector3(2, 0, 3), new Vector3(0, 0, -1));
-    expect(physics.raycast(ray)).toBe(false);
+    const box = entity.addComponent(BoxCollider);
+    const target = new Vector3(2, 0, 0);
+    const closest = new Vector3();
 
-    body.move(new Vector3(2, 0, 0));
-    const hit = new HitResult();
-    expect(physics.raycast(ray, hit)).toBe(true);
-    expect(hit.collider).toBe(box.getComponent(BoxCollider));
-    expect(box.transform.worldPosition.x).toBe(-2);
+    body.move(target);
+    expect(entity.transform.worldPosition.x).toBe(-2);
+    expect(hitsBoxAtX(box, -2)).toBe(true);
+    expect(hitsBoxAtX(box, 2)).toBe(false);
+    expect(box.getClosestPoint(target, closest)).toBeCloseTo(3.5);
+
+    engine.update();
+    expect(entity.transform.worldPosition.x).toBe(2);
+    expect(hitsBoxAtX(box, -2)).toBe(false);
+    expect(hitsBoxAtX(box, 2)).toBe(true);
+    expect(box.getClosestPoint(target, closest)).toBe(0);
   });
 
   it("lets a dynamic body fall asleep naturally after resting on a surface", () => {
@@ -1844,12 +1852,11 @@ describe("RigidBody", function () {
     clip.addCurveBinding("", Transform, "rotationQuaternion", curve);
     clip.sampleAnimation(entity, 0);
 
-    const x = w === 0 ? 10 : 0;
-    const hit = new HitResult();
-    expect(entity.scene.physics.raycast(new Ray(new Vector3(x, 0, -3), new Vector3(0, 0, 1)), 6, hit)).toBe(true);
-    expect(hit.collider).toBe(box);
+    expect(hitsBoxAtX(box, 0)).toBe(true);
     engine.update();
+    const x = w === 0 ? 10 : 0;
     expect(entity.transform.position.x).toBe(x);
+    expect(hitsBoxAtX(box, x)).toBe(true);
   });
 
   it("keeps a pending move when a short rotation track samples the original orientation", () => {
@@ -1927,7 +1934,7 @@ describe("RigidBody", function () {
     expect(Math.abs(Quaternion.dot(boxB.transform.worldRotationQuaternion, rot2))).toBeCloseTo(1, 4);
   });
 
-  it("queries an edited compound shape at its pending move target before settling its mass", () => {
+  it("queries child edits immediately and applies the compound body target on the next step", () => {
     useFixedTimeStep();
     const entity = rootEntity.createChild();
     const body = entity.addComponent(RigidBody);
@@ -1951,11 +1958,14 @@ describe("RigidBody", function () {
 
     const hit = new HitResult();
     const ray = new Ray(new Vector3(10, 3, 3), new Vector3(0, 0, -1));
-    expect(physics.raycast(ray, 6, hit)).toBe(true);
-    expect(hit.collider).toBe(shape);
+    expect(hitsBoxAtX(shape, 3)).toBe(true);
+    expect(physics.raycast(ray, 6)).toBe(false);
     expect(hitsBoxAtX(other.getComponent(BoxCollider)!, 25)).toBe(true);
     expect(updateMass).not.toHaveBeenCalled();
+
     engine.update();
+    expect(physics.raycast(ray, 6, hit)).toBe(true);
+    expect(hit.collider).toBe(shape);
     expect(updateMass).toHaveBeenCalledTimes(1);
     expect(body.centerOfMass.x).toBeCloseTo(3);
     expect(entity.transform.worldPosition.x).toBeCloseTo(10, 5);
@@ -2967,8 +2977,9 @@ describe("RigidBody", function () {
     first.body.enabled = true;
     expect(hitsBoxAtX(first.collider, 40)).toBe(true);
     first.body.move(new Vector3(50, 0, 0));
-    expect(hitsBoxAtX(first.collider, 50)).toBe(true);
+    expect(hitsBoxAtX(first.collider, 40)).toBe(true);
     physics._update(physics.fixedTimeStep);
+    expect(hitsBoxAtX(first.collider, 50)).toBe(true);
     expect(first.entity.transform.position.x).toBeCloseTo(50);
 
     // 2. Child added before parent triggers _sortBodies() during simulation.
@@ -3007,10 +3018,10 @@ describe("RigidBody", function () {
     expect(hitsBoxAtX(offsetCollider, 142)).toBe(true);
     offsetBody.move(new Vector3(150, 0, 0));
     offsetEntity.transform.setPosition(Number.NaN, 0, 0);
-    expect(hitsBoxAtX(offsetCollider, 152)).toBe(true);
-    expect(hitsBoxAtX(offsetCollider, 142)).toBe(false);
+    expect(hitsBoxAtX(offsetCollider, 142)).toBe(true);
     physics._update(physics.fixedTimeStep);
     expect(hitsBoxAtX(offsetCollider, 152)).toBe(true);
+    expect(hitsBoxAtX(offsetCollider, 142)).toBe(false);
 
     // Static collider pose sync with non-zero center and rotation update.
     const staticEntity = rootEntity.createChild("static-pose");
