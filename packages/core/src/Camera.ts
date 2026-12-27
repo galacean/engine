@@ -7,6 +7,7 @@ import { Layer } from "./Layer";
 import { BasicRenderPipeline } from "./RenderPipeline/BasicRenderPipeline";
 import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
+import { Utils } from "./Utils";
 import { VirtualCamera } from "./VirtualCamera";
 import { ignoreClone } from "./clone/CloneDecorators";
 import { AntiAliasing } from "./enums/AntiAliasing";
@@ -854,7 +855,13 @@ export class Camera extends Component {
 
   private _adjustPixelViewport(width: number, height: number): void {
     const viewport = this._viewport;
-    this._pixelViewport.set(viewport.x * width, viewport.y * height, viewport.z * width, viewport.w * height);
+    // Passes allocate their targets from these dimensions before the device binds the viewport.
+    this._pixelViewport.set(
+      viewport.x * width,
+      viewport.y * height,
+      Utils._snapViewportPixel(viewport.z * width, width),
+      Utils._snapViewportPixel(viewport.w * height, height)
+    );
     !this._customAspectRatio && this._dispatchModify(CameraModifyFlags.AspectRatio);
   }
 

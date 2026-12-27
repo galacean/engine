@@ -151,7 +151,7 @@ export class UIMaskHandler implements MaskHandler {
       const sign = context.flipProjection ? -1 : 1;
       const sx = 2 / Math.max(1, vp.z),
         sy = (2 * sign) / Math.max(1, vp.w);
-      fragCoord.set(sx, sy, -1 - vp.x * sx, -sign - vp.y * sy);
+      fragCoord.set(sx, sy, vp.x + 0.5 * vp.z, vp.y + 0.5 * vp.w);
     }
   }
 

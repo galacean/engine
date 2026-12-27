@@ -1,4 +1,12 @@
-import { Camera, MSAASamples, RenderTarget, TextureCube, TextureCubeFace, TextureFormat } from "@galacean/engine-core";
+import {
+  Camera,
+  MSAASamples,
+  RenderTarget,
+  Texture2D,
+  TextureCube,
+  TextureCubeFace,
+  TextureFormat
+} from "@galacean/engine-core";
 import { CanvasRenderMode, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
 import { expect, it } from "vitest";
 import {
@@ -64,6 +72,30 @@ it.each([false, true])(
     }
   }
 );
+
+it("keeps the center pixel on the inclusive edge of an offset viewport in both mask paths", async () => {
+  const { f, camera, canvas, outer, inner, transform } = await createEdge();
+  const color = new Texture2D(f.engine, 128, 128, TextureFormat.R8G8B8A8_UNorm, false, false);
+  const target = new RenderTarget(f.engine, 128, 128, color, TextureFormat.Depth24Stencil8);
+  camera.renderTarget = target;
+  // The mask's left edge passes through the center of pixel 107 (95 + 25 / 2).
+  camera.viewport.set(95 / 128, 0, 25 / 128, 1);
+  transform.pivot.set(0, 0.5);
+  const rgba = new Uint8Array(12);
+  try {
+    for (const stencil of [false, true]) {
+      outer.enabled = inner.enabled = stencil;
+      camera.render();
+      expect(requestsUIStencil(canvas._renderElements[0])).toBe(stencil);
+      color.getPixelBuffer(106, 64, 3, 1, 0, rgba);
+      expect([rgba[0], rgba[4], rgba[8]]).toEqual([0, 255, 255]);
+    }
+  } finally {
+    camera.renderTarget = null;
+    target.destroy(true);
+    color.destroy(true);
+  }
+});
 
 it("matches camera Shader clipping on an unflipped single-sample cube face", async () => {
   const { f, camera, outer, inner, transform } = await createEdge();

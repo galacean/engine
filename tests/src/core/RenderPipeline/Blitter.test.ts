@@ -382,6 +382,7 @@ describe("Blitter and WebGL render target load/store", () => {
     camera.opaqueTextureEnabled = true;
     camera.clearFlags = CameraClearFlags.Color;
     camera.renderTarget = target;
+    expect(camera.pixelViewport.width).toBe(8.5);
     camera.scene!.background.solidColor.set(0, 1, 0, 1);
 
     camera.render();
@@ -533,7 +534,7 @@ describe("Blitter and WebGL render target load/store", () => {
   });
 
   it.each(["screen", "linear render target"] as const)(
-    "preserves background columns in a partial %s viewport",
+    "preserves individual background pixels in a partial %s viewport",
     (output) => {
       const size = 100;
       engine.canvas.setResolution(size, size);
@@ -544,14 +545,15 @@ describe("Blitter and WebGL render target load/store", () => {
       camera.enableHDR = !!target;
       camera.msaaSamples = MSAASamples.None;
       camera.clearFlags = CameraClearFlags.DepthStencil;
-      camera.viewport.set(29 / size, 0, 0.5, 1);
+      // 29 / 100 * 100 is just below 29. The copy and final viewport must agree in both axes.
+      camera.viewport.set(29 / size, 29 / size, 29 / size, 29 / size);
 
       rhi.activeRenderTarget(target, fullViewport, !!target);
       rhi.clearRenderTarget(engine, CameraClearFlags.Color, new Color(0, 0, 0, 1));
-      const stripe = new Color(1, 0, 0, 1);
-      for (const x of [28, 43, 77]) {
-        rhi.scissor(x, 0, 1, size);
-        rhi.clearRenderTarget(engine, CameraClearFlags.Color, stripe);
+      const marker = new Color(1, 0, 0, 1);
+      for (const x of [28, 43, 57]) {
+        rhi.scissor(x, 50, 1, 1);
+        rhi.clearRenderTarget(engine, CameraClearFlags.Color, marker);
       }
       rhi.scissor(0, 0, size, size);
 
@@ -568,7 +570,7 @@ describe("Blitter and WebGL render target load/store", () => {
         return pixel[0];
       };
       expect(copyBackground).toHaveBeenCalledOnce();
-      expect([28, 29, 43, 44, 77, 78].map(readRed)).toEqual([255, 0, 255, 0, 255, 0]);
+      expect([28, 29, 43, 44, 57, 58].map(readRed)).toEqual([255, 0, 255, 0, 255, 0]);
       expect(gl.getError()).toBe(gl.NO_ERROR);
     }
   );

@@ -84,7 +84,7 @@ Tags { pipelineStage = "Forward", uiMask = "Shader" }
 #include "ShaderLibrary/UI/MaskClip.glsl"
 ```
 
-Put this block at the start of the fragment entry point, before writing any output. The engine enables the macro and supplies the clip data for a masked draw.
+Call `clipUI()` after texture samples that use implicit LOD and other operations that depend on derivatives, before writing the fragment output. The conditional `discard` in `clipUI()` can make subsequent derivatives undefined. The engine enables the macro and supplies the clip data for a masked draw.
 
 ```glsl
 #ifdef RENDERER_UI_MASK
