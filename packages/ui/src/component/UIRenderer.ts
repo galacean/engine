@@ -104,8 +104,16 @@ export class UIRenderer extends Renderer implements IGraphics {
     this._onColorChanged = this._onColorChanged.bind(this);
     //@ts-ignore
     this._color._onValueChanged = this._onColorChanged;
-    this._groupListener = this._groupListener.bind(this);
-    this._rootCanvasListener = this._rootCanvasListener.bind(this);
+    const group = this._groupListener;
+    const canvas = this._rootCanvasListener;
+    this._groupListener = group.bind(this);
+    this._rootCanvasListener = canvas.bind(this);
+
+    // Only the built-in methods have identical Child behavior across renderers.
+    if (group === UIRenderer.prototype._groupListener) Entity._childActions.set(this._groupListener, null);
+    if (canvas === UIRenderer.prototype._rootCanvasListener) {
+      Entity._childActions.set(this._rootCanvasListener, UIRenderer._invalidateHierarchy);
+    }
   }
 
   /**
@@ -212,11 +220,15 @@ export class UIRenderer extends Renderer implements IGraphics {
         Utils.setRootCanvasDirty(this);
         Utils.setGroupDirty(this);
       case EntityModifyFlags.Child:
-        entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
+        UIRenderer._invalidateHierarchy(entity);
         break;
       default:
         break;
     }
+  }
+
+  private static _invalidateHierarchy(entity: Entity): void {
+    entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
   }
 
   /**
