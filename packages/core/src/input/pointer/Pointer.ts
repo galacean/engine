@@ -39,10 +39,6 @@ export class Pointer {
   _downList: DisorderedArray<PointerButton> = new DisorderedArray();
   /** @internal */
   _frameEvents: PointerEventType = PointerEventType.None;
-  /** @internal Position before the first of several contacts in this frame. */
-  _frameStartPosition = new Vector2();
-  /** @internal Index of the next contact to dispatch. */
-  _contactStart = 0;
   /** @internal */
   _emitters: PointerEventEmitter[] = [];
 
@@ -68,7 +64,6 @@ export class Pointer {
    */
   _resetOnFrameBegin(): void {
     this._frameEvents = PointerEventType.None;
-    this._contactStart = 0;
     this._events.length = this._upList.length = this._downList.length = 0;
   }
 
@@ -90,6 +85,5 @@ export enum PointerEventType {
   Up = 0x2,
   Leave = 0x4,
   Move = 0x8,
-  Cancel = 0x10,
-  Restart = 0x20
+  Cancel = 0x10
 }

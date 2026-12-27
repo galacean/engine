@@ -1,15 +1,6 @@
-import {
-  Camera,
-  Entity,
-  Layer,
-  PointerEventData,
-  PointerPhase,
-  Script,
-  Sprite,
-  Texture2D
-} from "@galacean/engine-core";
+import { Camera, Entity, Layer, PointerEventData, Script, Sprite, Texture2D } from "@galacean/engine-core";
 import { Vector3, Vector4 } from "@galacean/engine-math";
-import { RenderQueueType, Shader, WebGLEngine } from "@galacean/engine";
+import { PointerPhase, RenderQueueType, Shader, WebGLEngine } from "@galacean/engine";
 import { Button, CanvasRenderMode, Image, Text, UICanvas, UITransform } from "@galacean/engine-ui";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
@@ -166,88 +157,60 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     }
   }
 
-  it("keeps consecutive touches separate when a pointer leaves and restarts in one frame", () => {
+  it.each([false, true])("dispatches consecutive contacts in order (multiPointerEnabled=%s)", (multi) => {
+    inputManager.multiPointerEnabled = multi;
     const root = createRoot("touches");
     const canvas = root.addComponent(UICanvas);
     canvas.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
     canvas.referenceResolution.set(300, 300);
-    const clicks: number[] = [];
-    const rightEvents: string[] = [];
+    const events: string[] = [];
     const enters: PointerPhase[] = [];
     for (const x of [75, 225]) {
-      const target = createVisibleImage(root, String(x), undefined, true, 100);
+      const script = createVisibleImage(root, String(x), undefined, true, 100);
+      script.entity.transform.setPosition(x - 150, 0, 0);
+      script.entity.addComponent(Button).onClick.on(() => events.push(`click ${x}`));
       if (x === 225) {
-        target.onPointerEnter = ({ pointer }) => enters.push(pointer.phase);
-        target.onPointerDown = () => rightEvents.push("down");
-        target.onPointerUp = () => rightEvents.push("up");
+        script.onPointerEnter = ({ pointer }) => enters.push(pointer.phase);
+        script.onPointerDown = () => events.push("down");
       }
-      const { entity } = target;
-      entity.transform.setPosition(x - 150, 0, 0);
-      entity.addComponent(Button).onClick.on(() => clicks.push(x));
     }
     engine.update();
     const { left, top } = canvasDOM.getBoundingClientRect();
-    const send = (type: string, pointerId: number, x: number) =>
-      canvasDOM.dispatchEvent(
-        new PointerEvent(type, {
-          pointerId,
-          pointerType: "touch",
-          clientX: left + x,
-          clientY: top + 150,
-          buttons: type === "pointerdown" || type === "pointermove" ? 1 : 0
-        })
-      );
-    const release = (id: number, x: number) => {
-      send("pointerup", id, x);
-      send("pointerleave", id, x);
+    const send = (action: string, pointerId: number, x: number) => {
+      const buttons = action === "down" || action === "move" ? 1 : 0;
+      const init = { pointerType: "touch", pointerId, clientX: left + x, clientY: top + 150, buttons };
+      canvasDOM.dispatchEvent(new PointerEvent("pointer" + action, init));
+      if (action === "up") canvasDOM.dispatchEvent(new PointerEvent("pointerleave", init));
     };
-    for (const multi of [false, true]) {
-      inputManager.multiPointerEnabled = multi;
-      for (const id of [0, 1]) {
-        clicks.length = 0;
-        send("pointerdown", 0, 75);
-        engine.update();
-        release(0, 75);
-        send("pointerdown", id, 225);
-        engine.update();
-        expect(inputManager.pointers[0].deltaPosition.x).toBe(0);
-        release(id, 225);
-        engine.update();
-        engine.update();
-        expect(clicks).toEqual([75, 225]);
-        expect(inputManager.pointers).toHaveLength(0);
-      }
-    }
 
-    enters.length = 0;
-    for (const move of [false, true]) {
-      send("pointerdown", 0, 75);
+    // Reuse either the first finger's native ID or a new one before the next update.
+    for (const id of [0, 2]) {
+      send("down", 0, 75);
+      if (multi) send("down", 1, 225);
       engine.update();
-      release(0, 75);
-      send("pointerdown", 0, move ? 150 : 225);
-      if (move) send("pointermove", 0, 225);
-      else release(0, 225);
+      events.length = enters.length = 0;
+      if (multi) send("move", 1, 225);
+      send("up", 0, 75);
+      if (multi) send("up", 1, 225);
+      send("down", id, 225);
       engine.update();
-      if (move) release(0, 225);
-      engine.update();
-    }
-    expect(enters).toEqual([PointerPhase.Leave, PointerPhase.Move]);
+      expect(events).toEqual(multi ? ["click 75", "click 225", "down"] : ["click 75", "down"]);
+      expect(inputManager.pointers[0].deltaPosition.x).toBe(0);
 
-    // Both fingers leave before the next press, even when it reuses the lower slot.
-    inputManager.multiPointerEnabled = true;
-    for (const id of [2, 0]) {
-      send("pointerdown", 0, 75);
-      send("pointerdown", 1, 225);
+      send("up", id, 225);
+      send("down", id, 150);
+      send("move", id, 225);
       engine.update();
-      rightEvents.length = 0;
-      release(0, 75);
-      release(1, 225);
-      send("pointerdown", id, 225);
+      expect(inputManager.pointers[0].phase).toBe(PointerPhase.Move);
+      expect(events.slice(-2)).toEqual(["click 225", "down"]);
+      expect(inputManager.pointers[0].deltaPosition.x).toBe(75);
+      send("up", id, 225);
+      send("down", id, 225);
+      send("up", id, 225);
       engine.update();
-      expect.soft(rightEvents, `pointerId ${id}`).toEqual(["up", "down"]);
-      send("pointercancel", id, 225);
-      send("pointerleave", id, 225);
+      expect(enters).toEqual([PointerPhase.Down, PointerPhase.Move, PointerPhase.Leave]);
       engine.update();
+      expect(inputManager.pointers).toHaveLength(0);
     }
   });
 
