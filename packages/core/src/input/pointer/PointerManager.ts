@@ -11,6 +11,17 @@ import { PointerEventData } from "./PointerEventData";
 import { PhysicsPointerEventEmitter } from "./emitter/PhysicsPointerEventEmitter";
 import { PointerEventEmitter } from "./emitter/PointerEventEmitter";
 
+function hasEnded(pointer: Pointer, continuingTouch: boolean): boolean {
+  const events = pointer._events;
+  const last = events[events.length - 1];
+  // Without capture a held touch can cross the boundary and return before the next update.
+  return last?.type === "pointercancel" || (last?.type === "pointerleave" && (!continuingTouch || !last.buttons));
+}
+
+function canReuseSlot(pointer: Pointer): boolean {
+  return hasEnded(pointer, false);
+}
+
 type PointerEventEmitterConstructor = new (pool: ClearableObjectPool<PointerEventData>) => PointerEventEmitter;
 
 /**
@@ -41,7 +52,12 @@ export class PointerManager implements IInput {
   private _engine: Engine;
   private _canvas: Canvas;
   private _nativeEvents: PointerEvent[] = [];
-  private _pointerPool: Pointer[];
+  private _rejectedTouches = new Set<number>();
+  // _pointers exposes the final contact per slot. Keep every contact until the next frame for recycling.
+  private _contacts: Pointer[] = [];
+  // One entry per transition. Moves are coalesced into one drag per contact.
+  private _dispatchOrder: Pointer[] = [];
+  private _pointerPool: Pointer[][];
   private _htmlCanvas: HTMLCanvasElement;
   private _eventPool = new ClearableObjectPool(PointerEventData);
 
@@ -59,7 +75,7 @@ export class PointerManager implements IInput {
     // @ts-ignore
     this._htmlCanvas = engine._canvas._webCanvas;
     // If there are no compatibility issues, navigator.maxTouchPoints should be used here
-    this._pointerPool = new Array<Pointer>(11);
+    this._pointerPool = new Array<Pointer[]>(11);
     this._onPointerEvent = this._onPointerEvent.bind(this);
     this._addEventListener();
   }
@@ -71,6 +87,8 @@ export class PointerManager implements IInput {
     const {
       _pointers: pointers,
       _nativeEvents: nativeEvents,
+      _contacts: contacts,
+      _dispatchOrder: order,
       _htmlCanvas: htmlCanvas,
       _engine: engine,
       _eventPool: eventPool
@@ -84,59 +102,88 @@ export class PointerManager implements IInput {
     // Clear the pointer event data pool
     eventPool.clear();
 
-    // Clean up the pointer released in the previous frame
-    for (let i = pointers.length - 1; i >= 0; i--) {
-      const pointer = pointers[i];
+    // A slot can serve several contacts in one frame. Recycle them only after dispatch.
+    for (let i = contacts.length - 1; i >= 0; i--) {
+      const pointer = contacts[i];
       if (pointer.phase === PointerPhase.Leave) {
         pointer._dispose();
-        pointers.splice(i, 1);
+        this._pointerPool[pointer.id].push(pointer);
+        const index = pointers.indexOf(pointer);
+        if (index >= 0) pointers.splice(index, 1);
       } else {
         pointer._resetOnFrameBegin();
       }
     }
+    contacts.length = order.length = 0;
 
+    const frameCount = engine.time.frameCount;
+    this._upList.length = this._downList.length = 0;
     // Generate the pointer received for this frame
     for (let i = 0, n = nativeEvents.length; i < n; i++) {
       const evt = nativeEvents[i];
       const { pointerId } = evt;
       let pointer = this._getPointerByID(pointerId);
-      if (pointer) {
-        pointer._events.push(evt);
-      } else {
-        const lastCount = pointers.length;
-        if (lastCount === 0 || this._multiPointerEnabled) {
-          const { _pointerPool: pointerPool } = this;
-          // Get Pointer smallest index
-          let j = 0;
-          for (; j < lastCount; j++) {
-            if (pointers[j].id > j) {
-              break;
-            }
+      const down = evt.type === "pointerdown";
+      const touch = evt.pointerType === "touch";
+      const continuingTouch = touch && !down && !this._rejectedTouches.has(pointerId);
+      if (!pointer || ((down || touch) && hasEnded(pointer, continuingTouch))) {
+        if (touch) {
+          // Listening can start mid-touch. Only a new down can restart an ended or rejected touch.
+          if (evt.type === "pointermove") {
+            if (pointer || !continuingTouch) continue;
+          } else {
+            this._rejectedTouches.delete(pointerId);
+            if (!down) continue;
           }
-          pointer = pointerPool[j];
-          if (!pointer) {
-            pointer = pointerPool[j] = new Pointer(j);
-            engine._physicsInitialized && pointer._addEmitters(PhysicsPointerEventEmitter, eventPool);
-            PointerManager._pointerEventEmitters.forEach((emitter) => {
-              pointer!._addEmitters(emitter, eventPool);
-            });
-          }
-          pointer._uniqueID = pointerId;
-          pointer._events.push(evt);
-          pointer.position.set((evt.clientX - left) * widthDPR, (evt.clientY - top) * heightDPR);
-          pointers.splice(j, 0, pointer);
         }
+        if (!this._multiPointerEnabled && !pointers.every(canReuseSlot)) {
+          if (touch) this._rejectedTouches.add(pointerId);
+          continue;
+        }
+
+        let index = -1;
+        if (down || touch) index = pointer ? pointers.indexOf(pointer) : pointers.findIndex(canReuseSlot);
+        const previous = index >= 0 ? pointers[index] : null;
+        if (previous) {
+          // Keep the old contact for dispatch and reuse its slot even when a lower ID is free.
+          this._updatePointerInfo(frameCount, previous, left, top, widthDPR, heightDPR);
+          contacts.push(previous);
+        } else {
+          index = 0;
+          while (index < pointers.length && pointers[index].id === index) index++;
+        }
+        const id = previous?.id ?? index;
+        const pool = (this._pointerPool[id] ??= []);
+        pointer = pool.pop() ?? null;
+        if (!pointer) {
+          pointer = new Pointer(id);
+          if (engine._physicsInitialized) pointer._addEmitters(PhysicsPointerEventEmitter, eventPool);
+          PointerManager._pointerEventEmitters.forEach((emitter) => {
+            pointer!._addEmitters(emitter, eventPool);
+          });
+        }
+        pointer._uniqueID = pointerId;
+        pointer.position.set((evt.clientX - left) * widthDPR, (evt.clientY - top) * heightDPR);
+        if (previous) pointers[index] = pointer;
+        else pointers.splice(index, 0, pointer);
       }
+      if (evt.type !== "pointermove") order.push(pointer);
+      pointer._events.push(evt);
     }
     nativeEvents.length = 0;
 
-    this._upList.length = this._downList.length = 0;
+    const reused = contacts.length > 0;
     this._buttons = PointerButton.None;
-    // Pointer handles its own events
-    const frameCount = engine.time.frameCount;
     for (let i = 0, n = pointers.length; i < n; i++) {
       const pointer = pointers[i];
       this._updatePointerInfo(frameCount, pointer, left, top, widthDPR, heightDPR);
+      contacts.push(pointer);
+      if (
+        reused &&
+        (pointer._frameEvents === PointerEventType.None || pointer._frameEvents === PointerEventType.Move)
+      ) {
+        order.push(pointer);
+      }
       this._buttons |= pointer.pressedButtons;
     }
   }
@@ -145,16 +192,17 @@ export class PointerManager implements IInput {
    * @internal
    */
   _firePointerScript(scenes: readonly Scene[]) {
-    const { _pointers: pointers } = this;
+    // Keep ordinary frames in slot order. Reused slots can interleave one contact's down with another's up.
+    const ordered = this._contacts.length > this._pointers.length;
+    const pointers = ordered ? this._dispatchOrder : this._pointers;
     for (let i = 0, n = pointers.length; i < n; i++) {
       const pointer = pointers[i];
-      const { _events: events, _emitters: emitters } = pointer;
+      const { _events: events, _emitters: emitters, _eventIndex: start, phase, button, pressedButtons } = pointer;
       const emittersLength = emitters.length;
-      for (let k = 0; k < emittersLength; k++) {
-        emitters[k].processRaycast(scenes, pointer);
-      }
-      const length = events.length;
-      if (length > 0) {
+      if (start === 0) {
+        for (let k = 0; k < emittersLength; k++) {
+          emitters[k].processRaycast(scenes, pointer);
+        }
         if (pointer._frameEvents & PointerEventType.Move) {
           // `Drag` must be processed first, otherwise `EndDrag` may be triggered first.
           pointer.phase = PointerPhase.Move;
@@ -162,7 +210,10 @@ export class PointerManager implements IInput {
             emitters[k].processDrag(pointer);
           }
         }
-        for (let j = 0; j < length; j++) {
+      }
+      const length = events.length;
+      if (length > 0) {
+        for (let j = start; j < length; j++) {
           const event = events[j];
           pointer.button = _pointerDec2BinMap[event.button] || PointerButton.None;
           pointer.pressedButtons = event.buttons;
@@ -187,8 +238,16 @@ export class PointerManager implements IInput {
               }
               break;
           }
+          if (ordered && event.type !== "pointermove") {
+            pointer._eventIndex = j + 1;
+            break;
+          }
         }
-        events.length = 0;
+        // Callbacks use individual events. Polling sees the frame's final state.
+        pointer.phase = phase;
+        pointer.button = button;
+        pointer.pressedButtons = pressedButtons;
+        if (!ordered || pointer._eventIndex === length) events.length = 0;
       }
     }
   }
@@ -296,7 +355,8 @@ export class PointerManager implements IInput {
     target.removeEventListener("pointermove", onPointerEvent);
     target.removeEventListener("pointercancel", onPointerEvent);
     this._eventPool.garbageCollection();
-    this._nativeEvents.length = 0;
+    this._rejectedTouches.clear();
+    this._nativeEvents.length = this._contacts.length = this._dispatchOrder.length = 0;
     this._pointers.length = 0;
     this._downList.length = 0;
     this._downMap.length = 0;

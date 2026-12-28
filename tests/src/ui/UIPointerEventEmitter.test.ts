@@ -1,7 +1,7 @@
 import { Camera, Entity, Layer, PointerEventData, Script, Sprite, Texture2D } from "@galacean/engine-core";
 import { Vector3, Vector4 } from "@galacean/engine-math";
-import { RenderQueueType, Shader, WebGLEngine } from "@galacean/engine";
-import { CanvasRenderMode, Image, Text, UICanvas, UITransform } from "@galacean/engine-ui";
+import { PointerPhase, RenderQueueType, Shader, WebGLEngine } from "@galacean/engine";
+import { Button, CanvasRenderMode, Image, Text, UICanvas, UITransform } from "@galacean/engine-ui";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 class ClickRecordScript extends Script {
@@ -157,7 +157,167 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     }
   }
 
+  function setupTouches() {
+    const root = createRoot("touches");
+    const canvas = root.addComponent(UICanvas);
+    canvas.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
+    canvas.referenceResolution.set(300, 300);
+    const events: string[] = [];
+    const enters: PointerPhase[] = [];
+    for (const x of [75, 225]) {
+      const script = createVisibleImage(root, String(x), undefined, true, 100);
+      script.entity.transform.setPosition(x - 150, 0, 0);
+      script.entity.addComponent(Button).onClick.on(() => events.push(`click ${x}`));
+      if (x === 225) {
+        script.onPointerEnter = ({ pointer }) => enters.push(pointer.phase);
+        script.onPointerDown = () => events.push("down");
+      }
+    }
+    engine.update();
+    const { left, top } = canvasDOM.getBoundingClientRect();
+    const send = (action: string, pointerId: number, x: number, held = action === "down" || action === "move") => {
+      const buttons = held ? 1 : 0;
+      const init = { pointerType: "touch", pointerId, clientX: left + x, clientY: top + 150, buttons };
+      canvasDOM.dispatchEvent(new PointerEvent("pointer" + action, init));
+      if (action === "up") canvasDOM.dispatchEvent(new PointerEvent("pointerleave", init));
+    };
+
+    return { send, events, enters };
+  }
+
+  it.each(["up", "cancel"])("tracks a touch that leaves and returns before %s in the same frame", (end) => {
+    const { send, events } = setupTouches();
+    send("down", 0, 75);
+    engine.update();
+    send("leave", 0, 310, true);
+    send("move", 0, 225);
+    send(end, 0, 225);
+    engine.update();
+    expect(inputManager.isPointerHeldDown()).toBe(false);
+    expect(inputManager.isPointerUp()).toBe(end === "up");
+    expect(inputManager.pointers[0].position.x).toBe(225);
+    expect(events).toEqual([]);
+  });
+
+  it("accepts a first move but ignores a rejected touch after the slot frees up", () => {
+    const { send, events } = setupTouches();
+    inputManager.multiPointerEnabled = false;
+    send("move", 0, 225);
+    send("down", 1, 75);
+    engine.update();
+    expect(inputManager.pointers[0].phase).toBe(PointerPhase.Move);
+    expect(inputManager.isPointerHeldDown()).toBe(true);
+    expect(inputManager.isPointerDown()).toBe(false);
+    send("up", 0, 225);
+    engine.update();
+    expect(inputManager.isPointerUp()).toBe(true);
+    send("move", 1, 75);
+    send("up", 1, 75);
+    engine.update();
+    expect(inputManager.pointers).toHaveLength(0);
+    expect(events).toEqual([]);
+  });
+
+  it.each([1, 2])("reuses a cancelled slot above a gap (next ID=%i)", (id) => {
+    const { send } = setupTouches();
+    send("down", 0, 75);
+    send("down", 1, 225);
+    engine.update();
+    send("up", 0, 75);
+    engine.update();
+    engine.update();
+    send("cancel", 1, 225);
+    send("leave", 1, 225);
+    send("down", id, 75);
+    engine.update();
+    expect(inputManager.pointers.map((pointer) => pointer.id)).toEqual([1]);
+    expect(inputManager.pointers[0].deltaPosition.x).toBe(0);
+    send("up", id, 75);
+    engine.update();
+  });
+
+  it("keeps interleaved releases in order when a new press reuses a slot", () => {
+    const { send, events } = setupTouches();
+    send("down", 0, 75);
+    send("down", 1, 225);
+    engine.update();
+    send("up", 0, 75);
+    send("down", 2, 75);
+    send("up", 1, 225);
+    send("up", 2, 75);
+    engine.update();
+    expect(events).toEqual(["down", "click 75", "click 225", "click 75"]);
+  });
+
+  it.each([
+    { bothReleased: false, id: 0 },
+    { bothReleased: false, id: 0, outside: true },
+    { bothReleased: false, id: 2 },
+    { bothReleased: true, id: 0 },
+    { bothReleased: true, id: 2 }
+  ])("checks single-pointer admission %o", ({ bothReleased, id, outside }) => {
+    const { send, events } = setupTouches();
+    send("down", 0, 75);
+    send("down", 1, 225);
+    engine.update();
+    inputManager.multiPointerEnabled = false;
+    if (outside) send("leave", 0, 310, true);
+    else send("up", 0, 75);
+    if (bothReleased) send("up", 1, 225);
+    send("down", id, 75);
+    if (!bothReleased) send("move", id, 225);
+    engine.update();
+    expect(inputManager.isPointerDown()).toBe(bothReleased);
+    expect(inputManager.pointers.map((pointer) => pointer.phase)).toEqual(
+      bothReleased ? [PointerPhase.Down, PointerPhase.Leave] : [PointerPhase.Leave, PointerPhase.Stationary]
+    );
+    send("up", id, 75);
+    if (!bothReleased) send("up", 1, 225);
+    engine.update();
+    const clicks = outside ? ["click 225"] : ["click 75", "click 225"];
+    if (bothReleased) clicks.push("click 75");
+    expect(events.slice(1)).toEqual(clicks);
+  });
+
+  it.each([false, true])("dispatches consecutive contacts in order (multiPointerEnabled=%s)", (multi) => {
+    inputManager.multiPointerEnabled = multi;
+    const { send, events, enters } = setupTouches();
+    // Reuse either the first finger's native ID or a new one before the next update.
+    for (const id of [0, 2]) {
+      send("down", 0, 75);
+      if (multi) send("down", 1, 225);
+      engine.update();
+      events.length = enters.length = 0;
+      if (multi) send("move", 1, 225);
+      send("up", 0, 75);
+      if (multi) send("up", 1, 225);
+      send("down", id, 225);
+      engine.update();
+      expect(events).toEqual(multi ? ["click 75", "click 225", "down"] : ["click 75", "down"]);
+      expect(inputManager.pointers[0].deltaPosition.x).toBe(0);
+
+      send("up", id, 225);
+      send("down", id, 150);
+      send("move", id, 225);
+      engine.update();
+      expect(inputManager.pointers[0].phase).toBe(PointerPhase.Move);
+      expect(events.slice(-2)).toEqual(["click 225", "down"]);
+      expect(inputManager.pointers[0].deltaPosition.x).toBe(75);
+      send("up", id, 225);
+      send("down", id, 225);
+      send("up", id, 225);
+      engine.update();
+      expect(enters).toEqual([PointerPhase.Down, PointerPhase.Move, PointerPhase.Leave]);
+      const hit = inputManager.pointers[0]._emitters[0]["_hitResult"];
+      expect(hit.entity).not.toBeNull();
+      engine.update();
+      expect(inputManager.pointers).toHaveLength(0);
+      expect(hit).toMatchObject({ entity: null, component: null });
+    }
+  });
+
   afterEach(() => {
+    inputManager.multiPointerEnabled = true;
     for (let i = 0; i < roots.length; i++) {
       roots[i].destroy();
     }

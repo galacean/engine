@@ -9,6 +9,7 @@ import { PointerEventEmitter } from "./PointerEventEmitter";
  * @internal
  */
 export class PhysicsPointerEventEmitter extends PointerEventEmitter {
+  protected declare _hitResult: HitResult;
   protected _enteredEntity: Entity | null;
   protected _pressedEntity: Entity | null;
   protected _draggedEntity: Entity | null;
@@ -38,7 +39,7 @@ export class PhysicsPointerEventEmitter extends PointerEventEmitter {
           continue;
         }
         camera.screenPointToRay(pointer.position, ray);
-        if (scenePhysics.raycast(ray, camera.farClipPlane, camera.cullingMask, <HitResult>hitResult)) {
+        if (scenePhysics.raycast(ray, camera.farClipPlane, camera.cullingMask, hitResult)) {
           this._updateRaycast(hitResult.entity, pointer);
           return;
         }
@@ -98,6 +99,7 @@ export class PhysicsPointerEventEmitter extends PointerEventEmitter {
 
   override dispose(): void {
     this._enteredEntity = this._pressedEntity = this._draggedEntity = null;
+    this._hitResult.entity = this._hitResult.shape = null;
   }
 
   protected override _init(): void {
