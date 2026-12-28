@@ -139,7 +139,7 @@ export class UIMaskHandler implements MaskHandler {
   }
 
   private _getPixelRect(context: RenderContext, b: Vector4): Vector4 | undefined {
-    const { x, y, z: width, w: height } = context.pixelViewport;
+    const { x, y, z: width, w: height } = this._engine._hardwareRenderer.currentViewport;
     let left: number, right: number, bottom: number, top: number;
     if (context.camera._globalShaderMacro.isEnable(overlayMacro)) {
       // An external framebuffer can have a different resolution from the canvas.
@@ -165,7 +165,7 @@ export class UIMaskHandler implements MaskHandler {
       // Snap the stencil quad to the same pixel centers as Scissor.
       const rect = this._getPixelRect(context, mask._maskBounds);
       if (!rect) return;
-      const { x, y, z: width, w: height } = context.pixelViewport;
+      const { x, y, z: width, w: height } = this._engine._hardwareRenderer.currentViewport;
       const sx = 2 / width,
         sy = 2 / height;
       // prettier-ignore
@@ -189,7 +189,7 @@ export class UIMaskHandler implements MaskHandler {
 
   /** Map fragment coordinates to canvas pixels for Overlay and to NDC for camera views. */
   private _getFragCoordToMaskSpace(context: RenderContext, overlay: boolean): Vector4 {
-    const vp = context.pixelViewport;
+    const vp = this._engine._hardwareRenderer.currentViewport;
     if (overlay) {
       const { canvas } = this._engine;
       return this._fragCoordToMaskSpace.set(canvas.width / vp.z, canvas.height / vp.w, 0, 0);

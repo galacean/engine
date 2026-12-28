@@ -13,6 +13,7 @@ import { NullTexture2D, NullTexture2DArray, NullTextureCube } from "./NullTextur
 /** Graphics resource adapter that never opens a GPU context. */
 export class NullGraphicDevice implements IHardwareRenderer {
   readonly supportsRendering = false;
+  readonly currentViewport = { x: 0, y: 0, z: 0, w: 0 } as const;
   readonly maxUniformBlockSize = 0;
   readonly _options = {};
   readonly capability = {

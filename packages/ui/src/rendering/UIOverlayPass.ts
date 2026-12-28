@@ -58,7 +58,7 @@ export class UIOverlayPass {
 
     const wasSRGBCorrect = macros.isEnable(UIOverlayPass._shouldSRGBCorrect);
     macros.enable(UIOverlayPass._shouldSRGBCorrect);
-    const { z: width, w: height } = context.pixelViewport;
+    const { z: width, w: height } = engine._hardwareRenderer.currentViewport;
     if (width && height) {
       const screenHasStencil = context.hasStencil;
       for (let i = 0; i < canvases.length; i++) {

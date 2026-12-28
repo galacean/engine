@@ -88,26 +88,23 @@ export class PrimitiveChunk {
   }
 
   uploadBuffer(): void {
-    // Set data option use Discard, or will resulted in performance slowdown when open antialias and cross-rendering of 3D and 2D elements.
-    // Device: iphone X(16.7.2)、iphone 15 pro max(17.1.1)、iphone XR(17.1.2) etc.
+    if (this.updateIndexLength === 0) return;
+
+    // Discard avoids slow buffer updates when interleaving 2D and 3D draws with MSAA on iOS.
+    // Observed on iPhone X (16.7.2), iPhone 15 Pro Max (17.1.1) and iPhone XR (17.1.2).
     const { primitive, updateVertexStart, updateVertexEnd } = this;
-    if (updateVertexStart !== Number.MAX_SAFE_INTEGER && updateVertexEnd !== Number.MIN_SAFE_INTEGER) {
-      primitive.vertexBufferBindings[0]!.buffer.setData(
-        this.vertices,
-        updateVertexStart * 4,
-        updateVertexStart,
-        updateVertexEnd - updateVertexStart,
-        SetDataOptions.Discard
-      );
+    primitive.vertexBufferBindings[0]!.buffer.setData(
+      this.vertices,
+      updateVertexStart * 4,
+      updateVertexStart,
+      updateVertexEnd - updateVertexStart,
+      SetDataOptions.Discard
+    );
+    primitive.indexBufferBinding!.buffer.setData(this.indices, 0, 0, this.updateIndexLength, SetDataOptions.Discard);
 
-      this.updateVertexStart = Number.MAX_SAFE_INTEGER;
-      this.updateVertexEnd = Number.MIN_SAFE_INTEGER;
-    }
-
-    if (this.updateIndexLength > 0) {
-      primitive.indexBufferBinding!.buffer.setData(this.indices, 0, 0, this.updateIndexLength, SetDataOptions.Discard);
-      this.updateIndexLength = 0;
-    }
+    this.updateVertexStart = Number.MAX_SAFE_INTEGER;
+    this.updateVertexEnd = Number.MIN_SAFE_INTEGER;
+    this.updateIndexLength = 0;
   }
 
   destroy(): void {

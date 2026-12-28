@@ -18,11 +18,13 @@ describe("GLRenderTarget", () => {
     const device = engine._hardwareRenderer;
     device.activeRenderTarget(target, viewport, false);
     const pixels = Array.from(device.gl.getParameter(device.gl.VIEWPORT));
+    const { x, y, z, w } = device.currentViewport;
     device.activeRenderTarget(null, new Vector4(0, 0, 1, 1), false);
     target.destroy();
     texture.destroy();
 
     expect(pixels).toEqual([29, 0, 50, 100]);
+    expect([x, y, z, w]).toEqual(pixels);
   });
 
   describe("lifecycle", () => {

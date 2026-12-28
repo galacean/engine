@@ -12,7 +12,7 @@ import {
   TextureFormat,
   TextureWrapMode
 } from "@galacean/engine-core";
-import { Vector4 } from "@galacean/engine-math";
+import type { WebGLGraphicDevice } from "@galacean/engine-rhi-webgl";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -174,12 +174,12 @@ describe("UIOverlayPass routing and lifecycle", () => {
     addImage(f, f.ui, 120, 120);
     const srgb = ShaderMacro.getByName("ENGINE_SHOULD_SRGB_CORRECT");
     const wasSRGBCorrect = engine._macroCollection.isEnable(srgb);
-    const draw = vi.spyOn(engine._hardwareRenderer, "drawPrimitive");
-    const emptyViewport = new Vector4(0, 0, 0, 128);
-    vi.spyOn(engine._hardwareRenderer, "activeRenderTarget").mockReturnValueOnce(emptyViewport);
+    const device = engine._hardwareRenderer as WebGLGraphicDevice;
+    const draw = vi.spyOn(device, "drawPrimitive");
+    vi.spyOn(device, "getMainFrameBufferWidth").mockReturnValue(0);
 
     engine._drawOverlay!(f.root.scene!);
-    expect(engine._renderContext.pixelViewport).toEqual(emptyViewport);
+    expect(device.currentViewport.z).toBe(0);
     expect(draw).not.toHaveBeenCalled();
     expect(engine._renderContext.camera).toBeNull();
     expect(engine._macroCollection.isEnable(srgb)).toBe(wasSRGBCorrect);

@@ -25,6 +25,8 @@ export interface IHardwareRenderer {
   readonly maxUniformBlockSize: number;
   /** Whether this device can execute rendering commands. */
   readonly supportsRendering: boolean;
+  /** Live pixel viewport (x, y, width, height) after binding a target. Copy values before changing the viewport. */
+  readonly currentViewport: Readonly<Pick<Vector4, "x" | "y" | "z" | "w">>;
   /** @internal Attachments available on the main framebuffer, if known. */
   readonly _mainFrameBufferAttachments?: { readonly depth?: boolean; readonly stencil?: boolean } | null;
   readonly capability: {
@@ -63,7 +65,6 @@ export interface IHardwareRenderer {
   createPlatformRenderTarget(target: RenderTarget): IPlatformRenderTarget;
   createPlatformTransformFeedback(): IPlatformTransformFeedback;
   createPlatformTransformFeedbackPrimitive(): IPlatformTransformFeedbackPrimitive;
-  /** Return the resolved pixel viewport when available. The device may reuse the vector after this call. */
   activeRenderTarget(
     target: RenderTarget | null,
     viewport: Vector4,
@@ -71,7 +72,7 @@ export interface IHardwareRenderer {
     mipLevel?: number,
     faceIndex?: TextureCubeFace,
     colorLoadAction?: RenderBufferLoadAction
-  ): Vector4 | void;
+  ): void;
   /**
    * @internal
    */

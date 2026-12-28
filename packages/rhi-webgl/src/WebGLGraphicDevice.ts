@@ -119,7 +119,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
   private _activeTextures: (GLTexture | null)[] = new Array(32);
 
   private readonly _pixelViewport = new Vector4();
-  private _lastViewport: Vector4 = new Vector4(null!, null!, null!, null!);
+  private readonly _lastViewport = new Vector4(null!, null!, null!, null!);
   private _lastScissor: Vector4 = new Vector4(null!, null!, null!, null!);
   private _lastClearColor: Color = new Color(null!, null!, null!, null!);
   private _scissorEnable: boolean = false;
@@ -136,6 +136,10 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
 
   get renderer(): string {
     return this._renderer;
+  }
+
+  get currentViewport(): IHardwareRenderer["currentViewport"] {
+    return this._lastViewport;
   }
 
   /** @internal XR can replace the canvas framebuffer with its own attachments. */
@@ -428,7 +432,7 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
     mipLevel: number = 0,
     faceIndex?: TextureCubeFace,
     colorLoadAction = RenderBufferLoadAction.Load
-  ): Vector4 {
+  ): void {
     let bufferWidth: number, bufferHeight: number;
     if (renderTarget) {
       renderTarget._isContentLost = false;
@@ -470,7 +474,6 @@ export class WebGLGraphicDevice implements IHardwareRenderer {
         this._invalidateFrameBufferAttachments(this._gl.FRAMEBUFFER, renderTarget, true, false, false);
       }
     }
-    return pixels;
   }
 
   blitInternalRTByBlitFrameBuffer(

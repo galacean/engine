@@ -1,7 +1,6 @@
 import { Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
-import { Utils } from "../Utils";
 import { VirtualCamera } from "../VirtualCamera";
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
 import { ShaderProperty } from "../shader";
@@ -30,8 +29,6 @@ export class RenderContext {
   camera: Camera;
   virtualCamera: VirtualCamera;
 
-  /** Pixel bounds on the bound target, including the active mip level. */
-  readonly pixelViewport = new Vector4(0, 0, 1, 1);
   /** Current pass target. Null denotes the main framebuffer, including external XR framebuffers. */
   renderTarget: RenderTarget | null = null;
   /** The current view cleared stencil and no material has written it since. */
@@ -94,17 +91,8 @@ export class RenderContext {
   ) {
     const engine = this.camera.engine;
     const rhi = engine._hardwareRenderer;
-    const { flipProjection } = this;
-    const pixels = rhi.activeRenderTarget(destination, viewport, flipProjection, mipLevel, faceIndex, colorLoadAction);
+    rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
     this.renderTarget = destination;
-    if (pixels) {
-      this.pixelViewport.copyFrom(pixels);
-    } else if (rhi.supportsRendering) {
-      // Backends that do not report the resolved viewport use the target dimensions.
-      const width = destination ? destination.width >> mipLevel : rhi.gl.drawingBufferWidth;
-      const height = destination ? destination.height >> mipLevel : rhi.gl.drawingBufferHeight;
-      Utils._getPixelViewport(viewport, width, height, flipProjection, this.pixelViewport);
-    }
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);
