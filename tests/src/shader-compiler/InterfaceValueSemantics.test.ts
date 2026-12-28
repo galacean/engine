@@ -62,6 +62,26 @@ const cases: {
   paths?: CompilationPath[];
 }[] = [
   {
+    name: "flat and smooth varyings preserve their interpolation modes",
+    source: `Shader "interpolation" { SubShader "s" { Pass "p" {
+      struct Attributes { vec3 POSITION; };
+      struct Varyings { flat int id; flat float value; float weight; };
+      Varyings vert(Attributes a) {
+        gl_Position = vec4(a.POSITION, 1.0);
+        Varyings v;
+        v.value = (a.POSITION.y + 1.0) * 0.25;
+        v.id = int(v.value);
+        v.weight = v.value;
+        return v;
+      }
+      void frag(Varyings v) { gl_FragColor = vec4(float(v.id), v.value, v.weight, 1.0); }
+      VertexShader = vert;
+      FragmentShader = frag;
+    } } }`,
+    // The last vertex supplies 1, while the triangle interpolates to 0.25 at the pixel center.
+    pixel: [255, 255, 64, 255]
+  },
+  {
     name: "varying members keep source names when no global uses them",
     source: valueShader("Varyings v; float a = 0.25; v.a = a; return v;"),
     outputName: "a",
