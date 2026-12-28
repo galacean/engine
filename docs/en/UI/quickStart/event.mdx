@@ -9,7 +9,7 @@ UI events follow the engine's event system, with the additional support for even
 
 ## Bubbling
 
-The current version only supports the following bubbling flow:
+`onPointerEnter` and `onPointerExit` do not bubble. A parent can still receive its own event. Moving from outside a panel onto a button inside it sends Enter to both. See [touch callbacks](/en/docs/input/pointer/#touch-callbacks).
 
 | Interface                                                     | Bubbles    |
 | :----------------------------------------------------------- | :--------- |

@@ -7,7 +7,7 @@ label: Physics
 
 物理引擎是游戏运行时的核心组成部分。Galacean 通过统一的 [物理系统 API](https://github.com/galacean/engine/tree/main/packages/design/src/physics) 暴露物理能力，内置实现为基于 [PhysX.js](https://github.com/galacean/physX.js) 的 PhysX 后端。有关物理系统的详细设计说明，请参考 [设计文档](https://github.com/galacean/engine/wiki/Physical-system-design)。
 
-对于需要使用物理组件或 `InputManager` Raycast 拾取的场景，需要在使用前初始化物理后端：
+使用物理组件或通过碰撞器拾取 3D 物体时，先初始化物理后端。读取触控点和接收 [UI 事件](/docs/UI/quickStart/event) 无需物理后端。
 
 - [physics-physx](https://github.com/galacean/engine/tree/main/packages/physics-physx)
 
@@ -25,9 +25,11 @@ const engine = await WebGLEngine.create({
 });
 ```
 
+`new PhysXPhysics(runtimeMode?, runtimeUrls?)` 的首个参数默认为 `PhysXRuntimeMode.Auto`（另可选 `WebAssembly` 或 `WebAssemblySIMD`）。如需自行托管运行时，可在 `runtimeUrls` 中指定 `wasmModeUrl` 与 `wasmSIMDModeUrl`，并将同一发行版的 `.wasm` 放在对应加载器的同一目录下。
+
 ## 后端说明
 
-PhysX 提供完整物理功能和高性能模拟。PhysX 依赖 WebAssembly；`Auto` 运行时模式只会在 SIMD 与非 SIMD WebAssembly 构建之间选择。使用 PhysX 后端会额外引入约 2.5 MB 的 wasm/js 运行时文件，可能影响包体积和初始化速度。
+PhysX 依赖 WebAssembly。`Auto` 在支持 SIMD 时选择 SIMD 构建，否则选择标准构建。启动时只加载所选模式的 JavaScript 加载器和配套的 WASM，压缩前合计约为标准版 1.7 MiB、SIMD 版 2.2 MiB。
 
 | 功能           | physics-physx |
 | -------------- | ------------- |
@@ -41,10 +43,10 @@ PhysX 提供完整物理功能和高性能模拟。PhysX 依赖 WebAssembly；`A
 ### 碰撞器
 
 - [碰撞器概述](/docs/physics/collider/overview)
-  - [动态碰撞器](/docs/physics/collider/dynamicCollider) - 可自由运动的物理对象
-  - [静态碰撞器](/docs/physics/collider/staticCollider) - 固定在场景中的物理对象
+  - [刚体](/docs/physics/collider/rigidBody) - 让碰撞器受物理控制
   - [角色控制器](/docs/physics/collider/characterController) - 专用于角色控制的碰撞器
-  - [碰撞形状](/docs/physics/collider/colliderShape) - 碰撞器的形状定义
+  - [碰撞事件](/docs/physics/collider/event) - 碰撞与触发器回调、分发规则与示例
+  - [碰撞层](/docs/physics/collider/collisionLayer) - 控制碰撞关系与查询筛选
 
 ### 关节系统
 
@@ -53,10 +55,13 @@ PhysX 提供完整物理功能和高性能模拟。PhysX 依赖 WebAssembly；`A
   - [弹性关节](/docs/physics/joint/springJoint) - 弹簧式距离约束
   - [铰链关节](/docs/physics/joint/hingeJoint) - 轴向旋转约束
 
-### 物理场景
+### 物理场景与查询
 
-- [物理场景](/docs/physics/manager) - 场景中的物理系统管理器
+- [物理场景](/docs/physics/manager) - 场景中的物理步进、重力与更新顺序
+- [射线检测](/docs/physics/query/raycast) - 沿射线查找最近或全部命中碰撞器
+- [形状投射](/docs/physics/query/sweep) - 沿路径扫掠盒、球、胶囊体检测阻挡
+- [重叠检测](/docs/physics/query/overlap) - 立即查找指定区域内重叠的碰撞器
 
 ### 物理调试
 
-- [物理调试](/docs/physics/debug) - 物理系统调试工具
+- [物理调试](/docs/physics/debug) - 检查碰撞器、碰撞层与事件接收者

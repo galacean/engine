@@ -1,5 +1,7 @@
 import { DataObject } from "../../base/DataObject";
 import { UpdateFlagManager } from "../../UpdateFlagManager";
+import { PhysicsUtils } from "../PhysicsUtils";
+import { JointDirtyFlags } from "./JointDirtyFlags";
 
 /**
  * The JointMotor is used to motorize a joint.
@@ -9,49 +11,59 @@ export class JointMotor extends DataObject {
   _updateFlagManager = new UpdateFlagManager();
 
   private _targetVelocity = 0;
-  private _forceLimit = Number.MAX_VALUE;
+  private _forceLimit = Infinity;
   private _gearRatio = 1.0;
   private _freeSpin = false;
 
   /**
-   * The motor will apply a force up to force to achieve targetVelocity.
+   * The target angular velocity in degrees per second.
+   * @remarks Supports `Infinity` and `-Infinity` to drive continuously up to {@link forceLimit}.
+   * Assigning NaN logs an error and leaves the target velocity unchanged.
    */
   get targetVelocity(): number {
     return this._targetVelocity;
   }
 
   set targetVelocity(value: number) {
+    if (Number.isNaN(value)) {
+      console.error("JointMotor targetVelocity must not be NaN.");
+      return;
+    }
     if (this._targetVelocity !== value) {
       this._targetVelocity = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointDirtyFlags.TargetVelocity);
     }
   }
 
   /**
-   * The force limit.
+   * The maximum motor torque in N·m. Defaults to Infinity.
    */
   get forceLimit(): number {
     return this._forceLimit;
   }
 
   set forceLimit(value: number) {
+    if (!PhysicsUtils.validateLimit(value, "JointMotor forceLimit")) return;
     if (this._forceLimit !== value) {
       this._forceLimit = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointDirtyFlags.ForceLimit);
     }
   }
 
   /**
-   * Gear ration for the motor
+   * The motor's gear ratio.
+   * Values that do not round to a positive normal Float32 log an error and are ignored.
+   * @remarks Backends without a gear constraint may approximate this by scaling the motor target velocity.
    */
   get gearRatio(): number {
     return this._gearRatio;
   }
 
   set gearRatio(value: number) {
+    if (!PhysicsUtils.validatePositiveFloat32(value, "JointMotor gearRatio")) return;
     if (this._gearRatio !== value) {
       this._gearRatio = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointDirtyFlags.GearRatio);
     }
   }
 
@@ -65,7 +77,7 @@ export class JointMotor extends DataObject {
   set freeSpin(value: boolean) {
     if (this._freeSpin !== value) {
       this._freeSpin = value;
-      this._updateFlagManager.dispatch();
+      this._updateFlagManager.dispatch(JointDirtyFlags.FreeSpin);
     }
   }
 }

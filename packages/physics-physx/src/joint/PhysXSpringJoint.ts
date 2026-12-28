@@ -1,61 +1,34 @@
-import { PhysXPhysics } from "../PhysXPhysics";
-import { PhysXJoint } from "./PhysXJoint";
+import type { PhysXApi, PxSpringJointHandle } from "../PhysXApi";
 import { ISpringJoint } from "@galacean/engine-design";
-import { PhysXCollider } from "../PhysXCollider";
-import { Vector3 } from "@galacean/engine";
+import { PhysXActor } from "../PhysXActor";
+
+import { PhysXJoint } from "./PhysXJoint";
 
 /**
- * a joint that maintains an upper or lower bound (or both) on the distance between two points on different objects
+ * PhysX distance joint with a spring response.
  */
-export class PhysXSpringJoint extends PhysXJoint implements ISpringJoint {
-  constructor(physXPhysics: PhysXPhysics, collider: PhysXCollider) {
-    super(physXPhysics);
-    this._collider = collider;
-    this._pxJoint = physXPhysics._pxPhysics.createDistanceJoint(
-      null,
-      PhysXJoint._defaultVec,
-      PhysXJoint._defaultQuat,
-      collider._pxActor,
-      PhysXJoint._defaultVec,
-      PhysXJoint._defaultQuat
-    );
-    this._pxJoint.setDistanceJointFlag(2, true); // enable max distance;
-    this._pxJoint.setDistanceJointFlag(4, true); // enable min distance;
-    this._pxJoint.setDistanceJointFlag(8, true); // enable spring;
+export class PhysXSpringJoint extends PhysXJoint<PxSpringJointHandle> implements ISpringJoint {
+  constructor(api: PhysXApi, actor: PhysXActor, connectedActor: PhysXActor | null) {
+    super(api, api._pxCreateDistanceJoint(actor._pxActor, connectedActor?._pxActor ?? 0));
   }
 
-  /**
-   * {@inheritDoc ISpringJoint.setMinDistance }
-   */
   setMinDistance(distance: number): void {
-    this._pxJoint.setMinDistance(distance);
+    this._physX._pxSpringSetMinDistance(this._pxJoint, distance);
   }
 
-  /**
-   * {@inheritDoc ISpringJoint.setMaxDistance }
-   */
   setMaxDistance(distance: number): void {
-    this._pxJoint.setMaxDistance(distance);
+    this._physX._pxSpringSetMaxDistance(this._pxJoint, Math.min(distance, PhysXJoint._maxFloat32));
   }
 
-  /**
-   * {@inheritDoc ISpringJoint.setTolerance }
-   */
   setTolerance(tolerance: number): void {
-    this._pxJoint.setTolerance(tolerance);
+    this._physX._pxSpringSetTolerance(this._pxJoint, tolerance);
   }
 
-  /**
-   * {@inheritDoc ISpringJoint.setStiffness }
-   */
   setStiffness(stiffness: number): void {
-    this._pxJoint.setStiffness(stiffness);
+    this._physX._pxSpringSetStiffness(this._pxJoint, stiffness);
   }
 
-  /**
-   * {@inheritDoc ISpringJoint.setDamping }
-   */
   setDamping(damping: number): void {
-    this._pxJoint.setDamping(damping);
+    this._physX._pxSpringSetDamping(this._pxJoint, damping);
   }
 }

@@ -18,20 +18,21 @@ When initializing the engine, you can customize the listening sources for **touc
 <Image src="https://mdn.alipayobjects.com/huamei_yo47yq/afts/img/A*GbQ_QLO0kjYAAAAAAAAAAAAADhuCAQ/original" alt="image.png" style={{ zoom: "100%" }} />
 
 ```typescript
-// 将触控事件的监听源设置为 document
+import { WebGLEngine } from "@galacean/engine";
+
 const engine = await WebGLEngine.create({
-  canvas,
+  canvas: htmlCanvas,
   input: {
     pointerTarget: document,
   },
 });
 ```
 
-> ⚠️ Do not set the listening source of touch to `window`, because `window` cannot receive `PointerLevel` events, which will cause touch information confusion.
+> Avoid `window` as the pointer target. Use an element that receives `pointerleave`, such as the canvas element. Leaving the input area ends active drags and sends Exit events.
 
 > ⚠️ If you set the listening source of the keyboard to a certain `HtmlElement`, you need to set its `tabIndex` so that it can be focused. For example, you can call `canvas.tabIndex = canvas.tabIndex;` once.
 
 ## Framebuffer Picking
 
-If the engine's [touch callback](/en/docs/input/pointer/#触控回调) cannot meet your needs, you can try using [framebuffer picking](/en/docs/input/framebuffer-picker/)
+If the engine's [touch callback](/en/docs/input/pointer/#touch-callbacks) cannot meet your needs, you can try using [framebuffer picking](/en/docs/input/framebuffer-picker/)
 

@@ -13,7 +13,7 @@ import { EngineObject } from "./base";
 import { CloneMode, registerDefaultCloneMode } from "./clone/CloneDecorators";
 import { ComponentCloner } from "./clone/ComponentCloner";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
-import { EntityModifyFlags } from "./enums/EntityModifyFlags";
+import { EntityInternalModifyFlags, EntityModifyFlags } from "./enums/EntityModifyFlags";
 import { DisorderedArray } from "./utils/DisorderedArray";
 
 /**
@@ -55,6 +55,7 @@ export class Entity extends EngineObject {
    * @internal
    */
   static _traverseSetOwnerScene(entity: Entity, scene: Scene | null | undefined): void {
+    if (entity._scene && entity._scene !== scene) entity._dispatchModify(EntityInternalModifyFlags.SceneExit, entity);
     entity._scene = scene;
     const children = entity._children;
     for (let i = children.length - 1; i >= 0; i--) {
@@ -131,6 +132,8 @@ export class Entity extends EngineObject {
   _templateOwner: ReferResource | null = null;
   /** @internal */
   _updateFlagManager: UpdateFlagManager = new UpdateFlagManager();
+  /** @internal */
+  _localMatrixUpdateFlagManager?: UpdateFlagManager;
 
   private _transform: Transform;
   // Source asset retained by live clones of this node
@@ -652,18 +655,21 @@ export class Entity extends EngineObject {
   /**
    * @internal
    */
-  _registerModifyListener(onChange: (flag: EntityModifyFlags) => void): void {
+  _registerModifyListener(onChange: (flag: number) => void): void {
     (this._modifyFlagManager ||= new UpdateFlagManager()).addListener(onChange);
   }
 
   /**
    * @internal
    */
-  _unRegisterModifyListener(onChange: (flag: EntityModifyFlags) => void): void {
+  _unRegisterModifyListener(onChange: (flag: number) => void): void {
     this._modifyFlagManager?.removeListener(onChange);
   }
 
-  private _dispatchModify(flag: EntityModifyFlags, param?: any): void {
+  /**
+   * @internal
+   */
+  _dispatchModify(flag: number, param?: any): void {
     this._modifyFlagManager?.dispatch(flag, param);
   }
 
@@ -682,12 +688,16 @@ export class Entity extends EngineObject {
         this._removeFromParent();
       }
       this._parent = parent;
+
+      let activeChangeFlag = ActiveChangeFlag.None;
       if (parent) {
         this._isRoot = false;
         parent._addToChildrenList(siblingIndex, this);
 
         const oldScene = this._scene;
         const parentScene = parent._scene;
+        // A body can still be registered while its entity is being deactivated.
+        parentScene?.physics._onSubtreeReparented(this);
 
         let inActiveChangeFlag = ActiveChangeFlag.None;
         if (!parent._isActiveInHierarchy) {
@@ -705,8 +715,6 @@ export class Entity extends EngineObject {
           Entity._traverseSetOwnerScene(this, parentScene);
         }
 
-        let activeChangeFlag = ActiveChangeFlag.None;
-
         if (this._isActive) {
           if (parent._isActiveInHierarchy) {
             !this._isActiveInHierarchy && (activeChangeFlag |= ActiveChangeFlag.Hierarchy);
@@ -715,8 +723,6 @@ export class Entity extends EngineObject {
             (!this._isActiveInScene || oldScene !== parentScene) && (activeChangeFlag |= ActiveChangeFlag.Scene);
           }
         }
-
-        activeChangeFlag && this._processActive(activeChangeFlag);
       } else {
         let inActiveChangeFlag = ActiveChangeFlag.None;
         this._isActiveInHierarchy && (inActiveChangeFlag |= ActiveChangeFlag.Hierarchy);
@@ -726,7 +732,11 @@ export class Entity extends EngineObject {
           Entity._traverseSetOwnerScene(this, null);
         }
       }
-      this._setParentChange();
+
+      // Activation reads the new world transform, but Parent listeners expect activation to be complete.
+      this._transform._parentChange();
+      activeChangeFlag && this._processActive(activeChangeFlag);
+      this._dispatchModify(EntityModifyFlags.Parent, this);
     } else {
       if (parent && siblingIndex !== undefined) {
         this.siblingIndex = siblingIndex;
