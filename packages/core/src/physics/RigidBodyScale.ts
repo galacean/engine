@@ -1,4 +1,4 @@
-import { Quaternion, Vector3, Vector4 } from "@galacean/engine-math";
+import { Quaternion, Vector3 } from "@galacean/engine-math";
 import type { Entity } from "../Entity";
 import type { Transform } from "../Transform";
 
@@ -10,7 +10,11 @@ export class RigidBodyScale {
   private static readonly _rotation = new Quaternion();
   private static readonly _columns = [new Vector3(), new Vector3(), new Vector3()];
   private static readonly _scale = new Vector3();
-  private static readonly _rows = [new Vector4(), new Vector4(), new Vector4()];
+
+  // Direct component reads stay fast when successive anchors use different pivot rows.
+  private static _at(column: Vector3, row: number): number {
+    return row === 0 ? column.x : row === 1 ? column.y : column.z;
+  }
 
   // Keep the columns in double precision. Rounding a thin axis to Float32 can move a captured anchor.
   private readonly _axes = [new Vector3(), new Vector3(), new Vector3()];
@@ -43,43 +47,37 @@ export class RigidBodyScale {
 
   tryInverse(point: Vector3): boolean {
     if (this._singular) return false;
-    const axes = this._axes;
-    const a = axes[0],
-      b = axes[1],
-      c = axes[2];
-    // Pivot before eliminating. A determinant quotient loses precision when two axes are thin.
-    const rows = RigidBodyScale._rows;
-    let first = rows[0].set(a.x, b.x, c.x, point.x);
-    let second = rows[1].set(a.y, b.y, c.y, point.y);
-    let third = rows[2].set(a.z, b.z, c.z, point.z);
-    let swap: Vector4;
-    if (Math.abs(second.x) > Math.abs(first.x)) {
-      swap = first;
-      first = second;
-      second = swap;
-    }
-    if (Math.abs(third.x) > Math.abs(first.x)) {
-      swap = first;
-      first = third;
-      third = swap;
-    }
-    if (!first.x) return false;
-    const u = second.x / first.x;
-    const v = third.x / first.x;
-    second.set(0, second.y - u * first.y, second.z - u * first.z, second.w - u * first.w);
-    third.set(0, third.y - v * first.y, third.z - v * first.z, third.w - v * first.w);
-    if (Math.abs(third.y) > Math.abs(second.y)) {
-      swap = second;
-      second = third;
-      third = swap;
-    }
-    if (!second.y) return false;
-    const w = third.y / second.y;
-    const pivot = third.z - w * second.z;
-    if (!pivot) return false;
-    const z = (third.w - w * second.w) / pivot;
-    const y = (second.w - second.z * z) / second.y;
-    const x = (first.w - first.z * z - first.y * y) / first.x;
+    const [a, b, c] = this._axes;
+    const at = RigidBodyScale._at;
+
+    // Solve a*x + b*y + c*z = point. The largest coefficient of x keeps the elimination factors bounded.
+    let pivot = Math.abs(a.y) > Math.abs(a.x) ? 1 : 0;
+    if (Math.abs(a.z) > Math.abs(at(a, pivot))) pivot = 2;
+    const a0 = at(a, pivot);
+    if (!a0) return false;
+    const b0 = at(b, pivot);
+    const c0 = at(c, pivot);
+    const p0 = at(point, pivot);
+
+    // Eliminate x from the other two rows, leaving a 2x2 system for y and z.
+    const i = pivot === 0 ? 1 : 0;
+    const u = at(a, i) / a0;
+    const b1 = at(b, i) - u * b0;
+    const c1 = at(c, i) - u * c0;
+    const p1 = at(point, i) - u * p0;
+
+    const j = pivot === 2 ? 1 : 2;
+    const v = at(a, j) / a0;
+    const b2 = at(b, j) - v * b0;
+    const c2 = at(c, j) - v * c0;
+    const p2 = at(point, j) - v * p0;
+
+    const det = b1 * c2 - b2 * c1;
+    if (!det) return false;
+
+    const y = (p1 * c2 - p2 * c1) / det;
+    const z = (b1 * p2 - b2 * p1) / det;
+    const x = (p0 - b0 * y - c0 * z) / a0;
     point.set(x, y, z);
     return true;
   }

@@ -1557,11 +1557,11 @@ describe("Joint", function () {
     expect(joint.connectedAnchor).toMatchObject({ x: 0, y: 0, z: 0 });
   });
 
-  it("recovers a world anchor through two thin axes", () => {
+  it.each([30, 60])("recovers a world anchor through two thin axes with %s° X rotation", (angleX) => {
     const parent = rootEntity.createChild();
     parent.transform.setScale(1e-7, 1, 1e-7);
     const target = parent.createChild();
-    target.transform.setRotation(30, 30, 30);
+    target.transform.setRotation(angleX, 30, 30);
     const owner = rootEntity.createChild();
     owner.transform.position.x = 1;
     const joint = owner.addComponent(FixedJoint);
