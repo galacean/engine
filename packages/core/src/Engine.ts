@@ -30,7 +30,7 @@ import { ShaderFactory } from "./shader/ShaderFactory";
 import { RenderState } from "./shader/state/RenderState";
 import { Texture2D, TextureFormat } from "./texture";
 import type { IHardwareRenderer } from "./renderingHardwareInterface";
-import { UIUtils } from "./ui/UIUtils";
+import { OverlayRenderer } from "./ui/OverlayRenderer";
 import { ClearableObjectPool } from "./utils/ClearableObjectPool";
 import { ReturnableObjectPool } from "./utils/ReturnableObjectPool";
 import { XRManager } from "./xr/XRManager";
@@ -117,6 +117,7 @@ export class Engine extends EventDispatcher {
   private _settings: EngineSettings = {};
   private _resourceManager: ResourceManager = new ResourceManager(this);
   private _sceneManager: SceneManager = new SceneManager(this);
+  private _overlayRenderer?: OverlayRenderer;
   private _vSyncCount: number = 1;
   private _targetFrameRate: number = 60;
   private _time: Time = new Time();
@@ -599,7 +600,7 @@ export class Engine extends EventDispatcher {
       const uiCanvas = componentsManager._overlayCanvases;
       if (uiCanvas.length > 0) {
         componentsManager.sortOverlayUICanvases();
-        UIUtils.renderOverlay(this, scene, uiCanvas);
+        (this._overlayRenderer ||= new OverlayRenderer()).render(scene, uiCanvas);
       }
     }
   }
