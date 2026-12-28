@@ -1,5 +1,5 @@
 import { Entity, Matrix, Quaternion, SkinnedMeshRenderer, Vector3 } from "@galacean/engine";
-import type { Cloth } from "./Cloth";
+import type { Cloth, ClothSkinnedConstraints } from "./Cloth";
 import * as AbiLayout from "./ClothAbiLayout";
 import type { ClothStepViews, ClothTopologyBuffers } from "./ClothBackend";
 import { bindProxy } from "./ClothBaking";
@@ -13,12 +13,6 @@ export type BoundPin = {
   target: Entity;
   local: Vector3;
 };
-
-export interface ClothTargetSamples {
-  maxDistances?: readonly number[] | Float32Array;
-  backstopDistances?: readonly number[] | Float32Array;
-  backstopRadii?: readonly number[] | Float32Array;
-}
 
 const _point = new Vector3();
 const _currentPoint = new Vector3();
@@ -174,7 +168,7 @@ export function writeTargetConfigs(
   views: ClothStepViews,
   targets: number[],
   { renderMap, activeMask }: ClothTopology,
-  cfg: ClothTargetSamples | null,
+  constraints: ClothSkinnedConstraints | null,
   start: number,
   constrainedCount: number
 ): void {
@@ -184,10 +178,11 @@ export function writeTargetConfigs(
     const id = renderMap[v];
     const free = i >= constrainedCount;
     const locked = !free && activeMask?.[id] === 0;
+    const limits = free || locked ? null : constraints;
     words[p + AbiLayout.TARGET_PARTICLE] = id;
-    floats[p + AbiLayout.TARGET_MAX_DISTANCE] = free ? Infinity : locked ? 0 : (cfg?.maxDistances?.[v] ?? Infinity);
-    floats[p + AbiLayout.TARGET_BACKSTOP_DISTANCE] = free || locked ? 0 : (cfg?.backstopDistances?.[v] ?? 0);
-    floats[p + AbiLayout.TARGET_BACKSTOP_RADIUS] = free || locked ? 0 : (cfg?.backstopRadii?.[v] ?? 0);
+    floats[p + AbiLayout.TARGET_MAX_DISTANCE] = locked ? 0 : (limits?.maxDistances?.[v] ?? Infinity);
+    floats[p + AbiLayout.TARGET_BACKSTOP_DISTANCE] = limits?.backstopDistances?.[v] ?? 0;
+    floats[p + AbiLayout.TARGET_BACKSTOP_RADIUS] = limits?.backstopRadii?.[v] ?? 0;
   }
 }
 

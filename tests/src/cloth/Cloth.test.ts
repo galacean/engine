@@ -12,6 +12,7 @@ import {
   SkinnedMeshRenderer,
   Vector2,
   Vector3,
+  Vector4,
   VertexAttribute,
   VertexElement,
   VertexElementFormat
@@ -460,6 +461,23 @@ it("uses the current layout and GPU data when the same buffer backs multiple liv
   expect(bind(12)).toEqual(data);
 });
 
+it.each([false, true])("invalidates live cloth after copying positions into a buffer (readable %s)", (readable) => {
+  const m = new ModelMesh(engine);
+  const data = Float32Array.of(0, 2, 0, 1, 2, 0, 0, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+  const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Dynamic, readable);
+  m.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+  m.setVertexBufferBinding(buffer, 12);
+  m.addSubMesh(0, 6);
+  const { component } = cloth(m);
+  tick();
+  expect(component.particleCount).toBe(6);
+  const source = new Buffer(engine, BufferBindFlag.VertexBuffer, data.subarray(0, 3));
+  buffer.copyFromBuffer(source, 0, 36, 12);
+  source.destroy();
+  expect(component.particleCount).toBe(5);
+  expect(cloth(m).component.particleCount).toBe(5);
+});
+
 it.each([false, true])("rebuilds welded particles on same-size upload (prepared proxy %s)", (proxy) => {
   const m = new ModelMesh(engine);
   const points = [0, 1, 2, 3, 4, 5].map((x) => new Vector3(x, x % 3 === 2 ? 1 : 0, 0));
@@ -475,18 +493,63 @@ it.each([false, true])("rebuilds welded particles on same-size upload (prepared 
   m.setPositions(points);
   m.uploadData(false);
   if (proxy) tick();
-  else component.setPins([{ vertex: 5, weight: 0.5 }]);
   expect(component.particleCount).toBe(5);
+  if (!proxy) component.setPins([{ vertex: 5, weight: 0.5 }]);
   const pos = new Vector3();
   expect(component.readVertex(5, pos)).toBe(true);
   expect(pos.x).toBe(5);
 });
 
-it("preserves ongoing motion when only colors and secondary UVs are animated", () => {
+it("rewelds a skinned seam when influences or backstop normals change", () => {
+  const m = new ModelMesh(engine);
+  // A custom stream can lose NORMAL without rebinding or writing its bytes.
+  m.setVertexElements([new VertexElement(VertexAttribute.Normal, 0, VertexElementFormat.Vector3, 0)]);
+  m.setVertexBufferBinding(new Buffer(engine, BufferBindFlag.VertexBuffer, 6 * 12, BufferUsage.Dynamic, true), 12);
+  m.setPositions([
+    new Vector3(),
+    new Vector3(1, 0, 0),
+    new Vector3(0, 1, 0),
+    new Vector3(),
+    new Vector3(-1, 0, 0),
+    new Vector3(0, -1, 0)
+  ]);
+  const joints = Array.from({ length: 6 }, () => new Vector4(0, 1, 0, 0));
+  const weights = joints.map(() => new Vector4(1, 0, 0, 0));
+  const normals = joints.map(() => new Vector3(0, 0, 1));
+  m.setNormals(normals);
+  m.setBoneIndices(joints);
+  m.setBoneWeights(weights);
+  m.addSubMesh(0, 6);
+  m.uploadData(false);
+  const root = entity();
+  root.addComponent(SkinnedMeshRenderer).mesh = m;
+  const c = root.addComponent(Cloth);
+  c.setSkinnedConstraints({ backstopRadii: new Float32Array(6).fill(0.05) });
+  expect(c.particleCount).toBe(5);
+  joints[3].set(1, 0, 0, 0);
+  m.setBoneIndices(joints);
+  m.uploadData(false);
+  expect(c.particleCount).toBe(6);
+  weights[3].set(0, 1, 0, 0);
+  m.setBoneWeights(weights);
+  m.uploadData(false);
+  expect(c.particleCount).toBe(5);
+  normals[3].set(1, 0, 0);
+  m.setNormals(normals);
+  m.uploadData(false);
+  expect(c.particleCount).toBe(6);
+  m.setNormals(null);
+  m.uploadData(false);
+  expect(c.particleCount).toBe(5);
+});
+
+it("preserves motion when animated colors, secondary UVs and normals are unused by the bake", () => {
+  const normals = [new Vector3(0, 0, 1), new Vector3(0, 0, 1), new Vector3(0, 0, 1)];
   const m = new ModelMesh(engine);
   const colors = [new Color(), new Color(), new Color()];
   const uv = [new Vector2(), new Vector2(), new Vector2()];
   m.setPositions([new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+  m.setNormals(normals);
   m.setColors(colors);
   m.setUVs(uv, 1);
   m.addSubMesh(0, 3);
@@ -494,15 +557,21 @@ it("preserves ongoing motion when only colors and secondary UVs are animated", (
   const { component } = cloth(m);
   component.gravity.y = -9.81;
   const pos = new Vector3();
+  const { buffer, stride } = m.vertexBufferBindings[0]!;
+  const colorOffset = m.getVertexElement(VertexAttribute.Color)!.offset;
   for (let i = 0; i < 10; i++) {
-    colors[0].g = uv[0].x = i / 10;
+    normals[0].x = colors[0].g = uv[0].x = i / 10;
+    m.setNormals(normals);
     m.setColors(colors);
     m.setUVs(uv, 1);
     m.uploadData(false);
+    buffer.setData(Float32Array.of(i / 10), stride + colorOffset);
     tick();
   }
   expect(component.readVertex(0, pos)).toBe(true);
   expect(pos.y).toBeLessThan(-0.005);
+  buffer.setData(buffer.data!.subarray(0, 12), stride);
+  expect(component.particleCount).toBe(2);
 });
 
 it.each([false, true])("samples the latest uploaded colorRed on setPins (proxy %s)", (proxy) => {
@@ -554,11 +623,17 @@ it("updates both simulation and draw indices when the uploaded index buffer grow
   m.setIndices(Uint16Array.of(0, 1, 2, 1, 3, 2));
   m.subMeshes[0].count = 6;
   m.uploadData(false);
+  expect(component.getConstraintEdges()).toContain(3);
   component.reset();
   expect(component.readVertex(0, new Vector3())).toBe(true);
   tick();
   expect(component.getConstraintEdges()).toContain(3);
   expect(renderer["_overridePrimitive"]!.indexBufferBinding).toBe(m._primitive.indexBufferBinding);
+  // Draw ranges can also change without another index upload.
+  m.subMeshes[0].count = 3;
+  expect(component.getConstraintEdges()).not.toContain(3);
+  m.subMeshes[0].start = 3;
+  expect(component.getConstraintEdges()).toContain(3);
 });
 
 it("decodes signed-normalized positions, non-indexed triangles and separate colorRed soft weights", () => {
@@ -1015,6 +1090,14 @@ it("supports stillness auto-sleep, skips uploads while asleep, and wakes on wake
   engine.update();
   expect(uploadSpy).not.toHaveBeenCalled();
   expect(component.isSleeping).toBe(true);
+
+  // A round trip between frames clears the renderer's override, not the simulation.
+  renderer.mesh = PrimitiveMesh.createPlane(engine, 2, 2);
+  renderer.mesh = m;
+  tick();
+  expect(component.isSleeping).toBe(true);
+  expect(renderer["_overridePrimitive"]).toBe(primitive);
+  uploadSpy.mockClear();
 
   // Explicit wakeUp immediately clears sleeping and resumes simulation.
   component.wakeUp();

@@ -7,6 +7,7 @@ import {
   IndexFormat,
   BufferBindFlag,
   BufferUsage,
+  SetDataOptions,
   MeshRenderer,
   VertexElement,
   VertexElementFormat
@@ -31,6 +32,25 @@ describe("BufferMesh", () => {
     expect(mesh.instanceCount).to.equal(0);
     mesh.instanceCount = 100;
     expect(mesh.instanceCount).to.equal(100);
+  });
+
+  it("keeps readable bytes in sync when copying a partially discarded buffer", () => {
+    const source = new Buffer(
+      engine,
+      BufferBindFlag.VertexBuffer,
+      Uint8Array.of(1, 2, 3, 4),
+      BufferUsage.Dynamic,
+      true
+    );
+    const target = new Buffer(engine, BufferBindFlag.VertexBuffer, 4, BufferUsage.Dynamic, true);
+    source.setData(source.data!, 1, 2, 1, SetDataOptions.Discard);
+    target.copyFromBuffer(source, 0, 0, 4);
+    const bytes = new Uint8Array(4);
+    target.getData(bytes);
+    expect(bytes).toEqual(Uint8Array.of(0, 3, 0, 0));
+    expect(target.data).toEqual(bytes);
+    source.destroy();
+    target.destroy();
   });
 
   it("VertexElements", () => {

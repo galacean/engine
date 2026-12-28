@@ -25,11 +25,12 @@ export class MeshRenderer extends Renderer {
   @ignoreClone
   _mesh: Mesh;
 
-  private _enableVertexColor: boolean = false;
   @ignoreClone
   protected _overridePrimitive: Primitive | null = null;
   @ignoreClone
   protected _overrideWorldBounds: BoundingBox | null = null;
+
+  private _enableVertexColor: boolean = false;
   @ignoreClone
   private _overrideInvertFrontFace: boolean = false;
 
@@ -71,6 +72,11 @@ export class MeshRenderer extends Renderer {
   /**
    * @internal
    */
+  _hasRenderOverride(primitive: Primitive): boolean {
+    return this._overridePrimitive === primitive;
+  }
+
+  /** @internal */
   _setRenderOverride(primitive: Primitive | null, worldBounds: BoundingBox | null, invertFrontFace = false): void {
     if (primitive !== this._overridePrimitive) this._dirtyUpdateFlag |= MeshRendererUpdateFlags.All;
     // Callers may have updated the same bounding box in place.
@@ -148,24 +154,11 @@ export class MeshRenderer extends Renderer {
     renderers.push(curElement.component);
   }
 
-  /**
-   * @internal
-   */
   protected override _onDestroy(): void {
-    this._setRenderOverride(null, null);
-    const mesh = this._mesh;
-    if (mesh) {
-      mesh.destroyed || this._addResourceReferCount(mesh, -1);
-      mesh._updateFlagManager.removeListener(this._onMeshChanged);
-      this._mesh = null!;
-    }
-
+    this._setMesh(null);
     super._onDestroy();
   }
 
-  /**
-   * @internal
-   */
   protected override _updateBounds(worldBounds: BoundingBox): void {
     if (this._overrideWorldBounds) {
       worldBounds.copyFrom(this._overrideWorldBounds);
@@ -243,7 +236,7 @@ export class MeshRenderer extends Renderer {
     }
   }
 
-  private _setMesh(mesh: Mesh): void {
+  private _setMesh(mesh: Mesh | null): void {
     this._setRenderOverride(null, null);
     const lastMesh = this._mesh;
     if (lastMesh) {
@@ -255,7 +248,7 @@ export class MeshRenderer extends Renderer {
       mesh._updateFlagManager.addListener(this._onMeshChanged);
       this._dirtyUpdateFlag |= MeshRendererUpdateFlags.All;
     }
-    this._mesh = mesh;
+    this._mesh = mesh!;
   }
 
   @ignoreClone

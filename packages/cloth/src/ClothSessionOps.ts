@@ -1,8 +1,9 @@
 import { Quaternion, SkinnedMeshRenderer, Vector3 } from "@galacean/engine";
-import { BoundPin, ClothTargetSamples, sampleReferencePose, writeSimFrame } from "./ClothAbi";
+import type { ClothSkinnedConstraints } from "./Cloth";
+import { type BoundPin, sampleReferencePose, writeSimFrame } from "./ClothAbi";
 import * as AbiLayout from "./ClothAbiLayout";
 import {
-  DecomposedRest,
+  type DecomposedRest,
   decomposeSurfaceRest,
   hasCustomInertia,
   resolveFrameEntity,
@@ -10,7 +11,7 @@ import {
 } from "./ClothFabric";
 import { sampleSimFrame, simFramesEqual, worldDirToSim, worldPointToSim } from "./ClothFrame";
 import {
-  ClothSession,
+  type ClothSession,
   applyPoseInit,
   clearColliderHistory,
   clearVelocity,
@@ -92,7 +93,7 @@ export function setSessionVertex(
 
 export function configureSessionTargets(
   session: ClothSession,
-  constraints: ClothTargetSamples | null,
+  constraints: ClothSkinnedConstraints | null,
   pins = session.pins
 ): void {
   if (pins !== session.pins && samePins(session.pins, pins)) return;

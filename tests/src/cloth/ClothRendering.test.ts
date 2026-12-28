@@ -52,7 +52,7 @@ function tick() {
   time += 1000 / 60;
   engine.update();
 }
-function makeCloth(skinned = false) {
+function makeCloth(skinned = false, mesh = PrimitiveMesh.createPlane(engine, 1.6, 1.6)) {
   const entity = engine.sceneManager.activeScene!.createRootEntity();
   entity.transform.setRotation(90, 0, 0);
   const renderer = entity.addComponent(skinned ? SkinnedMeshRenderer : MeshRenderer);
@@ -63,7 +63,7 @@ function makeCloth(skinned = false) {
     skin.inverseBindMatrices = [new Matrix()];
     renderer.skin = skin;
   }
-  renderer.mesh = PrimitiveMesh.createPlane(engine, 1.6, 1.6);
+  renderer.mesh = mesh;
   renderer.setMaterial(new UnlitMaterial(engine));
   const cloth = entity.addComponent(Cloth);
   cloth.gravity.set(0, 0, 0);
@@ -310,9 +310,18 @@ it("preserves world-space simulated pose when an unpinned sleeping cloth owner m
   expect(Math.max(...pixel())).toBeGreaterThan(100);
 });
 
-it("restores the last uploaded vertices of both active and sleeping cloth before simulation resumes", async () => {
+it("restores active and sleeping cloth and rebuilds only the plane whose geometry changed", async () => {
   const active = makeCloth();
   const sleeping = makeCloth();
+  const plane = PrimitiveMesh.createPlane(engine, 2, 2, { keepMeshData: true });
+  const points = plane.getPositions()!;
+  points[1].copyFrom(points[0]);
+  plane.setPositions(points);
+  const originalIndices = plane.getIndices()!;
+  plane.setIndices(Uint32Array.from(originalIndices));
+  plane.uploadData(false);
+  const edited = makeCloth(false, plane);
+  edited.entity.transform.position.x = -15;
   active.cloth.gravity.y = -5;
   sleeping.cloth.setPins([0, 1, 2, 3].map((vertex) => ({ vertex })));
   tick();
@@ -326,7 +335,9 @@ it("restores the last uploaded vertices of both active and sleeping cloth before
   tick();
   expect(sleepingUpload).not.toHaveBeenCalled();
   const before = read();
-  expect(active.renderer.bounds.min.y).toBeLessThan(-0.8);
+  const activeY = active.renderer.bounds.min.y;
+  expect(activeY).toBeLessThan(-0.8);
+  expect(edited.cloth.particleCount).toBe(3);
   expect(sleeping.renderer.bounds.min.x).toBeGreaterThan(14);
   const lost = new Promise((resolve) => engine.once(EngineEventType.DeviceLost, resolve));
   engine.forceLoseDevice();
@@ -341,6 +352,9 @@ it("restores the last uploaded vertices of both active and sleeping cloth before
   expect(read()).toEqual(before);
   expect(sleepingUpload).toHaveBeenCalledTimes(1);
   tick();
+  expect(active.renderer.bounds.min.y).toBeLessThan(activeY);
+  expect(edited.cloth.particleCount).toBe(4);
+  expect(plane.getIndices()).toEqual(originalIndices);
   expect(Math.max(...pixel())).toBeGreaterThan(100);
   expect(sleepingUpload).toHaveBeenCalledTimes(1);
 }, 15000);

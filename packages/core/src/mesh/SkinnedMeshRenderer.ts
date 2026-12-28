@@ -172,10 +172,9 @@ export class SkinnedMeshRenderer extends MeshRenderer {
   }
 
   protected override _update(context: RenderContext): void {
-    if (this._overridePrimitive) {
-      super._update(context);
-      return;
-    }
+    super._update(context);
+    if (this._overridePrimitive) return;
+
     const { skin } = this;
     if (skin && skin.bones.length > 0) {
       skin._updateSkinMatrices(this);
@@ -235,20 +234,10 @@ export class SkinnedMeshRenderer extends MeshRenderer {
         this._jointTexture.setPixelBuffer(skin._skinMatrices);
       }
     }
-
-    super._update(context);
   }
 
-  /**
-   * @internal
-   */
   protected override _updateBounds(worldBounds: BoundingBox): void {
-    if (this._overrideWorldBounds) {
-      super._updateBounds(worldBounds);
-      return;
-    }
-    const rootBone = this.skin?.rootBone;
-    if (rootBone) {
+    if (!this._overrideWorldBounds && this.skin?.rootBone) {
       BoundingBox.transform(this._localBounds, this._transformEntity!.transform.worldMatrix, worldBounds);
     } else {
       super._updateBounds(worldBounds);

@@ -61,7 +61,7 @@ async function main(): Promise<void> {
   groundRenderer.setMaterial(groundMaterial);
   const groundCollider = ground.addComponent(ClothPlaneCollider);
 
-  // Left: Three.js webgpu_compute_cloth parity (interval pins, turbulent wind, PBR sheen, moving sphere).
+  // On the left, velvet pinned along the top moves in turbulent wind and collides with a swinging sphere.
   const velvetEntity = root.createChild("VelvetCloth");
   velvetEntity.transform.setPosition(-2.2, 0.3, 0);
   velvetEntity.transform.setRotation(90, 0, 0);
@@ -88,7 +88,7 @@ async function main(): Promise<void> {
   velvetCloth.colliders = [sphereCollider, groundCollider];
   velvetCloth.setPins([0, 6, 12, 18, 24, 30].map((vertex) => ({ vertex })));
 
-  // Right: Three.js physics_ammo_cloth parity (moving arm with soft 0.5-weight anchors, box & plane colliders, shadows).
+  // On the right, three soft pins attach the banner to a rotating arm above a box.
   const arm = root.createChild("RotatingArm");
   arm.transform.setPosition(2.3, 1.55, 0);
   arm.addComponent(SwingArm);

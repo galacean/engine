@@ -1,14 +1,4 @@
-import {
-  Entity,
-  Matrix,
-  MeshRenderer,
-  MeshTopology,
-  ModelMesh,
-  PBRMaterial,
-  RenderFace,
-  Vector3,
-  WebGLEngine
-} from "@galacean/engine";
+import { Entity, Matrix, MeshRenderer, MeshTopology, ModelMesh, Vector3, WebGLEngine } from "@galacean/engine";
 import {
   Cloth,
   ClothBoxCollider,
@@ -18,14 +8,14 @@ import {
   ClothSphereCollider
 } from "@galacean/engine-cloth";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createPhysics } from "../utils/physics";
+import { createCloth, createGrid, stepScene } from "./clothFixtures";
 
 let engine: WebGLEngine;
 let root: Entity;
 
 beforeAll(async () => {
   await ClothRuntime.initialize();
-  engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: createPhysics() });
+  engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
 });
 
 beforeEach(() => {
@@ -40,136 +30,39 @@ afterAll(() => {
   engine.destroy();
 });
 
-function stepScene(dt = 1 / 60, withPhysics = false): void {
-  const scene = engine.sceneManager.activeScene!;
-  scene._updateRendering(dt);
-  if (withPhysics) scene.physics._update(dt);
-}
-
-function makeQuadGridMesh(
-  nx: number,
-  nz: number,
-  width: number,
-  depth: number,
-  y0 = 0,
-  noLongerAccessible = true
-): ModelMesh {
-  const m = new ModelMesh(engine);
-  const positions: Vector3[] = [];
-  const normals: Vector3[] = [];
-  const indices: number[] = [];
-  for (let iz = 0; iz <= nz; iz++) {
-    for (let ix = 0; ix <= nx; ix++) {
-      positions.push(new Vector3((ix / nx - 0.5) * width, y0, (iz / nz - 0.5) * depth));
-      normals.push(new Vector3(0, 1, 0));
-    }
-  }
-  const stride = nx + 1;
-  for (let iz = 0; iz < nz; iz++) {
-    for (let ix = 0; ix < nx; ix++) {
-      const a = iz * stride + ix;
-      const b = a + 1;
-      const c = a + stride;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-  m.setPositions(positions);
-  m.setNormals(normals);
-  m.setIndices(new Uint16Array(indices));
-  m.addSubMesh(0, indices.length, MeshTopology.Triangles);
-  m.uploadData(noLongerAccessible);
-  return m;
-}
-
-function makeVerticalGridMesh(
-  nx: number,
-  ny: number,
-  width: number,
-  height: number,
-  noLongerAccessible = true
-): ModelMesh {
-  const m = new ModelMesh(engine);
-  const positions: Vector3[] = [];
-  const normals: Vector3[] = [];
-  const indices: number[] = [];
-  for (let iy = 0; iy <= ny; iy++) {
-    for (let ix = 0; ix <= nx; ix++) {
-      positions.push(new Vector3((ix / nx - 0.5) * width, (1 - iy / ny) * height, 0));
-      normals.push(new Vector3(0, 0, 1));
-    }
-  }
-  const stride = nx + 1;
-  for (let iy = 0; iy < ny; iy++) {
-    for (let ix = 0; ix < nx; ix++) {
-      const a = iy * stride + ix;
-      const b = a + 1;
-      const c = a + stride;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-  m.setPositions(positions);
-  m.setNormals(normals);
-  m.setIndices(new Uint16Array(indices));
-  m.addSubMesh(0, indices.length, MeshTopology.Triangles);
-  m.uploadData(noLongerAccessible);
-  return m;
-}
-
-function createCloth(mesh: ModelMesh, parent: Entity = root): { entity: Entity; renderer: MeshRenderer; cloth: Cloth } {
-  const entity = parent.createChild("cloth");
-  const renderer = entity.addComponent(MeshRenderer);
-  renderer.mesh = mesh;
-  const mat = new PBRMaterial(engine);
-  mat.renderFace = RenderFace.Double;
-  renderer.setMaterial(mat);
-  const cloth = entity.addComponent(Cloth);
-  cloth.sleepWhenCulled = false;
-  cloth.solverFrequency = 120;
-  return { entity, renderer, cloth };
-}
-
 function firstVertex(cloth: Cloth): Vector3 {
   const point = new Vector3();
   expect(cloth.readVertex(0, point)).toBe(true);
   return point;
 }
 
-describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => {
+describe("Cloth simulation spaces and constraint iterations", () => {
   it("matches origin drape precision at x = 1e6 with parent-hierarchy pins and sharedFabric initial publish", () => {
-    const sharedMesh = makeVerticalGridMesh(3, 4, 0.75, 1.0, true);
+    const sharedMesh = createGrid(engine, "xy", 3, 4, 0.75, 1.0);
 
-    const origParent = root.createChild("origParent");
-    const { entity: origChild, cloth: origCloth } = createCloth(sharedMesh, origParent);
-    origChild.transform.setPosition(0.1, 0, -0.2);
-    const origPinTarget = origParent.createChild("origPinTarget");
-    origPinTarget.transform.setPosition(0.1, 0, -0.2);
-    origCloth.simulationSpace = ClothSimulationSpace.Local;
-    origCloth.gravity.set(0, -9.81, 0);
-    origCloth.damping = 0.05;
-    origCloth.setPins([
-      { vertex: 0, target: origPinTarget },
-      { vertex: 3, target: origPinTarget }
-    ]);
+    const createDrape = (parent: Entity) => {
+      const { entity, cloth } = createCloth(parent, sharedMesh);
+      const target = parent.createChild("pinTarget");
+      entity.transform.setPosition(0.1, 0, -0.2);
+      target.transform.setPosition(0.1, 0, -0.2);
+      cloth.simulationSpace = ClothSimulationSpace.Local;
+      cloth.gravity.set(0, -9.81, 0);
+      cloth.damping = 0.05;
+      cloth.setPins([
+        { vertex: 0, target },
+        { vertex: 3, target }
+      ]);
+      return cloth;
+    };
 
+    const origCloth = createDrape(root.createChild("origParent"));
     const farCoord = 1_000_000;
     const farParent = root.createChild("farParent");
     farParent.transform.setPosition(farCoord, 0, farCoord);
-    const { entity: farChild, cloth: farCloth } = createCloth(sharedMesh, farParent);
-    farChild.transform.setPosition(0.1, 0, -0.2);
-    const farPinTarget = farParent.createChild("farPinTarget");
-    farPinTarget.transform.setPosition(0.1, 0, -0.2);
-    farCloth.simulationSpace = ClothSimulationSpace.Local;
-    farCloth.gravity.set(0, -9.81, 0);
-    farCloth.damping = 0.05;
-    farCloth.setPins([
-      { vertex: 0, target: farPinTarget },
-      { vertex: 3, target: farPinTarget }
-    ]);
+    const farCloth = createDrape(farParent);
 
     // Sub-threshold initial dt (steps === 0): sharedFabric Local surface must publish world coordinates immediately.
-    stepScene(1 / 1000);
+    stepScene(engine, 1 / 1000);
     const initV = new Vector3();
     expect(farCloth.readVertex(0, initV)).toBe(true);
     expect(Math.abs(initV.x - (farCoord + 0.1 - 0.375))).toBeLessThan(0.2);
@@ -177,7 +70,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(Math.abs(initV.z - (farCoord - 0.2))).toBeLessThan(0.2);
 
     // Drape for 30 frames under gravity.
-    for (let i = 0; i < 30; i++) stepScene(1 / 60);
+    for (let i = 0; i < 30; i++) stepScene(engine);
 
     const vFar = new Vector3();
     const vOrig = new Vector3();
@@ -208,8 +101,8 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     tri.uploadData(true);
 
     // 1. Linear inertia = 1 stays put in world, inertia = 0 follows rigidly.
-    const { entity: eFull, cloth: cFull } = createCloth(tri);
-    const { entity: eNone, cloth: cNone } = createCloth(tri);
+    const { entity: eFull, cloth: cFull } = createCloth(root, tri);
+    const { entity: eNone, cloth: cNone } = createCloth(root, tri);
     for (const c of [cFull, cNone]) {
       c.simulationSpace = ClothSimulationSpace.Local;
       c.gravity.set(0, 0, 0);
@@ -217,11 +110,11 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     }
     cFull.inertiaScale = 1;
     cNone.inertiaScale = 0;
-    stepScene(1 / 60);
+    stepScene(engine);
 
     eFull.transform.setPosition(1.5, 0, 0);
     eNone.transform.setPosition(1.5, 0, 0);
-    stepScene(1 / 60);
+    stepScene(engine);
     const pFull = new Vector3();
     const pNone = new Vector3();
     cFull.readVertex(0, pFull);
@@ -236,17 +129,17 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     flare.addSubMesh(0, 3);
     flare.uploadData(true);
 
-    const { entity: eSpin, cloth: cSpin } = createCloth(flare);
+    const { entity: eSpin, cloth: cSpin } = createCloth(root, flare);
     cSpin.simulationSpace = ClothSimulationSpace.Local;
     cSpin.gravity.set(0, -2, 0);
     cSpin.damping = 0;
     cSpin.angularInertia = 0;
     cSpin.centrifugalInertia = 2.0;
     cSpin.setPins([{ vertex: 0 }]);
-    stepScene(1 / 60);
+    stepScene(engine);
     for (let i = 1; i <= 6; i++) {
       eSpin.transform.setRotation(0, i * 25, 0);
-      stepScene(1 / 60);
+      stepScene(engine);
     }
     const pCent = new Vector3();
     cSpin.readVertex(1, pCent);
@@ -257,28 +150,28 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     cSpin.gravity.set(0, 0, 0);
     const beforeClear = new Vector3();
     cSpin.readVertex(1, beforeClear);
-    stepScene(1 / 60);
+    stepScene(engine);
     const afterClear = new Vector3();
     cSpin.readVertex(1, afterClear);
     expect(Vector3.distance(beforeClear, afterClear)).toBeLessThan(0.02);
 
     // 3. Sub-threshold dt continuity: 300 Hz frames with solverFrequency = 120 must accumulate unconsumed frame motion.
-    const { entity: eSub, cloth: cSub } = createCloth(tri);
+    const { entity: eSub, cloth: cSub } = createCloth(root, tri);
     cSub.simulationSpace = ClothSimulationSpace.Local;
     cSub.gravity.set(0, 0, 0);
     cSub.damping = 0;
     cSub.inertiaScale = 1;
-    stepScene(1 / 300); // created = true, steps = 0
+    stepScene(engine, 1 / 300); // created = true, steps = 0
 
     eSub.transform.setPosition(0.5, 0, 0);
-    stepScene(1 / 300); // remainder = 2/300 < 1/120 -> steps = 0, consumed = 0
+    stepScene(engine, 1 / 300); // remainder = 2/300 < 1/120 -> steps = 0, consumed = 0
     eSub.transform.setPosition(1.0, 0, 0);
-    stepScene(1 / 300); // steps = 1, consumed = 5/6
+    stepScene(engine, 1 / 300); // steps = 1, consumed = 5/6
     const pSub1 = new Vector3();
     cSub.readVertex(0, pSub1);
     expect(Math.abs(pSub1.x)).toBeLessThan(1e-3);
 
-    stepScene(1 / 120); // remaining fraction finishes cleanly without losing [0 -> 0.5] frame delta
+    stepScene(engine, 1 / 120); // remaining fraction finishes cleanly without losing [0 -> 0.5] frame delta
     const pSub2 = new Vector3();
     cSub.readVertex(0, pSub2);
     expect(Math.abs(pSub2.x)).toBeLessThan(1e-3);
@@ -291,9 +184,9 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     capsule.endEntity.transform.setPosition(0, 2, 0);
     capsule.radius = 0.5;
     capsule.friction = 1;
-    const sheet = makeQuadGridMesh(1, 1, 0.01, 0.01);
+    const sheet = createGrid(engine, "xz", 1, 1, 0.01, 0.01);
     const bind = (space: ClothSimulationSpace) => {
-      const { entity, cloth } = createCloth(sheet);
+      const { entity, cloth } = createCloth(root, sheet);
       entity.transform.setPosition(0.5, 1, 0);
       cloth.simulationSpace = space;
       cloth.inertiaReference = reference;
@@ -304,23 +197,23 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     const world = bind(ClothSimulationSpace.World);
     const local = bind(ClothSimulationSpace.Local);
     const h = 1 / local.solverFrequency;
-    stepScene(h);
+    stepScene(engine, h);
     for (let i = 1; i <= 4; i++) {
       reference.transform.setRotation(0, i * 10, 0);
-      stepScene(h);
+      stepScene(engine, h);
     }
     expect(Vector3.distance(firstVertex(world), firstVertex(local))).toBeLessThan(1e-4);
   });
 
   it("adds a sphere in a moving reference frame without sweeping it through the cloth", () => {
     const reference = root.createChild("reference");
-    const { entity, cloth } = createCloth(makeQuadGridMesh(1, 1, 0.01, 0.01));
+    const { entity, cloth } = createCloth(root, createGrid(engine, "xz", 1, 1, 0.01, 0.01));
     entity.transform.setPosition(0.49, 0, 0);
     cloth.simulationSpace = ClothSimulationSpace.Local;
     cloth.inertiaReference = reference;
     cloth.gravity.set(0, 0, 0);
     const h = 1 / cloth.solverFrequency;
-    stepScene(h);
+    stepScene(engine, h);
 
     const sphere = root.createChild("sphere").addComponent(ClothSphereCollider);
     sphere.entity.transform.setPosition(1, 0, 0);
@@ -328,7 +221,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     cloth.colliders = [sphere];
     reference.transform.setPosition(1, 0, 0);
     const before = firstVertex(cloth);
-    stepScene(2 * h);
+    stepScene(engine, 2 * h);
     expect(Vector3.distance(firstVertex(cloth), before)).toBeLessThan(1e-4);
   });
 
@@ -338,7 +231,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     sphere.entity.transform.setPosition(1, 0, 0);
     sphere.radius = 0.04;
 
-    const { entity, cloth } = createCloth(makeQuadGridMesh(1, 1, 0.01, 0.01));
+    const { entity, cloth } = createCloth(root, createGrid(engine, "xz", 1, 1, 0.01, 0.01));
     entity.transform.setPosition(0.915, 0, 0);
     cloth.simulationSpace = ClothSimulationSpace.Local;
     cloth.inertiaReference = reference;
@@ -346,30 +239,30 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     cloth.collisionMargin = 0;
     cloth.colliders = [sphere];
     const h = 1 / cloth.solverFrequency;
-    stepScene(h);
+    stepScene(engine, h);
 
     reference.transform.setRotation(0, 0, 90);
-    stepScene(1.5 * h); // One fixed step consumes the rotation up to 60 degrees.
+    stepScene(engine, 1.5 * h); // One fixed step consumes the rotation up to 60 degrees.
     reference.transform.setRotation(0, 0, 60);
     const before = firstVertex(cloth);
-    stepScene(h);
+    stepScene(engine, h);
     expect(Vector3.distance(firstVertex(cloth), before)).toBeLessThan(1e-4);
   });
 
   it("carries shape and discards sprint velocity on Local teleport() to far rotated pose", () => {
-    const banner = makeVerticalGridMesh(2, 4, 1.0, 1.5);
-    const { entity, cloth } = createCloth(banner);
+    const banner = createGrid(engine, "xy", 2, 4, 1.0, 1.5);
+    const { entity, cloth } = createCloth(root, banner);
     cloth.simulationSpace = ClothSimulationSpace.Local;
     cloth.gravity.set(0, 0, 0);
     cloth.damping = 0;
     cloth.inertiaScale = 1;
     cloth.setPins([{ vertex: 0 }, { vertex: 2 }]);
     entity.transform.setPosition(100_000, 0, 0);
-    stepScene(1 / 60);
+    stepScene(engine);
 
     for (let i = 1; i <= 10; i++) {
       entity.transform.setPosition(100_000 + i * 0.25, 0, 0);
-      stepScene(1 / 60);
+      stepScene(engine);
     }
 
     const dstX = 200_000;
@@ -388,7 +281,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(Math.abs(bottomImmediately.z - dstZ)).toBeLessThan(3.0);
 
     // Pre-teleport sprint velocity was cleared so stationary post-teleport step does not whip.
-    stepScene(1 / 60);
+    stepScene(engine);
     const bottomAfterStep = new Vector3();
     cloth.readVertex(bottomIdx, bottomAfterStep);
     expect(Math.abs(bottomAfterStep.x - bottomImmediately.x)).toBeLessThan(0.15);
@@ -397,8 +290,8 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
 
   it("applies world gravity, ClothSphereCollider, windVelocity, and addForce in a rotated Local frame at x = 1e6", () => {
     const farX = 1_000_000;
-    const grid = makeVerticalGridMesh(2, 2, 1.0, 1.0);
-    const { entity, cloth } = createCloth(grid);
+    const grid = createGrid(engine, "xy", 2, 2, 1.0, 1.0);
+    const { entity, cloth } = createCloth(root, grid);
     entity.transform.setPosition(farX, 0, 0);
     entity.transform.setRotation(0, 90, 0);
     cloth.simulationSpace = ClothSimulationSpace.Local;
@@ -414,7 +307,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     sphere.radius = 0.4;
     cloth.colliders = [sphere];
 
-    for (let i = 0; i < 20; i++) stepScene(1 / 60);
+    for (let i = 0; i < 20; i++) stepScene(engine);
 
     const p = new Vector3();
     for (let i = 0; i < grid.vertexCount; i++) {
@@ -431,7 +324,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     cloth.drag = 1.0;
     cloth.windVelocity.set(30, 0, 0);
     cloth.reset();
-    for (let i = 0; i < 12; i++) stepScene(1 / 60);
+    for (let i = 0; i < 12; i++) stepScene(engine);
 
     cloth.readVertex(7, p);
     expect(p.x - farX).toBeGreaterThan(0.2);
@@ -439,26 +332,26 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     // World addForce pushing along +Z.
     cloth.windVelocity.set(0, 0, 0);
     cloth.reset();
-    stepScene(1 / 60);
+    stepScene(engine);
     cloth.addForce(new Vector3(0, 0, 40));
-    stepScene(1 / 60);
+    stepScene(engine);
     cloth.readVertex(7, p);
     expect(p.z).toBeGreaterThan(0.01);
   });
 
   it("supports Local auto-sleep, wake on 1e-4 ref motion, setVertexPosition, and addImpulse", () => {
     // 1. Auto-sleep at 1e5 and wake on tiny 1e-4 reference displacement.
-    const grid = makeQuadGridMesh(1, 1, 1, 1, 0);
-    const { entity: sEnt, cloth: sCloth } = createCloth(grid);
+    const grid = createGrid(engine, "xz", 1, 1, 1, 1);
+    const { entity: sEnt, cloth: sCloth } = createCloth(root, grid);
     sEnt.transform.setPosition(100_000, 0, 100_000);
     sCloth.simulationSpace = ClothSimulationSpace.Local;
     sCloth.gravity.set(0, 0, 0);
     sCloth.sleepThreshold = 0.05;
-    for (let i = 0; i < 35; i++) stepScene(1 / 60);
+    for (let i = 0; i < 35; i++) stepScene(engine);
     expect(sCloth.isSleeping).toBe(true);
 
     sEnt.transform.setPosition(100_000 + 1e-4, 0, 100_000);
-    stepScene(1 / 60);
+    stepScene(engine);
     expect(sCloth.isSleeping).toBe(false);
 
     // 2. Rotated Local setVertexPosition + addImpulse in world space.
@@ -468,19 +361,19 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     tri.addSubMesh(0, 3);
     tri.uploadData(true);
 
-    const { entity: rEnt, cloth: rCloth } = createCloth(tri);
+    const { entity: rEnt, cloth: rCloth } = createCloth(root, tri);
     rEnt.transform.setPosition(1000, 0, 0);
     rEnt.transform.setRotation(0, 90, 0);
     rCloth.simulationSpace = ClothSimulationSpace.Local;
     rCloth.gravity.set(0, 0, 0);
     rCloth.damping = 0;
     rCloth.setPins([{ vertex: 0 }, { vertex: 2 }]);
-    stepScene(1 / 60);
+    stepScene(engine);
 
     // Target lies at exact rest edge lengths (1.0 from v0, sqrt(2) from v2) rotated into world +X.
     const targetPos = new Vector3(1001, 0, 0);
     expect(rCloth.setVertexPosition(1, targetPos, true)).toBe(true);
-    stepScene(1 / 120);
+    stepScene(engine, 1 / 120);
     const afterSet = new Vector3();
     rCloth.readVertex(1, afterSet);
     expect(afterSet.x).toBeCloseTo(targetPos.x, 3);
@@ -488,17 +381,17 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     expect(afterSet.z).toBeCloseTo(targetPos.z, 3);
 
     rCloth.addImpulse(new Vector3(0, 0, 20));
-    stepScene(1 / 60);
-    stepScene(1 / 60);
+    stepScene(engine);
+    stepScene(engine);
     const afterImp = new Vector3();
     rCloth.readVertex(1, afterImp);
     expect(afterImp.z).toBeGreaterThan(afterSet.z + 0.05);
   });
 
   it("tightens stretch with constraintIterations and preserves soft bend across multiple cloths", () => {
-    const hangMesh = makeVerticalGridMesh(1, 6, 0.2, 1.2);
+    const hangMesh = createGrid(engine, "xy", 1, 6, 0.2, 1.2);
     const measureHangStretch = (iters: number): number => {
-      const { entity, cloth } = createCloth(hangMesh);
+      const { entity, cloth } = createCloth(root, hangMesh);
       cloth.solverFrequency = 240;
       cloth.gravity.set(0, -40, 0);
       cloth.stretchCompliance = 0;
@@ -506,7 +399,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
       cloth.tetherStiffness = 0;
       cloth.constraintIterations = iters;
       cloth.setPins([{ vertex: 0 }, { vertex: 1 }]);
-      for (let i = 0; i < 12; i++) stepScene(1 / 60);
+      for (let i = 0; i < 12; i++) stepScene(engine);
       const tip = new Vector3();
       cloth.readVertex(6 * 2, tip);
       entity.destroy();
@@ -518,8 +411,8 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
 
     // Soft bend keeps compliant droop when constraintIterations = 4.
     const measureBendDrop = (iters: number): number => {
-      const strip = makeQuadGridMesh(2, 1, 0.8, 0.2, 0);
-      const { entity, cloth } = createCloth(strip);
+      const strip = createGrid(engine, "xz", 2, 1, 0.8, 0.2);
+      const { entity, cloth } = createCloth(root, strip);
       cloth.solverFrequency = 240;
       cloth.gravity.set(0, -9.81, 0);
       cloth.stretchCompliance = 0;
@@ -527,7 +420,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
       cloth.tetherStiffness = 0;
       cloth.constraintIterations = iters;
       cloth.setPins([{ vertex: 0 }, { vertex: 3 }]);
-      for (let i = 0; i < 6; i++) stepScene(1 / 120);
+      for (let i = 0; i < 6; i++) stepScene(engine, 1 / 120);
       const tip = new Vector3();
       cloth.readVertex(2, tip);
       entity.destroy();
@@ -545,10 +438,10 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
       const sphere = sphereEnt.addComponent(ClothSphereCollider);
       sphere.radius = 0.3;
 
-      const sheet = makeQuadGridMesh(4, 4, 1.4, 1.4, 0.1, false);
+      const sheet = createGrid(engine, "xz", 4, 4, 1.4, 1.4, { y: 0.1, readable: true });
       const cloths: Cloth[] = [];
       for (let i = 0; i < crowdSize; i++) {
-        const { cloth } = createCloth(sheet);
+        const { cloth } = createCloth(root, sheet);
         cloth.proxyMesh = sheet;
         cloth.solverFrequency = 120;
         cloth.gravity.set(0, -30, 0);
@@ -558,7 +451,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
         cloth.colliders = [sphere];
         cloths.push(cloth);
       }
-      for (let f = 0; f < 10; f++) stepScene(1 / 60);
+      for (let f = 0; f < 10; f++) stepScene(engine);
       const p0 = new Vector3();
       const p1 = new Vector3();
       cloths[crowdSize - 1].readVertex(0, p0);
@@ -585,7 +478,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     m.elements.set([1, 0, 0, 0, 0.5, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     attached.transform.localMatrix = m;
 
-    const pinMesh = makeVerticalGridMesh(1, 1, 0.2, 0.2);
+    const pinMesh = createGrid(engine, "xy", 1, 1, 0.2, 0.2);
     const pEnt = root.createChild("pinCloth");
     pEnt.addComponent(MeshRenderer).mesh = pinMesh;
     const pCloth = pEnt.addComponent(Cloth);
@@ -599,11 +492,11 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
       { vertex: 2, target: carrier, localPosition: new Vector3(0, 1, 0) },
       { vertex: 3, target: attached, localPosition: new Vector3(0, 2, 0) }
     ]);
-    stepScene();
+    stepScene(engine);
     const out = new Vector3();
     for (const dx of [0, 0.25]) {
       carrier.transform.position.x = dx;
-      stepScene();
+      stepScene(engine);
       for (const [i, x] of [0.5, 1.5, 0, 1].entries()) {
         expect(pCloth.readVertex(i, out)).toBe(true);
         expect(out.x).toBeCloseTo(x + dx, 4);
@@ -642,13 +535,13 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
       col.friction = 0;
       cloth.colliders = [col];
 
-      stepScene(1 / 60);
+      stepScene(engine);
       if (twoStage) {
         colEnt.transform.position.x = 0.002;
-        stepScene(1 / 60);
+        stepScene(engine);
       }
       colEnt.transform.position.x = 0.09375;
-      stepScene(1 / 60);
+      stepScene(engine);
       const out = new Vector3();
       expect(cloth.readVertex(0, out)).toBe(true);
       clothEnt.destroy();
@@ -682,7 +575,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     cloth.drag = 0.5;
     cloth.lift = 0.5;
     cloth.solverFrequency = 60;
-    for (let i = 0; i < 8; i++) stepScene(1 / 60);
+    for (let i = 0; i < 8; i++) stepScene(engine);
     const p0 = new Vector3();
     expect(cloth.readVertex(0, p0)).toBe(true);
     expect(Math.abs(p0.y)).toBeLessThan(1e-5);
@@ -714,7 +607,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     cap.radius = 0.12;
     cap.height = 0.8;
     cloth2.colliders = [cap];
-    stepScene(1 / 240);
+    stepScene(engine, 1 / 240);
     const out2 = new Vector3();
     expect(cloth2.readVertex(0, out2)).toBe(true);
     expect(Vector3.distance(out2, new Vector3(-0.4, 0, 0.02))).toBeLessThan(1e-5);
@@ -730,7 +623,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     m.addSubMesh(0, 3, MeshTopology.Triangles);
     m.uploadData(true);
 
-    const { entity: clothEnt, cloth } = createCloth(m);
+    const { entity: clothEnt, cloth } = createCloth(root, m);
     cloth.gravity.set(0, 0, 0);
     cloth.damping = 0;
     cloth.continuousCollision = true;
@@ -744,11 +637,11 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     box.friction = 0;
     cloth.colliders = [box];
 
-    stepScene(1 / 60);
+    stepScene(engine);
     boxEnt.transform.position.x = 0.102;
-    stepScene(1 / 60);
+    stepScene(engine);
     boxEnt.transform.position.x = 0.157;
-    stepScene(1 / 60);
+    stepScene(engine);
 
     expect(firstVertex(cloth).x).toBeGreaterThanOrEqual(0.167 - 1e-3);
     clothEnt.destroy();
@@ -763,7 +656,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
     m.addSubMesh(0, 3, MeshTopology.Triangles);
     m.uploadData(true);
 
-    const { entity, cloth } = createCloth(m);
+    const { entity, cloth } = createCloth(root, m);
     cloth.simulationSpace = ClothSimulationSpace.Local;
     cloth.gravity.set(0, -9.81, 0);
     cloth.damping = 0;
@@ -771,7 +664,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
 
     for (let i = 1; i <= 60; i++) {
       entity.transform.setRotation(0, 0, i * 1.5);
-      stepScene(1 / 60);
+      stepScene(engine);
     }
 
     const p0 = firstVertex(cloth);
@@ -792,7 +685,7 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
         m.uploadData(true);
 
         const ref = root.createChild("local-clear-ref");
-        const { entity, cloth } = createCloth(m);
+        const { entity, cloth } = createCloth(root, m);
         cloth.simulationSpace = ClothSimulationSpace.Local;
         cloth.inertiaReference = ref;
         cloth.inertiaScale = scale;
@@ -801,15 +694,15 @@ describe("Cloth Phase 7: Local Simulation Space & Constraint Iterations", () => 
         cloth.drag = cloth.lift = 0;
         cloth.solverFrequency = 240;
 
-        stepScene(1 / 60);
+        stepScene(engine);
         if (rotate) ref.transform.setRotation(0, 0, 30);
         else ref.transform.setPosition(0.2, 0, 0);
         cloth.clearInertia();
 
         expect(Vector3.distance(firstVertex(cloth), new Vector3(1, 0, 0))).toBeLessThan(1e-3);
-        stepScene(1 / 60);
+        stepScene(engine);
         expect(Vector3.distance(firstVertex(cloth), new Vector3(1, 0, 0))).toBeLessThan(1e-3);
-        stepScene(1 / 60);
+        stepScene(engine);
         expect(Vector3.distance(firstVertex(cloth), new Vector3(1, 0, 0))).toBeLessThan(1e-3);
 
         entity.destroy();

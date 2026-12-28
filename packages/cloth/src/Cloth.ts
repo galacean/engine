@@ -10,20 +10,18 @@ import {
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
-import type { ClothTargetSamples } from "./ClothAbi";
 import type { SceneCollider } from "./ClothColliderSync";
 import {
-  ClothSamples,
-  ClothWeights,
-  PreparedSurface,
+  type PreparedSurface,
+  bindInactivePins,
   checkTargetLengths,
   computeActiveRestArea,
   resolveClothPins
 } from "./ClothFabric";
 import { ClothSimulationSpace } from "./ClothFrame";
+import { ClothRuntime } from "./ClothRuntime";
 import {
   ClothSession,
-  ClothSkinnedConstraints,
   createSession,
   isSessionSleeping,
   publishSession,
@@ -42,16 +40,26 @@ import {
   setSessionVertex,
   teleportSession
 } from "./ClothSessionOps";
-import { bakeSurface, bakeTopology } from "./TopologyBaker";
+import { bakeSurface, bakeTopology, surfaceMatches } from "./TopologyBaker";
 
+/** One value per simulation mesh vertex, before welding. */
+export type Samples = readonly number[] | Float32Array;
+export type ClothWeights = Samples | "colorRed" | null;
+
+/** Attaches a simulation mesh vertex to a point in the target entity's local space. */
 export interface ClothPin {
   vertex: number;
   weight?: number;
   target?: Entity;
   localPosition?: Vector3;
 }
-export type Samples = ClothSamples;
-export type { ClothSkinnedConstraints };
+
+/** Limits on motion relative to the skinned pose. */
+export interface ClothSkinnedConstraints {
+  maxDistances?: Samples;
+  backstopDistances?: Samples;
+  backstopRadii?: Samples;
+}
 
 /** Substep XPBD cloth simulation for an uploaded ModelMesh. */
 @dependentComponents(MeshRenderer, DependentMode.CheckOnly)
@@ -84,7 +92,7 @@ export class Cloth extends Component {
   private _renderer: MeshRenderer | null = null;
   @ignoreClone
   private _proxyMesh: ModelMesh | null = null;
-  private _constraints: ClothTargetSamples | null = null;
+  private _constraints: ClothSkinnedConstraints | null = null;
   private _colliders: SceneCollider[] = [];
   private _weldVertices = true;
   private _shearCompliance = -1;
@@ -209,10 +217,9 @@ export class Cloth extends Component {
     const binding = this._binding;
     if (!binding) return null;
     const { renderer, mesh, render, topology } = binding;
-    if (renderer.mesh !== mesh || mesh.destroyed || mesh._geometryVersion !== render.geometryVersion) return null;
+    if (renderer.mesh !== mesh || !surfaceMatches(mesh, render)) return null;
     const proxy = this._proxyMesh;
-    if (proxy && (proxy.destroyed || proxy._geometryVersion !== topology.geometryVersion)) return null;
-    return binding;
+    return proxy && !surfaceMatches(proxy, topology) ? null : binding;
   }
   private get _session(): ClothSession | null {
     const binding = this._currentBinding;
@@ -274,26 +281,27 @@ export class Cloth extends Component {
       target,
       localPosition: localPosition && new Vector3().copyFrom(localPosition)
     }));
-    const wasLive = this._binding instanceof ClothSession;
     // An interleaved buffer needs just one read when this call also bakes the topology.
     const cache = weights === "colorRed" ? new Map<Buffer, Uint8Array>() : undefined;
     const binding = this._activeOrPrepared(this.renderer, cache);
     if (binding) {
       const resolved = resolveClothPins(binding, owned, weights, this._proxyMesh, cache);
-      if (binding instanceof ClothSession) configureSessionTargets(binding, binding.targetConfig, resolved);
+      if (binding instanceof ClothSession)
+        configureSessionTargets(binding, binding.targetConfig, bindInactivePins(binding, resolved));
       else {
         binding.pins = resolved;
-        if (wasLive) this._publishInitialPose();
+        if (binding.replacesSession) this._publishInitialPose();
       }
     }
     this._pins = owned;
     this._weights = typeof weights === "string" ? weights : (weights?.slice() ?? null);
   }
   reset(): void {
-    if (!(this._binding instanceof ClothSession)) return;
-    const session = this._session;
-    if (session && resetSession(session)) return;
-    this._invalidateSession();
+    if (this._binding instanceof ClothSession) {
+      const session = this._session;
+      if (session && resetSession(session)) return;
+      this._invalidateSession();
+    } else if (!this._binding?.replacesSession) return;
     this._publishInitialPose();
   }
   clearInertia(): void {
@@ -351,10 +359,8 @@ export class Cloth extends Component {
    * @internal
    */
   _onPreRenderUpdate(deltaTime: number): void {
-    const previous = this._binding;
     const session = this._ensureSession();
-    if (session && stepSession(session, deltaTime, this._canRender(), session !== previous))
-      this._externalForce.set(0, 0, 0);
+    if (session && stepSession(session, deltaTime, this._canRender())) this._externalForce.set(0, 0, 0);
   }
   protected override _onDestroy(): void {
     this._invalidateSession();
@@ -364,6 +370,7 @@ export class Cloth extends Component {
     this._colliders.length = this._pins.length = 0;
   }
   private _publishInitialPose(): void {
+    if (!ClothRuntime.backend) return;
     const session = this._ensureSession();
     if (session) {
       session.wakeRemaining = 1 / this.solverFrequency;
@@ -409,6 +416,8 @@ export class Cloth extends Component {
   }
   private _prepare(renderer: MeshRenderer, cache?: Map<Buffer, Uint8Array>): PreparedSurface {
     const mesh = renderer.mesh;
+    // A topology query can prepare a replacement before reset() or setPins() publishes it.
+    const replacesSession = this._binding instanceof ClothSession || this._binding?.replacesSession;
     this._invalidateSession();
     if (!(mesh instanceof ModelMesh)) throw new Error("Cloth requires an uploaded ModelMesh.");
     const sim = this._proxyMesh ?? mesh;
@@ -422,7 +431,7 @@ export class Cloth extends Component {
       cache
     );
     const render = sim === mesh ? topology : bakeSurface(mesh, this._weldVertices);
-    return (this._binding = { renderer, mesh, topology, render });
+    return (this._binding = { renderer, mesh, topology, render, replacesSession });
   }
   private _ensureSession(): ClothSession | null {
     if (!this._phasedActiveInScene) return null;
@@ -439,11 +448,21 @@ export class Cloth extends Component {
     }
     if (!renderer.enabled || !renderer.entity.isActiveInHierarchy) return null;
     const binding = this._bindingFor(renderer);
-    if (binding instanceof ClothSession) return binding;
+    if (binding instanceof ClothSession) {
+      const active = binding.topology.activeMask;
+      if (active && renderer instanceof SkinnedMeshRenderer && renderer.skin) {
+        // A late skin replaces only the inactive pins appended by bindInactivePins.
+        const { pins } = binding;
+        let end = pins.length;
+        while (end && !active[pins[end - 1].particle]) end--;
+        if (end !== pins.length) configureSessionTargets(binding, binding.targetConfig, pins.slice(0, end));
+      }
+      return binding;
+    }
     const cache = binding ? undefined : new Map<Buffer, Uint8Array>();
     const prepared = binding ?? this._prepare(renderer, cache);
     const pins = prepared.pins ?? resolveClothPins(prepared, this._pins, this._weights, this._proxyMesh, cache);
-    const s = createSession(this, prepared, pins, this._constraints);
+    const s = createSession(this, prepared, bindInactivePins(prepared, pins), this._constraints);
     this._addResourceReferCount(s.primitive, 1);
     return (this._binding = s);
   }

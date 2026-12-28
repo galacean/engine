@@ -10,7 +10,7 @@ import { PrimitiveMeshBuilder } from "./PrimitiveMeshBuilder";
 export class PrimitiveMeshRestorer<T extends unknown[]> extends ContentRestorer<ModelMesh> {
   private _vertexBuffer: Buffer;
   private _tangentBuffer: Buffer | undefined;
-  private _indexBuffer: Buffer;
+  private _geometryVersion: number;
 
   constructor(
     mesh: ModelMesh,
@@ -18,29 +18,30 @@ export class PrimitiveMeshRestorer<T extends unknown[]> extends ContentRestorer<
     private _args: T
   ) {
     super(mesh);
-    this._vertexBuffer = mesh.vertexBufferBindings[0]!.buffer;
-    this._tangentBuffer = mesh.vertexBufferBindings[1]?.buffer;
-    this._indexBuffer = mesh._primitive.indexBufferBinding!._buffer;
+    this._geometryVersion = mesh._geometryVersion;
+    const [vertices, tangents] = mesh.vertexBufferBindings;
+    this._vertexBuffer = vertices!.buffer;
+    this._tangentBuffer = tangents?.buffer;
+    this._vertexBuffer._trackSource(vertices!.stride);
+    if (tangents) tangents.buffer._trackSource(tangents.stride);
   }
 
   override restoreContent(): void {
     const mesh = this.resource;
     const data = this._generate(...this._args);
     data.trim();
-    for (const binding of mesh.vertexBufferBindings) {
-      const buffer = binding?.buffer;
+    const bindings = mesh.vertexBufferBindings;
+    for (let i = 0; i < bindings.length; i++) {
+      const buffer = bindings[i]?.buffer;
       if (!buffer) {
         continue;
       }
       if (buffer === this._vertexBuffer) {
-        buffer.setData(data.vertices);
+        buffer._setData(data.vertices, "restore");
       } else if (buffer === this._tangentBuffer) {
-        buffer.setData(MeshTangentUtils.calculateTangentsFromBuffer(data.vertices, data.indices));
+        buffer._setData(MeshTangentUtils.calculateTangentsFromBuffer(data.vertices, data.indices), "restore");
       }
     }
-    const indexBuffer = mesh._primitive.indexBufferBinding?._buffer;
-    if (indexBuffer === this._indexBuffer) {
-      indexBuffer.setData(data.indices);
-    }
+    this._geometryVersion = mesh._restoreGeometry(data.indices, this._geometryVersion);
   }
 }

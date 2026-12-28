@@ -2,6 +2,9 @@ import { Buffer, MeshTopology, ModelMesh, Vector3, VertexAttribute } from "@gala
 
 export interface ClothSurface {
   geometryVersion: number;
+  normalVersion: number | null;
+  tangentVersion: number | null;
+  drawRanges: number[];
   localPositions: number[];
   renderMap: Uint32Array;
   normalGroups: Uint32Array;
@@ -31,10 +34,11 @@ function edge(p: number[], from: number, to: number, out: Vector3): void {
 const pairKey = (a: number, b: number, n: number): number => Math.min(a, b) * n + Math.max(a, b);
 
 function readBufferBytes(buf: Buffer, cache: Map<Buffer, Uint8Array>): Uint8Array {
+  if (buf.readable) return buf.data!;
   let bytes = cache.get(buf);
   if (!bytes) {
-    bytes = buf.readable && buf.data ? buf.data : new Uint8Array(buf.byteLength);
-    if (!(buf.readable && buf.data)) buf.getData(bytes);
+    bytes = new Uint8Array(buf.byteLength);
+    buf.getData(bytes);
     cache.set(buf, bytes);
   }
   return bytes;
@@ -137,11 +141,13 @@ export function bakeSurface(
   const tangents = attr(VertexAttribute.Tangent, 4);
   const uv = tangents ? attr(VertexAttribute.UV, 2) : null;
   const triangles: number[] = [];
+  const drawRanges: number[] = [];
   let activeTriangleStart = 0,
     activeTriangleEnd = 0;
   const restart = idx ? 2 ** (8 * idx.BYTES_PER_ELEMENT) - 1 : -1;
   for (let i = 0, n = mesh.subMeshes.length; i < n; i++) {
     const { start, count: len, topology: top } = mesh.subMeshes[i];
+    drawRanges.push(start, len, top);
     const begin = triangles.length;
     if (top !== MeshTopology.Triangles && top !== MeshTopology.TriangleStrip && top !== MeshTopology.TriangleFan) {
       throw new Error("Cloth requires triangle, triangle strip or triangle fan submeshes.");
@@ -179,6 +185,9 @@ export function bakeSurface(
   }
   return {
     geometryVersion: mesh._geometryVersion,
+    normalVersion: normals || seamNormals ? mesh._normalVersion : null,
+    tangentVersion: tangents ? mesh._tangentVersion : null,
+    drawRanges,
     localPositions,
     renderMap,
     normalGroups,
@@ -191,6 +200,21 @@ export function bakeSurface(
     weights,
     normals
   };
+}
+
+/** Submeshes can be edited in place, independently of vertex and index uploads. */
+export function surfaceMatches(mesh: ModelMesh, surface: ClothSurface): boolean {
+  if (mesh.destroyed || mesh._geometryVersion !== surface.geometryVersion) return false;
+  const { normalVersion, tangentVersion, drawRanges } = surface;
+  if (normalVersion !== null && normalVersion !== mesh._normalVersion) return false;
+  if (tangentVersion !== null && tangentVersion !== mesh._tangentVersion) return false;
+  const { subMeshes } = mesh;
+  if (drawRanges.length !== subMeshes.length * 3) return false;
+  for (let i = 0, j = 0; i < subMeshes.length; i++, j += 3) {
+    const { start, count, topology } = subMeshes[i];
+    if (start !== drawRanges[j] || count !== drawRanges[j + 1] || topology !== drawRanges[j + 2]) return false;
+  }
+  return true;
 }
 
 export function bakeTopology(

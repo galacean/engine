@@ -432,9 +432,14 @@ it("safely invalidates live sessions on ClothRuntime.dispose() across re-init an
     const p = new Vector3();
     expect(c2.readVertex(0, p)).toBe(true);
     expect(Number.isFinite(p.y)).toBe(true);
+    // Querying a replacement releases the live session before runtime disposal.
+    c2.renderer!.mesh = patch(engine, 1);
+    expect(c2.particleCount).toBe(4);
+    ClothRuntime.dispose();
+    c2.setPins([{ vertex: 0 }]);
+    c2.reset();
     engine.destroy();
 
-    ClothRuntime.dispose();
     const pending = ClothRuntime.initialize();
     ClothRuntime.dispose();
     await expect(pending).rejects.toThrow(/cancelled/);

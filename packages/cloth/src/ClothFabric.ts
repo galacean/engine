@@ -14,8 +14,8 @@ import {
   VertexElement,
   VertexElementFormat
 } from "@galacean/engine";
-import type { Cloth } from "./Cloth";
-import { BoundPin, ClothTargetSamples, writeRestPositions, writeRestPose, writeTopologyBuffers } from "./ClothAbi";
+import type { Cloth, ClothPin, ClothSkinnedConstraints, ClothWeights } from "./Cloth";
+import { type BoundPin, writeRestPositions, writeRestPose, writeTopologyBuffers } from "./ClothAbi";
 import * as AbiLayout from "./ClothAbiLayout";
 import type {
   ClothFabricDescriptor,
@@ -36,9 +36,6 @@ import {
 } from "./ClothFrame";
 import { ClothSurface, ClothTopology, readMeshAttribute } from "./TopologyBaker";
 
-export type ClothSamples = readonly number[] | Float32Array;
-export type ClothWeights = ClothSamples | "colorRed" | null;
-
 export interface DecomposedRest {
   winding: number;
   scale: Vector3;
@@ -54,6 +51,7 @@ export interface PreparedSurface {
   topology: ClothTopology;
   render: ClothSurface;
   pins?: BoundPin[];
+  replacesSession?: boolean;
 }
 
 export interface SharedFabricEntry {
@@ -141,7 +139,7 @@ export function releaseFabric(entry: SharedFabricEntry): void {
   entry.fabric.destroy();
 }
 
-// Buffer versions miss layout changes and GPU copies. Compare the decoded inputs only on a cache hit.
+// Mesh identity survives edits. Compare the baked inputs only on a cache hit.
 function sameSurface(a: ClothSurface, b: ClothSurface): boolean {
   return (
     a.activeTriangleStart === b.activeTriangleStart &&
@@ -324,9 +322,9 @@ export function hasCustomInertia(p: Cloth): boolean {
   );
 }
 
-export function checkTargetLengths(cfg: ClothTargetSamples | null | undefined, count: number): void {
-  if (!cfg) return;
-  const { maxDistances, backstopDistances, backstopRadii } = cfg;
+export function checkTargetLengths(constraints: ClothSkinnedConstraints | null, count: number): void {
+  if (!constraints) return;
+  const { maxDistances, backstopDistances, backstopRadii } = constraints;
   if (
     (maxDistances && maxDistances.length !== count) ||
     (backstopDistances && backstopDistances.length !== count) ||
@@ -337,7 +335,7 @@ export function checkTargetLengths(cfg: ClothTargetSamples | null | undefined, c
 
 export function resolveClothPins(
   binding: PreparedSurface & { instance?: IClothInstance },
-  pins: readonly { vertex: number; weight?: number; target?: Entity; localPosition?: Vector3 }[],
+  pins: readonly ClothPin[],
   weights: ClothWeights,
   proxy: ModelMesh | null,
   cache?: Map<Buffer, Uint8Array>
@@ -403,28 +401,35 @@ export function resolveClothPins(
   byParticle.forEach((pin) => {
     if (pin.weight > 0) resolved.push(pin);
   });
-  // Inactive particles follow the skin via buildTargetList or the mesh via rigid pins.
-  if (active && !(binding.renderer instanceof SkinnedMeshRenderer && binding.renderer.skin)) {
-    for (let p = 0; p < active.length; p++) {
-      if (active[p]) continue;
-      const local = new Vector3().copyFromArray(rest.localPositions, 3 * p);
-      resolved.push({ particle: p, weight: 1, target: owner, local });
-    }
-  }
   return resolved;
+}
+
+// A skin can be assigned after setPins(). Decide how inactive vertices follow the renderer at bind time.
+export function bindInactivePins(binding: PreparedSurface, pins: BoundPin[]): BoundPin[] {
+  const { renderer, topology } = binding;
+  const active = topology.activeMask;
+  if (!active || (renderer instanceof SkinnedMeshRenderer && renderer.skin)) return pins;
+  // A failed activation can be retried with the same prepared pins.
+  if (pins === binding.pins) pins = pins.slice();
+  for (let p = 0; p < active.length; p++) {
+    if (active[p]) continue;
+    const local = new Vector3().copyFromArray(topology.localPositions, 3 * p);
+    pins.push({ particle: p, weight: 1, target: renderer.entity, local });
+  }
+  return pins;
 }
 
 export function buildTargetList(
   renderer: MeshRenderer,
   top: ClothTopology,
-  cfg: ClothTargetSamples | null,
+  constraints: ClothSkinnedConstraints | null,
   pins: readonly BoundPin[],
   fillAll: boolean
 ): { targets: number[]; constrainedCount: number } {
   const isSkinned = renderer instanceof SkinnedMeshRenderer && !!renderer.skin;
   const activeMask = isSkinned ? top.activeMask : null;
-  if (!cfg && !activeMask && !fillAll) return { targets: [], constrainedCount: 0 };
-  checkTargetLengths(cfg, top.renderMap.length);
+  if (!constraints && !activeMask && !fillAll) return { targets: [], constrainedCount: 0 };
+  checkTargetLengths(constraints, top.renderMap.length);
   const first = new Int32Array(top.localPositions.length / 3).fill(-1);
   const pinWeights = new Map<number, number>();
   for (let i = 0; i < pins.length; i++) pinWeights.set(pins[i].particle, pins[i].weight);
@@ -433,24 +438,24 @@ export function buildTargetList(
   for (let i = 0; i < top.renderMap.length; i++) {
     const id = top.renderMap[i];
     const prev = first[id];
-    const isInact = activeMask?.[id] === 0;
-    const max = isInact ? 0 : (cfg?.maxDistances?.[i] ?? Infinity);
-    const dist = isInact ? 0 : (cfg?.backstopDistances?.[i] ?? 0);
-    const rad = isInact ? 0 : (cfg?.backstopRadii?.[i] ?? 0);
-    if (!(max >= 0) || !Number.isFinite(dist) || !Number.isFinite(rad))
+    const locked = activeMask?.[id] === 0;
+    const maxDistance = locked ? 0 : (constraints?.maxDistances?.[i] ?? Infinity);
+    const distance = locked ? 0 : (constraints?.backstopDistances?.[i] ?? 0);
+    const radius = locked ? 0 : (constraints?.backstopRadii?.[i] ?? 0);
+    if (!(maxDistance >= 0) || !Number.isFinite(distance) || !Number.isFinite(radius))
       throw new Error(`Invalid cloth constraint at vertex ${i}.`);
     if (prev !== -1) {
       if (
-        !isInact &&
-        ((cfg?.maxDistances?.[prev] ?? Infinity) !== max ||
-          (cfg?.backstopDistances?.[prev] ?? 0) !== dist ||
-          (cfg?.backstopRadii?.[prev] ?? 0) !== rad)
+        !locked &&
+        ((constraints?.maxDistances?.[prev] ?? Infinity) !== maxDistance ||
+          (constraints?.backstopDistances?.[prev] ?? 0) !== distance ||
+          (constraints?.backstopRadii?.[prev] ?? 0) !== radius)
       )
         throw new Error(`Conflicting cloth constraints on welded vertices ${prev} and ${i}.`);
     } else {
       first[id] = i;
       const weight = pinWeights.get(id);
-      if (weight === undefined && (max !== Infinity || rad > 0)) targets.push(i);
+      if (weight === undefined && (maxDistance !== Infinity || radius > 0)) targets.push(i);
       else if (fillAll && weight !== 1) freeTargets.push(i);
     }
   }
@@ -459,7 +464,8 @@ export function buildTargetList(
   if (targets.length) {
     if (!isSkinned || !top.weights || !top.joints)
       throw new Error("Cloth skinned constraints require a skin, JOINTS_0 and WEIGHTS_0.");
-    if (cfg?.backstopRadii?.some((r) => r > 0) && !top.normals) throw new Error("Cloth backstops require NORMAL.");
+    if (!top.normals && constraints?.backstopRadii?.some((r) => r > 0))
+      throw new Error("Cloth backstops require NORMAL.");
   }
   return { targets, constrainedCount };
 }

@@ -691,6 +691,13 @@ describe("glTF Loader test", function () {
     try {
       const resource = await manager.load<GLTFResource>({ type: AssetType.GLTF, url, params: { keepMeshData: true } });
       const [mesh, plain, other] = resource.meshes![0];
+      const shareVertices = () => {
+        const alias = new ModelMesh(isolated);
+        alias.setVertexElements(mesh.vertexElements.slice());
+        alias.setVertexBufferBinding(mesh.vertexBufferBindings[0]!);
+        return alias;
+      };
+      const alias = shareVertices();
       const restore = async () => {
         manager._lostGraphicResources();
         manager._restoreGraphicResources();
@@ -704,7 +711,9 @@ describe("glTF Loader test", function () {
       };
 
       const version = mesh._geometryVersion;
+      const aliasVersion = alias._geometryVersion;
       await restore();
+      expect(alias._geometryVersion).toBe(aliasVersion);
       expect(mesh._geometryVersion).toBe(version);
 
       // Same binding, different index format with the same byte length, then a new buffer.
@@ -716,8 +725,11 @@ describe("glTF Loader test", function () {
         expect(mesh._geometryVersion).toBeGreaterThan(edited);
       }
       const restored = mesh._geometryVersion;
+      const lateAlias = shareVertices();
+      const lateVersion = lateAlias._geometryVersion;
       await restore();
       expect(mesh._geometryVersion).toBe(restored);
+      expect(lateAlias._geometryVersion).toBe(lateVersion);
 
       const beforeNormal = other._geometryVersion;
       const normals = plain.getNormals()!;
@@ -734,11 +746,14 @@ describe("glTF Loader test", function () {
       plain.setIndices(Uint16Array.of(2, 1, 0));
       plain.uploadData(false);
       const edited = mesh._geometryVersion;
+      const editedAlias = alias._geometryVersion;
+      expect(editedAlias).toBeGreaterThan(aliasVersion);
       expect(other._geometryVersion).toBe(afterNormal);
       expect(edited).toBeGreaterThan(restored);
       expect(mesh.getPositions()![1].x).toBe(0);
       await restore();
       expect(mesh._geometryVersion).toBeGreaterThan(edited);
+      expect(alias._geometryVersion).toBeGreaterThan(editedAlias);
       expect(plain.getPositions()![1].x).toBe(1);
       expect(plain.getIndices()).toBeNull();
       expect(plain._primitive.indexBufferBinding).toBeNull();
