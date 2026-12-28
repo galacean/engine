@@ -22,9 +22,12 @@ import { KTX2TargetFormat } from "./KTX2TargetFormat";
 import { TranscodeResult } from "./transcoder/AbstractTranscoder";
 import { BinomialLLCTranscoder } from "./transcoder/BinomialLLCTranscoder";
 
+const defaultWorkerCount = 4;
+
 @resourceLoader(AssetType.KTX2, ["ktx2"])
 export class KTX2Loader extends Loader<Texture2D | TextureCube> {
   private static _binomialLLCTranscoder: BinomialLLCTranscoder | null;
+  private static _workerCount = defaultWorkerCount;
   private static _priorityFormats = {
     [ColorModel.ETC1S]: [
       KTX2TargetFormat.ETC,
@@ -73,8 +76,7 @@ export class KTX2Loader extends Loader<Texture2D | TextureCube> {
   };
 
   /**
-   * Release ktx2 transcoder worker.
-   * @remarks If use loader after releasing, we should release again.
+   * Release the shared KTX2 transcoder. A lazy reload reuses the selected worker count.
    */
   static release(): void {
     if (this._binomialLLCTranscoder) this._binomialLLCTranscoder.destroy();
@@ -87,8 +89,7 @@ export class KTX2Loader extends Loader<Texture2D | TextureCube> {
     const formatPriorities = params?.priorityFormats ?? KTX2Loader._priorityFormats[ktx2Container.colorModel];
     const targetFormat = KTX2Loader._decideTargetFormat(engine, ktx2Container, formatPriorities);
     const binomialLLCWorker = KTX2Loader._getBinomialLLCTranscoder();
-    return binomialLLCWorker
-      .init()
+    return KTX2Loader._initTranscoder(binomialLLCWorker)
       .then(() => binomialLLCWorker.transcode(buffer, targetFormat))
       .then((result) => {
         return {
@@ -189,8 +190,15 @@ export class KTX2Loader extends Loader<Texture2D | TextureCube> {
     return null;
   }
 
-  private static _getBinomialLLCTranscoder(workerCount: number = 4) {
-    return (this._binomialLLCTranscoder ??= new BinomialLLCTranscoder(workerCount));
+  private static _getBinomialLLCTranscoder() {
+    return (this._binomialLLCTranscoder ??= new BinomialLLCTranscoder(this._workerCount));
+  }
+
+  private static _initTranscoder(transcoder: BinomialLLCTranscoder) {
+    return transcoder.init().catch((error) => {
+      if (this._binomialLLCTranscoder === transcoder) this._binomialLLCTranscoder = null;
+      throw error;
+    });
   }
 
   private static _getEngineTextureFormat(
@@ -222,7 +230,12 @@ export class KTX2Loader extends Loader<Texture2D | TextureCube> {
 
   override initialize(_: Engine, configuration: EngineConfiguration): Promise<void> | void {
     if (configuration.ktx2Loader) {
-      return KTX2Loader._getBinomialLLCTranscoder(configuration.ktx2Loader.workerCount).init();
+      const { workerCount = defaultWorkerCount } = configuration.ktx2Loader;
+      if (!Number.isInteger(workerCount) || workerCount < 0) {
+        throw new RangeError("ktx2Loader.workerCount must be a non-negative integer");
+      }
+      if (!KTX2Loader._binomialLLCTranscoder) KTX2Loader._workerCount = workerCount;
+      return KTX2Loader._initTranscoder(KTX2Loader._getBinomialLLCTranscoder());
     }
   }
 
@@ -295,9 +308,9 @@ export interface KTX2Params {
 
 declare module "@galacean/engine-core" {
   interface EngineConfiguration {
-    /** KTX2 loader options. If set this option and workCount is great than 0, workers will be created. */
+    /** KTX2 loader options. */
     ktx2Loader?: {
-      /** Worker count for transcoder, default is 4. */
+      /** Non-negative integer. Use 0 for main-thread decoding. Defaults to 4. */
       workerCount?: number;
     };
   }

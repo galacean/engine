@@ -1,6 +1,6 @@
 import { Camera, Entity, Script } from "@galacean/engine-core";
 import { Vector3 } from "@galacean/engine-math";
-import { WebGLEngine } from "@galacean/engine";
+import { KTX2Loader, WebGLEngine } from "@galacean/engine";
 import { vi, describe, expect, it } from "vitest";
 
 describe("webgl engine test", () => {
@@ -26,6 +26,27 @@ describe("webgl engine test", () => {
       }
     } finally {
       getContext.mockRestore();
+    }
+  });
+
+  it("cleans up failed initialization without waiting for the prefiltered LUT", async () => {
+    const canvas = document.createElement("canvas");
+    const image = {} as { onload: () => void };
+    vi.stubGlobal(
+      "Image",
+      vi.fn(() => image)
+    );
+    vi.stubGlobal("fetch", async () => new Response(""));
+    try {
+      const creation = WebGLEngine.create({ canvas, ktx2Loader: { workerCount: 2 } });
+      KTX2Loader.release();
+      await expect(creation).rejects.toThrow("released during initialization");
+      const lost = new Event("webglcontextlost", { cancelable: true });
+      canvas.dispatchEvent(lost);
+      expect(lost.defaultPrevented).toBe(false);
+      expect(() => image.onload()).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

@@ -24,6 +24,10 @@ export class PrefilteredDFG {
       const image = new Image();
 
       image.onload = () => {
+        if (texture.destroyed) {
+          reject(new Error("Prefiltered LUT texture was destroyed while loading"));
+          return;
+        }
         texture.setImageSource(image);
         resolve(texture);
       };

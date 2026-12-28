@@ -1,44 +1,39 @@
 import { WorkerPool } from "../WorkerPool";
 
 export abstract class AbstractTranscoder {
-  protected _transcodeWorkerPool: WorkerPool;
-  protected _initPromise: Promise<any>;
+  protected _transcodeWorkerPool: WorkerPool<IBinomialMessage, TranscodeResult>;
+  protected _initPromise: Promise<any> | undefined;
+  private _destroyed = false;
 
   constructor(public readonly workerLimitCount: number) {}
 
   init() {
     if (!this._initPromise) {
-      this._initPromise = this._initTranscodeWorkerPool();
+      this._initPromise = this._initTranscodeWorkerPool().catch((error) => {
+        this._transcodeWorkerPool?.destroy();
+        this._initPromise = undefined;
+        throw error;
+      });
     }
     return this._initPromise;
   }
 
   destroy() {
-    this._transcodeWorkerPool.destroy();
+    this._destroyed = true;
+    this._transcodeWorkerPool?.destroy();
   }
 
   protected abstract _initTranscodeWorkerPool(): Promise<any>;
 
-  protected _createTranscodePool(workerURL: string, wasmBuffer: ArrayBuffer) {
-    this._transcodeWorkerPool = new WorkerPool(this.workerLimitCount, () => {
-      return new Promise<Worker>((resolve, reject) => {
-        const worker = new Worker(workerURL);
-        const msg: InitMessage = {
-          type: "init",
-          transcoderWasm: wasmBuffer
-        };
-        function onMessage(e: MessageEvent<{ error?: Error }>) {
-          if (e.data.error) {
-            reject(e.data.error);
-          } else {
-            resolve(worker);
-          }
-        }
-        worker.addEventListener("message", onMessage);
-        worker.postMessage(msg);
-      });
+  protected async _createTranscodePool(workerURL: string, wasmBuffer: ArrayBuffer) {
+    if (this._destroyed) throw new Error("KTX2 transcoder released during initialization");
+
+    this._transcodeWorkerPool = new WorkerPool();
+    await this._transcodeWorkerPool.prepareWorker(this.workerLimitCount, workerURL, {
+      type: "init",
+      transcoderWasm: wasmBuffer
     });
-    return this._transcodeWorkerPool.prepareWorker();
+    if (this._destroyed) throw new Error("KTX2 transcoder released during initialization");
   }
 }
 

@@ -1,26 +1,7 @@
 import { IBinomialMessage, TranscodeResult } from "./AbstractTranscoder";
 
 /** @internal */
-export function TranscodeWorkerCode() {
-  let initPromise: any;
-
-  const init = function (wasmBinary?) {
-    if (!initPromise) {
-      initPromise = new Promise((resolve, reject) => {
-        const BasisModule = {
-          wasmBinary,
-          onRuntimeInitialized: () => resolve(BasisModule),
-          onAbort: reject
-        };
-        self["BASIS"](BasisModule);
-      }).then((BasisModule: any) => {
-        BasisModule.initializeBasis();
-        return BasisModule.KTX2File;
-      });
-    }
-    return initPromise;
-  };
-
+export function TranscodeWorkerCode(init: ReturnType<typeof _init>, transcodeBasis: typeof transcode) {
   self.onmessage = function onmessage(event: MessageEvent<IBinomialMessage>) {
     const message = event.data;
 
@@ -35,7 +16,7 @@ export function TranscodeWorkerCode() {
       case "transcode":
         init()
           .then((KTX2File) => {
-            const result = transcode(message.buffer, message.format, KTX2File);
+            const result = transcodeBasis(message.buffer, message.format, KTX2File);
             // @ts-ignore
             result.type = "transcoded";
             self.postMessage(result);
@@ -50,17 +31,16 @@ export const _init = function init() {
   let initPromise: any;
   return function init(wasmBinary?: ArrayBuffer) {
     if (!initPromise) {
-      initPromise = new Promise((resolve, reject) => {
-        const BasisModule = {
-          wasmBinary,
-          onRuntimeInitialized: () => resolve(BasisModule),
-          onAbort: reject
-        };
-        self["BASIS"](BasisModule);
-      }).then((BasisModule: any) => {
-        BasisModule.initializeBasis();
-        return BasisModule.KTX2File;
-      });
+      initPromise = Promise.resolve()
+        .then(() => self["BASIS"]({ wasmBinary }))
+        .then((module) => {
+          module.initializeBasis();
+          return module.KTX2File;
+        })
+        .catch((error) => {
+          initPromise = undefined;
+          throw error;
+        });
     }
     return initPromise;
   };
