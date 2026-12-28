@@ -1210,3 +1210,59 @@ it("stops fast spheres from tunneling when continuousCollision is enabled", () =
   expect(Math.abs(discreteY)).toBeLessThan(0.01);
   expect(ccdY).toBeLessThan(-1.05);
 });
+
+it("keeps a two-corner sheet symmetric under vertex renumbering and preserves vertex IDs when unpinned", () => {
+  const count = 9 * 7;
+  function sheet(id: (i: number) => number, late = false) {
+    const positions: number[][] = [];
+    const triangles: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const col = i % 9,
+        row = Math.floor(i / 9);
+      positions[id(i)] = [(col - 4) / 8, 0, row / 8];
+      if (row === 6 || col === 8) continue;
+      const b = i + 1,
+        c = i + 9,
+        d = c + 1;
+      triangles.push(...(col < 4 ? [i, c, b, b, c, d] : [i, c, d, i, d, b]).map(id));
+    }
+    const { component } = cloth(mesh(positions, new Uint16Array(triangles)));
+    component.gravity.y = -9.81;
+    component.tetherSlack = 0;
+    if (late) component.setVertexPosition(id(0), new Vector3());
+    component.setPins([{ vertex: id(0) }, { vertex: id(8) }]);
+    if (late) component.reset();
+    return component;
+  }
+  const shuffle = (i: number) => (i * 17 + 5) % count;
+  const a = sheet((i) => i),
+    b = sheet(shuffle, true);
+  const far = entity();
+  far.transform.setPosition(10, 0, 0);
+  b.colliders = [far.addComponent(ClothSphereCollider)];
+  const edges = b.getConstraintEdges();
+  for (let i = 0; i < 80; i++) tick();
+  const p = new Vector3(),
+    q = new Vector3();
+  for (let i = 0; i < count; i++) {
+    expect(a.readVertex(i, p)).toBe(true);
+    expect(b.readVertex(shuffle(i), q)).toBe(true);
+    expect(Vector3.distance(p, q)).toBe(0);
+    if (i % 9 === 4) expect(p.x).toBe(0);
+  }
+  expect(p.y).toBeLessThan(-0.1);
+  b.readVertex(shuffle(58), q);
+  b.setPins([]);
+  tick();
+  b.readVertex(shuffle(58), p);
+  expect(Vector3.distance(p, q)).toBeLessThan(0.03);
+  b.setPins([{ vertex: shuffle(54) }, { vertex: shuffle(62) }]);
+  b.setVertexPosition(shuffle(4), new Vector3(0, 0.3, 0));
+  tick();
+  b.readVertex(shuffle(4), p);
+  expect(p.y).toBeGreaterThan(0);
+  b.readVertex(shuffle(54), p);
+  expect(p.x).toBe(-0.5);
+  expect(p.z).toBe(0.75);
+  expect(b.getConstraintEdges()).toEqual(edges);
+});

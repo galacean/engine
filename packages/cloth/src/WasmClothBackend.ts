@@ -78,7 +78,7 @@ const DIRTY_TARGETS = 4;
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-function allocateTopology(create: WasmClothKernel["cloth_create"], input: ClothFabricDescriptor) {
+function allocateTopology(create: WasmClothKernel["cloth_create"], input: ClothFabricDescriptor, mirrored = false) {
   // Use the exact dimensions that were passed to WASM even if the caller reuses input.
   const desc: ClothFabricDescriptor = {
     particleCount: input.particleCount,
@@ -90,7 +90,10 @@ function allocateTopology(create: WasmClothKernel["cloth_create"], input: ClothF
     hasTangents: input.hasTangents,
     hasProxy: input.hasProxy
   };
-  const flags = (desc.hasTangents ? AbiLayout.FLAG_TANGENTS : 0) | (desc.hasProxy ? AbiLayout.FLAG_PROXY : 0);
+  const flags =
+    (desc.hasTangents ? AbiLayout.FLAG_TANGENTS : 0) |
+    (desc.hasProxy ? AbiLayout.FLAG_PROXY : 0) |
+    (mirrored ? AbiLayout.FLAG_MIRRORED_GRID : 0);
   const handle = create(
     desc.particleCount,
     desc.vertexCount,
@@ -373,9 +376,9 @@ export class WasmClothBackend implements IClothBackend {
     this._kernel = kernel;
   }
 
-  createFabric(input: ClothFabricDescriptor): IClothFabric {
+  createFabric(input: ClothFabricDescriptor, mirrored = false): IClothFabric {
     if (this._disposed) throw new Error("Cloth backend has been disposed.");
-    const { handle, desc } = allocateTopology(this._kernel.cloth_fabric_create, input);
+    const { handle, desc } = allocateTopology(this._kernel.cloth_fabric_create, input, mirrored);
     return new WasmClothFabric(this, handle, desc);
   }
 

@@ -193,7 +193,8 @@ export function samplePins(
   frame: ClothSimFrame | null,
   ownerEntity: Entity,
   localPos: number[],
-  reference?: MovingReference
+  reference?: MovingReference,
+  map?: Uint32Array
 ): boolean {
   const { pins: floats, pinsU32: words } = views;
   let lastTarget: Entity | undefined;
@@ -203,7 +204,7 @@ export function samplePins(
   for (let i = 0, n = pins.length, off = 0; i < n; i++, off += AbiLayout.STRIDE_PIN) {
     const pin = pins[i];
     if (snap) {
-      words[off + AbiLayout.PIN_PARTICLE] = pin.particle;
+      words[off + AbiLayout.PIN_PARTICLE] = map ? map[pin.particle] : pin.particle;
       floats[off + AbiLayout.PIN_WEIGHT] = pin.weight;
     }
     const missing = pin.target.destroyed;

@@ -34,6 +34,8 @@ import {
   entityToSimMatrix64,
   sampleSimFrame
 } from "./ClothFrame";
+import { mirrorGrid } from "./MirroredGrid";
+import { WasmClothBackend } from "./WasmClothBackend";
 import { ClothSurface, ClothTopology, readMeshAttribute } from "./TopologyBaker";
 
 export interface DecomposedRest {
@@ -58,6 +60,8 @@ export interface SharedFabricEntry {
   readonly backend: IClothBackend;
   readonly fabric: IClothFabric;
   readonly key: string;
+  readonly layout: string;
+  readonly grid?: ClothTopology;
   readonly scale: Vector3;
   refCount: number;
   readonly topology: ClothSurface;
@@ -161,6 +165,21 @@ function sameValues(a: ArrayLike<number> | null, b: ArrayLike<number> | null): b
   return true;
 }
 
+// A reset can choose a new particle order. Live pin edits must keep the existing one.
+export function fabricLayout(
+  backend: IClothBackend,
+  renderer: MeshRenderer,
+  hasProxy: boolean,
+  sources: number[]
+): string {
+  return sources.length === 2 &&
+    !hasProxy &&
+    !(renderer instanceof SkinnedMeshRenderer) &&
+    backend instanceof WasmClothBackend
+    ? sources.join(",")
+    : "";
+}
+
 export function acquireSharedFabric(
   backend: IClothBackend,
   owner: Cloth,
@@ -174,9 +193,12 @@ export function acquireSharedFabric(
   const sources = rigidPinIds(pins).sort((a, b) => a - b);
   const { x, y, z } = scale;
   const split = customShear ? topology.shearStart : topology.stretch.length / 2;
-  const key = `${prepared.mesh.instanceId}:${owner.proxyMesh?.instanceId}:${owner.subMeshIndex}:${owner.weldVertices}|${split}:${x},${y},${z}:${sources}`;
-  if (current?.key === key) return current;
   const hasProxy = !!owner.proxyMesh;
+  const candidate = fabricLayout(backend, prepared.renderer, hasProxy, sources);
+  let layout = candidate;
+  if (current && current.layout !== candidate) layout = current.grid ? current.layout : "";
+  const key = `${prepared.mesh.instanceId}:${owner.proxyMesh?.instanceId}:${owner.subMeshIndex}:${owner.weldVertices}|${split}:${x},${y},${z}:${sources}|${layout}`;
+  if (current?.key === key) return current;
   const cache = fabricCaches.get(backend) ?? fabricCaches.set(backend, new Map()).get(backend)!;
   const existing = cache.get(key);
   if (existing && sameSurface(topology, existing.topology) && (!hasProxy || sameSurface(render, existing.render))) {
@@ -184,13 +206,18 @@ export function acquireSharedFabric(
     return existing;
   }
   const winding = x < 0 ? -1 : 1;
-  const fabric = backend.createFabric(buildFabricDescriptor(prepared, hasProxy));
+  const grid = current ? current.grid : layout ? mirrorGrid(topology, sources) : undefined;
+  const roots = grid ? sources.map((i) => grid.renderMap[i]) : sources;
+  const mirrored = !!grid && roots.length === 2 && roots[0] === 0 && roots[1] === 1;
+  const desc = buildFabricDescriptor(prepared, hasProxy);
+  const fabric =
+    mirrored && backend instanceof WasmClothBackend ? backend.createFabric(desc, true) : backend.createFabric(desc);
   try {
     const topo = fabric.acquireTopology();
-    writeTopologyBuffers(topo, topology, render, hasProxy);
+    writeTopologyBuffers(topo, grid ?? topology, grid ?? render, hasProxy);
     Matrix.scaling(scale, _scaleMatrix);
-    writeRestPose(topo, topology, render, null, [], _scaleMatrix, winding, hasProxy);
-    bakeTethers(topo.rest, topo.stretchEdges, sources, topo.anchors, topo.tetherLengths);
+    writeRestPose(topo, grid ?? topology, grid ?? render, null, [], _scaleMatrix, winding, hasProxy);
+    bakeTethers(topo.rest, topo.stretchEdges, roots, topo.anchors, topo.tetherLengths);
     fabric.cook(winding, split);
   } catch (e) {
     fabric.destroy();
@@ -200,6 +227,8 @@ export function acquireSharedFabric(
     backend,
     fabric,
     key,
+    layout,
+    grid,
     topology,
     render,
     scale,
@@ -252,7 +281,7 @@ export function computeActiveRestArea(
   return total;
 }
 
-function rigidPinIds(pins: readonly BoundPin[]): number[] {
+export function rigidPinIds(pins: readonly BoundPin[]): number[] {
   const sources: number[] = [];
   for (let i = 0; i < pins.length; i++) if (pins[i].weight === 1) sources.push(pins[i].particle);
   return sources;

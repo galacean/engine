@@ -5,7 +5,9 @@ import * as AbiLayout from "./ClothAbiLayout";
 import {
   type DecomposedRest,
   decomposeSurfaceRest,
+  fabricLayout,
   hasCustomInertia,
+  rigidPinIds,
   resolveFrameEntity,
   updateSlotTethers
 } from "./ClothFabric";
@@ -78,7 +80,7 @@ export function setSessionVertex(
   position: Readonly<Vector3>,
   resetVelocity: boolean
 ): boolean {
-  const rm = session.topology.renderMap;
+  const rm = session.sharedFabric?.grid?.renderMap ?? session.topology.renderMap;
   if (!Number.isInteger(index) || index < 0 || index >= rm.length) return false;
   let { x: px, y: py, z: pz } = position;
   const frame = session.prevFrame;
@@ -123,7 +125,9 @@ export function resetSession(session: ClothSession): boolean {
   if (session.sharedFabric) {
     const skin = session.renderer instanceof SkinnedMeshRenderer ? session.renderer.skin : null;
     decomp = !skin ? decomposeSurfaceRest(session.renderer, session.simFrame, !!session.render.tangents) : null;
-    const { scale } = session.sharedFabric;
+    const { layout, scale } = session.sharedFabric;
+    const sources = rigidPinIds(session.pins).sort((a, b) => a - b);
+    if (layout !== fabricLayout(session.backend, session.renderer, !!session.owner.proxyMesh, sources)) return false;
     if (!decomp || decomp.scale.x !== scale.x || decomp.scale.y !== scale.y || decomp.scale.z !== scale.z) return false;
   }
   applyPoseInit(session, decomp, true);

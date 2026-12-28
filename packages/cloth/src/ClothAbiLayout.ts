@@ -46,6 +46,7 @@ export const STRIDE_STATE = 24;
 
 export const FLAG_TANGENTS = 1;
 export const FLAG_PROXY = 2;
+export const FLAG_MIRRORED_GRID = 4;
 
 export const COLLIDER_KIND_SPHERE = 0;
 export const COLLIDER_KIND_CAPSULE = 1;

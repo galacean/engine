@@ -339,7 +339,17 @@ function samplePose(session: ClothSession, snap: boolean): boolean {
       ? { entity: resolveFrameEntity(renderer, session.owner.inertiaReference), current: simFrame }
       : undefined;
   const moved =
-    pins.length > 0 && samplePins(views, pins, snap, frame, renderer.entity, topology.localPositions, reference);
+    pins.length > 0 &&
+    samplePins(
+      views,
+      pins,
+      snap,
+      frame,
+      renderer.entity,
+      topology.localPositions,
+      reference,
+      session.sharedFabric?.grid?.renderMap
+    );
   if (!targets.length) return moved;
   const skin = (renderer as SkinnedMeshRenderer).skin;
   if (!skin) throw new Error("Cloth skinned targets require a skin.");
