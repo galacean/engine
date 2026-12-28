@@ -204,6 +204,72 @@ describe("Quaternion test", () => {
     expect(toString(out)).to.eq("quat(9, 12, 15, 0)");
   });
 
+  it("toYawPitchRoll keeps yaw and roll near the gimbal lock", () => {
+    const q = new Quaternion();
+    const ypr = new Vector3();
+    for (const pitch of [Math.PI / 2 - 1e-4, -Math.PI / 2 + 1e-4]) {
+      Quaternion.rotationYawPitchRoll(0.3, pitch, 0.2, q);
+      q.toYawPitchRoll(ypr);
+      expect(ypr.x).to.be.closeTo(0.3, 1e-9);
+      expect(ypr.y).to.be.closeTo(pitch, 1e-9);
+      expect(ypr.z).to.be.closeTo(0.2, 1e-9);
+    }
+  });
+
+  it("toYawPitchRoll round trips the rotation on both sides of both poles", () => {
+    const q = new Quaternion();
+    const back = new Quaternion();
+    const ypr = new Vector3();
+    for (const pole of [Math.PI / 2, -Math.PI / 2]) {
+      for (const offset of [2.1e-7, -2.1e-7, 1e-9, -1e-9]) {
+        Quaternion.rotationYawPitchRoll(0.3, pole + offset, 0.2, q);
+        q.toYawPitchRoll(ypr);
+        Quaternion.rotationYawPitchRoll(ypr.x, ypr.y, ypr.z, back);
+        // q and -q are the same rotation
+        const dot = Math.min(1, Math.abs(Quaternion.dot(q, back)));
+        expect(2 * Math.acos(dot)).to.be.lessThan(1e-7);
+      }
+    }
+  });
+
+  it("toEuler of a decomposed Float32 matrix keeps roll at zero near a pole", () => {
+    const deg = Math.PI / 180;
+    const rotation = new Quaternion();
+    const matrix = new Matrix();
+    const translation = new Vector3();
+    const scale = new Vector3();
+    const decomposed = new Quaternion();
+    const euler = new Vector3();
+    const edited = new Quaternion();
+    const expected = new Quaternion();
+    for (const pitch of [90, -90]) {
+      Quaternion.rotationEuler(pitch * deg, 56 * deg, 0, rotation);
+      Matrix.affineTransformation(new Vector3(2, 3, 4), rotation, new Vector3(1, 2, 3), matrix);
+      matrix.decompose(translation, decomposed, scale);
+      decomposed.toEuler(euler);
+      // Edit only the pitch, the way transform.rotation.x = 60 does
+      Quaternion.rotationEuler(Math.sign(pitch) * 60 * deg, euler.y, euler.z, edited);
+      Quaternion.rotationEuler(Math.sign(pitch) * 60 * deg, 56 * deg, 0, expected);
+      const dot = Math.min(1, Math.abs(Quaternion.dot(edited, expected)));
+      expect(2 * Math.acos(dot)).to.be.lessThan(1e-6 * deg);
+    }
+  });
+
+  it("toYawPitchRoll does not depend on the length of the quaternion", () => {
+    const expected = new Quaternion(0.5, 0, 0, 1).toYawPitchRoll(new Vector3());
+    const ypr = new Vector3();
+    for (const s of [1e-300, 1e-90, 1e80, 1e154, 1e300]) {
+      new Quaternion(0.5 * s, 0, 0, s).toYawPitchRoll(ypr);
+      expect(ypr.x).to.be.closeTo(expected.x, 1e-12);
+      expect(ypr.y).to.be.closeTo(expected.y, 1e-12);
+      expect(ypr.z).to.be.closeTo(expected.z, 1e-12);
+    }
+    new Quaternion(0, 0, 0, 0).toYawPitchRoll(ypr);
+    expect(ypr.x).to.eq(0);
+    expect(ypr.y).to.eq(0);
+    expect(ypr.z).to.eq(0);
+  });
+
   it("static toEuler", () => {
     const a = new Quaternion();
     Quaternion.rotationEuler(0, Math.PI / 3, 0, a);
