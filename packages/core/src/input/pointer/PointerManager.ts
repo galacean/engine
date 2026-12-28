@@ -11,10 +11,15 @@ import { PointerEventData } from "./PointerEventData";
 import { PhysicsPointerEventEmitter } from "./emitter/PhysicsPointerEventEmitter";
 import { PointerEventEmitter } from "./emitter/PointerEventEmitter";
 
-function hasEnded(pointer: Pointer): boolean {
+function hasEnded(pointer: Pointer, continuingTouch: boolean): boolean {
   const events = pointer._events;
-  const type = events[events.length - 1]?.type;
-  return type === "pointerleave" || type === "pointercancel";
+  const last = events[events.length - 1];
+  // Without capture a held touch can cross the boundary and return before the next update.
+  return last?.type === "pointercancel" || (last?.type === "pointerleave" && (!continuingTouch || !last.buttons));
+}
+
+function canReuseSlot(pointer: Pointer): boolean {
+  return hasEnded(pointer, false);
 }
 
 type PointerEventEmitterConstructor = new (pool: ClearableObjectPool<PointerEventData>) => PointerEventEmitter;
@@ -120,23 +125,24 @@ export class PointerManager implements IInput {
       let pointer = this._getPointerByID(pointerId);
       const down = evt.type === "pointerdown";
       const touch = evt.pointerType === "touch";
-      if (!pointer || ((down || touch) && hasEnded(pointer))) {
+      const continuingTouch = touch && !down && !this._rejectedTouches.has(pointerId);
+      if (!pointer || ((down || touch) && hasEnded(pointer, continuingTouch))) {
         if (touch) {
           // Listening can start mid-touch. Only a new down can restart an ended or rejected touch.
           if (evt.type === "pointermove") {
-            if (pointer || this._rejectedTouches.has(pointerId)) continue;
+            if (pointer || !continuingTouch) continue;
           } else {
             this._rejectedTouches.delete(pointerId);
             if (!down) continue;
           }
         }
-        if (!this._multiPointerEnabled && !pointers.every(hasEnded)) {
+        if (!this._multiPointerEnabled && !pointers.every(canReuseSlot)) {
           if (touch) this._rejectedTouches.add(pointerId);
           continue;
         }
 
         let index = -1;
-        if (down || touch) index = pointer ? pointers.indexOf(pointer) : pointers.findIndex(hasEnded);
+        if (down || touch) index = pointer ? pointers.indexOf(pointer) : pointers.findIndex(canReuseSlot);
         const previous = index >= 0 ? pointers[index] : null;
         if (previous) {
           // Keep the old contact for dispatch and reuse its slot even when a lower ID is free.

@@ -175,8 +175,8 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     }
     engine.update();
     const { left, top } = canvasDOM.getBoundingClientRect();
-    const send = (action: string, pointerId: number, x: number) => {
-      const buttons = action === "down" || action === "move" ? 1 : 0;
+    const send = (action: string, pointerId: number, x: number, held = action === "down" || action === "move") => {
+      const buttons = held ? 1 : 0;
       const init = { pointerType: "touch", pointerId, clientX: left + x, clientY: top + 150, buttons };
       canvasDOM.dispatchEvent(new PointerEvent("pointer" + action, init));
       if (action === "up") canvasDOM.dispatchEvent(new PointerEvent("pointerleave", init));
@@ -184,6 +184,20 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
 
     return { send, events, enters };
   }
+
+  it.each(["up", "cancel"])("tracks a touch that leaves and returns before %s in the same frame", (end) => {
+    const { send, events } = setupTouches();
+    send("down", 0, 75);
+    engine.update();
+    send("leave", 0, 310, true);
+    send("move", 0, 225);
+    send(end, 0, 225);
+    engine.update();
+    expect(inputManager.isPointerHeldDown()).toBe(false);
+    expect(inputManager.isPointerUp()).toBe(end === "up");
+    expect(inputManager.pointers[0].position.x).toBe(225);
+    expect(events).toEqual([]);
+  });
 
   it("accepts a first move but ignores a rejected touch after the slot frees up", () => {
     const { send, events } = setupTouches();
@@ -237,16 +251,18 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
 
   it.each([
     { bothReleased: false, id: 0 },
+    { bothReleased: false, id: 0, outside: true },
     { bothReleased: false, id: 2 },
     { bothReleased: true, id: 0 },
     { bothReleased: true, id: 2 }
-  ])("checks single-pointer admission (both released=$bothReleased, next ID=$id)", ({ bothReleased, id }) => {
+  ])("checks single-pointer admission %o", ({ bothReleased, id, outside }) => {
     const { send, events } = setupTouches();
     send("down", 0, 75);
     send("down", 1, 225);
     engine.update();
     inputManager.multiPointerEnabled = false;
-    send("up", 0, 75);
+    if (outside) send("leave", 0, 310, true);
+    else send("up", 0, 75);
     if (bothReleased) send("up", 1, 225);
     send("down", id, 75);
     if (!bothReleased) send("move", id, 225);
@@ -258,7 +274,9 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     send("up", id, 75);
     if (!bothReleased) send("up", 1, 225);
     engine.update();
-    expect(events.slice(1)).toEqual(bothReleased ? ["click 75", "click 225", "click 75"] : ["click 75", "click 225"]);
+    const clicks = outside ? ["click 225"] : ["click 75", "click 225"];
+    if (bothReleased) clicks.push("click 75");
+    expect(events.slice(1)).toEqual(clicks);
   });
 
   it.each([false, true])("dispatches consecutive contacts in order (multiPointerEnabled=%s)", (multi) => {
