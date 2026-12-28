@@ -49,6 +49,9 @@ export class UIMask extends Component {
   /** @internal Active masks in root-to-leaf order for the current view. */
   @ignoreClone
   readonly _activeChain: UIMask[] = [];
+  /** @internal Each active Inside mask requires a set bit, each Outside mask a clear bit. */
+  @ignoreClone
+  _stencilReference = 0;
   /** @internal The entire effective chain clips to the intersection in _insideBounds. */
   @ignoreClone
   _canUseScissor = false;
@@ -207,8 +210,10 @@ export class UIMask extends Component {
       }
     }
     if (parent) masks.push(...parent._activeChain);
+    this._stencilReference = parent?._stencilReference ?? 0;
     if (this._hasValidGeometry) {
       const inherited = masks[masks.length - 1];
+      if (!this._outside) this._stencilReference |= 1 << masks.length;
       masks.push(this);
       this._canUseScissor = this._isAxisAlignedRect && !this._outside && (!inherited || inherited._canUseScissor);
     }
@@ -325,6 +330,7 @@ export class UIMask extends Component {
     this.entity._updateFlagManager.removeListener(this._onTransformChanged);
     this._parentMask = null;
     this._activeChain.length = 0;
+    this._stencilReference = 0;
     this._maskTexture = null;
     this._dirtyUpdateFlag = UIMaskUpdateFlags.WorldVolumeAndUV | UIMaskUpdateFlags.ClipState;
     this._canUseScissor = false;

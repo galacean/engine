@@ -6,7 +6,7 @@ import {
   MaskType,
   Material,
   RenderElement,
-  RenderStateOverrideFlags as Flags,
+  RenderStateElementKey,
   Scene,
   SpriteMask,
   SpriteMaskInteraction,
@@ -105,7 +105,7 @@ it("only hands stencil to an intervening material when its resolved comparison r
   }
 });
 
-it("switches handlers only for the Stencil flag, ignoring overrides left by previous draws", async () => {
+it("switches stencil owners only for custom render states and clears stale overrides", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { stencil: false });
   const masks = f.root.scene!._maskManager;
   const context = f.engine._renderContext;
@@ -114,32 +114,41 @@ it("switches handlers only for the Stencil flag, ignoring overrides left by prev
   sprite.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
   element.component = sprite;
   const events: string[] = [];
-  const makeHandler = (name: string) => ({
-    prepare: vi.fn<MaskHandler["prepare"]>(() => Flags.Stencil),
+  const scissor = new Vector4(1, 2, 3, 4);
+  const customRenderStates = { [RenderStateElementKey.StencilStateEnabled]: true };
+  const makeHandler = (name: string, clip: { scissor?: Vector4; customRenderStates?: typeof customRenderStates }) => ({
+    prepare: vi.fn<MaskHandler["prepare"]>((_context, _element, _pass, out) => {
+      Object.assign(out, clip);
+      return true;
+    }),
     drawMask: () => events.push(name + ".draw"),
     exit: () => events.push(name + ".exit"),
     discard: () => events.push(name + ".discard")
   });
-  const a = makeHandler("a");
-  const b = makeHandler("b");
+  const a = makeHandler("a", { customRenderStates });
+  const b = makeHandler("b", { scissor, customRenderStates });
   const getHandler = vi.spyOn(masks, "getMaskHandler").mockReturnValue(a);
   const pass = sprite.getMaterial()!.shader.subShaders[0].passes[0];
-  const overrides = { scissor: new Vector4(1, 2, 3, 4), stencil: {} };
+  const overrides = {};
   const draw = () => masks.drawMask(context, element, pass, overrides);
 
   expect(context.hasStencil).toBe(false);
-  expect(draw()).toBe(Flags.Stencil);
-  a.prepare.mockReturnValueOnce(undefined);
-  expect(draw()).toBeUndefined();
-  getHandler.mockReturnValueOnce({ prepare: () => Flags.Scissor });
-  expect(draw()).toBe(Flags.Scissor);
-  a.prepare.mockReturnValueOnce(Flags.None);
-  expect(draw()).toBe(Flags.None);
+  expect(draw()).toBe(true);
+  expect(overrides).toEqual({ customRenderStates });
+  a.prepare.mockReturnValueOnce(false);
+  expect(draw()).toBe(false);
+  expect(overrides).toEqual({});
+  getHandler.mockReturnValueOnce(makeHandler("clip", { scissor }));
+  expect(draw()).toBe(true);
+  expect(overrides).toEqual({ scissor });
+  a.prepare.mockReturnValueOnce(true);
+  expect(draw()).toBe(true);
+  expect(overrides).toEqual({});
   expect(masks.activeHandler).toBe(a);
   draw();
   getHandler.mockReturnValue(b);
-  b.prepare.mockReturnValueOnce(Flags.Scissor | Flags.Stencil);
-  expect(draw()).toBe(Flags.Scissor | Flags.Stencil);
+  expect(draw()).toBe(true);
+  expect(overrides).toEqual({ scissor, customRenderStates });
   masks.discardMasks();
   masks.exitMask(context);
   expect(events).toEqual(["a.draw", "a.draw", "a.exit", "b.draw", "b.discard"]);
@@ -172,12 +181,37 @@ it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
   }
 );
 
-it("keeps the sprite stencil across an intervening scissored UI draw", async () => {
+it("updates the stencil reference when an intermediate Outside mask drops out and returns", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace);
-  const mask = f.root.createChild().addComponent(SpriteMask);
-  mask.entity.transform.setPosition(64, 64, 0);
-  mask.sprite = f.sprite;
-  mask.width = mask.height = 80;
+  const outer = addMask(f.ui, 64, 64);
+  const hole = setSpriteMask(addMask(outer.entity, 24, 24), f.sprite);
+  hole.mode = UIMaskMode.VisibleOutside;
+  const inner = setSpriteMask(addMask(hole.entity, 96, 96), f.sprite);
+  addImage(f, inner.entity, 120, 120);
+  const sample = () => {
+    render(f);
+    return [64, 88, 104, 120].map((x) => pixel(f, x, 64)[0]);
+  };
+
+  expect(sample()).toEqual([0, 255, 0, 0]);
+  hole.sprite = null;
+  expect(sample()).toEqual([255, 255, 0, 0]);
+  outer.mode = UIMaskMode.VisibleOutside;
+  expect(sample()).toEqual([0, 0, 255, 0]);
+  outer.mode = UIMaskMode.VisibleInside;
+  hole.sprite = f.sprite;
+  expect(sample()).toEqual([0, 255, 0, 0]);
+});
+
+it.each(["Scissor", "Stencil"])("preserves SpriteMask clipping across a UI %s draw", async (clip) => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace);
+  // Two overlapping masks give a count of 2. A stale one-bit UI read mask would hide the second sprite.
+  for (let i = 0; i < 2; i++) {
+    const mask = f.root.createChild().addComponent(SpriteMask);
+    mask.entity.transform.setPosition(64, 64, 0);
+    mask.sprite = f.sprite;
+    mask.width = mask.height = 80;
+  }
   for (const priority of [-1, 1]) {
     const sprite = f.root.createChild().addComponent(SpriteRenderer);
     sprite.entity.transform.setPosition(64 + priority * 36, 64, 0);
@@ -188,12 +222,15 @@ it("keeps the sprite stencil across an intervening scissored UI draw", async () 
     sprite.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
   }
   const rect = addMask(f.ui, 16, 16);
+  if (clip === "Stencil") setSpriteMask(rect, f.sprite);
   addImage(f, rect.entity, 128, 128);
 
   const clear = vi.spyOn(f.engine._hardwareRenderer, "clearRenderTarget");
   render(f);
-  // The only stencil-only clear belongs to the end of the view.
-  expect(clear.mock.calls.filter(([, flags]) => flags === CameraClearFlags.Stencil)).toHaveLength(1);
+  if (clip === "Scissor") {
+    // The only stencil-only clear belongs to the end of the view.
+    expect(clear.mock.calls.filter(([, flags]) => flags === CameraClearFlags.Stencil)).toHaveLength(1);
+  }
   expect(pixel(f, 28, 64)[1]).toBe(255);
   expect(pixel(f, 64, 64)[0]).toBe(255);
   expect(pixel(f, 100, 64)[1]).toBe(255);

@@ -10,28 +10,16 @@ import type { RenderContext } from "./RenderContext";
 import type { RenderElement } from "./RenderElement";
 import { MaskType } from "./enums/MaskType";
 
-/** @internal Identifies which overrides apply to the current draw. */
-export enum RenderStateOverrideFlags {
-  None = 0x0,
-  Scissor = 0x1,
-  Stencil = 0x2
-}
-
-/** @internal Reused by the render queue. Only fields selected by the returned flags are valid. */
-export interface RenderStateOverrides {
-  readonly scissor: Vector4;
-  stencil: RenderStateElementMap;
+/** @internal The queue borrows the selected overrides for one draw. */
+export interface MaskOverrides {
+  scissor?: Readonly<Vector4>;
+  customRenderStates?: Readonly<RenderStateElementMap>;
 }
 
 /** @internal One instance per scene and renderer mask type. */
 export interface MaskHandler {
-  /** Return None to draw unchanged or undefined to skip the pass. */
-  prepare(
-    context: RenderContext,
-    element: RenderElement,
-    pass: ShaderPass,
-    out: RenderStateOverrides
-  ): RenderStateOverrideFlags | undefined;
+  /** Set the overrides needed by this pass. Return false to skip it. */
+  prepare(context: RenderContext, element: RenderElement, pass: ShaderPass, out: MaskOverrides): boolean;
   drawMask?(context: RenderContext, element: RenderElement): void;
   /** Release the active mask while its render target is still bound. */
   exit?(context: RenderContext): void;
@@ -51,6 +39,7 @@ export function registerMaskHandler(type: MaskType, create: (engine: Engine) => 
 export class MaskManager {
   private readonly _handlers = new Map<MaskType, MaskHandler>();
   private _maskHandler?: MaskHandler;
+  private _replaceStates?: RenderStateElementMap;
 
   constructor(private readonly _engine: Engine) {}
 
@@ -69,16 +58,13 @@ export class MaskManager {
     return handler;
   }
 
-  drawMask(
-    context: RenderContext,
-    element: RenderElement,
-    pass: ShaderPass,
-    out: RenderStateOverrides
-  ): RenderStateOverrideFlags | undefined {
+  drawMask(context: RenderContext, element: RenderElement, pass: ShaderPass, out: MaskOverrides): boolean {
     const type = element.component._maskType;
     const handler = this.getMaskHandler(type);
-    const flags = handler.prepare(context, element, pass, out);
-    if (flags === undefined || !(flags & RenderStateOverrideFlags.Stencil)) return flags;
+    out.scissor = undefined;
+    out.customRenderStates = undefined;
+    if (!handler.prepare(context, element, pass, out)) return false;
+    if (!out.customRenderStates) return true;
     if (!handler.drawMask) {
       throw new Error(`Mask handler for type ${type} requested a draw without implementing drawMask`);
     }
@@ -88,7 +74,15 @@ export class MaskManager {
       this._maskHandler = handler;
     }
     handler.drawMask(context, element);
-    return flags;
+    return true;
+  }
+
+  /** Replace only the selected stencil bits without writing color or depth. */
+  applyStencilWrite(pass: ShaderPass, data: ShaderData, writeMask: number, reference: number): void {
+    const customRenderStates = (this._replaceStates ??= maskWriteStates(StencilOperation.Replace));
+    customRenderStates[Key.StencilStateWriteMask] = writeMask;
+    customRenderStates[Key.StencilStateReferenceValue] = reference;
+    pass._renderState._applyStates(this._engine, false, pass._renderStateDataMap, data, customRenderStates, data);
   }
 
   exitMask(context: RenderContext): void {
@@ -109,28 +103,10 @@ export class MaskManager {
   }
 }
 
-/** @internal Receiver draws compare the stencil without changing its contents. */
-export function maskReadStates(compare: CompareFunction, reference: number, mask?: number): RenderStateElementMap {
-  return {
-    [Key.StencilStateEnabled]: true,
-    [Key.StencilStateWriteMask]: 0,
-    [Key.StencilStateReferenceValue]: reference,
-    [Key.StencilStateMask]: mask,
-    [Key.StencilStateCompareFunctionFront]: compare,
-    [Key.StencilStateCompareFunctionBack]: compare
-  };
-}
-
 /** @internal Mask geometry writes stencil for both faces while preserving the color buffer. */
-export function maskWriteStates(
-  operation: StencilOperation,
-  writeMask?: number,
-  reference?: number
-): RenderStateElementMap {
+export function maskWriteStates(operation: StencilOperation): RenderStateElementMap {
   return {
     [Key.StencilStateEnabled]: true,
-    [Key.StencilStateWriteMask]: writeMask,
-    [Key.StencilStateReferenceValue]: reference,
     [Key.StencilStatePassOperationFront]: operation,
     [Key.StencilStatePassOperationBack]: operation,
     [Key.StencilStateCompareFunctionFront]: CompareFunction.Always,
@@ -150,10 +126,10 @@ export function prepareMaterialStencil(
   context: RenderContext,
   pass: ShaderPass,
   data: ShaderData,
-  overrides?: RenderStateElementMap
+  customRenderStates?: Readonly<RenderStateElementMap>
 ): void {
   // Mask geometry and its receivers supply their own test. Other overrides leave the material test intact.
-  if (!context.hasStencil || overrides?.[Key.StencilStateEnabled] !== undefined) return;
+  if (!context.hasStencil || customRenderStates?.[Key.StencilStateEnabled] !== undefined) return;
   const masks = context.camera.scene!._maskManager;
   if (!context.canClearStencil && !masks.activeHandler) return;
   const { stencilState: state, depthState } = pass._renderState;

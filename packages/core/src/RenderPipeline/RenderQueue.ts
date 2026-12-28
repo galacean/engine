@@ -1,9 +1,9 @@
-import { Vector4 } from "@galacean/engine-math";
+import type { Vector4 } from "@galacean/engine-math";
 import { Utils } from "../Utils";
 import { RenderQueueType } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
-import { prepareMaterialStencil, RenderStateOverrideFlags, type RenderStateOverrides } from "./MaskManager";
+import { type MaskOverrides, prepareMaterialStencil } from "./MaskManager";
 import { MaskType } from "./enums/MaskType";
 import { PipelineStage } from "./enums/PipelineStage";
 import { BatcherManager } from "./BatcherManager";
@@ -34,7 +34,7 @@ export class RenderQueue {
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
   private readonly _compileMacros = new ShaderMacroCollection();
-  private readonly _overrides: RenderStateOverrides = { scissor: new Vector4(), stencil: {} };
+  private readonly _overrides: MaskOverrides = {};
 
   constructor(public renderQueueType: RenderQueueType) {}
 
@@ -52,7 +52,11 @@ export class RenderQueue {
   }
 
   /** A mask geometry draw supplies its own transient states and bypasses receiver dispatch. */
-  render(context: RenderContext, pipelineStageTagValue: string, overrideStates?: RenderStateElementMap): void {
+  render(
+    context: RenderContext,
+    pipelineStageTagValue: string,
+    queueCustomRenderStates?: Readonly<RenderStateElementMap>
+  ): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
     if (length === 0) {
@@ -103,24 +107,23 @@ export class RenderQueue {
         }
 
         const renderState = shaderPass._renderState;
-        if (!overrideStates) {
+        if (!queueCustomRenderStates) {
           const passQueueType = renderState._getRenderQueueByShaderData(shaderPass._renderStateDataMap, materialData);
           if (passQueueType !== renderQueueType) {
             continue;
           }
         }
 
-        let states = overrideStates;
-        let scissor: Vector4 | undefined;
+        let customRenderStates = queueCustomRenderStates;
+        let scissor: Readonly<Vector4> | undefined;
         if (maskManager) {
-          if (!states && component._maskType !== MaskType.None) {
+          if (!customRenderStates && component._maskType !== MaskType.None) {
             const overrides = this._overrides;
-            const flags = maskManager.drawMask(context, curElement, shaderPass, overrides);
-            if (flags === undefined) continue;
-            if (flags & RenderStateOverrideFlags.Scissor) scissor = overrides.scissor;
-            if (flags & RenderStateOverrideFlags.Stencil) states = overrides.stencil;
+            if (!maskManager.drawMask(context, curElement, shaderPass, overrides)) continue;
+            scissor = overrides.scissor;
+            customRenderStates = overrides.customRenderStates;
           }
-          prepareMaterialStencil(context, shaderPass, materialData, states);
+          prepareMaterialStencil(context, shaderPass, materialData, customRenderStates);
         }
 
         const program = shaderPass._getShaderProgram(engine, compileMacros);
@@ -196,7 +199,7 @@ export class RenderQueue {
           component._isFrontFaceInvert(),
           shaderPass._renderStateDataMap,
           material.shaderData,
-          states,
+          customRenderStates,
           renderElementShaderData
         );
 
