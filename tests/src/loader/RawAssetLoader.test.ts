@@ -1,7 +1,7 @@
-import { AssetType, BufferAsset, JSONAsset, TextAsset } from "@galacean/engine";
+import { AssetPromise, AssetType, BufferAsset, JSONAsset, TextAsset } from "@galacean/engine";
 import "@galacean/engine-loader";
 import { WebGLEngine } from "@galacean/engine";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 let engine: WebGLEngine;
 
@@ -11,6 +11,74 @@ beforeAll(async function () {
 
 afterAll(() => {
   engine.destroy();
+});
+
+describe.each([
+  { ext: "txt", value: "ready", type: TextAsset },
+  { ext: "json", value: { ready: true }, type: JSONAsset },
+  { ext: "bin", value: new ArrayBuffer(4), type: BufferAsset }
+])("raw $ext loads", ({ ext, value, type }) => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("stops retries when canceled during backoff", async () => {
+    vi.useFakeTimers();
+    const send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
+      this.dispatchEvent(new ProgressEvent("error"));
+    });
+    const url = `retry.${ext}`;
+    const task = engine.resourceManager.load({ url, retryCount: 3, retryInterval: 100 });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(vi.getTimerCount()).toBe(1);
+    engine.resourceManager.cancelNotLoaded(url);
+    await expect(task).rejects.toBe("canceled");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("only cancels the underlying request for the main load and allows an immediate retry", async () => {
+    const abort = vi.fn();
+    const pending = new AssetPromise((resolve, reject, complete, detail, onCancel) => onCancel(abort));
+    const manager = engine.resourceManager;
+    const request = vi
+      .spyOn(manager, "_request")
+      .mockReturnValueOnce(pending)
+      .mockReturnValue(AssetPromise.resolve(value));
+    const url = `shared.${ext}`;
+    const main = manager.load(url);
+    const subscriber = manager.load(url);
+    subscriber.cancel();
+    await expect(subscriber).rejects.toBe("canceled");
+    expect(abort).not.toHaveBeenCalled();
+    main.cancel();
+    const retry = manager.load(url);
+    await expect(main).rejects.toBe("canceled");
+    expect(abort).toHaveBeenCalledOnce();
+    const asset = await retry;
+    expect(asset).toBeInstanceOf(type);
+    expect(manager.getFromCache(url)).toBe(asset);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips asset creation when canceled just before delivery", async () => {
+    vi.spyOn(engine.resourceManager, "_request").mockReturnValue(AssetPromise.resolve(value));
+    const task = engine.resourceManager.load(`settled.${ext}`);
+    // A discarded asset would still consume an EngineObject ID between the two markers.
+    const before = new TextAsset(engine).instanceId;
+    await Promise.resolve();
+    if (ext === "bin") await Promise.resolve();
+    task.cancel();
+    await expect(task).rejects.toBe("canceled");
+    expect(new TextAsset(engine).instanceId).toBe(before + 1);
+  });
+
+  it("preserves the request error", async () => {
+    const error = new Error("request failed");
+    vi.spyOn(engine.resourceManager, "_request").mockReturnValue(new AssetPromise((_, reject) => reject(error)));
+    await expect(engine.resourceManager.load(`error.${ext}`)).rejects.toBe(error);
+  });
 });
 
 describe("TextLoader", () => {
