@@ -15,6 +15,7 @@ import { JointDirtyFlags } from "./JointDirtyFlags";
 
 /**
  * A constraint between the Entity's RigidBody and another body or the world.
+ * @remarks A broken joint is destroyed. Add a new joint to reconnect the bodies.
  * @decorator `@dependentComponents(RigidBody, DependentMode.AutoAdd)`
  */
 @dependentComponents(RigidBody, DependentMode.AutoAdd)
@@ -240,6 +241,15 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   /**
    * @internal
    */
+  _onBreak(): void {
+    this.destroy();
+    // Releasing the constraint wakes the bodies. Do it before scripts can put them back to sleep.
+    if (this.pendingDestroy) this._destroyNativeJoint();
+  }
+
+  /**
+   * @internal
+   */
   _rebuildNativeJoint(): void {
     if (!this._phasedActiveInScene) return;
     const scene = this.scene!;
@@ -247,7 +257,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const actor = body._getRegisteredActor(scene);
     const connectedBody = this._connectedBody;
     const connectedActor = connectedBody?._getRegisteredActor(scene) ?? null;
-    if (!actor || (connectedBody && !connectedActor)) return this._destroyNativeJoint();
+    if (this.pendingDestroy || !actor || (connectedBody && !connectedActor)) return this._destroyNativeJoint();
 
     const replacing = !!this._nativeJoint;
     if (replacing) this._destroyNativeJoint();
@@ -299,24 +309,26 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   protected _destroyNativeJoint(): void {
     const nativeJoint = this._nativeJoint;
-    if (nativeJoint) {
-      if (this._referenceRotation && this._automaticConnectedAnchor && !this.destroyed) {
-        (this._anchorAtDisable ??= new Vector3()).copyFrom(this.anchor);
-      }
-      this._physicsScene!._removeDirtyJoint(this);
-      this._dirtyFlags = 0;
-      this._physicsScene = null;
-      nativeJoint.destroy();
-      this._nativeJoint = null;
-      this._wakeBodies();
+    if (!nativeJoint) return;
+
+    if (this._referenceRotation && this._automaticConnectedAnchor && !this.destroyed && !this.pendingDestroy) {
+      (this._anchorAtDisable ??= new Vector3()).copyFrom(this.anchor);
     }
+    const physicsScene = this._physicsScene!;
+    physicsScene._removeDirtyJoint(this);
+    physicsScene._breakableJoints.delete(this.instanceId);
+    this._dirtyFlags = 0;
+    this._physicsScene = null;
+    nativeJoint.destroy();
+    this._nativeJoint = null;
+    this._wakeBodies();
   }
 
   /** Initialize a newly created or rebuilt native joint without queuing a simulation update. */
   protected _syncNative(flags = 0): void {
     if (this._bodyInfo.massScale !== 1) flags |= JointDirtyFlags.MassScale;
     if (this._connectedBodyInfo.massScale !== 1) flags |= JointDirtyFlags.ConnectedMassScale;
-    if (this._breakForce !== Infinity || this._breakTorque !== Infinity) flags |= JointDirtyFlags.BreakThresholds;
+    if (this._isBreakable()) flags |= JointDirtyFlags.BreakThresholds;
     if (flags) this._applyParameters(flags);
   }
 
@@ -334,7 +346,12 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (flags & JointDirtyFlags.ConnectedMassScale) {
       nativeJoint.setConnectedMassScale?.(this._connectedBodyInfo.massScale);
     }
-    if (flags & JointDirtyFlags.BreakThresholds) nativeJoint.setBreakForce(this._breakForce, this._breakTorque);
+    if (flags & JointDirtyFlags.BreakThresholds) {
+      const joints = this._physicsScene!._breakableJoints;
+      if (this._isBreakable()) joints.set(this.instanceId, this);
+      else joints.delete(this.instanceId);
+      nativeJoint.setBreakForce(this._breakForce, this._breakTorque, this.instanceId);
+    }
   }
 
   protected _wakeBodies(onlyIfSleeping = false): void {
@@ -346,6 +363,10 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (connectedBody && connectedBody.scene === this.scene && (!onlyIfSleeping || connectedBody.isSleeping())) {
       connectedBody.wakeUp();
     }
+  }
+
+  private _isBreakable(): boolean {
+    return this._breakForce !== Infinity || this._breakTorque !== Infinity;
   }
 
   private _setMassScale(info: JointBodyInfo, value: number): void {

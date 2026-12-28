@@ -5,6 +5,7 @@ import {
   AnimationVector3Curve,
   FixedJoint,
   HingeJoint,
+  Joint,
   JointLimits,
   JointMotor,
   SpringJoint,
@@ -441,26 +442,59 @@ describe("Joint", function () {
     }
   });
 
-  it("rebuilds a broken joint when switching to another active body", () => {
+  it.each([{ Type: FixedJoint }, { Type: HingeJoint }])("keeps $Type.name broken when the hook resumes", ({ Type }) => {
     const physics = engine.sceneManager.activeScene.physics;
-    physics.gravity.set(0, -10, 0);
-    const first = rootEntity.createChild().addComponent(RigidBody);
-    const second = rootEntity.createChild().addComponent(RigidBody);
-    first.isKinematic = second.isKinematic = true;
-    const owner = rootEntity.createChild();
-    const joint = owner.addComponent(FixedJoint);
-    const body = owner.getComponent(RigidBody)!;
-    joint.connectedBody = first;
+    const hook = rootEntity.createChild();
+    const hookBody = hook.addComponent(RigidBody);
+    hookBody.isKinematic = true;
+    const box = rootEntity.createChild().addComponent(RigidBody);
+    const joint = hook.addComponent(Type);
+    joint.connectedBody = box;
     joint.breakForce = 1;
-    physics._update(0.2);
-    expect(body.linearVelocity.y).toBeLessThan(-0.5);
 
-    joint.breakForce = Infinity;
-    body.linearVelocity.set(0, 0, 0);
-    joint.connectedBody = second;
-    const height = owner.transform.worldPosition.y;
+    let reenabled = false;
+    hook.addComponent(
+      class extends Script {
+        override onPhysicsUpdate(): void {
+          if (!joint.pendingDestroy || reenabled) return;
+          reenabled = true;
+          hookBody.enabled = false;
+          hookBody.enabled = true;
+          // A second break would hide an accidental reconnection.
+          joint.breakForce = Infinity;
+        }
+      }
+    );
+    vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(physics.fixedTimeStep * 6);
+    engine.update();
+    expect(reenabled).toBe(true);
+    expect(box.linearVelocity.y).toBeLessThan(-0.5);
+    expect(joint.destroyed).toBe(true);
+    expect(hook.getComponent<Joint>(Type)).toBeNull();
+
+    hook.addComponent(Type).connectedBody = box;
+    const height = box.entity.transform.worldPosition.y;
     physics._update(0.2);
-    expect(owner.transform.worldPosition.y).toBeCloseTo(height, 4);
+    expect(box.entity.transform.worldPosition.y).toBeCloseTo(height, 3);
+  });
+
+  it("respects sleep() called in onUpdate after a spring breaks", () => {
+    const box = rootEntity.createChild().addComponent(RigidBody);
+    const spring = box.entity.addComponent(SpringJoint);
+    spring.breakForce = 1;
+    spring.connectedAnchor.y = 2;
+    box.entity.addComponent(
+      class extends Script {
+        override onUpdate(): void {
+          box.sleep();
+        }
+      }
+    );
+
+    vi.spyOn(engine.time, "deltaTime", "get").mockReturnValue(engine.sceneManager.activeScene.physics.fixedTimeStep);
+    engine.update();
+    expect(spring.destroyed).toBe(true);
+    expect(box.isSleeping()).toBe(true);
   });
 
   it("retains a fixed joint's world frame until the automatic anchor is explicitly refreshed", () => {
@@ -812,7 +846,7 @@ describe("Joint", function () {
     expect(stiffness).toHaveBeenCalledExactlyOnceWith(30);
     expect(damping).not.toHaveBeenCalled();
     expect(mass).toHaveBeenCalledExactlyOnceWith(1);
-    expect(threshold).toHaveBeenCalledExactlyOnceWith(100, 200);
+    expect(threshold).toHaveBeenCalledExactlyOnceWith(100, 200, spring.instanceId);
   });
 
   it("retains unsupported joint mass scales without waking either body", function () {

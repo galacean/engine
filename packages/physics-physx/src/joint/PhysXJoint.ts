@@ -33,11 +33,12 @@ export class PhysXJoint<T extends PxJointHandle = PxJointHandle> implements IJoi
     this._physX._pxJointSetScale1(this._pxJoint, 1 / value);
   }
 
-  setBreakForce(force: number, torque: number): void {
+  setBreakForce(force: number, torque: number, jointId: number): void {
     this._physX._pxJointSetBreakForce(
       this._pxJoint,
       Math.min(force, PhysXJoint._maxFloat32),
-      Math.min(torque, PhysXJoint._maxFloat32)
+      Math.min(torque, PhysXJoint._maxFloat32),
+      jointId
     );
   }
 

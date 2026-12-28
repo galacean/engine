@@ -47,6 +47,8 @@ All joint types share the following common characteristics:
    - `breakForce`: Maximum force the joint can withstand
    - `breakTorque`: Maximum torque the joint can withstand
 
+   When a joint breaks, the constraint stops working immediately and the component is destroyed at the end of the frame. Re-enabling a body or changing the connected body cannot repair it. Add a new joint to reconnect the bodies.
+
 4. **Physics Calculation Intervention**:
    - `connectedMassScale` and `massScale`: Used to adjust both mass and rotational inertia of the connected and own rigid bodies during the joint solve. A value above 1 makes the body heavier for the joint solver. When migrating from Unity, use the reciprocal of its inverse mass scale (`1 / unityValue`).
 
@@ -97,7 +99,7 @@ Each component of `anchor` and `connectedAnchor` must fit in a finite Float32. I
 
 Joint anchors use the signed components of each body's `Transform.lossyWorldScale`. In a sheared hierarchy, the joint anchor can differ from the corresponding point on the rendered mesh. During automatic capture, if any scale axis on the connected body is zero (so local offset conversion is undefined), the anchor falls back to the connected body's local origin; an already-captured local anchor continues to scale with the entity.
 
-Destroying the connected body has the same effect as setting `connectedBody = null`: in automatic mode, the joint pins its own anchor at its current world position; in manual mode, `connectedAnchor` keeps its numeric values as world coordinates. Changing the connection creates a new constraint, even if the previous one has broken.
+Destroying the connected body has the same effect as setting `connectedBody = null`: in automatic mode, the joint pins its own anchor at its current world position; in manual mode, `connectedAnchor` keeps its numeric values as world coordinates.
 
 ### Common Property Configuration
 
