@@ -36,7 +36,8 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   private readonly _physicsEvents = {
     contactEvents: [] as ContactEvent[],
     contactEventCount: 0,
-    triggerEvents: [] as TriggerEvent[]
+    triggerEvents: [] as TriggerEvent[],
+    brokenJointIds: [] as number[]
   };
 
   constructor(physX: PhysXApi) {
@@ -111,6 +112,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
   update(elapsedTime: number): IPhysicsEvents {
     const physicsEvents = this._physicsEvents;
     physicsEvents.contactEventCount = 0;
+    physicsEvents.brokenJointIds.length = 0;
     const header = this._physX._pxSceneStep(this._pxScene, elapsedTime);
     if (header) this._readEvents(header);
     const triggerEvents = physicsEvents.triggerEvents;
@@ -301,6 +303,7 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     this._triggerEventPool.length = 0;
     const events = this._physicsEvents;
     events.contactEvents.length = events.triggerEvents.length = events.contactEventCount = 0;
+    events.brokenJointIds.length = 0;
     this._physX._pxSceneGc(this._pxScene);
   }
 
@@ -392,10 +395,14 @@ export class PhysXPhysicsScene implements IPhysicsScene {
     const eventStart = heap[index];
     const eventEnd = eventStart + heap[index + 1];
     const contactFloatBase = heap[index + 2];
-    // Each event occupies five Uint32s: type, two shape IDs, contact count and relative Float32 offset.
+    // Each five-word record starts with a tag. Joint breaks use only the first ID slot.
     for (let i = eventStart; i < eventEnd; i += 5) {
       const type = heap[i];
       const first = heap[i + 1];
+      if (type === SceneEventType.JointBreak) {
+        this._physicsEvents.brokenJointIds.push(first);
+        continue;
+      }
       const second = heap[i + 2];
       if (type < SceneEventType.TriggerBegin) {
         this._bufferContactEvent(first, second, heap[i + 3], contactFloatBase + heap[i + 4], type);
@@ -466,8 +473,9 @@ class ContactEvent implements IContactEvent {
 
 type QueryBuffer<T extends Float64Array | Uint32Array> = PhysicsQueryResult<T> & { offset: number; length: number };
 
-// PxSceneEvents uses the PhysicsEventState values (0–2) for contacts, followed by the trigger tags.
+// PxSceneEvents uses the PhysicsEventState values (0–2) for contacts, followed by triggers and joint breaks.
 const enum SceneEventType {
   TriggerBegin = 3,
-  TriggerEnd
+  TriggerEnd,
+  JointBreak
 }

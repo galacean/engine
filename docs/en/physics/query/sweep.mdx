@@ -12,7 +12,7 @@ To check whether a box fits through a doorway or a jumping character will hit a 
 - To filter [collision layers](/en/docs/physics/collider/collisionLayer), always pass `distance` (`Number.MAX_VALUE` if unlimited) before `layerMask`; omitting `distance` lets TypeScript treat the numeric `Layer` enum as `distance`. Queries test all layers and include triggers by default.
 - Only positive-distance hits are reported. Use an [overlap query](/en/docs/physics/query/overlap) to check the starting position or a [raycast](/en/docs/physics/query/raycast) when the object's volume does not matter.
 
-The examples use a `scene` with [physics enabled](/en/docs/physics/overall). Dimensions and distances use world units. If upgrading an existing project, note that `capsuleCast` height now includes both caps and defaults to the Y axis instead of X; see [Migrating from Shapes](/en/docs/physics/collider/overview#migrating-from-shapes).
+The examples use a `scene` with [physics enabled](/en/docs/physics/overall). Dimensions and distances use world units.
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*AicVTLV-8dsAAAAAQHAAAAgAesJ_AQ/original" />
 

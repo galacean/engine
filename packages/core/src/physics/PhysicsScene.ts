@@ -95,6 +95,8 @@ export class PhysicsScene implements IShapeOwner {
   _nativePhysicsScene: IPhysicsScene;
   /** @internal */
   _writingBackBody: RigidBody | null;
+  /** @internal */
+  readonly _breakableJoints = new Map<number, Joint>();
 
   private _scene: Scene;
   private _restTime: number = 0;
@@ -727,6 +729,12 @@ export class PhysicsScene implements IShapeOwner {
         joint._syncDirtyParameters();
       }
       const events = nativePhysicsScene.update(fixedTimeStep);
+      const brokenJointIds = events.brokenJointIds;
+      if (brokenJointIds) {
+        for (let j = 0; j < brokenJointIds.length; j++) {
+          this._breakableJoints.get(brokenJointIds[j])!._onBreak();
+        }
+      }
       this._writeBackPoses();
       this._dispatchEvents(events);
     }

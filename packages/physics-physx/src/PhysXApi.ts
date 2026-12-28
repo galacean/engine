@@ -309,7 +309,7 @@ export interface PhysXApi {
   ): void;
   _pxJointSetScale0(j: PxJointHandle, k: number): void;
   _pxJointSetScale1(j: PxJointHandle, k: number): void;
-  _pxJointSetBreakForce(j: PxJointHandle, force: number, torque: number): void;
+  _pxJointSetBreakForce(j: PxJointHandle, force: number, torque: number, jointId: number): void;
   _pxJointRelease(j: PxJointHandle): void;
   _pxSpringSetMinDistance(j: PxSpringJointHandle, v: number): void;
   _pxSpringSetMaxDistance(j: PxSpringJointHandle, v: number): void;

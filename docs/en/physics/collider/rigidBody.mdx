@@ -115,7 +115,7 @@ PhysX uses a linear sweep for dynamic bodies and speculative contacts for kinema
 | [**wakeUp**](/apis/core/#RigidBody-wakeUp) | Wake the RigidBody up |
 | [**isSleeping**](/apis/core/#RigidBody-isSleeping) | Whether the RigidBody is sleeping |
 
-For `applyForce`, `applyForceAtPosition` and `applyTorque`, each component of the force, position and torque must fit in a finite Float32. Otherwise the engine logs an error and ignores the call.
+For `applyForce`, `applyForceAtPosition` and `applyTorque`, each component of the force, position and torque must fit in a finite Float32. Otherwise the engine logs an error and ignores the call. A zero force or torque leaves a sleeping body asleep. Call `wakeUp()` to wake it explicitly.
 
 ## Script Usage
 

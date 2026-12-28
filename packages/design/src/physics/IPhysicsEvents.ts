@@ -35,4 +35,6 @@ export interface IPhysicsEvents {
   readonly contactEventCount: number;
   /** Trigger events for the step; all entries up to `triggerEvents.length` are valid. */
   readonly triggerEvents: ReadonlyArray<ITriggerEvent>;
+  /** IDs passed to IJoint.setBreakForce for joints that broke during this step. */
+  readonly brokenJointIds?: readonly number[];
 }

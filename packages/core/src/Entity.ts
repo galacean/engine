@@ -13,7 +13,7 @@ import { EngineObject } from "./base";
 import { CloneMode, registerDefaultCloneMode } from "./clone/CloneDecorators";
 import { ComponentCloner } from "./clone/ComponentCloner";
 import { ActiveChangeFlag } from "./enums/ActiveChangeFlag";
-import { EntityModifyFlags } from "./enums/EntityModifyFlags";
+import { EntityInternalModifyFlags, EntityModifyFlags } from "./enums/EntityModifyFlags";
 import { DisorderedArray } from "./utils/DisorderedArray";
 
 /**
@@ -55,6 +55,7 @@ export class Entity extends EngineObject {
    * @internal
    */
   static _traverseSetOwnerScene(entity: Entity, scene: Scene | null | undefined): void {
+    if (entity._scene && entity._scene !== scene) entity._dispatchModify(EntityInternalModifyFlags.SceneExit, entity);
     entity._scene = scene;
     const children = entity._children;
     for (let i = children.length - 1; i >= 0; i--) {

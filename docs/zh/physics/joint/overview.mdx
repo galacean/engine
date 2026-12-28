@@ -31,7 +31,9 @@ label: Physics
    - 主体刚体：挂载关节组件的实体上的刚体
    - 连接对象：`connectedBody` 指定目标刚体，设为 `null` 时连接到世界空间。
 
-   两个刚体都在同一场景中启用时，关节约束生效。刚体暂时不可用时，关节保留连接设置，等两个刚体再次生效后自动重连。
+   两个刚体在同一场景中启用时，关节约束生效。临时停用刚体、关节或实体再恢复，会保留原来的锚点和参考旋转。例如，门打开到 45° 时停用再启用，铰链仍读作 45°。更换 `connectedBody` 会重新确定零点。
+
+   关节连接到世界时，在同一场景内直接更换父节点会保留零点和锚点。如果把实体或它的祖先移出场景，再加入任一场景，关节会按当前位姿重新确定零点和自动锚点。手动设置的世界锚点保持不变。
 
 2. **锚点设置**：
 
@@ -44,6 +46,8 @@ label: Physics
 
    - `breakForce`：关节能承受的最大力
    - `breakTorque`：关节能承受的最大扭矩
+
+   关节断裂后立即失去约束，组件在帧末销毁。重新启用刚体或更换连接对象都无法恢复断裂的关节。要重新连接，请添加新的关节组件。
 
 4. **质量计算干预**：
    - `connectedMassScale` 和 `massScale`：用于调整连接刚体和主体刚体在约束求解中的质量与转动惯量。大于 1 时，关节求解会把对应刚体视为更重。Unity 使用逆质量倍率，迁移时取倒数（`1 / unityValue`）。
@@ -87,7 +91,7 @@ joint.automaticConnectedAnchor = false;
 joint.connectedAnchor.set(0, 0, 0);
 ```
 
-开启 `automaticConnectedAnchor` 后，如果修改 `anchor` 使缩放后的锚点偏移发生变化，引擎会按当前位姿重新计算连接点。即使偏移不变，也可以再次将 `automaticConnectedAnchor` 设为 `true` 来重新计算。如果关节尚未生效，引擎会等到建立连接时再计算。
+开启 `automaticConnectedAnchor` 后，如果修改 `anchor` 使缩放后的锚点偏移发生变化，引擎会按当前位姿重新计算连接点。即使偏移不变，也可以再次将 `automaticConnectedAnchor` 设为 `true` 来重新计算。关节停用期间修改了局部锚点，会在恢复连接时重新计算。仅改变缩放或重复写入相同的局部锚点，会保留原来的连接点。
 
 为 `connectedAnchor` 写入有效值会将 `automaticConnectedAnchor` 设为 `false`。直接关闭自动计算会保留当前连接点。
 
@@ -97,7 +101,7 @@ joint.connectedAnchor.set(0, 0, 0);
 
 自动计算连接点时，如果某个轴的缩放为零，无法反推出局部坐标，连接点就取目标刚体的局部原点。已计算好的局部连接点仍会随缩放变化。
 
-销毁所连接的 `connectedBody` 等同于设置 `connectedBody = null`：在自动模式下会把连接固定到自身锚点当前所在的世界位置；在手动模式下保留 `connectedAnchor` 数值作为世界坐标。重新设置连接目标会建立新约束，即使旧约束此前已断裂也是如此。
+销毁所连接的 `connectedBody` 等同于设置 `connectedBody = null`：在自动模式下会把连接固定到自身锚点当前所在的世界位置；在手动模式下保留 `connectedAnchor` 数值作为世界坐标。
 
 ### 通用属性配置
 

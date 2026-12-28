@@ -1356,6 +1356,23 @@ describe("RigidBody", function () {
     expect(boxCollider.isSleeping()).false;
   });
 
+  it.each(["applyForce", "applyForceAtPosition", "applyTorque"] as const)(
+    "%s leaves a sleeping body asleep only for zero input",
+    (method) => {
+      const physics = engine.sceneManager.activeScene.physics;
+      const body = rootEntity.createChild().addComponent(RigidBody);
+      body.useGravity = false;
+      const point = new Vector3(0, 1, 0);
+      body.sleep();
+      body[method](new Vector3(), point);
+      physics._update(physics.fixedTimeStep);
+      expect(body.isSleeping()).toBe(true);
+
+      body[method](new Vector3(0, 0, 1), point);
+      expect(body.isSleeping()).toBe(false);
+    }
+  );
+
   it("applyForce", function () {
     const box = addBox(new Vector3(2, 2, 2), true, new Vector3(0, 0, 0));
     const boxCollider = box.getComponent(RigidBody);

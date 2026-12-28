@@ -31,8 +31,9 @@ export interface IJoint {
 
   /**
    * Set the maximum force and torque the joint can apply before breaking.
+   * @param jointId - ID to report in IPhysicsEvents.brokenJointIds when the constraint breaks.
    */
-  setBreakForce(force: number, torque: number): void;
+  setBreakForce(force: number, torque: number, jointId: number): void;
 
   /**
    * Destroy the joint.

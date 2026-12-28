@@ -12,7 +12,7 @@ label: Physics
 - 过滤[碰撞层](/docs/physics/collider/collisionLayer)时请先传距离（无限制用 `Number.MAX_VALUE`）再传层掩码——直接省略距离会导致数值型的 `Layer` 枚举被当作距离。查询默认同时检测所有层以及触发器。
 - 只报告正距离命中。需要判断起点是否已被占用时，使用[重叠检测](/docs/physics/query/overlap)。如果无需考虑体积，可以用[射线检测](/docs/physics/query/raycast)。
 
-以下示例假设已在 `scene` 中[启用物理](/docs/physics/overall)。尺寸和距离使用世界单位。如果从旧版升级，`capsuleCast` 的总高度现包含两端半球，默认胶囊方向也已由 X 轴改为 Y 轴，详见[从碰撞形状迁移](/docs/physics/collider/overview#从碰撞形状迁移)。
+以下示例假设已在 `scene` 中[启用物理](/docs/physics/overall)。尺寸和距离使用世界单位。
 
 <Image src="https://mdn.alipayobjects.com/huamei_3zduhr/afts/img/A*AicVTLV-8dsAAAAAQHAAAAgAesJ_AQ/original" />
 

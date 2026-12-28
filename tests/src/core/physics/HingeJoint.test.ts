@@ -163,6 +163,103 @@ describe("HingeJoint", function () {
     expect(angularVelocity.y / angularVelocity.length()).toBeCloseTo(1, 4);
   });
 
+  it.each(["body", "joint", "parent", "joint then parent", "parent then joint"])(
+    "preserves the hinge zero and limits after disabling and restoring the %s",
+    (target) => {
+      const physics = engine.sceneManager.activeScene.physics;
+      const group = rootEntity.createChild();
+      const frame = group.createChild();
+      frame.addComponent(RigidBody).isKinematic = true;
+      const door = group.createChild();
+      const body = door.addComponent(RigidBody);
+      body.useGravity = false;
+      const hinge = frame.addComponent(HingeJoint);
+      hinge.connectedBody = body;
+      hinge.axis.set(0, 1, 0);
+      hinge.limits = new JointLimits();
+      hinge.limits.min = -90;
+      hinge.limits.max = 90;
+      hinge.useLimits = true;
+      door.transform.setRotation(0, 45, 0);
+      physics._update(physics.fixedTimeStep);
+      expect(hinge.angle).toBeCloseTo(45, 2);
+
+      if (target === "joint then parent") {
+        hinge.enabled = false;
+        group.isActive = false;
+        group.isActive = true;
+        hinge.enabled = true;
+      } else if (target === "parent then joint") {
+        group.isActive = false;
+        hinge.enabled = false;
+        hinge.enabled = true;
+        group.isActive = true;
+      } else if (target === "parent") {
+        group.isActive = false;
+        group.isActive = true;
+      } else {
+        const component = target === "body" ? body : hinge;
+        component.enabled = false;
+        component.enabled = true;
+      }
+      expect(hinge.angle).toBeCloseTo(45, 2);
+      hinge.motor = new JointMotor();
+      hinge.motor.targetVelocity = 90;
+      hinge.useMotor = true;
+      physics._update(1);
+      expect(hinge.angle).toBeCloseTo(90, 0);
+      expect(door.transform.worldRotationQuaternion.y).toBeCloseTo(Math.SQRT1_2, 2);
+    }
+  );
+
+  it("preserves the world hinge zero after reparenting inside the active scene", () => {
+    const door = rootEntity.createChild();
+    const hinge = door.addComponent(HingeJoint);
+    hinge.axis.set(0, 1, 0);
+    door.transform.setRotation(0, 45, 0);
+    engine.sceneManager.activeScene.physics._update(1 / 60);
+    const angle = hinge.angle;
+    expect(Math.abs(angle)).toBeCloseTo(45, 2);
+
+    rootEntity.createChild().addChild(door);
+    expect(hinge.angle).toBeCloseTo(angle, 2);
+
+    hinge.enabled = false;
+    hinge.enabled = true;
+    expect(hinge.angle).toBeCloseTo(angle, 2);
+  });
+
+  it("reads the new angle immediately when the door moved while the hinge was disabled", () => {
+    const frame = rootEntity.createChild();
+    frame.addComponent(RigidBody).isKinematic = true;
+    const hinge = frame.addComponent(HingeJoint);
+    const door = rootEntity.createChild();
+    hinge.connectedBody = door.addComponent(RigidBody);
+    hinge.enabled = false;
+    door.transform.setRotation(45, 0, 0);
+    hinge.enabled = true;
+    expect(hinge.angle).toBeCloseTo(45, 2);
+  });
+
+  it("refreshes an edited anchor without resetting the hinge zero until the connected body changes", () => {
+    const frame = rootEntity.createChild();
+    frame.addComponent(RigidBody).isKinematic = true;
+    const hinge = frame.addComponent(HingeJoint);
+    const door = rootEntity.createChild();
+    hinge.connectedBody = door.addComponent(RigidBody);
+    hinge.enabled = false;
+    door.transform.setRotation(45, 0, 0);
+    hinge.anchor.x = 2;
+    hinge.enabled = true;
+    expect(hinge.connectedAnchor.x).toBeCloseTo(2);
+    expect(hinge.angle).toBeCloseTo(45, 2);
+
+    const replacement = rootEntity.createChild();
+    replacement.transform.setRotation(60, 0, 0);
+    hinge.connectedBody = replacement.addComponent(RigidBody);
+    expect(hinge.angle).toBeCloseTo(0, 2);
+  });
+
   it("hardLimit", function () {
     const boxEntity = addBox(new Vector3(1, 1, 1), new Vector3(0, 5, 0));
     const boxEntity2 = addBox(new Vector3(1, 1, 1), new Vector3(2, 5, 0));

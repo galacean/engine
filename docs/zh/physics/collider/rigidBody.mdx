@@ -115,7 +115,7 @@ PhysX 对动态刚体使用线性扫掠，对运动学刚体使用推测式接�
 | [**wakeUp**](/apis/core/#RigidBody-wakeUp) | 唤醒刚体 |
 | [**isSleeping**](/apis/core/#RigidBody-isSleeping) | 是否处于休眠状态 |
 
-调用 `applyForce`、`applyForceAtPosition` 或 `applyTorque` 时，力、位置和扭矩的每个分量都必须能表示为有限的 Float32，否则引擎会报错并跳过本次调用。
+调用 `applyForce`、`applyForceAtPosition` 或 `applyTorque` 时，力、位置和扭矩的每个分量都必须能表示为有限的 Float32，否则引擎会报错并跳过本次调用。零力和零扭矩不会唤醒休眠中的刚体。如需主动唤醒，请调用 `wakeUp()`。
 
 ## 脚本使用
 
