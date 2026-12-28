@@ -84,7 +84,7 @@ describe("Transform test", function () {
     const grandparent = scene.createRootEntity("grandparent");
     const parent = grandparent.createChild("parent");
     const child = parent.createChild("child");
-    const scaleMatMultiplySpy = vi.spyOn(Matrix3x3, "multiply");
+    const rotationMatrixSpy = vi.spyOn(Matrix3x3, "rotationQuaternion");
     try {
       // Uniform ancestors with negative scale and arbitrary rotations take the exact scalar-multiply fast path
       grandparent.transform.setScale(2, 2, 2);
@@ -93,7 +93,7 @@ describe("Transform test", function () {
       child.transform.setScale(1, 3, 5);
       child.transform.setRotation(45, 0, 0);
       expect(child.transform.lossyWorldScale).to.deep.equal(new Vector3(-2, -6, -10));
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(0);
+      expect(rotationMatrixSpy).toHaveBeenCalledTimes(0);
 
       // Non-uniform ancestor after a position edit must still notify and fall back to matrix scale decomposition
       grandparent.transform.setScale(1, 2, 3);
@@ -102,7 +102,7 @@ describe("Transform test", function () {
       child.transform.setScale(4, 5, 6);
       child.transform.setRotation(90, 0, 0);
       expect(child.transform.lossyWorldScale).to.deep.equal(new Vector3(4, 15, 12));
-      expect(scaleMatMultiplySpy).toHaveBeenCalledTimes(2);
+      expect(rotationMatrixSpy).toHaveBeenCalledTimes(2);
 
       parent.transform.setPosition(4, 0, 0);
       grandparent.transform.setScale(2, 2, 3);
@@ -122,12 +122,12 @@ describe("Transform test", function () {
       parent.transform.localMatrix = matrix;
       expect(child.transform.lossyWorldScale).to.deep.equal(new Vector3(40, 50, 60));
     } finally {
-      scaleMatMultiplySpy.mockRestore();
+      rotationMatrixSpy.mockRestore();
       grandparent.destroy();
     }
   });
 
-  it("preserves descendant scale invalidation across rotations under non-uniform scale", () => {
+  it("only invalidates descendant scale when the rotation occurs below a non-uniform scale", () => {
     const root = scene.createRootEntity();
     const parent = root.createChild();
     const child = parent.createChild();
@@ -135,8 +135,10 @@ describe("Transform test", function () {
     parent.transform.setScale(2, 1, 1);
     child.transform.rotation.z = 45;
     leaf.transform.rotation.z = 45;
+    const sheared = parent.createChild();
+    sheared.transform.localMatrix = child.transform.worldMatrix;
     const changes: number[] = [];
-    for (const node of [child, leaf]) {
+    for (const node of [child, leaf, sheared]) {
       node._updateFlagManager.addListener((flags) => {
         if (flags! & TransformModifyFlags.WorldScale) changes.push(node.instanceId);
       });
@@ -144,11 +146,12 @@ describe("Transform test", function () {
 
     expect(child.transform.lossyWorldScale.x).toBeCloseTo(1.5);
     expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(1);
+    const shearedScale = sheared.transform.lossyWorldScale.x;
     parent.transform.rotation.z = 35;
-    expect(changes).toEqual([child.instanceId, leaf.instanceId]);
-    changes.length = 0;
+    expect(changes).toEqual([]);
     expect(child.transform.lossyWorldScale.x).toBeCloseTo(1.5);
     expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(1);
+    expect(sheared.transform.lossyWorldScale.x).toBe(shearedScale);
 
     // The world rotations are still dirty from the parent's turn.
     child.transform.rotation.z = 90;
@@ -235,7 +238,7 @@ describe("Transform test", function () {
     root.destroy();
   });
 
-  it("dispatches LocalMatrix only on the edited node and only once until the matrix is read", () => {
+  it("coalesces local edits on the edited node when no scale changes are observed", () => {
     const root = scene.createRootEntity();
     const child = root.createChild();
     const transform = root.transform;
@@ -596,6 +599,20 @@ describe("Transform test", function () {
     expect(Array.from(child.transform.worldMatrix.elements.slice(12, 15))).to.deep.equal([14, 25, 36]);
     expect(previous.destroyed).to.equal(true);
     entity.destroy();
+  });
+
+  it("exposes the rebuilt child position during the parent Transform replacement notification", () => {
+    const parent = scene.createRootEntity();
+    parent.transform.localMatrix = new Matrix(4, 3, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    const child = parent.createChild();
+    child.transform.position.y = 1;
+    expect(child.transform.worldPosition).toMatchObject({ x: 3, y: 4 });
+
+    const positions: Vector3[] = [];
+    parent._updateFlagManager.addListener(() => positions.push(child.transform.worldPosition.clone()));
+    parent.addComponent(SubClassOfTransform);
+    expect(positions).toEqual([new Vector3(0, 5, 0)]);
+    parent.destroy();
   });
 
   it("preserves quaternion-authored rotation while replacing Transform", () => {

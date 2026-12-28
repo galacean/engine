@@ -10,9 +10,9 @@ import { Collider } from "./Collider";
 /**
  * A collider based on a triangle mesh or a convex hull.
  * @remarks Simulation and queries exclude a triangle mesh used as a trigger or owned by a non-kinematic
- * {@link RigidBody}. Each absolute world scale component must round in Float32 within `[1e-6, 1e6]`; outside that
- * range, the collider is excluded until the scale returns to range. The mesh is validated and cooked during physics
- * synchronization.
+ * {@link RigidBody}. The collider's absolute scale on each axis must be within `[1e-6, 1e6]` after Float32 rounding.
+ * If any axis falls outside this range, the collider leaves simulation and queries until all axes are back in range.
+ * The mesh is validated and cooked during physics synchronization.
  */
 export class MeshCollider extends Collider {
   private static _isValidScale(scale: Vector3): boolean {

@@ -14,6 +14,30 @@ describe("UITransform", async () => {
   const canvasEntity = root.createChild("canvas");
   canvasEntity.addComponent(UICanvas);
 
+  it("propagates layout and parent changes to ordinary Transform children", () => {
+    const parent = root.createChild();
+    const layout = parent.addComponent(UITransform);
+    const panel = parent.createChild();
+    const transform = panel.transform as UITransform;
+    transform.horizontalAlignment = HorizontalAlignmentMode.Left;
+    const marker = root.createChild();
+    panel.addChild(marker);
+    expect(marker.transform.worldPosition.x).toBe(0);
+
+    transform.size.x += 10;
+    expect(marker.transform.worldPosition.x).toBe(5);
+    layout.size.x += 20;
+    expect(marker.transform.worldPosition.x).toBe(-5);
+
+    const other = root.createChild();
+    other.transform.setScale(4, 4, 4);
+    expect(marker.transform.lossyWorldScale.x).toBe(1);
+    other.addChild(panel);
+    expect(marker.transform.lossyWorldScale.x).toBe(4);
+    other.destroy();
+    parent.destroy();
+  });
+
   it("exposes the aligned world position during a world position write", () => {
     const parent = canvasEntity.createChild();
     const child = parent.createChild();

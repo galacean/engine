@@ -240,9 +240,9 @@ export class UITransform extends Transform {
   /**
    * @internal
    */
-  override _parentChange(): void {
+  override _parentChange(scaleEdited?: boolean): void {
     this._isParentDirty = true;
-    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus);
+    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus, scaleEdited);
   }
 
   /**
@@ -384,41 +384,41 @@ export class UITransform extends Transform {
       this._updatePositionByAlignment();
       this._localAssociatedChange();
       worldFlags = TransformModifyFlags.WmWp;
-      !this._isContainDirtyFlags(worldFlags) && this._worldAssociatedChange(worldFlags);
+      this._notifyWorldChange(worldFlags);
     }
-    const children = this.entity.children;
-    for (let i = 0, n = children.length; i < n; i++) {
-      (children[i].transform as UITransform)?._updateWorldFlagWithParentRectChange?.(worldFlags);
-    }
+    this._updateChildren(worldFlags, true);
   }
 
-  private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean = true): void {
-    let selfChange = false;
-    if (parentChange) {
-      const { _horizontalAlignment: horizontalAlignment, _verticalAlignment: verticalAlignment } = this;
-      if (horizontalAlignment || verticalAlignment) {
-        if (
-          horizontalAlignment === HorizontalAlignmentMode.LeftAndRight ||
-          verticalAlignment === VerticalAlignmentMode.TopAndBottom
-        ) {
-          this._updateSizeByAlignment();
-          this._updateRectBySizeAndPivot();
-          selfChange = true;
-        }
-        this._updatePositionByAlignment();
-        this._localAssociatedChange();
-        flags |= TransformModifyFlags.WmWp;
+  private _updateWorldFlagWithParentRectChange(flags: number, scaleEdited?: boolean): void {
+    const { _horizontalAlignment: horizontalAlignment, _verticalAlignment: verticalAlignment } = this;
+    const sizeChanged =
+      horizontalAlignment === HorizontalAlignmentMode.LeftAndRight ||
+      verticalAlignment === VerticalAlignmentMode.TopAndBottom;
+    if (sizeChanged) {
+      this._updateSizeByAlignment();
+      this._updateRectBySizeAndPivot();
+    }
+    if (horizontalAlignment || verticalAlignment) {
+      this._updatePositionByAlignment();
+      this._localAssociatedChange();
+      flags |= TransformModifyFlags.WmWp;
+    }
+    if (this._notifyWorldChange(flags, scaleEdited) || sizeChanged) {
+      this._updateChildren(flags, sizeChanged, scaleEdited);
+    }
+    if (sizeChanged) this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
+  }
+
+  private _updateChildren(flags: number, rectChanged: boolean, scaleEdited?: boolean): void {
+    const children = this.entity.children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      const child = children[i].transform;
+      if (rectChanged && child instanceof UITransform) {
+        child._updateWorldFlagWithParentRectChange(flags, scaleEdited);
+      } else if (flags) {
+        child?._propagateWorldFlags(flags, scaleEdited);
       }
     }
-    const containDirtyFlags = this._isContainDirtyFlags(flags);
-    !containDirtyFlags && this._worldAssociatedChange(flags);
-    if (selfChange || !containDirtyFlags) {
-      const children = this.entity.children;
-      for (let i = 0, n = children.length; i < n; i++) {
-        (children[i].transform as UITransform)?._updateWorldFlagWithParentRectChange?.(flags, selfChange);
-      }
-    }
-    selfChange && this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
   }
 }
 

@@ -23,6 +23,9 @@ import { RigidBody } from "../RigidBody";
  * the static shape and it follows its Entity's transform. A disabled RigidBody keeps its shapes out of simulation and queries.
  * {@link CharacterController} moves independently of RigidBody ownership.
  *
+ * Shape dimensions use the absolute scale along each collider axis. Static colliders use {@link Transform.lossyWorldScale}.
+ * Turning a RigidBody preserves the dimensions of its attached colliders even when the world scale changes.
+ *
  * On PhysX, transferring a Collider to another actor silently ends its trigger pairs. Overlaps on the new actor
  * start with `onTriggerEnter` on the next step. Continuing contacts start a new collision pair.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
@@ -131,7 +134,7 @@ export class Collider extends Component {
 
   /**
    * The center of the Collider in the Entity's local space.
-   * @remarks The collider center follows the Entity pose, including offsets under negative scale.
+   * @remarks Negative scale mirrors the offset. Rotating a RigidBody preserves the offset in body space.
    */
   get center(): Vector3 {
     return this._center;
@@ -300,7 +303,7 @@ export class Collider extends Component {
     const previousShape = this._nativeShape;
     let shape = previousShape;
     if (this._dirtyFlags & ColliderDirtyFlags.Geometry) {
-      const scale = this.entity.transform.lossyWorldScale;
+      const scale = body ? body._getShapeScale(this.entity) : this.entity.transform.lossyWorldScale;
       shape = this._syncGeometry?.(previousShape, Collider._getAbsoluteScale(scale)) ?? null;
       if (shape) this._dirtyFlags &= ~ColliderDirtyFlags.Geometry;
     }
@@ -396,7 +399,8 @@ export class Collider extends Component {
       current = current.parent;
     }
     if (PhysicsUtils.hasNonZeroComponents(position)) {
-      Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
+      if (this._attachedBody) this._attachedBody._applyScale(position, position);
+      else actorEntity.transform._applyWorldScale(position, position);
     }
     if (!PhysicsUtils.isValidPose(position, rotation)) return false;
 
@@ -411,8 +415,11 @@ export class Collider extends Component {
     return true;
   }
 
-  protected _onShapePoseChanged(): void {
-    this._markDirty(ColliderDirtyFlags.ShapePose);
+  protected _onShapePoseChanged(localChange = 0): void {
+    let flags = ColliderDirtyFlags.ShapePose;
+    // A center edit or a local translation leaves the projected dimensions unchanged.
+    if (localChange && this._attachedBody?._hasScaleBasis) flags |= ColliderDirtyFlags.Geometry;
+    this._markDirty(flags);
   }
 
   protected _getLocalRotation?(): Quaternion | null;
@@ -500,6 +507,10 @@ export class Collider extends Component {
 
     this._updateAttachedBody();
     if (this._attachedBody !== previousBody) {
+      // Only a body with its own scale axes can change the dimensions on transfer.
+      if (previousBody?._hasScaleBasis || this._attachedBody?._hasScaleBasis) {
+        this._dirtyFlags |= ColliderDirtyFlags.Geometry;
+      }
       this._markAttachmentAndPoseDirty();
     }
   }
@@ -568,10 +579,11 @@ export class Collider extends Component {
     this._markDirty(ColliderDirtyFlags.Attachment | ColliderDirtyFlags.ShapePose | this._transformPoseFlag);
   }
 
-  private _onTransformChanged(flags: TransformModifyFlags): void {
+  private _onTransformChanged(flags: TransformModifyFlags, scaleEdited?: boolean): void {
     if (!this._phasedActiveInScene) return;
-    const scaleChanged = flags & TransformModifyFlags.WorldScale;
     const body = this._attachedBody;
+    // A rigid turn can change the projected world scale without changing the shape in body space.
+    const scaleChanged = scaleEdited || (!body?._hasScaleBasis && (flags & TransformModifyFlags.WorldScale) !== 0);
     let dirtyFlags = scaleChanged ? ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose : 0;
     if (
       !body &&
