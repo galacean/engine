@@ -386,10 +386,7 @@ export class UITransform extends Transform {
       worldFlags = TransformModifyFlags.WmWp;
       !this._isContainDirtyFlags(worldFlags) && this._worldAssociatedChange(worldFlags);
     }
-    const children = this.entity.children;
-    for (let i = 0, n = children.length; i < n; i++) {
-      (children[i].transform as UITransform)?._updateWorldFlagWithParentRectChange?.(worldFlags);
-    }
+    this._updateChildrenWorldFlags(worldFlags, true);
   }
 
   private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean = true): void {
@@ -413,12 +410,21 @@ export class UITransform extends Transform {
     const containDirtyFlags = this._isContainDirtyFlags(flags);
     !containDirtyFlags && this._worldAssociatedChange(flags);
     if (selfChange || !containDirtyFlags) {
-      const children = this.entity.children;
-      for (let i = 0, n = children.length; i < n; i++) {
-        (children[i].transform as UITransform)?._updateWorldFlagWithParentRectChange?.(flags, selfChange);
-      }
+      this._updateChildrenWorldFlags(flags, selfChange);
     }
     selfChange && this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
+  }
+
+  private _updateChildrenWorldFlags(flags: number, rectChanged: boolean): void {
+    const children = this.entity.children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      const transform = children[i].transform;
+      if (transform instanceof UITransform) {
+        transform._updateWorldFlagWithParentRectChange(flags, rectChanged);
+      } else if (flags) {
+        transform?._updateAllWorldFlag(flags);
+      }
+    }
   }
 }
 
