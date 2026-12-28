@@ -345,6 +345,28 @@ describe("ModelMesh Test", async function () {
     expect(vertexBufferBindings.length).eq(1);
   });
 
+  it.each([0, 24])("keeps RGB color access within its three components at stride %i", (stride) => {
+    const mesh = new ModelMesh(engine);
+    const data = new Float32Array([1, 0, 0, -1, 2, 3]);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+    try {
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Color, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.Position, 12, VertexElementFormat.Vector3, 0)
+      ]);
+      mesh.setVertexBufferBinding(buffer, stride);
+      expect(mesh.getColors()).toEqual([new Color(1, 0, 0, 1)]);
+
+      mesh.setColors([new Color(0, 1, 0, 0.5)]);
+      mesh.uploadData(false);
+      buffer.getData(data);
+      expect(Array.from(data)).toEqual([0, 1, 0, -1, 2, 3]);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
   it("reads and writes tightly packed positions after a prefix with an incomplete trailing component", () => {
     const mesh = new ModelMesh(engine);
     const bytes = new Uint8Array(41);

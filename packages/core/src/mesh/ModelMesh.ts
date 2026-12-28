@@ -743,7 +743,7 @@ export class ModelMesh extends Mesh {
     vertices: T[] | null,
     vertexAttribute: VertexAttribute,
     elementIndex: VertexElementIndex,
-    onVertexParse: (dataReader: TypedArray, offset: number) => T
+    onVertexParse: (dataReader: TypedArray, offset: number, size: number) => T
   ): T[] | null {
     let element = this._getVertexElement(vertexAttribute);
     if (!element) return vertices;
@@ -883,13 +883,14 @@ export class ModelMesh extends Mesh {
     return new Vector4(dataReader[offset], dataReader[offset + 1], dataReader[offset + 2], dataReader[offset + 3]);
   }
 
-  private _readColorVertexData(dataReader: TypedArray, offset: number): Color {
-    return new Color(dataReader[offset], dataReader[offset + 1], dataReader[offset + 2], dataReader[offset + 3]);
+  private _readColorVertexData(dataReader: TypedArray, offset: number, size: number): Color {
+    const alpha = size === 4 ? dataReader[offset + 3] : 1;
+    return new Color(dataReader[offset], dataReader[offset + 1], dataReader[offset + 2], alpha);
   }
 
   private _readVertexData<T extends VertexType>(
     vertexElement: VertexElement,
-    onVertexParse: (dataReader: TypedArray, offset: number) => T
+    onVertexParse: (dataReader: TypedArray, offset: number, size: number) => T
   ): T[] | null {
     const bufferBinding = this._primitive.vertexBufferBindings[vertexElement.bindingIndex];
     const buffer = bufferBinding?.buffer;
@@ -909,7 +910,7 @@ export class ModelMesh extends Mesh {
 
     for (let i = 0; i < vertexCount; i++) {
       const offset = (i * byteStride + byteOffset) / dataReader.BYTES_PER_ELEMENT;
-      const vertex = onVertexParse(dataReader, offset);
+      const vertex = onVertexParse(dataReader, offset, formatMetaInfo.size);
       formatMetaInfo.normalized && vertex.scale(formatMetaInfo.normalizedScaleFactor);
       vertices[i] = vertex;
     }
@@ -1121,13 +1122,13 @@ export class ModelMesh extends Mesh {
     elementIndex: VertexElementIndex,
     vertices: Color[]
   ): void {
-    this._writeAdvancedVertexData(attribute, elementIndex, (typedArray: TypedArray, offset: number, index: number) => {
+    this._writeAdvancedVertexData(attribute, elementIndex, (typedArray, offset, index, size) => {
       const vertex = vertices[index];
       if (vertex) {
         typedArray[offset] = vertex.r;
         typedArray[offset + 1] = vertex.g;
         typedArray[offset + 2] = vertex.b;
-        typedArray[offset + 3] = vertex.a;
+        if (size === 4) typedArray[offset + 3] = vertex.a;
       }
     });
   }
@@ -1135,7 +1136,7 @@ export class ModelMesh extends Mesh {
   private _writeAdvancedVertexData(
     attribute: VertexAttribute,
     elementIndex: VertexElementIndex,
-    onVertexWrite: (typedArray: TypedArray, offset: number, index: number) => void
+    onVertexWrite: (typedArray: TypedArray, offset: number, index: number, size: number) => void
   ): void {
     const primitive = this._primitive;
     const vertexElement = this._getVertexElement(attribute)!;
@@ -1159,7 +1160,7 @@ export class ModelMesh extends Mesh {
       const { normalized, size, normalizedScaleFactor } = formatMetaInfo;
       for (let i = 0, n = this.vertexCount; i < n; i++) {
         const offset = (i * byteStride + byteOffset) / BYTES_PER_ELEMENT;
-        onVertexWrite(typedArray, offset, i);
+        onVertexWrite(typedArray, offset, i, size);
         if (normalized) {
           for (let j = 0; j < size; j++) {
             typedArray[offset + j] /= normalizedScaleFactor;
