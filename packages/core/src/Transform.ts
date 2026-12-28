@@ -623,7 +623,22 @@ export class Transform extends Component implements ICloneHook<Transform> {
     const rotationDirtyBits = TransformModifyFlags.LocalEuler | TransformModifyFlags.LocalQuat;
     this._dirtyFlag = (this._dirtyFlag & ~rotationDirtyBits) | (source._dirtyFlag & rotationDirtyBits);
     this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
-    this._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus);
+  }
+
+  /**
+   * @internal
+   */
+  _onReplaced(): void {
+    const flags = TransformModifyFlags.WmWpWeWqWsWus;
+    this._setDirtyFlagTrue(flags);
+
+    const children = this._entity._children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      children[i].transform._parentChange();
+    }
+
+    // Entity listeners may still cache the previous Transform even when all flags are already dirty.
+    this._entity._updateFlagManager.dispatch(flags);
   }
 
   /**
@@ -632,6 +647,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
    */
   _onClone(target: Transform): void {
     target._copyLocalPoseFrom(this);
+    target._updateAllWorldFlag(TransformModifyFlags.WmWpWeWqWsWus);
   }
 
   protected _onLocalMatrixChanging(): void {

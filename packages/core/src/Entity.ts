@@ -819,11 +819,7 @@ export class Entity extends EngineObject {
     replacement._copyLocalPoseFrom(previous);
     this._components[0] = replacement;
     this._transform = replacement;
-
-    const children = this._children;
-    for (let i = 0, n = children.length; i < n; i++) {
-      children[i].transform._parentChange();
-    }
+    replacement._onReplaced();
     previous.destroy();
   }
 
