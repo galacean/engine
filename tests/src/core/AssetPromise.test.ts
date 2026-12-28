@@ -194,6 +194,184 @@ describe("Asset Promise test", function () {
     });
   });
 
+  it("collects single-use iterables in iteration order and reports the final total", async () => {
+    function* values() {
+      yield Promise.resolve(1);
+      yield AssetPromise.resolve(2);
+      yield 3;
+    }
+    const progress = vi.fn();
+    const result = AssetPromise.all(values()).onProgress(progress);
+    await expect(result).resolves.toEqual([1, 2, 3]);
+    expect(progress.mock.calls).toEqual([
+      [1, 3],
+      [2, 3],
+      [3, 3]
+    ]);
+  });
+
+  it.each([false, true])(
+    "settles cached assets before the next microtask cancellation (wrapped then: %s)",
+    async (wrapped) => {
+      const progress = vi.fn();
+      const values = [42, { id: 1 }, null, undefined];
+      const cached = values.map((value) => AssetPromise.resolve(value));
+      if (wrapped) cached.forEach((asset) => vi.spyOn(asset, "then"));
+      const task = AssetPromise.all(cached).onProgress(progress);
+
+      await Promise.resolve();
+
+      expect(progress.mock.calls).toEqual(values.map((_, index) => [index + 1, values.length]));
+      expect(task.cancel()).toBeUndefined();
+      await expect(task).resolves.toEqual(values);
+    }
+  );
+
+  it("closes the iterator if subscribing to a yielded promise throws", async () => {
+    const error = new Error("invalid promise constructor");
+    const promise = Object.defineProperty(Promise.resolve(1), "constructor", {
+      get() {
+        throw error;
+      }
+    });
+    const close = vi.fn();
+    function* values() {
+      try {
+        yield Promise.resolve(0);
+        yield Promise.reject(new Error("earlier task"));
+        yield promise;
+      } finally {
+        close();
+      }
+    }
+
+    await expect(AssetPromise.all(values())).rejects.toBe(error);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it.each(["asset", "native"])("reads an overridden %s promise's then once and waits for all inputs", async (kind) => {
+    const immediate = kind === "asset" ? AssetPromise.resolve(1) : Promise.resolve(1);
+    const getThen = vi.fn(() => (complete: (value: number) => void, reject: (reason: Error) => void) => {
+      complete(1);
+      complete(99);
+      reject(new Error("late rejection"));
+    });
+    Object.defineProperty(immediate, "then", { get: getThen });
+    const progress = vi.fn();
+    const result = AssetPromise.all([immediate, 2]).onProgress(progress);
+
+    await expect(result).resolves.toEqual([1, 2]);
+    expect(getThen).toHaveBeenCalledOnce();
+    expect(progress.mock.calls).toEqual([
+      [1, 2],
+      [2, 2]
+    ]);
+  });
+
+  it("stops iteration when an overridden then throws during subscription", async () => {
+    const error = new Error("subscription failed");
+    const task = Promise.resolve(1);
+    task.then = () => {
+      throw error;
+    };
+    const next = vi.fn();
+    function* values() {
+      yield task;
+      next();
+      throw new Error("unexpected iteration");
+    }
+
+    await expect(AssetPromise.all(values())).rejects.toBe(error);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each(["resolve", "reject"])(
+    "waits for a promise forwarded by a subclass before reporting progress (%s)",
+    async (outcome) => {
+      class Forwarded<T> extends AssetPromise<T> {
+        constructor(private readonly value: T) {
+          super((resolve) => resolve());
+        }
+        override then<A = T, B = never>(
+          done?: ((value: T) => A | PromiseLike<A>) | null,
+          fail?: ((reason: unknown) => B | PromiseLike<B>) | null
+        ): AssetPromise<A | B> {
+          return super.then(done ? () => done(this.value) : done, fail);
+        }
+      }
+      const error = new Error("nested rejection");
+      const child = Promise.withResolvers<number>();
+      const progress = vi.fn();
+      const result = AssetPromise.all([new Forwarded(child.promise), 1]).onProgress(progress);
+      await Promise.resolve();
+      expect(progress.mock.calls).toEqual([[1, 2]]);
+
+      if (outcome === "resolve") {
+        child.resolve(42);
+        await expect(result).resolves.toEqual([42, 1]);
+        expect(progress.mock.calls).toEqual([
+          [1, 2],
+          [2, 2]
+        ]);
+      } else {
+        child.reject(error);
+        await expect(result).rejects.toBe(error);
+        expect(progress).toHaveBeenCalledOnce();
+      }
+    }
+  );
+
+  it("rejects if a forwarded thenable's then getter throws", async () => {
+    const error = new Error("nested getter");
+    const child = Object.defineProperty({}, "then", {
+      get() {
+        throw error;
+      }
+    });
+    const task = Object.defineProperty(Promise.resolve(1), "then", {
+      value: (complete) => complete(child)
+    });
+    await expect(AssetPromise.all([task])).rejects.toBe(error);
+  });
+
+  it("reads a forwarded thenable once and ignores later settlements from the override", async () => {
+    const child = Object.assign(() => {}, { value: 42 });
+    const getThen = vi.fn(
+      () =>
+        function (this: typeof child, complete: (value: Promise<number>) => void) {
+          complete(Promise.resolve(this.value));
+        }
+    );
+    Object.defineProperty(child, "then", { get: getThen });
+    const task = Object.defineProperty(Promise.resolve(1), "then", {
+      value(complete, reject) {
+        complete(child);
+        complete(2);
+        reject(new Error("late rejection"));
+      }
+    });
+    await expect(AssetPromise.all([task])).resolves.toEqual([42]);
+    expect(getThen).toHaveBeenCalledOnce();
+  });
+
+  it("adopts arbitrary thenables and forwards their rejection", async () => {
+    const error = new Error("failed");
+    const resolved = Promise.resolve(42);
+    const thenable = { then: resolved.then.bind(resolved) };
+    await expect(AssetPromise.all([thenable])).resolves.toEqual([42]);
+    const rejected = Promise.reject(error);
+    await expect(AssetPromise.all(new Set([{ then: rejected.then.bind(rejected) }]))).rejects.toBe(error);
+  });
+
+  it("unwraps callback thenables and their nested promises in arrays", async () => {
+    const thenable = <T>(value: T) => ({
+      then(done: (value: T) => void) {
+        done(value);
+      }
+    });
+    await expect(AssetPromise.all([thenable(8), thenable(Promise.resolve(8))])).resolves.toEqual([8, 8]);
+  });
+
   it("promise all mixed", async () => {
     const promises = [];
     for (let i = 0; i < 2; i++) {
