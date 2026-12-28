@@ -1,4 +1,4 @@
-import { Vector4 } from "@galacean/engine-math";
+import type { Vector4 } from "@galacean/engine-math";
 import type { Engine } from "../Engine";
 import type { ShaderData, ShaderPass } from "../shader";
 import { ColorWriteMask } from "../shader/enums/ColorWriteMask";
@@ -10,19 +10,22 @@ import type { RenderContext } from "./RenderContext";
 import type { RenderElement } from "./RenderElement";
 import { MaskType } from "./enums/MaskType";
 
+/** @internal Reused by one render queue for the current receiver pass. */
+export interface MaskOutput {
+  /** Clip only this draw without switching the active handler. */
+  scissor?: Vector4;
+  /** Draw the mask first, then apply these state overrides to the receiver. */
+  receiverStates?: RenderStateElementMap;
+}
+
 /** @internal One instance per scene and renderer mask type. */
 export interface MaskHandler {
-  /** Return a pixel scissor, mask geometry states, false to skip, or nothing for a normal draw. */
-  prepare(
-    context: RenderContext,
-    element: RenderElement,
-    pass: ShaderPass,
-    stage: string
-  ): Vector4 | RenderStateElementMap | false | undefined;
-  enter?(context: RenderContext, stage: string): void;
+  /** Return false to skip this pass. Leave the output empty to draw it unchanged. */
+  prepare(context: RenderContext, element: RenderElement, out: MaskOutput, pass: ShaderPass, stage: string): boolean;
   drawMask?(context: RenderContext, stage: string, element: RenderElement): void;
+  /** Release the active mask while its render target is still bound. */
   exit?(context: RenderContext, stage: string): void;
-  /** Forget retained work without drawing when the target is discarded. */
+  /** Drop cached mask state without writing to the render target. */
   discard?(): void;
   destroy?(): void;
 }
@@ -56,28 +59,23 @@ export class MaskManager {
     return handler;
   }
 
-  drawMask(
-    context: RenderContext,
-    stage: string,
-    element: RenderElement,
-    pass: ShaderPass
-  ): Vector4 | RenderStateElementMap | false | undefined {
+  drawMask(context: RenderContext, stage: string, element: RenderElement, pass: ShaderPass, out: MaskOutput): boolean {
+    out.scissor = undefined;
+    out.receiverStates = undefined;
     const type = element.component._maskType;
-    if (type === MaskType.None) return;
     const handler = this.getMaskHandler(type);
-    const states = handler.prepare(context, element, pass, stage);
-    if (!states || states instanceof Vector4) return states;
+    if (!handler.prepare(context, element, out, pass, stage)) return false;
+    if (!out.receiverStates) return true;
     if (!handler.drawMask) {
       throw new Error(`Mask handler for type ${type} requested a draw without implementing drawMask`);
     }
 
     if (this._maskHandler !== handler) {
       this.exitMask(context, stage);
-      handler.enter?.(context, stage);
       this._maskHandler = handler;
     }
     handler.drawMask(context, stage, element);
-    return states;
+    return true;
   }
 
   exitMask(context: RenderContext, stage: string): void {

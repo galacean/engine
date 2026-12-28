@@ -4,7 +4,7 @@ export { VertexMergeBatcher } from "./VertexMergeBatcher";
 export type { PrimitiveChunkManager } from "./PrimitiveChunkManager";
 export { Blitter } from "./Blitter";
 export { registerMaskHandler, maskReadStates, maskWriteStates } from "./MaskManager";
-export type { MaskHandler } from "./MaskManager";
+export type { MaskHandler, MaskOutput } from "./MaskManager";
 export type { RenderStateElementMap } from "../shader/enums/RenderStateElementKey";
 export { RenderElement } from "./RenderElement";
 export { RenderQueue } from "./RenderQueue";

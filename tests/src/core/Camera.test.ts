@@ -109,6 +109,27 @@ describe("camera test", function () {
     expect(camera["_replacementFailureStrategy"]).to.eq(null);
   });
 
+  it("selects the first matching replacement subshader and honors the fallback strategy", () => {
+    const pass = new ShaderPass("Default", [], [], ShaderLanguage.GLSLES300);
+    const original = new SubShader("Original", [pass], { layer: 1 });
+    const other = new SubShader("Other", [pass], { layer: 0 });
+    const first = new SubShader("First", [pass], { layer: 1 });
+    const last = new SubShader("Last", [pass], { layer: 1 });
+    const replacement = Shader.create("Test/ReplacementTags", [other, first, last]);
+    try {
+      camera.setReplacementShader(replacement);
+      expect(camera._getRenderSubShader(original)).toBe(other);
+      camera.setReplacementShader(replacement, "layer");
+      expect(camera._getRenderSubShader(original)).toBe(first);
+      original.deleteTag("layer");
+      expect(camera._getRenderSubShader(original)).toBe(original);
+      camera.setReplacementShader(replacement, "layer", ReplacementFailureStrategy.DoNotRender);
+      expect(camera._getRenderSubShader(original)).toBeNull();
+    } finally {
+      camera.resetReplacementShader();
+    }
+  });
+
   it("static void function", () => {
     // Test that restore the automatic calculation of the aspect ratio.
     camera.resetAspectRatio();

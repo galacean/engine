@@ -6,7 +6,6 @@ import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
-import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
 import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
@@ -198,10 +197,16 @@ export class BasicRenderPipeline {
       saoPass.release(camera);
     }
 
-    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
-
-    // Return the per-frame leases so the next camera with matching shape can reuse them
-    this._releaseFrameTargets();
+    try {
+      this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+    } catch (error) {
+      // The target may have changed. Forget the failed draw without writing to the bound stencil buffer.
+      scene._maskManager.discardMasks();
+      context.canClearStencil = false;
+      throw error;
+    } finally {
+      this._releaseFrameTargets();
+    }
   }
 
   private _releaseFrameTargets(): void {
@@ -374,34 +379,8 @@ export class BasicRenderPipeline {
    * @param renderElement - Render element
    */
   pushRenderElement(context: RenderContext, renderElement: RenderElement): void {
-    const { material } = renderElement;
-    const materialSubShader = material.shader.subShaders[0];
-    const replacementShader = context.replacementShader;
-    if (replacementShader) {
-      const replacementSubShaders = replacementShader.subShaders;
-      const { replacementTag } = context;
-      if (replacementTag) {
-        let replacementSuccess = false;
-        for (let j = 0, m = replacementSubShaders.length; j < m; j++) {
-          const subShader = replacementSubShaders[j];
-          if (subShader.getTagValue(replacementTag) === materialSubShader.getTagValue(replacementTag)) {
-            this._pushRenderElementByType(renderElement, subShader);
-            replacementSuccess = true;
-          }
-        }
-
-        if (
-          !replacementSuccess &&
-          context.replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader
-        ) {
-          this._pushRenderElementByType(renderElement, materialSubShader);
-        }
-      } else {
-        this._pushRenderElementByType(renderElement, replacementSubShaders[0]);
-      }
-    } else {
-      this._pushRenderElementByType(renderElement, materialSubShader);
-    }
+    const subShader = context.camera._getRenderSubShader(renderElement.material.shader.subShaders[0]);
+    if (subShader) this._pushRenderElementByType(renderElement, subShader);
   }
 
   /** @internal Submit an element with its selected SubShader. */

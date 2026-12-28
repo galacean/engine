@@ -10,7 +10,7 @@ Shader "2D/UIMaskStencil" {
       struct Varyings { vec2 unitXY; };
       mat4 renderElement_MaskMVP;
       mat4 renderElement_UIMaskSprite;
-      vec4 renderElement_UIFragCoordToNDC;
+      vec4 renderElement_UIFragCoordToMaskSpace;
       sampler2D renderElement_MaskTexture;
       vec4 renderElement_MaskUV;
       vec4 renderElement_MaskSampling;
@@ -25,7 +25,7 @@ Shader "2D/UIMaskStencil" {
         #ifdef UI_MASK_STENCIL_SPRITE
           #ifdef UI_MASK_STENCIL_POINT
             // Reconstruct UV at the pixel center to avoid interpolating across a point-filter boundary.
-            vec2 unitXY = uiMaskUnitXY(renderElement_UIMaskSprite * uiMaskSamplePoint(renderElement_UIFragCoordToNDC));
+            vec2 unitXY = uiMaskUnitXY(renderElement_UIMaskSprite * uiMaskSamplePoint(renderElement_UIFragCoordToMaskSpace));
           #else
             vec2 unitXY = v.unitXY;
           #endif

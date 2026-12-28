@@ -43,7 +43,7 @@ describe("UICanvasEdge", async () => {
     const imageEntity = innerEntity.createChild("image");
     const image = imageEntity.addComponent(Image);
     // @ts-ignore
-    innerCanvas._getRenderers();
+    innerCanvas._prepareRenderers();
     // @ts-ignore
     expect(image._getRootCanvas()).to.eq(innerCanvas);
 
@@ -60,7 +60,7 @@ describe("UICanvasEdge", async () => {
     // @ts-ignore
     expect(innerCanvas._isRootCanvas).to.be.true;
     // @ts-ignore
-    innerCanvas._getRenderers();
+    innerCanvas._prepareRenderers();
     // @ts-ignore
     expect(image._getRootCanvas()).to.eq(innerCanvas);
 
@@ -122,7 +122,7 @@ describe("UICanvasEdge", async () => {
     // @ts-ignore
     expect(innerCanvas._getRootCanvas()).to.eq(midCanvas);
     // @ts-ignore
-    midCanvas._getRenderers();
+    midCanvas._prepareRenderers();
     // @ts-ignore
     expect(image._getRootCanvas()).to.eq(midCanvas);
 
@@ -153,7 +153,7 @@ describe("UICanvasEdge", async () => {
     const spacer = spacerEntity.addComponent(Image);
     // Collect spacer into outerCanvas._disorderedElements[0] before mid & inner.
     // @ts-ignore
-    outerCanvas._getRenderers();
+    outerCanvas._prepareRenderers();
 
     const midEntity = outerEntity.createChild("mid");
     const midCanvas = midEntity.addComponent(UICanvas);
@@ -221,7 +221,7 @@ describe("UICanvasEdge", async () => {
 
     // Image collected under outerCanvas listens on [image, mid, outer].
     // @ts-ignore
-    outerCanvas._getRenderers();
+    outerCanvas._prepareRenderers();
     // @ts-ignore
     expect(outerEntity._modifyFlagManager._listeners).to.include(image._rootCanvasListener);
     // @ts-ignore
@@ -230,7 +230,7 @@ describe("UICanvasEdge", async () => {
     // Disabling outerCanvas and re-homing image to midCanvas shrinks its chain to [image, mid], dropping outer.
     outerCanvas.enabled = false;
     // @ts-ignore
-    midCanvas._getRenderers();
+    midCanvas._prepareRenderers();
     // @ts-ignore
     expect(outerEntity._modifyFlagManager._listeners).to.not.include(image._rootCanvasListener);
     // @ts-ignore

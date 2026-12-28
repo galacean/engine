@@ -1,3 +1,4 @@
+import { Color } from "@galacean/engine-math";
 import { Engine } from "./Engine";
 import { ContentRestorer } from "./asset/ContentRestorer";
 import { Buffer } from "./graphic/Buffer";
@@ -10,13 +11,11 @@ import { BaseMaterial, BlinnPhongMaterial, Material } from "./material";
 import { PrefilteredDFG } from "./material/utils/PrefilteredDFG";
 import { ModelMesh } from "./mesh";
 import { PhysicsMaterial } from "./physics/PhysicsMaterial";
-import { Shader } from "./shader/Shader";
 import type { BuiltinShaders } from "./shader/BuiltinShaders";
-import { RenderQueueType } from "./shader/enums/RenderQueueType";
+import { Shader } from "./shader/Shader";
 import { Texture, Texture2D, TextureCube, TextureCubeFace } from "./texture";
 import { Texture2DArray } from "./texture/Texture2DArray";
 import { TextureFormat } from "./texture/enums/TextureFormat";
-import { Color } from "@galacean/engine-math";
 
 /**
  * @internal

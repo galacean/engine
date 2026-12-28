@@ -3,9 +3,8 @@ import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { Utils } from "../Utils";
 import { VirtualCamera } from "../VirtualCamera";
-import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
-import { Shader, ShaderProperty } from "../shader";
+import { ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
 import { RenderTarget, TextureCubeFace } from "../texture";
 import { TextureUtils } from "../texture/TextureUtils";
@@ -30,10 +29,6 @@ export class RenderContext {
 
   camera: Camera;
   virtualCamera: VirtualCamera;
-
-  replacementShader: Shader | null;
-  replacementTag: ShaderTagKey | null | undefined;
-  replacementFailureStrategy: ReplacementFailureStrategy | null;
 
   /** Pixel bounds on the bound target, including the active mip level. */
   readonly pixelViewport = new Vector4(0, 0, 1, 1);

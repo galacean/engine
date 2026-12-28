@@ -3,6 +3,7 @@ import { CameraClearFlags } from "../../enums/CameraClearFlags";
 import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
 import {
   type MaskHandler,
+  type MaskOutput,
   maskReadStates,
   maskWriteStates,
   registerMaskHandler
@@ -31,11 +32,12 @@ export class SpriteMaskHandler implements MaskHandler {
   private readonly _decrementQueue = new RenderQueue(RenderQueueType.Transparent);
   private _preMaskLayer = SpriteMaskLayer.Nothing;
 
-  prepare(context: RenderContext, element: RenderElement): RenderStateElementMap | undefined {
-    if (!context.hasStencil) return;
+  prepare(context: RenderContext, element: RenderElement, out: MaskOutput): boolean {
+    if (!context.hasStencil) return true;
     const inside =
       (element.component as SpriteRenderer | TextRenderer).maskInteraction === SpriteMaskInteraction.VisibleInsideMask;
-    return inside ? SpriteMaskHandler._inside : SpriteMaskHandler._outside;
+    out.receiverStates = inside ? SpriteMaskHandler._inside : SpriteMaskHandler._outside;
+    return true;
   }
 
   drawMask(context: RenderContext, stage: string, element: RenderElement): void {

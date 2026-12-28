@@ -11,7 +11,7 @@ function rect(minX: number, minY: number, maxX: number, maxY: number): Vector4 {
 }
 
 function fakeMask(instanceId: number) {
-  return { _effectiveMask: { instanceId } };
+  return { instanceId };
 }
 
 function fakeElement(
@@ -21,7 +21,7 @@ function fakeElement(
   mask: ReturnType<typeof fakeMask> | null = null
 ): any {
   return Object.assign(new RenderElement(), {
-    component: { _projectedBounds: bounds, _mask: mask },
+    component: { _sortBounds: bounds, _mask: mask },
     material: { instanceId: materialId },
     texture: textureId === null ? null : { instanceId: textureId }
   });
@@ -182,9 +182,9 @@ describe("UIBatchSorter", () => {
     UIBatchSorter.sort(sorted);
     const order = new Map(sorted.map((element, i) => [element, i]));
     for (let i = 0; i < items.length; i++) {
-      const a = items[i].component._projectedBounds;
+      const a = items[i].component._sortBounds;
       for (let j = i + 1; j < items.length; j++) {
-        const b = items[j].component._projectedBounds;
+        const b = items[j].component._sortBounds;
         if (a.x < b.z && a.z > b.x && a.y < b.w && a.w > b.y) {
           expect(order.get(items[i])).toBeLessThan(order.get(items[j])!);
         }
@@ -297,5 +297,5 @@ it("keeps spatial sorting for 1024 ordinary images with frustum culling disabled
   offscreen.entity.transform.position.z = 30;
   render(f);
   expect(canvas._renderElements.some((element) => element.component === offscreen)).toBe(true);
-  expect(offscreen._projectedBounds.x).toBeGreaterThan(offscreen._projectedBounds.z);
+  expect(offscreen._sortBounds.x).toBeGreaterThan(offscreen._sortBounds.z);
 });

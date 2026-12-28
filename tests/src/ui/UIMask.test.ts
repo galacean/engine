@@ -315,7 +315,7 @@ describe("UIMask core", () => {
     const cloned = mask.entity.clone().getComponent(UIMask)!;
     expect(cloned.mode).toBe(UIMaskMode.VisibleOutside);
     expect(cloned.sprite).toBe(sprite);
-    expect(cloned._masks).toHaveLength(0);
+    expect(cloned._activeChain).toHaveLength(0);
     expect(cloned._canUseScissor).toBe(false);
     const clonedImage = cloned.entity.findByName("image")!.getComponent(Image)!;
     expect(clonedImage._maskType).toBe(MaskType.None);
@@ -408,6 +408,29 @@ describe("UIMask core", () => {
     expectVisible(f, image, 88, 64, false);
   });
 
+  it.each([false, true])(
+    "moves a mask to another canvas before adding its first graphic (detach=%s)",
+    async (detach) => {
+      const f = await createFixture(CanvasRenderMode.WorldSpace);
+      const camera = f.ui.getComponent(UICanvas)!.camera;
+      const overlay = f.root.createChild("overlay").addComponent(UICanvas);
+      overlay.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
+      overlay.referenceResolution.set(128, 128);
+      const mask = addMask(f.ui, 64, 64);
+      render(f);
+
+      if (detach) f.ui.removeChild(mask.entity);
+      overlay.entity.addChild(mask.entity);
+      const image = addImage(f, mask.entity, 120, 120);
+      expectVisible(f, image, 64, 64, true);
+
+      // The previous canvas must no longer project this mask into its own view.
+      camera.orthographicSize = 128;
+      expectVisible(f, image, 64, 64, true);
+      expectVisible(f, image, 16, 64, false);
+    }
+  );
+
   it("updates descendant clipping and picking when a nested mask changes parents", async () => {
     const f = await createFixture();
     const vertical = addMask(f.ui, 24, 96);
@@ -419,11 +442,11 @@ describe("UIMask core", () => {
 
     expectVisible(f, image, 44, 64, false);
     expectVisible(f, image, 64, 44, true);
-    expect(inner._depth).toBe(3);
+    expect(inner._hierarchyDepth).toBe(3);
     branch.entity.parent = horizontal.entity;
     expectVisible(f, image, 44, 64, true);
     expectVisible(f, image, 64, 44, false);
-    expect(inner._depth).toBe(4);
+    expect(inner._hierarchyDepth).toBe(4);
   });
 
   it.each([0, 90, 180, 45])(
@@ -540,8 +563,10 @@ describe("UIMask core", () => {
     const image = addImage(f, farOutside.entity, 60, 60);
     image.entity.transform.setPosition(0, 0, 16); // world z = -9 (axial depth 19 < far 20)
     render(f);
-    expect(farOutside._masks).toHaveLength(1);
-    expect(farOutside._masks[0]).toBe(insideSprite);
+    expect(farOutside._activeChain).toHaveLength(1);
+    expect(farOutside._activeChain[0]).toBe(insideSprite);
+    expect(image._parentMask).toBe(farOutside);
+    expect(image._mask).toBe(insideSprite);
     expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);
 
     // 2. Oblique visible pixel at depth 19 (ray distance 22.5 > far 20) must remain clickable;
@@ -570,7 +595,8 @@ describe("UIMask core", () => {
       false
     );
     render(f);
-    expect(image._mask).toBe(child);
+    expect(image._parentMask).toBe(child);
+    expect(image._mask).toBeNull();
     expect(f.ui.getComponent(UICanvas)!._renderElements).toHaveLength(0);
     expect(pixel(f, 64, 64)[0]).toBe(0);
   });

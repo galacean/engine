@@ -131,6 +131,33 @@ describe("UIMask custom receivers and target fallbacks", () => {
     }
   );
 
+  it("resolves Overlay drawing and picking per material when two images share a mask and pass", async () => {
+    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, {
+      stencil: false,
+      shaderCompiler: new ShaderCompiler()
+    });
+    const mask = setSpriteMask(addMask(f.ui, 96, 48), f.sprite);
+    const shader = createCustomShader(
+      "Test/SharedMaskPass",
+      "",
+      "Bool useStencil; StencilState = { Enabled = useStencil; }"
+    );
+    const left = addImage(f, mask.entity, 40, 40, -24);
+    const right = addImage(f, mask.entity, 40, 40, 24);
+    left.setMaterial(new Material(f.engine, shader));
+    right.setMaterial(new Material(f.engine, shader));
+
+    for (const enabled of [0, 1]) {
+      left.getMaterial()!.shaderData.setInt("useStencil", enabled);
+      right.getMaterial()!.shaderData.setInt("useStencil", 1 - enabled);
+      expectVisible(f, left, 40, 64, !enabled);
+      expectVisible(f, right, 88, 64, !!enabled);
+    }
+
+    shader.subShaders[0].passes[0]._renderState.renderQueueType = RenderQueueType.Opaque;
+    expectVisible(f, right, 88, 64, false);
+  });
+
   it("clips all Overlay transparent Forward passes and follows camera replacement shaders", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
     const extraPass = `Pass "Extra" {
@@ -208,6 +235,31 @@ describe("UIMask custom receivers and target fallbacks", () => {
     render(f);
     expect(opaqueProgram).toHaveBeenCalled();
     opaqueProgram.mockRestore();
+  });
+
+  it("rebuilds stencil on the first camera render after a failed Forward draw", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace);
+    const camera = f.ui.getComponent(UICanvas)!.camera;
+    const mask = setSpriteMask(addMask(f.ui, 64, 64), f.sprite);
+    const image = addImage(f, mask.entity, 120, 120);
+    render(f);
+
+    // The receiver requests its program after the mask has written stencil.
+    const pass = image.getMaterial()!.shader.subShaders[0].passes[0];
+    const program = vi.spyOn(pass, "_getShaderProgram").mockImplementationOnce(() => {
+      throw new Error("receiver failed");
+    });
+    try {
+      expect(() => camera.render()).toThrow("receiver failed");
+    } finally {
+      program.mockRestore();
+    }
+    expect(f.root.scene!._maskManager.activeHandler).toBeUndefined();
+    expect(f.engine._renderContext.canClearStencil).toBe(false);
+
+    camera.render();
+    expect(pixel(f, 64, 64)[0]).toBe(255);
+    expect(pixel(f, 16, 64)[0]).toBe(0);
   });
 
   it("clips an opaque Forward pass using its offset viewport after a depth prepass", async () => {

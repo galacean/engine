@@ -69,9 +69,9 @@ Place a `UIMask` on a parent UI entity. Its `UITransform` defines the rectangle 
 
 ### Clipping and batching
 
-When every effective mask is an Inside rectangle aligned with the viewport axes after projection, the renderer intersects their bounds and applies one hardware scissor. Images and text under the same mask can batch together when their other render state matches. Different masks use separate batches.
+The renderer intersects the mask bounds and applies a single hardware scissor when every active mask is an Inside rectangle aligned with the viewport axes after projection. For camera views, each rectangle must also lie fully within the near and far planes and have constant clip-space W. Images and text under the same mask can batch together when their other render state matches. Different masks use separate batches.
 
-A Sprite, a rotated or tilted rectangle whose projection is not axis-aligned, or a VisibleOutside mask uses stencil for the entire chain. Each active level uses one bit starting at the least significant bit. Two levels use `0x03` and eight use `0xff`. Keep custom stencil values out of those bits while sharing the target. The separate 2D SpriteMask uses a full-byte overlap counter.
+If any mask requires stencil, the entire chain uses stencil. This includes Sprite masks, VisibleOutside masks and rectangles that fail the scissor conditions above. Each active level uses one bit starting at the least significant bit. Two levels use `0x03` and eight use `0xff`. Keep custom stencil values out of those bits while sharing the target. The separate 2D SpriteMask uses a full-byte overlap counter.
 
 Pointer hits use the continuous position on the projected mask. Scissors snap to pixel centers. Stencil geometry uses the GPU's rasterization rules, so hits very close to an edge can differ from the visible samples.
 

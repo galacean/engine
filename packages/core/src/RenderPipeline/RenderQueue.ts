@@ -1,9 +1,10 @@
-import { Vector4 } from "@galacean/engine-math";
+import type { Vector4 } from "@galacean/engine-math";
 import { Utils } from "../Utils";
 import { RenderQueueType } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
-import { prepareMaterialStencil } from "./MaskManager";
+import { type MaskOutput, prepareMaterialStencil } from "./MaskManager";
+import { MaskType } from "./enums/MaskType";
 import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
@@ -32,6 +33,7 @@ export class RenderQueue {
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
   private readonly _compileMacros = new ShaderMacroCollection();
+  private readonly _maskOutput: MaskOutput = {};
 
   constructor(public renderQueueType: RenderQueueType) {}
 
@@ -106,12 +108,13 @@ export class RenderQueue {
           }
         }
 
-        let states = overrideStates ?? maskManager.drawMask(context, pipelineStageTagValue, curElement, shaderPass);
-        if (states === false) continue;
+        let states = overrideStates;
         let scissor: Vector4 | undefined;
-        if (states instanceof Vector4) {
-          scissor = states;
-          states = undefined;
+        if (!states && component._maskType !== MaskType.None) {
+          const out = this._maskOutput;
+          if (!maskManager.drawMask(context, pipelineStageTagValue, curElement, shaderPass, out)) continue;
+          states = out.receiverStates;
+          scissor = out.scissor;
         }
         prepareMaterialStencil(context, pipelineStageTagValue, shaderPass, materialData, states);
 

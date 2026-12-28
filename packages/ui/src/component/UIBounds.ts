@@ -1,4 +1,4 @@
-import { BoundingBox, type BoundingFrustum, Matrix, Ray, Vector2, Vector3, Vector4 } from "@galacean/engine";
+import { BoundingBox, type BoundingFrustum, Matrix, Ray, Vector3, Vector4 } from "@galacean/engine";
 
 const vertex = new Vector4();
 const axisX = new Vector3();
@@ -112,15 +112,6 @@ export function projectBox(box: BoundingBox, matrix: Matrix, clipDepth: boolean,
   if (allOut) out.set(Infinity, Infinity, -Infinity, -Infinity);
   else if (anyOut) out.set(-1, -1, 1, 1);
   return !anyOut;
-}
-
-export function projectBounds(box: BoundingBox, vp: Matrix | null, out: Vector4, origin?: Vector2): void {
-  if (vp) projectBox(box, vp, true, out);
-  else {
-    const x = origin?.x ?? 0,
-      y = origin?.y ?? 0;
-    out.set(box.min.x - x, box.min.y - y, box.max.x - x, box.max.y - y);
-  }
 }
 
 /** NDC roundoff band for camera mask edges and pointer hits. */

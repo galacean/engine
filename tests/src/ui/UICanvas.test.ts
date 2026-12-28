@@ -416,7 +416,7 @@ describe("UICanvas", async () => {
 
     // Collected by the inner canvas while it is the root.
     // @ts-ignore
-    innerCanvas._getRenderers();
+    innerCanvas._prepareRenderers();
     // @ts-ignore
     expect(image._getRootCanvas()).to.eq(innerCanvas);
     // @ts-ignore
@@ -437,7 +437,7 @@ describe("UICanvas", async () => {
 
     // The new root adopts it on its next walk.
     // @ts-ignore
-    outerCanvas._getRenderers();
+    outerCanvas._prepareRenderers();
     // @ts-ignore
     expect(image._getRootCanvas()).to.eq(outerCanvas);
 

@@ -8,14 +8,15 @@ import {
   EntityModifyFlags,
   MaskType,
   Matrix,
-  ReplacementFailureStrategy,
   Ray,
   Renderer,
   RendererUpdateFlags,
   RenderElement,
+  RenderQueueFlags,
   type Vector2,
   ShaderMacroCollection,
   ShaderProperty,
+  ShaderTagKey,
   Vector3,
   Vector4,
   dependentComponents,
@@ -41,10 +42,11 @@ export class UIRenderer extends Renderer implements IGraphics {
   static _tempNormal: Vector3 = new Vector3();
   /** @internal */
   static _textureProperty: ShaderProperty = ShaderProperty.getByName("renderer_UITexture");
+  private static readonly _pipelineStage = ShaderTagKey.getByName("pipelineStage");
   private static readonly _pickScreenPoint = new Vector4();
-  /** @internal Conservative bounds for sorting in the current view. */
+  /** @internal Conservative bounds in the space shared by all elements in this sort. */
   @ignoreClone
-  readonly _projectedBounds = new Vector4();
+  readonly _sortBounds = new Vector4();
 
   /** @internal World bounds of the geometry submitted for this view. */
   _getRenderBounds(_out: BoundingBox): BoundingBox | null {
@@ -81,11 +83,17 @@ export class UIRenderer extends Renderer implements IGraphics {
   /** @internal */
   @ignoreClone
   _subChunk;
-  /** @internal */
+  /** @internal Nearest mask in the hierarchy, including a mask that culls the entire subtree. */
   @ignoreClone
-  _mask: UIMask | null = null;
+  _parentMask: UIMask | null = null;
   private _raycastEnabled: boolean = true;
   protected _color: Color = new Color(1, 1, 1, 1);
+
+  /** @internal Last mask contributing to the current view. */
+  get _mask(): UIMask | null {
+    const masks = this._parentMask?._activeChain;
+    return masks?.length ? masks[masks.length - 1] : null;
+  }
 
   /**
    * Rendering color for the ui renderer.
@@ -129,9 +137,7 @@ export class UIRenderer extends Renderer implements IGraphics {
    */
   override _canBatch(preElement: RenderElement, curElement: RenderElement): boolean {
     const next = curElement.component as UIRenderer;
-    return (
-      this._mask?._effectiveMask === next._mask?._effectiveMask && VertexMergeBatcher.canBatch(preElement, curElement)
-    );
+    return this._mask === next._mask && VertexMergeBatcher.canBatch(preElement, curElement);
   }
 
   /**
@@ -153,7 +159,7 @@ export class UIRenderer extends Renderer implements IGraphics {
    * @internal
    */
   override _prepareRender(context, canvas = this._getRootCanvas()!): void {
-    // Update once per frame per renderer, not influenced by batched
+    // A renderer can contribute to multiple camera views in the same frame.
     if (this._renderFrameCount !== this.engine.time.frameCount) {
       this._update(context);
     }
@@ -178,7 +184,6 @@ export class UIRenderer extends Renderer implements IGraphics {
     }
     if (camera._replacementShader) elements.length = next;
 
-    // union camera global macro and renderer macro.
     ShaderMacroCollection.unionCollection(
       camera._globalShaderMacro,
       this.shaderData._macroCollection,
@@ -188,7 +193,7 @@ export class UIRenderer extends Renderer implements IGraphics {
 
   /** @internal */
   _setMask(mask: UIMask | null): void {
-    this._mask = mask;
+    this._parentMask = mask;
     this._maskType = mask ? MaskType.UI : MaskType.None;
   }
 
@@ -295,19 +300,30 @@ export class UIRenderer extends Renderer implements IGraphics {
     super._render(context);
   }
 
-  /** @internal Select the subshader used to classify this receiver before preparing its geometry. */
+  /** @internal Uses the same subshader for culling and picking as for rendering. */
   _getRenderSubShader(camera?: Camera | null, material = this._getEffectiveMaterial()): SubShader | null {
     if (!material) return null;
     const original = material.shader.subShaders[0];
-    const replacement = camera?._replacementShader;
-    if (!replacement) return original;
-    const tag = camera._replacementSubShaderTag;
-    if (!tag) return replacement.subShaders[0];
-    const value = original.getTagValue(tag);
-    for (const candidate of replacement.subShaders) {
-      if (candidate.getTagValue(tag) === value) return candidate;
+    return camera ? camera._getRenderSubShader(original) : original;
+  }
+
+  /** @internal Check for a compatible pass before allocating a target or accepting a hit. */
+  _hasRenderPass(
+    subShader: SubShader,
+    material: Material,
+    stage: PipelineStage,
+    queues = RenderQueueFlags.All
+  ): boolean {
+    const needsStencil = this._mask?._canUseScissor === false;
+    const data = material.shaderData;
+    for (const pass of subShader.passes) {
+      if (pass.getTagValue(UIRenderer._pipelineStage) !== stage) continue;
+      const { _renderState: state, _renderStateDataMap: bindings } = pass;
+      if (needsStencil && state.stencilState._isEnabled(bindings, data)) continue;
+      if (queues === RenderQueueFlags.All || queues & (1 << state._getRenderQueueByShaderData(bindings, data)))
+        return true;
     }
-    return camera._replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader ? original : null;
+    return false;
   }
 
   /** @internal */
@@ -326,8 +342,8 @@ export class UIRenderer extends Renderer implements IGraphics {
     camera: Camera | undefined,
     overlayOrigin: Vector2 | undefined
   ): boolean {
-    if (this._mask?._culledEnd) return false;
-    const mask = this._mask?._effectiveMask;
+    if (this._parentMask?._culledEnd) return false;
+    const mask = this._mask;
     if (
       mask &&
       overlayOrigin &&
@@ -356,7 +372,8 @@ export class UIRenderer extends Renderer implements IGraphics {
       if (mask) {
         const material = this._getEffectiveMaterial();
         const subShader = this._getRenderSubShader(camera, material);
-        if (!material || !subShader || !mask._hasPass(subShader, material, PipelineStage.Forward, overlay))
+        const queues = overlay ? RenderQueueFlags.Transparent : RenderQueueFlags.All;
+        if (!material || !subShader || !this._hasRenderPass(subShader, material, PipelineStage.Forward, queues))
           return false;
         if (!mask._canUseScissor && camera?.renderTarget && !TextureUtils.hasStencil(camera.renderTarget._depthFormat))
           return false;

@@ -8,6 +8,7 @@ import {
   MaskType,
   Material,
   PipelineStage,
+  RenderQueueFlags,
   registerMaskHandler,
   type Scene
 } from "@galacean/engine";
@@ -51,12 +52,11 @@ export class EngineExtension {
  * @internal
  */
 export class EntityExtension {
-  _uiHierarchyVersion = 0;
-  _updateUIHierarchyVersion(version: number): void {
-    if (this._uiHierarchyVersion !== version) {
-      this._uiHierarchyVersion = version;
-      // @ts-ignore
-      this.parent?._updateUIHierarchyVersion(version);
+  _updateUIHierarchyVersion(this: Entity, version: number): void {
+    // A node can move between canvases before the next walk, even if its version is unchanged.
+    this._uiHierarchyVersion = version;
+    for (let entity = this.parent; entity; entity = entity.parent) {
+      entity._uiHierarchyVersion = version;
     }
   }
 }
@@ -110,11 +110,18 @@ class BasicRenderPipelineExtension {
       const canvasElements = canvas._batchedRenderElements;
       for (let j = 0, n = canvasElements.length; j < n; j++) {
         const element = canvasElements[j];
-        const mask = (element.component as GUIComponent.UIRenderer)._mask?._effectiveMask;
-        if (mask && !mask._canUseScissor) {
-          forward ||= mask._hasPass(element.subShader, element.material, PipelineStage.Forward);
-          if (depthPassEnabled)
-            depthOnly ||= mask._hasPass(element.subShader, element.material, PipelineStage.DepthOnly);
+        const renderer = element.component as GUIComponent.UIRenderer;
+        if (renderer._mask?._canUseScissor === false) {
+          const { subShader, material } = element;
+          forward ||= renderer._hasRenderPass(subShader, material, PipelineStage.Forward);
+          if (depthPassEnabled) {
+            depthOnly ||= renderer._hasRenderPass(
+              subShader,
+              material,
+              PipelineStage.DepthOnly,
+              RenderQueueFlags.Opaque | RenderQueueFlags.AlphaTest
+            );
+          }
         }
         this._pushRenderElementByType(element, element.subShader);
       }

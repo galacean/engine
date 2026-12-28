@@ -1,6 +1,6 @@
-vec4 uiMaskSamplePoint(vec4 fragCoordToNDC) {
+vec4 uiMaskSamplePoint(vec4 fragCoordToMaskSpace) {
   // Subtract the viewport center before scaling to preserve pixel-center ties in offset viewports.
-  return vec4((gl_FragCoord.xy - fragCoordToNDC.zw) * fragCoordToNDC.xy, 1.0, 0.0);
+  return vec4((gl_FragCoord.xy - fragCoordToMaskSpace.zw) * fragCoordToMaskSpace.xy, 1.0, 0.0);
 }
 
 vec2 uiMaskUnitXY(vec4 q) {

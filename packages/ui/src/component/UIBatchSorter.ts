@@ -57,7 +57,7 @@ export class UIBatchSorter {
     let unionMaxX = -Infinity;
     let unionMaxY = -Infinity;
     for (let i = 0; i < count; i++) {
-      const bounds = (elements[i].component as UIRenderer)._projectedBounds;
+      const bounds = (elements[i].component as UIRenderer)._sortBounds;
       if (bounds.x >= bounds.z || bounds.y >= bounds.w) continue;
       if (bounds.x < unionMinX) unionMinX = bounds.x;
       if (bounds.y < unionMinY) unionMinY = bounds.y;
@@ -73,9 +73,9 @@ export class UIBatchSorter {
     for (let i = 0; i < count; i++) {
       const element = elements[i];
       const renderer = element.component as UIRenderer;
-      const bounds = renderer._projectedBounds;
+      const bounds = renderer._sortBounds;
       const materialId = element.material.instanceId;
-      const clipId = renderer._mask?._effectiveMask?.instanceId ?? 0;
+      const clipId = renderer._mask?.instanceId ?? 0;
       const textureId = element.texture ? element.texture.instanceId : 0;
 
       const entry = entries[i];

@@ -3,6 +3,7 @@ import {
   ColorWriteMask,
   CompareFunction,
   type MaskHandler,
+  type MaskOutput,
   MaskType,
   Material,
   PipelineStage,
@@ -12,6 +13,7 @@ import {
   SpriteMaskInteraction,
   SpriteRenderer
 } from "@galacean/engine-core";
+import { Vector4 } from "@galacean/engine-math";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, UIMaskMode } from "@galacean/engine-ui";
 import type { UIMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskHandler";
@@ -114,8 +116,10 @@ it("switches mask handlers only when a pass requests geometry, even without sten
   element.component = sprite;
   const events: string[] = [];
   const makeHandler = (name: string) => ({
-    prepare: vi.fn<MaskHandler["prepare"]>(() => ({})),
-    enter: () => events.push(name + ".enter"),
+    prepare: vi.fn<MaskHandler["prepare"]>((_context, _element, out) => {
+      out.receiverStates = {};
+      return true;
+    }),
     drawMask: () => events.push(name + ".draw"),
     exit: () => events.push(name + ".exit"),
     discard: () => events.push(name + ".discard")
@@ -124,22 +128,35 @@ it("switches mask handlers only when a pass requests geometry, even without sten
   const b = makeHandler("b");
   const getHandler = vi.spyOn(masks, "getMaskHandler").mockReturnValue(a);
   const pass = sprite.getMaterial()!.shader.subShaders[0].passes[0];
-  const draw = () => masks.drawMask(context, PipelineStage.Forward, element, pass);
+  const out: MaskOutput = {};
+  const draw = () => masks.drawMask(context, PipelineStage.Forward, element, pass, out);
 
   expect(context.hasStencil).toBe(false);
-  draw();
-  a.prepare.mockReturnValueOnce(false).mockReturnValueOnce(undefined);
+  expect(draw()).toBe(true);
+  expect(out.receiverStates).toBeDefined();
+  a.prepare.mockReturnValueOnce(false);
   expect(draw()).toBe(false);
-  expect(draw()).toBeUndefined();
-  getHandler.mockReturnValueOnce({ prepare: () => undefined });
-  expect(draw()).toBeUndefined();
+  expect(out.receiverStates).toBeUndefined();
+  const rect = new Vector4(1, 2, 3, 4);
+  getHandler.mockReturnValueOnce({
+    prepare(_context, _element, out) {
+      out.scissor = rect;
+      return true;
+    }
+  });
+  expect(draw()).toBe(true);
+  expect(out.scissor).toBe(rect);
+  a.prepare.mockReturnValueOnce(true);
+  expect(draw()).toBe(true);
+  expect(out.scissor).toBeUndefined();
+  expect(out.receiverStates).toBeUndefined();
   expect(masks.activeHandler).toBe(a);
   draw();
   getHandler.mockReturnValue(b);
   draw();
   masks.discardMasks();
   masks.exitMask(context, PipelineStage.Forward);
-  expect(events).toEqual(["a.enter", "a.draw", "a.draw", "a.exit", "b.enter", "b.draw", "b.discard"]);
+  expect(events).toEqual(["a.draw", "a.draw", "a.exit", "b.draw", "b.discard"]);
 });
 
 it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(

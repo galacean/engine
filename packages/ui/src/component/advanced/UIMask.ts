@@ -2,15 +2,10 @@ import {
   BoundingBox,
   Component,
   DependentMode,
-  type Material,
   MathUtil,
   Matrix,
-  PipelineStage,
-  RenderQueueType,
-  ShaderTagKey,
   Sprite,
   SpriteModifyFlags,
-  type SubShader,
   type Texture2D,
   Vector2,
   Vector3,
@@ -24,7 +19,6 @@ import { UICanvas } from "../UICanvas";
 import { UITransform } from "../UITransform";
 import { cameraMaskEdgeTolerance, insideMaskEdge, projectBox, projectOverlayMask } from "../UIBounds";
 
-const pipelineStage = ShaderTagKey.getByName("pipelineStage");
 const unitQuad = new BoundingBox(null, new Vector3(1, 1, 0));
 const projected = new Matrix();
 const local = new Vector3();
@@ -37,52 +31,52 @@ const local = new Vector3();
 export class UIMask extends Component {
   /** @internal */
   _outside = false;
-  /** @internal */
+  /** @internal Nearest enabled ancestor, even when its shape is empty. */
   @ignoreClone
   _parentMask: UIMask | null = null;
-  /** @internal */
+  /** @internal Depth among enabled masks, including empty shapes. The first mask has depth one. */
   @ignoreClone
-  _depth = 1;
+  _hierarchyDepth = 1;
   /** @internal Exclusive end of the masked subtree in canvas render order. */
   @ignoreClone
   _subtreeEnd = 0;
   /** @internal End of the outermost culled subtree, or zero when visible. */
   @ignoreClone
   _culledEnd = 0;
-  /** @internal */
+  /** @internal Intersection of the projected bounds of all active Inside masks. */
   @ignoreClone
   readonly _insideBounds = new Vector4();
-  /** @internal Effective masks in ancestor order for the current view. */
+  /** @internal Active masks in root-to-leaf order for the current view. */
   @ignoreClone
-  readonly _masks: UIMask[] = [];
+  readonly _activeChain: UIMask[] = [];
   /** @internal The entire effective chain clips to the intersection in _insideBounds. */
   @ignoreClone
   _canUseScissor = false;
 
   // Cached geometry for this component. Descendants only store references to masks.
-  /** @internal */
+  /** @internal Maps the unit quad to world coordinates or to canvas pixels in Overlay mode. */
   @ignoreClone
   readonly _maskWorld = new Matrix();
-  /** @internal */
+  /** @internal Bounds of this shape in camera NDC or Overlay pixels. */
   @ignoreClone
   readonly _maskBounds = new Vector4();
-  /** @internal */
+  /** @internal An axis-aligned projected rectangle with constant clip-space W and no depth clipping. */
   @ignoreClone
-  _axisAligned = false;
+  _isAxisAlignedRect = false;
   /** @internal A texture always has matching UV and sampling vectors after resolution. */
   @ignoreClone
   _maskTexture: Texture2D | null = null;
-  /** @internal */
+  /** @internal Packed UV endpoints for the trimmed sprite. */
   @ignoreClone
   _maskUV: Vector4 | null = null;
-  /** @internal */
+  /** @internal Half a texel in UV units (xy) and the alpha threshold (z). */
   @ignoreClone
   _sampling: Vector4 | null = null;
 
   @ignoreClone
   private readonly _basis = new Matrix();
   @ignoreClone
-  private _valid = false;
+  private _hasValidGeometry = false;
   @ignoreClone
   private _dirtyUpdateFlag = UIMaskUpdateFlags.WorldVolumeAndUV;
   @ignoreClone
@@ -147,11 +141,6 @@ export class UIMask extends Component {
     if (this._sampling) this._sampling.z = this._alphaThreshold;
   }
 
-  /** @internal An empty Outside mask inherits the last effective ancestor. */
-  get _effectiveMask(): UIMask | undefined {
-    return this._masks[this._masks.length - 1];
-  }
-
   /** @internal Point-filtered stencil sprites and picking share the inverse of the projected basis. */
   get _inverse(): Matrix {
     if (this._dirtyUpdateFlag & UIMaskUpdateFlags.Inverse) {
@@ -168,7 +157,7 @@ export class UIMask extends Component {
     if (parent?._clipChanged) this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
     if (this._dirtyUpdateFlag & UIMaskUpdateFlags.UV) this._updateUVs();
     if (this._dirtyUpdateFlag & UIMaskUpdateFlags.WorldVolume && !parent?._culledEnd) {
-      this._valid = view instanceof Matrix ? this._resolveGeometry(view) : this._resolveGeometry(null, view);
+      this._hasValidGeometry = view instanceof Matrix ? this._resolveGeometry(view) : this._resolveGeometry(null, view);
       this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.WorldVolume;
       this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
     }
@@ -179,59 +168,44 @@ export class UIMask extends Component {
     }
   }
 
-  /** @internal Check the selected passes before allocating stencil or accepting a hit. */
-  _hasPass(subShader: SubShader, material: Material, stage: PipelineStage, overlay = false): boolean {
-    const data = material.shaderData;
-    for (const pass of subShader.passes) {
-      if (pass.getTagValue(pipelineStage) !== stage) continue;
-      const { _renderState: state, _renderStateDataMap: bindings } = pass;
-      if (!this._canUseScissor && state.stencilState._isEnabled(bindings, data)) continue;
-      if (!overlay && stage === PipelineStage.Forward) return true;
-      // Overlay draws transparent passes, DepthOnly draws opaque and alpha-tested passes.
-      const queue = state._getRenderQueueByShaderData(bindings, data);
-      if (overlay === (queue === RenderQueueType.Transparent)) return true;
-    }
-    return false;
-  }
-
   /** @internal Vertical overlay rays have the same projected XY at every depth. */
   _rejectsOverlayPoint(x: number, y: number): boolean {
     return (
       this._shape === UIMaskShape.Rect &&
-      this._valid &&
+      this._hasValidGeometry &&
       !(this._dirtyUpdateFlag & UIMaskUpdateFlags.WorldVolume) &&
       this._containsPoint(x, y, null) === this._outside
     );
   }
 
-  /** @internal Picking uses the trimmed Sprite geometry. */
+  /** @internal Tests the full chain. Sprite hits use the trimmed quad without sampling alpha. */
   _contains(x: number, y: number, vp: Matrix | null): boolean {
-    return this._masks.every((mask) => mask._containsPoint(x, y, vp) !== mask._outside);
+    return this._activeChain.every((mask) => mask._containsPoint(x, y, vp) !== mask._outside);
   }
 
   private _updateClipState(parent: UIMask | null): void {
-    const masks = this._masks;
+    const masks = this._activeChain;
     masks.length = 0;
     this._canUseScissor = false;
     this._culledEnd = parent?._culledEnd ?? 0;
     if (this._culledEnd) return;
 
-    const inherited = parent?._effectiveMask;
     const bounds = this._insideBounds;
-    if (inherited) bounds.copyFrom(inherited._insideBounds);
+    if (parent) bounds.copyFrom(parent._insideBounds);
     else bounds.set(-Infinity, -Infinity, Infinity, Infinity);
     if (!this._outside) {
       const b = this._maskBounds;
       bounds.set(Math.max(bounds.x, b.x), Math.max(bounds.y, b.y), Math.min(bounds.z, b.z), Math.min(bounds.w, b.w));
-      if (!this._valid || bounds.x >= bounds.z || bounds.y >= bounds.w) {
+      if (!this._hasValidGeometry || bounds.x >= bounds.z || bounds.y >= bounds.w) {
         this._culledEnd = this._subtreeEnd;
         return;
       }
     }
-    if (inherited) masks.push(...inherited._masks);
-    if (this._valid) {
+    if (parent) masks.push(...parent._activeChain);
+    if (this._hasValidGeometry) {
+      const inherited = masks[masks.length - 1];
       masks.push(this);
-      this._canUseScissor = this._axisAligned && !this._outside && (!inherited || inherited._canUseScissor);
+      this._canUseScissor = this._isAxisAlignedRect && !this._outside && (!inherited || inherited._canUseScissor);
     }
   }
 
@@ -272,7 +246,7 @@ export class UIMask extends Component {
     if (vp) Matrix.multiply(vp, world, projected);
     const matrix = vp ? projected : world;
     const affine = !vp && projectOverlayMask(matrix.elements, this._maskBounds);
-    const flat = affine || projectBox(unitQuad, matrix, !!vp, this._maskBounds);
+    const fullyInsideDepthRange = affine || projectBox(unitQuad, matrix, !!vp, this._maskBounds);
     const { x, y, z, w } = this._maskBounds;
     if (!(x <= z && y <= w)) return false;
 
@@ -302,11 +276,11 @@ export class UIMask extends Component {
       }
     }
 
-    this._axisAligned = false;
-    if (!sprite && flat && m[3] === 0 && m[7] === 0) {
+    this._isAxisAlignedRect = false;
+    if (!sprite && fullyInsideDepthRange && m[3] === 0 && m[7] === 0) {
       const tol = (vp ? 2e-7 : 4e-4) * Math.abs(m[15]);
       const horizontal = (dx: number, dy: number) => Math.abs(dy) <= Math.min(1e-7 * Math.abs(dx), tol);
-      this._axisAligned =
+      this._isAxisAlignedRect =
         (horizontal(m[0], m[1]) && horizontal(m[5], m[4])) || (horizontal(m[1], m[0]) && horizontal(m[4], m[5]));
     }
     return true;
@@ -315,7 +289,7 @@ export class UIMask extends Component {
   private _containsPoint(x: number, y: number, vp: Matrix | null): boolean {
     const tx = vp ? cameraMaskEdgeTolerance(x) : 1 / 1024;
     const ty = vp ? cameraMaskEdgeTolerance(y) : 1 / 1024;
-    if (this._axisAligned && !this._outside) {
+    if (this._isAxisAlignedRect && !this._outside) {
       const b = this._maskBounds;
       return x >= b.x - tx && x < b.z - tx && (vp ? y > b.y + ty && y <= b.w + ty : y >= b.y - ty && y < b.w - ty);
     }
@@ -345,7 +319,7 @@ export class UIMask extends Component {
   override _onDisableInScene(): void {
     this.entity._updateFlagManager.removeListener(this._onTransformChanged);
     this._parentMask = null;
-    this._masks.length = 0;
+    this._activeChain.length = 0;
     this._maskTexture = null;
     this._dirtyUpdateFlag = UIMaskUpdateFlags.WorldVolumeAndUV | UIMaskUpdateFlags.ClipState;
     this._canUseScissor = false;

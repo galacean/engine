@@ -18,10 +18,8 @@ import {
   TextVerticalAlignment,
   Texture2D,
   Vector3,
-  Vector4,
   ignoreClone
 } from "@galacean/engine";
-import { CanvasRenderMode } from "../../enums/CanvasRenderMode";
 import { RootCanvasModifyFlags } from "../UICanvas";
 import { UIRenderer, UIRendererUpdateFlags } from "../UIRenderer";
 import { UITransform, UITransformModifyFlags } from "../UITransform";

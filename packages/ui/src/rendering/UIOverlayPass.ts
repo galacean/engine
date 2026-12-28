@@ -11,6 +11,7 @@ import {
   PipelineStage,
   RenderBufferStoreAction,
   RenderQueue,
+  RenderQueueFlags,
   RenderQueueType,
   type RenderTarget,
   ShaderData,
@@ -76,9 +77,18 @@ export class UIOverlayPass {
         const elements = ui._batchedRenderElements;
         for (let j = 0; j < elements.length; j++) {
           const element = elements[j];
-          const mask = screenHasStencil ? null : (element.component as UIRenderer)._mask?._effectiveMask;
-          const needsLayer = !!mask && !mask._canUseScissor;
-          if (needsLayer && !mask._hasPass(element.subShader, element.material, PipelineStage.Forward, true)) continue;
+          const renderer = element.component as UIRenderer;
+          const needsLayer = !screenHasStencil && renderer._mask?._canUseScissor === false;
+          if (
+            needsLayer &&
+            !renderer._hasRenderPass(
+              element.subShader,
+              element.material,
+              PipelineStage.Forward,
+              RenderQueueFlags.Transparent
+            )
+          )
+            continue;
           if (needsLayer !== inLayer) {
             this._flushQueue(context);
             if (needsLayer) {
