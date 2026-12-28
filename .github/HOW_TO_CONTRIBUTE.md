@@ -43,14 +43,23 @@ The following is a set of guidelines for contributing to Galacean. Please spend 
 
 ### Test Your Change
 
-<br />You can test your change by the following ways:<br />
+Run `pnpm test` for the browser unit suite. After changing engine code, rebuild the packages in the same checkout before testing. The browser tests import the built modules. Use `pnpm build` for a full build, including declarations used by type tests.
 
-- Clone the Galacean playground repository and write a demo for your change.
-- Write an unit test in the Galacean repository and run `pnpm test` to execute the unit test.
+#### Running focused browser tests
 
-- [Write an e2e test](https://github.com/galacean/engine/wiki/How-to-write-an-e2e-Test-for-runtime) in the Galacean repository and run `pnpm e2e` to execute the e2e test.
+From the repository root, look up the source and test paths together. Quote the patterns so Git can match nested directories. For example, to check the vector and quaternion implementations, run
 
+```sh
+git ls-files --cached --others --exclude-standard -- 'packages/*/Vector[234].ts' 'packages/*/Quaternion.ts' 'tests/*/Vector[234].test.ts' 'tests/*/Quaternion.test.ts'
+```
 
+Install Chromium once with `pnpm exec playwright install --with-deps chromium` if needed. Pass the relevant files to one Vitest run to share browser startup. Check the reported file list against your selection.
+
+```sh
+pnpm exec vitest run --browser.headless --no-file-parallelism tests/src/math/Vector2.test.ts tests/src/math/Vector3.test.ts tests/src/math/Vector4.test.ts tests/src/math/Quaternion.test.ts
+```
+
+The optional `--no-file-parallelism` flag reduces peak memory when several builds run on the same machine. Omit it for parallel execution. For visual changes, [write an E2E test](https://github.com/galacean/engine/wiki/How-to-write-an-e2e-Test-for-runtime) and run `pnpm e2e`, or demonstrate the change in the Galacean playground.
 
 ### Submitting a Pull Request
 
@@ -64,7 +73,7 @@ The following is a set of guidelines for contributing to Galacean. Please spend 
 <br />If we ask for changes via code reviews then:<br />
 
 1. Make the required updates to the code.
-1. Re-run the Angular test suites to ensure tests are still passing.
+1. Re-run the relevant Galacean test suites to ensure tests are still passing.
 1. Create a fixup commit and push to your GitHub repository (this will update your Pull Request):
 
 ```
