@@ -2,7 +2,7 @@ import { UIBatchSorter } from "@galacean/engine-ui/src/component/UIBatchSorter";
 import { Camera, Material, RenderElement, Shader, Sprite, Texture2D } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, Image, UICanvas, UITransform } from "@galacean/engine-ui";
-import { addImage, addMask, createFixture, render } from "./uiMaskFixture";
+import { addImage, addMask, createCustomShader, createFixture, render } from "./uiMaskFixture";
 import { Vector4 } from "@galacean/engine-math";
 import { describe, expect, it } from "vitest";
 
@@ -258,6 +258,23 @@ it("keeps earlier camera draws in the same sort space as a masked draw", async (
   const front = addImage(f, mask.entity, 40, 40);
   render(f);
   const order = f.ui.getComponent(UICanvas)!._renderElements.map((element) => element.component.instanceId);
+  expect(order).toEqual([back.instanceId, middle.instanceId, front.instanceId]);
+});
+
+it("preserves camera draw order when a shader can move a disjoint image over its siblings", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
+  const canvas = f.ui.getComponent(UICanvas)!;
+  const back = addImage(f, f.ui, 16, 16);
+  const middle = addImage(f, f.ui, 16, 16, 32);
+  const front = addImage(f, f.ui, 16, 16);
+  const shader = createCustomShader("Test/UIDisplacedImage");
+  middle.setMaterial(new Material(f.engine, shader));
+  render(f);
+  expect(canvas._batchedRenderElements).toHaveLength(2);
+
+  shader.subShaders[0].passes[0].setTag("spriteDisableBatching", true);
+  render(f);
+  const order = canvas._renderElements.map((element) => element.component.instanceId);
   expect(order).toEqual([back.instanceId, middle.instanceId, front.instanceId]);
 });
 
