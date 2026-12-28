@@ -1,5 +1,5 @@
-import { BlendShape, Entity, ModelMesh, Skin, SkinnedMeshRenderer } from "@galacean/engine-core";
-import { BoundingBox, Matrix, Vector3 } from "@galacean/engine-math";
+import { BlendShape, Camera, Entity, ModelMesh, Skin, SkinnedMeshRenderer, UnlitMaterial } from "@galacean/engine-core";
+import { BoundingBox, Matrix, Vector3, Vector4 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { describe, beforeAll, expect, it } from "vitest";
 
@@ -13,6 +13,48 @@ describe("SkinnedMeshRenderer", async () => {
     rootEntity = scene.createRootEntity();
 
     engine.run();
+  });
+
+  it("rebinds joint matrices when the bone count stays the same", ({ onTestFinished }) => {
+    const entity = rootEntity.createChild();
+    onTestFinished(() => entity.destroy());
+    const camera = entity.createChild().addComponent(Camera);
+    camera.entity.transform.setPosition(0, 0, 10);
+
+    const mesh = new ModelMesh(engine);
+    mesh.setPositions([new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+    mesh.setBoneIndices(new Array(3).fill(new Vector4()));
+    mesh.setBoneWeights(new Array(3).fill(new Vector4(1, 0, 0, 0)));
+    mesh.addSubMesh(0, 3);
+    mesh.uploadData(true);
+
+    const renderer = entity.addComponent(SkinnedMeshRenderer);
+    renderer.mesh = mesh;
+    renderer.setMaterial(new UnlitMaterial(engine));
+    const boneA = entity.createChild();
+    const boneB = entity.createChild();
+    boneA.transform.setPosition(-1, 0, 0);
+    boneB.transform.setPosition(1, 0, 0);
+
+    const skinA = new Skin("A");
+    skinA.bones = [boneA];
+    skinA.inverseBindMatrices = [new Matrix()];
+    renderer.skin = skinA;
+    engine.update();
+    expect(renderer.shaderData.getFloatArray("renderer_JointMatrix")[12]).toBe(-1);
+
+    const skinB = new Skin("B");
+    skinB.bones = [boneB];
+    skinB.inverseBindMatrices = [new Matrix()];
+    renderer.skin = skinB;
+    engine.update();
+    expect(renderer.shaderData.getFloatArray("renderer_JointMatrix")[12]).toBe(1);
+
+    skinB.bones = [];
+    skinB.bones = [boneB];
+    boneB.transform.setPosition(2, 0, 0);
+    engine.update();
+    expect(renderer.shaderData.getFloatArray("renderer_JointMatrix")[12]).toBe(2);
   });
 
   it("blend shape weight", () => {
