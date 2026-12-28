@@ -54,11 +54,14 @@ All Collider components share these properties:
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Values that do not round to a positive normal Float32 log an error and leave the offset unchanged. | 0.02 |
 | [**attachedBody**](/apis/core/#Collider-attachedBody) | Read-only. The RigidBody attached to this active Collider, or `null` when disabled, inactive, or static | - |
 
-A static collider’s center follows the full transform hierarchy. Its dimensions use the absolute components of `Transform.lossyWorldScale`. Collider shapes do not shear, so they may not match the rendered mesh under non-uniform scale.
+Collider dimensions use the absolute scale along each axis. Collider shapes do not shear, so they may not match the rendered mesh under non-uniform scale.
 
-Turning a rigid body preserves each attached collider’s dimensions and the distance from its center to the body origin. For example, under a parent scaled to `(2, 3, 4)`, a unit box initially aligned with the parent still measures 2 along its own X axis after the body turns 90° about Z.
+- **Static colliders** use `Transform.lossyWorldScale`. Their centers follow the full transform hierarchy.
+- **Colliders attached to a rigid body** keep their dimensions and the distance from their centers to the body origin as the body turns, even when `Transform.lossyWorldScale` changes.
 
 Each ancestor’s first non-uniform scale sets its scaling axes relative to the body. Later scale edits reuse those axes, even after a return to uniform scale. Reparenting or assigning a new transform matrix resets the axes.
+
+For example, a rigid body and its unit box start aligned with a parent scaled to `(2, 3, 4)`. After the body turns 90° about Z, the box still measures 2 along its own X axis. Changing the parent’s X scale to 4 then makes that edge 4 units long.
 
 Rotating a static collider under a single-axis mirror can reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 
@@ -80,7 +83,7 @@ Sphere and capsule radii and capsule height must be finite and nonnegative. Inva
 
 | Property                                        | Description                                      | Default |
 | :---------------------------------------------- | :----------------------------------------------- | :------ |
-| [**radius**](/apis/core/#SphereCollider-radius) | Radius of the sphere in the Entity's local space | 0.5     |
+| [**radius**](/apis/core/#SphereCollider-radius) | Local radius. The world radius is the local radius multiplied by the largest scale factor across the collider’s three axes | 0.5 |
 
 ### CapsuleCollider
 
@@ -90,7 +93,7 @@ Sphere and capsule radii and capsule height must be finite and nonnegative. Inva
 | [**height**](/apis/core/#CapsuleCollider-height) | Total height including both caps | 2 |
 | [**direction**](/apis/core/#CapsuleCollider-direction) | The local axis the capsule is aligned with. An invalid direction logs an error and keeps the previous axis. | CapsuleColliderDirection.Y |
 
-The absolute world scale along `direction` scales the total height, while the larger absolute scale across the other two axes scales the radius. If the scaled height is at or below `2 * radius`, the capsule degenerates to a sphere of the scaled radius.
+The capsule’s total height uses the scale along `direction`. Its radius uses the larger scale factor on the other two axes. If the scaled height does not exceed the scaled diameter, the capsule becomes a sphere of the same radius.
 
 ### PlaneCollider
 
@@ -104,7 +107,7 @@ PlaneCollider has no shape properties. It is an infinite plane facing the Entity
 | [**isConvex**](/apis/core/#MeshCollider-isConvex) | Whether to use a convex hull generated from the mesh vertices. A non-convex mesh cannot be a trigger or belong to a non-kinematic RigidBody; invalid combinations are excluded until resolved | false |
 | [**cookingFlags**](/apis/core/#MeshCollider-cookingFlags) | Triangle mesh preprocessing options (`MeshColliderCookingFlag`). `VertexWelding` takes effect when `Cleaning` is enabled. | Cleaning \| VertexWelding |
 
-`MeshCollider` requires each absolute world scale component to round in Float32 within `[1e-6, 1e6]`. While outside that range, the collider is excluded from simulation and queries and automatically resumes once the scale returns to range.
+Each scale factor of a `MeshCollider` must be within `[1e-6, 1e6]` after Float32 rounding. If any axis falls outside this range, the collider leaves simulation and queries until all three axes are back in range.
 
 Assigning a destroyed mesh throws. If you call `mesh.destroy(true)` in `onUpdate`, the engine destroys the mesh at the end of the frame. The cooked shape may remain active after that. The next time the engine needs to cook the destroyed mesh, it logs an error and excludes the shape from simulation and queries. To remove the shape explicitly, set `collider.mesh = null`.
 

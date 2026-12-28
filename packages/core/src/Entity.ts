@@ -825,19 +825,17 @@ export class Entity extends EngineObject {
 
   private _replaceTransform(replacement: Transform): void {
     const previous = this._transform;
-    replacement._copyLocalPoseFrom(previous);
-    // A very thin axis can fail decomposition yet survive the TRS rebuild unchanged.
-    const change = previous._hasNonTRSMatrix() && !previous._hasSameLocalAxes(replacement) ? "rebind" : undefined;
+    const scaleChange = replacement._copyLocalPoseFrom(previous);
     this._components[0] = replacement;
     this._transform = replacement;
 
     // Listeners can read child world positions as soon as they see the replacement.
     const children = this._children;
     for (let i = 0, n = children.length; i < n; i++) {
-      children[i].transform._parentChange(change);
+      children[i].transform._parentChange(scaleChange);
     }
     this._localMatrixUpdateFlagManager?.dispatch(TransformModifyFlags.LocalMatrix);
-    this._updateFlagManager.dispatch(TransformModifyFlags.WmWpWeWqWsWus, change);
+    this._updateFlagManager.dispatch(TransformModifyFlags.WmWpWeWqWsWus, scaleChange);
     previous.destroy();
   }
 

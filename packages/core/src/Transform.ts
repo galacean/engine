@@ -627,7 +627,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
   /**
    * @internal
    */
-  _copyLocalPoseFrom(source: Transform): void {
+  _copyLocalPoseFrom(source: Transform): "rebind" | undefined {
     const { _position: position, _rotation: rotation, _rotationQuaternion: rotationQuaternion, _scale: scale } = this;
 
     //@ts-ignore
@@ -651,16 +651,19 @@ export class Transform extends Component implements ICloneHook<Transform> {
 
     this._localUniformScaling = source._localUniformScaling;
 
-    // Clones rebuild the matrix from the copied TRS.
+    // Rebuild the local matrix from the copied TRS.
     const rotationFlags = TransformModifyFlags.LocalEuler | TransformModifyFlags.LocalQuat | NON_UNIT_ROTATION;
     this._dirtyFlag = (this._dirtyFlag & ~(rotationFlags | NON_TRS_MATRIX)) | (source._dirtyFlag & rotationFlags);
     this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
-    if (source.entity === this.entity) {
-      // Invalidate values read by the constructor without notifying listeners before installation.
-      this._setDirtyFlagTrue(TransformModifyFlags.WmWpWeWqWsWus | (source._dirtyFlag & OBSERVE_SCALE));
-    } else {
+    if (source.entity !== this.entity) {
       this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus, "rebind");
+      return;
     }
+
+    // Entity notifies listeners after installing the replacement.
+    this._setDirtyFlagTrue(TransformModifyFlags.WmWpWeWqWsWus | (source._dirtyFlag & OBSERVE_SCALE));
+    // A very thin axis can fail decomposition yet survive the TRS rebuild unchanged.
+    if (source._isContainDirtyFlag(NON_TRS_MATRIX) && !source._hasSameLocalAxes(this)) return "rebind";
   }
 
   /**
@@ -765,26 +768,6 @@ export class Transform extends Component implements ICloneHook<Transform> {
     return !this._isContainDirtyFlag(NON_TRS_MATRIX | NON_UNIT_ROTATION);
   }
 
-  /**
-   * @internal
-   */
-  _hasNonTRSMatrix(): boolean {
-    return this._isContainDirtyFlag(NON_TRS_MATRIX);
-  }
-
-  /**
-   * @internal
-   */
-  _hasSameLocalAxes(other: Transform): boolean {
-    const a = this.localMatrix.elements;
-    const b = other.localMatrix.elements;
-    // Compare the three basis columns exactly. Even a small shear can move a distant point.
-    for (let i = 0; i < 12; i += 4) {
-      if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) return false;
-    }
-    return true;
-  }
-
   protected _onLocalMatrixChanging(): void {
     this._setDirtyFlagFalse(TransformModifyFlags.LocalMatrix);
   }
@@ -883,6 +866,16 @@ export class Transform extends Component implements ICloneHook<Transform> {
       this._position.copyFrom(worldPosition);
     }
     this._setDirtyFlagFalse(TransformModifyFlags.WorldPosition);
+  }
+
+  private _hasSameLocalAxes(other: Transform): boolean {
+    const a = this.localMatrix.elements;
+    const b = other.localMatrix.elements;
+    // Compare the three basis columns exactly. Even a small shear can move a distant point.
+    for (let i = 0; i < 12; i += 4) {
+      if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) return false;
+    }
+    return true;
   }
 
   private _updateWorldRotationFlag(isRigid: boolean): void {

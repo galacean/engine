@@ -8,9 +8,9 @@ import { Collider } from "./Collider";
 
 /**
  * A capsule-shaped collider.
- * @remarks The absolute world scale along {@link direction} scales the total height, and the larger scale across
- * the other two axes scales the radius. If the scaled total height is at or below twice the scaled radius, the collider
- * degenerates to a sphere of the scaled radius.
+ * @remarks Total height uses the collider's absolute scale along {@link direction}. The radius uses the larger
+ * absolute scale on the other two axes. If the scaled height does not exceed the scaled diameter, the capsule
+ * becomes a sphere of the same radius.
  */
 export class CapsuleCollider extends Collider {
   // Rotate the canonical +Y capsule onto the selected local axis.

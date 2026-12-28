@@ -242,7 +242,7 @@ export class UITransform extends Transform {
    */
   override _parentChange(change?: "rebind"): void {
     this._isParentDirty = true;
-    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus, true, change);
+    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus, change);
   }
 
   /**
@@ -389,36 +389,30 @@ export class UITransform extends Transform {
     this._updateChildren(worldFlags, true);
   }
 
-  private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean, change?: "rebind"): void {
-    let selfChange = false;
-    if (parentChange) {
-      const { _horizontalAlignment: horizontalAlignment, _verticalAlignment: verticalAlignment } = this;
-      if (horizontalAlignment || verticalAlignment) {
-        if (
-          horizontalAlignment === HorizontalAlignmentMode.LeftAndRight ||
-          verticalAlignment === VerticalAlignmentMode.TopAndBottom
-        ) {
-          this._updateSizeByAlignment();
-          this._updateRectBySizeAndPivot();
-          selfChange = true;
-        }
-        this._updatePositionByAlignment();
-        this._localAssociatedChange();
-        flags |= TransformModifyFlags.WmWp;
-      }
+  private _updateWorldFlagWithParentRectChange(flags: number, change?: "rebind"): void {
+    const { _horizontalAlignment: horizontalAlignment, _verticalAlignment: verticalAlignment } = this;
+    const sizeChanged =
+      horizontalAlignment === HorizontalAlignmentMode.LeftAndRight ||
+      verticalAlignment === VerticalAlignmentMode.TopAndBottom;
+    if (sizeChanged) {
+      this._updateSizeByAlignment();
+      this._updateRectBySizeAndPivot();
     }
-    if (this._notifyWorldChange(flags, change) || selfChange) {
-      this._updateChildren(flags, selfChange, change);
+    if (horizontalAlignment || verticalAlignment) {
+      this._updatePositionByAlignment();
+      this._localAssociatedChange();
+      flags |= TransformModifyFlags.WmWp;
     }
-    selfChange && this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
+    if (this._notifyWorldChange(flags, change) || sizeChanged) this._updateChildren(flags, sizeChanged, change);
+    if (sizeChanged) this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
   }
 
   private _updateChildren(flags: number, rectChanged: boolean, change?: "rebind"): void {
     const children = this.entity.children;
     for (let i = 0, n = children.length; i < n; i++) {
       const child = children[i].transform;
-      if (child instanceof UITransform) {
-        child._updateWorldFlagWithParentRectChange(flags, rectChanged, change);
+      if (rectChanged && child instanceof UITransform) {
+        child._updateWorldFlagWithParentRectChange(flags, change);
       } else if (flags) {
         child?._propagateWorldFlags(flags, change);
       }

@@ -16,7 +16,8 @@ export class SphereCollider extends Collider {
   /**
    * The radius in local units.
    * @defaultValue 0.5
-   * @remarks The largest absolute world scale component determines the world radius. A zero world radius disables the shape.
+   * @remarks The world radius is the local radius multiplied by the largest absolute scale along the collider's axes.
+   * A zero world radius disables the shape.
    * Negative or non-finite values log an error and leave the property unchanged.
    */
   get radius(): number {

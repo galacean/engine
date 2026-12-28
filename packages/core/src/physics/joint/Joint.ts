@@ -108,9 +108,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   set automaticConnectedAnchor(value: boolean) {
     this._automaticConnectedAnchor = value;
     const nativeJoint = this._nativeJoint;
-    if (!value || !nativeJoint) return;
-
-    if (this._syncConnectedFrame(nativeJoint, false)) this._wakeBodies();
+    if (value && nativeJoint && this._syncConnectedFrame(nativeJoint, false)) this._wakeBodies();
   }
 
   /**

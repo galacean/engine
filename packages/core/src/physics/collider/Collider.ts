@@ -23,6 +23,9 @@ import { RigidBody } from "../RigidBody";
  * the static shape and it follows its Entity's transform. A disabled RigidBody keeps its shapes out of simulation and queries.
  * {@link CharacterController} moves independently of RigidBody ownership.
  *
+ * Shape dimensions use the absolute scale along each collider axis. Static colliders use {@link Transform.lossyWorldScale}.
+ * Turning a RigidBody preserves the dimensions of its attached colliders even when the world scale changes.
+ *
  * On PhysX, transferring a Collider to another actor silently ends its trigger pairs. Overlaps on the new actor
  * start with `onTriggerEnter` on the next step. Continuing contacts start a new collision pair.
  * @decorator `@dependentComponents(Transform, DependentMode.CheckOnly)`
