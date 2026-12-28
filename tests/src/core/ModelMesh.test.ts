@@ -345,6 +345,59 @@ describe("ModelMesh Test", async function () {
     expect(vertexBufferBindings.length).eq(1);
   });
 
+  it("reads and writes tightly packed positions after a prefix with an incomplete trailing component", () => {
+    const mesh = new ModelMesh(engine);
+    const bytes = new Uint8Array(37);
+    new Float32Array(bytes.buffer, 0, 9).set([7, 8, 9, 1, 2, 3, 4, 5, 6]);
+    bytes[36] = 42;
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, bytes, BufferUsage.Static, true);
+    try {
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 12, VertexElementFormat.Vector3, 0)]);
+      mesh.setVertexBufferBinding(buffer, 0);
+      expect(mesh.vertexCount).toBe(2);
+      expect(mesh.getPositions()).toEqual([new Vector3(1, 2, 3), new Vector3(4, 5, 6)]);
+
+      mesh.setPositions([new Vector3(4, 5, 6), new Vector3(1, 2, 3)]);
+      mesh.uploadData(false);
+      expect(Array.from(new Float32Array(buffer.data!.buffer, 0, 9))).toEqual([7, 8, 9, 4, 5, 6, 1, 2, 3]);
+      expect(buffer.data![36]).toBe(42);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it.each([
+    [44, 16, VertexElementFormat.Vector3, 3],
+    [11, 16, VertexElementFormat.Vector3, 0],
+    [24, 0, VertexElementFormat.Short4, 3],
+    [12, 0, VertexElementFormat.Byte4, 3]
+  ])("counts complete positions in %i bytes with stride %i and format %i", (length, stride, format, count) => {
+    const mesh = new ModelMesh(engine);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, length);
+    try {
+      mesh.setVertexBufferBinding(buffer, stride);
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, format, 0)]);
+      expect(mesh.vertexCount).toBe(count);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it.each([0, 16])("keeps a position buffer rebound with stride %i", (stride) => {
+    const mesh = new ModelMesh(engine);
+    // Five packed positions also fit four 16-byte records without the last four padding bytes.
+    mesh.setPositions(Array.from({ length: 5 }, (_, i) => new Vector3(i, i, i)));
+    mesh.uploadData(false);
+    const buffer = mesh.vertexBufferBindings[0]!.buffer;
+    mesh.setVertexBufferBinding(buffer, stride);
+    mesh.uploadData(false);
+    expect(mesh.vertexBufferBindings[0]?.buffer).toBe(buffer);
+    expect(mesh.getPositions()).toHaveLength(stride === 0 ? 5 : 4);
+    mesh.destroy();
+  });
+
   it("reuses a listener when vertex buffers are rebound", () => {
     const mesh = new ModelMesh(engine);
     const first = new Buffer(

@@ -469,7 +469,9 @@ export class ModelMesh extends Mesh {
     this._advancedElementUpdateFlag = VertexElementFlags.None;
     const position = vertexElementMap[VertexAttribute.Position];
     const binding = position && this._primitive.vertexBufferBindings[position.bindingIndex];
-    if (binding || !(this._advancedDataUpdateFlag & VertexElementFlags.Position)) this._updateVertexCount(binding);
+    if (binding || !(this._advancedDataUpdateFlag & VertexElementFlags.Position)) {
+      this._vertexCount = this._getVertexCount(position, binding);
+    }
 
     const bsManager = this._blendShapeManager;
     bsManager._destroyGPUResources();
@@ -488,7 +490,7 @@ export class ModelMesh extends Mesh {
   /**
    * Set vertex buffer binding.
    * @param vertexBuffer - Vertex buffer
-   * @param stride - Vertex buffer data stride
+   * @param stride - Byte stride between vertices, or 0 for tightly packed elements
    * @param index - Vertex buffer index, the default value is 0
    */
   setVertexBufferBinding(vertexBuffer: Buffer, stride: number, index?: number): void;
@@ -690,17 +692,25 @@ export class ModelMesh extends Mesh {
    * @internal
    */
   _getVertexTypedArray(vertexDataBuffer: ArrayBufferLike, dataType: DataType): TypedArray | undefined {
+    const ArrayType = this._getVertexArrayType(dataType);
+    if (ArrayType) {
+      // A buffer can end with bytes that do not form a complete component of this type.
+      return new ArrayType(vertexDataBuffer, 0, Math.floor(vertexDataBuffer.byteLength / ArrayType.BYTES_PER_ELEMENT));
+    }
+  }
+
+  private _getVertexArrayType(dataType: DataType) {
     switch (dataType) {
       case DataType.BYTE:
-        return new Int8Array(vertexDataBuffer);
+        return Int8Array;
       case DataType.UNSIGNED_BYTE:
-        return new Uint8Array(vertexDataBuffer);
+        return Uint8Array;
       case DataType.SHORT:
-        return new Int16Array(vertexDataBuffer);
+        return Int16Array;
       case DataType.UNSIGNED_SHORT:
-        return new Uint16Array(vertexDataBuffer);
+        return Uint16Array;
       case DataType.FLOAT:
-        return new Float32Array(vertexDataBuffer);
+        return Float32Array;
     }
   }
 
@@ -793,13 +803,25 @@ export class ModelMesh extends Mesh {
         if (!bsManager._vertexBuffers.length) bsManager._vertexElementsDirtyFlag.flag = true;
       }
     }
-    if (this._getVertexElement(VertexAttribute.Position)?.bindingIndex === index) {
-      this._updateVertexCount(binding);
+    const position = this._getVertexElement(VertexAttribute.Position);
+    if (position?.bindingIndex === index) {
+      this._vertexCount = this._getVertexCount(position, binding);
     }
   }
 
-  private _updateVertexCount(binding: VertexBufferBinding | null | undefined): void {
-    this._vertexCount = binding ? binding.buffer.byteLength / binding.stride : 0;
+  private _getVertexElementByteLength(element: VertexElement): number {
+    const { size, type } = element._formatMetaInfo;
+    return size * this._getVertexArrayType(type)!.BYTES_PER_ELEMENT;
+  }
+
+  private _getVertexCount(position: VertexElement, binding: VertexBufferBinding | null | undefined): number {
+    if (!binding) return 0;
+
+    // The final position only needs its own bytes, not a full stride of trailing data.
+    const size = this._getVertexElementByteLength(position);
+    const stride = binding.stride || size;
+    const remaining = binding.buffer.byteLength - position.offset - size;
+    return remaining < 0 ? 0 : 1 + Math.floor(remaining / stride);
   }
 
   private _updateInternalVertexBuffer(releaseData: boolean): void {
@@ -816,7 +838,13 @@ export class ModelMesh extends Mesh {
       }
     }
 
-    const stride = binding && !layoutChanged ? binding.stride : this._layoutInternalVertexElements();
+    // A rebound position buffer can fit every vertex without a full final stride.
+    if (binding && !layoutChanged && binding.buffer.byteLength !== binding.stride * this.vertexCount) {
+      const position = this._getVertexElement(VertexAttribute.Position);
+      if (position?.bindingIndex === index && this._getVertexCount(position, binding) === this.vertexCount) return;
+    }
+
+    const stride = (!layoutChanged && binding?.stride) || this._layoutInternalVertexElements();
     this._internalVertexLayoutDirty = false;
     const byteLength = stride * this.vertexCount;
     if (binding && binding.stride === stride && binding.buffer.byteLength === byteLength) {
@@ -866,7 +894,7 @@ export class ModelMesh extends Mesh {
     const vertices = new Array<T>(vertexCount);
     const dataReader = this._getVertexTypedArray(buffer.data!.buffer, formatMetaInfo.type)!;
     const byteOffset = vertexElement.offset;
-    const byteStride = bufferBinding.stride;
+    const byteStride = bufferBinding.stride || this._getVertexElementByteLength(vertexElement);
 
     for (let i = 0; i < vertexCount; i++) {
       const offset = (i * byteStride + byteOffset) / dataReader.BYTES_PER_ELEMENT;
@@ -941,8 +969,7 @@ export class ModelMesh extends Mesh {
       // Retained elements still address the uploaded buffer until its data is repacked
       if (preserveOffsets && this._primitive._vertexElementMap[element.attribute] === element) stride = element.offset;
       else element.offset = stride;
-      const { size, type } = element._formatMetaInfo;
-      stride += size * (type === DataType.UNSIGNED_BYTE ? 1 : 4);
+      stride += this._getVertexElementByteLength(element);
     }
     return stride;
   }
@@ -1115,7 +1142,7 @@ export class ModelMesh extends Mesh {
       const formatMetaInfo = vertexElement._formatMetaInfo;
       const typedArray = this._getVertexTypedArray(buffer.data!.buffer, formatMetaInfo.type)!;
       const byteOffset = vertexElement.offset;
-      const byteStride = bufferBinding.stride;
+      const byteStride = bufferBinding.stride || this._getVertexElementByteLength(vertexElement);
       const { BYTES_PER_ELEMENT } = typedArray;
 
       const { normalized, size, normalizedScaleFactor } = formatMetaInfo;
