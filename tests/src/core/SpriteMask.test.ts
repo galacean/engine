@@ -71,9 +71,11 @@ describe("SpriteMask", async () => {
     const rootEntity = scene.getRootEntity();
     const spriteMask = rootEntity.addComponent(SpriteMask);
     spriteMask.flipX = true;
-    spriteMask.flipY = true;
+    expect(spriteMask.flipX).to.eq(true);
+    expect(spriteMask.flipY).to.eq(false);
 
-    expect(spriteMask.flipY).to.eq(true);
+    spriteMask.flipY = true;
+    expect(spriteMask.flipX).to.eq(true);
     expect(spriteMask.flipY).to.eq(true);
   });
 

@@ -218,18 +218,11 @@ describe("BlendShape", () => {
     modelMesh.addBlendShape(blendShape);
     modelMesh.uploadData(true);
 
-    // Test that the frames add to blendShape not decrease.
-    expect(blendShape.frames.length).to.be.eq(3);
-
-    // Test that frames data released.
-    expect(blendShape.frames[0].deltaPositions).to.be.null;
-    expect(blendShape.frames[0].deltaNormals).to.be.null;
-    expect(blendShape.frames[0].deltaTangents).to.be.null;
-    expect(blendShape.frames[1].deltaPositions).to.be.null;
-    expect(blendShape.frames[1].deltaPositions).to.be.null;
-    expect(blendShape.frames[1].deltaNormals).to.be.null;
-    expect(blendShape.frames[2].deltaTangents).to.be.null;
-    expect(blendShape.frames[2].deltaNormals).to.be.null;
-    expect(blendShape.frames[2].deltaTangents).to.be.null;
+    expect(blendShape.frames).toHaveLength(3);
+    for (const frame of blendShape.frames) {
+      expect(frame.deltaPositions).toBeNull();
+      expect(frame.deltaNormals).toBeNull();
+      expect(frame.deltaTangents).toBeNull();
+    }
   });
 });

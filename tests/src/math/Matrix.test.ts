@@ -294,21 +294,16 @@ describe("Matrix test", () => {
     expect(Matrix.equals(a, new Matrix(1, 2, 3.3, 4, 5, 6, 7, 8, 9, 10.9, 11, 12, 13, 14, 15, 16))).to.eq(true);
   });
 
-  it("set", () => {
-    const a = new Matrix();
-    a.set(1, 2, 3.3, 4, 5, 6, 7, 8, 9, 10.9, 11, 12, 13, 14, 15, 16);
-
-    expect(Matrix.equals(a, new Matrix(1, 2, 3.3, 4, 5, 6, 7, 8, 9, 10.9, 11, 12, 13, 14, 15, 16))).to.eq(true);
-  });
-
   it("copyToArray", () => {
-    const a = new Matrix(1, 2, 3.3, 4, 5, 6, 7, 8, 9, 10.9, 11, 12, 13, 14, 15, 16);
-    const b = [];
-    a.copyToArray(b);
-    const c = new Matrix();
-    c.set(1, 2, 3.3, 4, 5, 6, 7, 8, 9, 10.9, 11, 12, 13, 14, 15, 16);
+    const matrix = new Matrix(1, 2, 3.3, 4, 5, 6, 7, 8, 9, 10.9, 11, 12, 13, 14, 15, 16);
+    const expected = Array.from(matrix.elements);
+    const out: number[] = [];
+    matrix.copyToArray(out);
+    expect(out).toEqual(expected);
 
-    expect(Matrix.equals(a, c)).to.eq(true);
+    const padded = new Float32Array(18).fill(-1);
+    matrix.copyToArray(padded, 1);
+    expect(Array.from(padded)).toEqual([-1, ...expected, -1]);
   });
 
   it("clone", () => {

@@ -2,13 +2,14 @@ import { createPhysics } from "../utils/physics";
 import { Quaternion } from "@galacean/engine";
 import { DynamicCollider, Entity, EntityModifyFlags, Scene, Script } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 class TestComponent extends Script {}
 
 describe("Entity", async () => {
   const engine = await WebGLEngine.create({ canvas: document.createElement("canvas"), physics: createPhysics() });
   const scene = engine.sceneManager.activeScene;
+  assert.isDefined(scene);
   engine.run();
   beforeEach(() => {
     scene.createRootEntity("root");
@@ -190,35 +191,27 @@ describe("Entity", async () => {
       expect(child.scene).eq(scene);
     });
 
-    it("change parent", () => {
-      const parent = new Entity(engine, "parent");
+    it("moves an entire subtree to the new parent's scene", () => {
+      const other = new Scene(engine, "other");
+      try {
+        const parent = scene.createRootEntity("parent");
+        const child = parent.createChild("child");
+        const grandchild = child.createChild("grandchild");
+        const nextParent = other.createRootEntity("nextParent");
+        // Keep failed identity checks from traversing the scene's native PhysX objects.
+        expect(grandchild.scene === scene).toBe(true);
 
-      parent.parent = scene.getRootEntity();
-      const child = new Entity(engine, "child");
-      child.parent = parent;
-      expect(parent.scene).eq(scene);
-      expect(child.scene).eq(scene);
-    });
-  });
+        child.parent = nextParent;
 
-  describe("scene", () => {
-    it("normal", () => {
-      const parent = new Entity(engine, "parent");
-
-      parent.parent = scene.getRootEntity();
-      const child = new Entity(engine, "child");
-      child.parent = parent;
-      expect(child.scene).eq(scene);
-    });
-
-    it("change parent", () => {
-      const parent = new Entity(engine, "parent");
-
-      parent.parent = scene.getRootEntity();
-      const child = new Entity(engine, "child");
-      child.parent = parent;
-      expect(parent.scene).eq(scene);
-      expect(child.scene).eq(scene);
+        expect(parent.scene === scene).toBe(true);
+        expect(parent.children.includes(child)).toBe(false);
+        expect(nextParent.children.includes(child)).toBe(true);
+        expect(child.scene === other).toBe(true);
+        expect(grandchild.scene === other).toBe(true);
+        expect(grandchild.transform.scene === other).toBe(true);
+      } finally {
+        other.destroy();
+      }
     });
   });
 
