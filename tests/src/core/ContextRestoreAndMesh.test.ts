@@ -158,6 +158,56 @@ describe("Context restore and ModelMesh internal buffer regressions", () => {
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
 
+  it("restores morph deltas stored in separate glTF buffers", async () => {
+    engine = await WebGLEngine.create({ canvas: document.createElement("canvas") });
+    // One point with position, normal and tangent, followed by the corresponding morph deltas.
+    const values = [
+      [0, 0, 0],
+      [0, 0, 1],
+      [1, 0, 0, 1],
+      [1, 2, 3],
+      [0, 1, -1],
+      [-1, 0, 1]
+    ];
+    const buffers = values.map((value) => {
+      const blob = new Blob([new Float32Array(value)]);
+      return { uri: URL.createObjectURL(blob), byteLength: blob.size };
+    });
+    const attributes = { POSITION: 0, NORMAL: 1, TANGENT: 2 };
+    const targets = [{ POSITION: 3, NORMAL: 4, TANGENT: 5 }, { POSITION: 3 }];
+    const glTF = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ mode: 0, attributes, targets }] }],
+      buffers,
+      bufferViews: buffers.map(({ byteLength }, buffer) => ({ buffer, byteLength })),
+      accessors: values.map((value, bufferView) => ({
+        bufferView,
+        componentType: 5126,
+        count: 1,
+        type: value.length === 4 ? "VEC4" : "VEC3",
+        min: value,
+        max: value
+      }))
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(glTF)]));
+    try {
+      const manager = engine.resourceManager;
+      const resource = await manager.load<GLTFResource>({ url, type: AssetType.GLTF });
+      await loseAndRestoreDevice(engine);
+      const deltas = new Float32Array(18);
+      resource.meshes![0][0]._blendShapeManager._vertexBuffers[0].getData(deltas);
+      expect(Array.from(deltas)).toEqual([...values[3], ...values[4], ...values[5], ...values[3], 0, 0, 0, 0, 0, 0]);
+
+      URL.revokeObjectURL(buffers[5].uri);
+      await expect(manager._restoreResourcesContent()).rejects.toThrow(buffers[5].uri);
+    } finally {
+      URL.revokeObjectURL(url);
+      for (const { uri } of buffers) URL.revokeObjectURL(uri);
+    }
+  });
+
   it("restores the uncompressed subview selected by a custom buffer view parser", async () => {
     @registerGLTFExtension("TEST_use_fallback", GLTFExtensionMode.CreateAndParse)
     class FallbackParser extends GLTFExtensionParser {
