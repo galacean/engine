@@ -155,6 +155,11 @@ export class Entity extends EngineObject {
 
   set isActive(value: boolean) {
     if (value !== this._isActive) {
+      if (this._activeChangedComponents) {
+        console.error(`Cannot change isActive while entity "${this.name}" is being activated or deactivated.`);
+        return;
+      }
+
       this._isActive = value;
       if (value) {
         const parent = this._parent;
@@ -749,14 +754,25 @@ export class Entity extends EngineObject {
   }
 
   private _setActiveComponents(isActive: boolean, activeChangeFlag: ActiveChangeFlag): void {
-    const activeChangedComponents = this._activeChangedComponents!;
-    for (let i = 0, length = activeChangedComponents.length; i < length; ++i) {
-      const component = activeChangedComponents[i];
-      // Skip components whose scene was already cleared by an earlier callback's removeChild
-      if (!isActive && !component._entity._scene) continue;
-      component._setActive(isActive, activeChangeFlag);
+    const components = this._activeChangedComponents!;
+    const length = components.length;
+
+    // Finish scene registration or removal for the whole batch before running script callbacks.
+    if (activeChangeFlag & ActiveChangeFlag.Scene) {
+      for (let i = 0; i < length; i++) {
+        const component = components[i];
+        if (!isActive && !component._entity._scene) continue;
+        component._setActive(isActive, ActiveChangeFlag.Scene);
+      }
     }
-    this._scene!._componentsManager.putActiveChangedTempList(activeChangedComponents);
+    if (activeChangeFlag & ActiveChangeFlag.Hierarchy) {
+      for (let i = 0; i < length; i++) {
+        const component = components[i];
+        if (!component.destroyed) component._setActive(isActive, ActiveChangeFlag.Hierarchy);
+      }
+    }
+
+    this._scene!._componentsManager.putActiveChangedTempList(components);
     this._activeChangedComponents = null;
   }
 

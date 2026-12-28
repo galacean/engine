@@ -2,7 +2,7 @@ import { createPhysics } from "../utils/physics";
 import { Quaternion } from "@galacean/engine";
 import { DynamicCollider, Entity, EntityModifyFlags, Scene, Script } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 class TestComponent extends Script {}
 
@@ -58,6 +58,97 @@ describe("Entity", async () => {
   });
 
   describe("isActive", () => {
+    it("registers children in the scene before parent callbacks on initial activation and reuse", () => {
+      const parent = new Entity(engine);
+      const script = parent.addComponent(TestComponent);
+      const child = parent.createChild().addComponent(TestComponent);
+      const awake = vi.spyOn(script, "onAwake");
+      const enable = vi.spyOn(script, "onEnable");
+      const enter = vi.spyOn(child, "_onEnableInScene");
+
+      scene.addRootEntity(parent);
+      expect(enter).toHaveBeenCalledBefore(awake);
+      expect(enter).toHaveBeenCalledBefore(enable);
+
+      parent.isActive = false;
+      enter.mockClear();
+      enable.mockClear();
+      parent.isActive = true;
+      expect(enter).toHaveBeenCalledBefore(enable);
+      expect(awake).toHaveBeenCalledOnce();
+    });
+
+    it("unregisters the whole subtree before the first onDisable", () => {
+      const parent = scene.createRootEntity();
+      const child = parent.createChild().addComponent(TestComponent);
+      const disabled = vi.spyOn(child, "onDisable");
+      const unregistered = vi.spyOn(parent.addComponent(TestComponent), "_onDisableInScene");
+
+      parent.isActive = false;
+      expect(unregistered).toHaveBeenCalledBefore(disabled);
+    });
+
+    it.each(["onAwake", "onEnable"] as const)(
+      "skips onDisable when a parent destroys a child script during %s",
+      (callback) => {
+        const parent = new Entity(engine);
+        const child = parent.createChild().addComponent(TestComponent);
+        const enter = vi.spyOn(child, "_onEnableInScene");
+        const leave = vi.spyOn(child, "_onDisableInScene");
+        const awake = vi.spyOn(child, "onAwake");
+        const enable = vi.spyOn(child, "onEnable");
+        const disable = vi.spyOn(child, "onDisable");
+        const destroy = vi.spyOn(child, "onDestroy");
+        const target = callback === "onAwake" ? child : child.entity;
+        parent.addComponent(TestComponent)[callback] = () => target.destroy();
+
+        scene.addRootEntity(parent);
+        expect(enter).toHaveBeenCalledOnce();
+        expect(leave).toHaveBeenCalledOnce();
+        expect(leave).toHaveBeenCalledBefore(destroy);
+        expect(awake).not.toHaveBeenCalled();
+        expect(enable).not.toHaveBeenCalled();
+        expect(disable).not.toHaveBeenCalled();
+        expect(destroy).toHaveBeenCalledOnce();
+      }
+    );
+
+    it("disables a registered script destroyed by an earlier onDisable without unregistering it twice", () => {
+      const entity = scene.createRootEntity();
+      const first = entity.addComponent(TestComponent);
+      const second = entity.addComponent(TestComponent);
+      const leave = vi.spyOn(second, "_onDisableInScene");
+      const disable = vi.spyOn(second, "onDisable");
+      const destroy = vi.spyOn(second, "onDestroy");
+      first.onDisable = () => second.destroy();
+
+      entity.isActive = false;
+      expect(leave).toHaveBeenCalledOnce();
+      expect(disable).toHaveBeenCalledOnce();
+      expect(leave).toHaveBeenCalledBefore(disable);
+      expect(disable).toHaveBeenCalledBefore(destroy);
+      expect(destroy).toHaveBeenCalledOnce();
+    });
+
+    it("unregisters a child disabled by its parent's onAwake before its own callbacks", () => {
+      const parent = new Entity(engine);
+      const child = parent.createChild().addComponent(TestComponent);
+      const enter = vi.spyOn(child, "_onEnableInScene");
+      const leave = vi.spyOn(child, "_onDisableInScene");
+      const awake = vi.spyOn(child, "onAwake");
+      const enable = vi.spyOn(child, "onEnable");
+      const script = parent.addComponent(TestComponent);
+      script.onAwake = () => {
+        child.entity.isActive = false;
+      };
+
+      scene.addRootEntity(parent);
+      expect(enter).toHaveBeenCalledOnce();
+      expect(leave).toHaveBeenCalledOnce();
+      expect(awake).not.toHaveBeenCalled();
+      expect(enable).not.toHaveBeenCalled();
+    });
+
     it("normal", () => {
       const parent = new Entity(engine, "parent");
 
@@ -68,6 +159,56 @@ describe("Entity", async () => {
       child.isActive = true;
       expect(parent.isActive).eq(false);
       expect(child.isActive).eq(true);
+    });
+
+    it.each([true, false])("ignores reentrant writes while setting isActive to %s", (active) => {
+      const entity = scene.createRootEntity();
+      entity.isActive = !active;
+      const callback = active ? "onEnable" : "onDisable";
+      const first = entity.addComponent(TestComponent);
+      const last = vi.spyOn(entity.addComponent(TestComponent), callback);
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => error.mockRestore());
+
+      first[callback] = () => {
+        entity.isActive = active;
+        entity.isActive = !active;
+      };
+      entity.isActive = active;
+
+      expect(error).toHaveBeenCalledOnce();
+      expect(last).toHaveBeenCalledOnce();
+      expect(entity.isActive).toBe(active);
+      expect(entity.isActiveInHierarchy).toBe(active);
+
+      entity.isActive = !active;
+      expect(entity.isActiveInHierarchy).toBe(!active);
+    });
+
+    it("finishes scene removal when a child attempts to reactivate the parent", () => {
+      const parent = scene.createRootEntity();
+      const child = parent.createChild();
+      const sibling = parent.createChild();
+      const leave = vi.spyOn(parent.addComponent(TestComponent), "_onDisableInScene");
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => error.mockRestore());
+      child.addComponent(
+        class extends Script {
+          override _onDisableInScene(): void {
+            super._onDisableInScene();
+            parent.isActive = true;
+            sibling.isActive = false;
+          }
+        }
+      );
+
+      parent.isActive = false;
+      expect(error).toHaveBeenCalledOnce();
+      expect(leave).toHaveBeenCalledOnce();
+      expect(parent.isActive).toBe(false);
+      parent.isActive = true;
+      expect(child.isActiveInHierarchy).toBe(true);
+      expect(sibling.isActiveInHierarchy).toBe(false);
     });
   });
 
@@ -741,11 +882,10 @@ describe("Entity", async () => {
       }).not.toThrow();
     });
 
-    it("should not crash when sibling removes another sibling during onDisable", () => {
+    it("finishes deactivation when a sibling removes the entity during onDisable", () => {
       // Entity tree: root → A → [B, C, D]
       // D's onDisable removes sibling C
-      // With deferred callbacks, D fires first (children-first + reverse), then C's callback
-      // should be skipped since C's _scene was cleared by D's removeChild
+      // C must leave the scene before D removes it and still receive its own onDisable.
 
       const root = scene.createRootEntity("root");
 
@@ -772,11 +912,14 @@ describe("Entity", async () => {
       D.addComponent(SiblingRemoverScript);
 
       B.addComponent(Script);
-      C.addComponent(Script);
+      const sibling = C.addComponent(Script);
+      const leave = vi.spyOn(sibling, "_onDisableInScene");
+      const disable = vi.spyOn(sibling, "onDisable");
 
-      expect(() => {
-        root.removeChild(A);
-      }).not.toThrow();
+      root.removeChild(A);
+      expect(leave).toHaveBeenCalledOnce();
+      expect(disable).toHaveBeenCalledOnce();
+      expect(leave).toHaveBeenCalledBefore(disable);
     });
 
     it("should throw when child tries to removeChild its deactivating parent (reentrant)", () => {
@@ -807,7 +950,7 @@ describe("Entity", async () => {
       // Entity tree: root → A → [B, C]
       // B's onDisable sets C.isActive = false
       // C's _isActiveInScene is already false from Phase 1, so _processInActive is skipped
-      // Phase 2 still triggers C's callback normally via _phasedActiveInScene
+      // The hierarchy pass still delivers C's onDisable exactly once.
 
       const root = scene.createRootEntity("root");
 
@@ -843,7 +986,7 @@ describe("Entity", async () => {
 
     it("should fire deactivation callbacks in children-first order", () => {
       // Entity tree: root → A → [B, C]
-      // Deactivation order should be: B, C (children) before A (parent)
+      // Children leave in reverse sibling order before the parent.
 
       const root = scene.createRootEntity("root");
 
