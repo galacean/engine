@@ -20,6 +20,16 @@ import { DisorderedArray } from "./utils/DisorderedArray";
  * Entity, be used as components container.
  */
 export class Entity extends EngineObject {
+  /**
+   * @internal
+   * A listener may declare one shared, idempotent Child action or null if it ignores Child.
+   * Unmarked listeners must run in their original order.
+   */
+  static readonly _childActions = new WeakMap<
+    (flag: EntityModifyFlags, entity: Entity) => void,
+    ((entity: Entity) => void) | null
+  >();
+
   private static _isTransformType(type: ComponentConstructor): boolean {
     return type === Transform || type.prototype instanceof Transform;
   }
@@ -653,7 +663,7 @@ export class Entity extends EngineObject {
    * @internal
    */
   _registerModifyListener(onChange: (flag: EntityModifyFlags) => void): void {
-    (this._modifyFlagManager ||= new UpdateFlagManager()).addListener(onChange);
+    (this._modifyFlagManager ||= new EntityModifyManager()).addListener(onChange);
   }
 
   /**
@@ -844,6 +854,50 @@ export class Entity extends EngineObject {
 }
 
 registerDefaultCloneMode(Entity, CloneMode.Remap);
+
+/** Keep all registrations intact for Parent changes and interleaved observers. */
+class EntityModifyManager extends UpdateFlagManager {
+  private _ignored = 0;
+  private _shared = 0;
+  private _action: ((entity: Entity) => void) | undefined;
+
+  override addListener(listener: (type?: number, param?: unknown) => void): void {
+    super.addListener(listener);
+    const action = Entity._childActions.get(listener);
+    if (action === null) {
+      this._ignored++;
+    } else if (action && (!this._action || this._action === action)) {
+      this._action = action;
+      this._shared++;
+    }
+  }
+
+  override removeListener(listener: (type?: number, param?: unknown) => void): void {
+    const count = this._listeners.length;
+    super.removeListener(listener);
+    if (this._listeners.length === count) return;
+
+    const action = Entity._childActions.get(listener);
+    if (action === null) {
+      this._ignored--;
+    } else if (action && action === this._action) {
+      if (--this._shared === 0) this._action = undefined;
+    }
+  }
+
+  override dispatch(type?: number, param?: unknown): void {
+    if (
+      type === EntityModifyFlags.Child &&
+      this._ignored + this._shared === this._listeners.length &&
+      !this._updateFlags.length
+    ) {
+      this.version++;
+      this._action?.(param as Entity);
+    } else {
+      super.dispatch(type, param);
+    }
+  }
+}
 
 export type ComponentArguments<T extends new (entity: Entity, ...args: any[]) => Component> = T extends new (
   entity: Entity,

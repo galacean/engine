@@ -11,7 +11,7 @@ export class UpdateFlagManager {
 
   _updateFlags: UpdateFlag[] = [];
 
-  private _listeners: ((type?: number, param?: unknown) => void)[] = [];
+  protected _listeners: ((type?: number, param?: unknown) => void)[] = [];
 
   /**
    * Create a UpdateFlag.
