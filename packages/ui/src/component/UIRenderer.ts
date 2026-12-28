@@ -316,7 +316,9 @@ export class UIRenderer extends Renderer implements IGraphics {
   ): boolean {
     const needsStencil = this._mask?._canUseScissor === false;
     const data = material.shaderData;
-    for (const pass of subShader.passes) {
+    const passes = subShader.passes;
+    for (let i = 0, n = passes.length; i < n; i++) {
+      const pass = passes[i];
       if (pass.getTagValue(UIRenderer._pipelineStage) !== stage) continue;
       const { _renderState: state, _renderStateDataMap: bindings } = pass;
       if (needsStencil && state.stencilState._isEnabled(bindings, data)) continue;

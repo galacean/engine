@@ -180,7 +180,12 @@ export class UIMask extends Component {
 
   /** @internal Tests the full chain. Sprite hits use the trimmed quad without sampling alpha. */
   _contains(x: number, y: number, vp: Matrix | null): boolean {
-    return this._activeChain.every((mask) => mask._containsPoint(x, y, vp) !== mask._outside);
+    const masks = this._activeChain;
+    for (let i = 0, n = masks.length; i < n; i++) {
+      const mask = masks[i];
+      if (mask._containsPoint(x, y, vp) === mask._outside) return false;
+    }
+    return true;
   }
 
   private _updateClipState(parent: UIMask | null): void {

@@ -695,11 +695,13 @@ export class Camera extends Component {
   _getRenderSubShader(original: SubShader): SubShader | null {
     const replacement = this._replacementShader;
     if (!replacement) return original;
+    const subShaders = replacement.subShaders;
     const tag = this._replacementSubShaderTag;
-    if (!tag) return replacement.subShaders[0];
+    if (!tag) return subShaders[0];
 
     const value = original.getTagValue(tag);
-    for (const candidate of replacement.subShaders) {
+    for (let i = 0, n = subShaders.length; i < n; i++) {
+      const candidate = subShaders[i];
       if (candidate.getTagValue(tag) === value) return candidate;
     }
     return this._replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader ? original : null;

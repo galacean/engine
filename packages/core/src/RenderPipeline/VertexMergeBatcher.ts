@@ -10,7 +10,11 @@ export class VertexMergeBatcher {
   protected static _disableBatchTag: ShaderTagKey = ShaderTagKey.getByName("spriteDisableBatching");
 
   static disablesBatching(subShader: SubShader): boolean {
-    return subShader.passes.some((pass) => pass.getTagValue(VertexMergeBatcher._disableBatchTag) === true);
+    const passes = subShader.passes;
+    for (let i = 0, n = passes.length; i < n; i++) {
+      if (passes[i].getTagValue(VertexMergeBatcher._disableBatchTag) === true) return true;
+    }
+    return false;
   }
 
   static canBatchSprite(preElement: RenderElement, curElement: RenderElement): boolean {

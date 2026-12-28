@@ -169,13 +169,16 @@ export class UIBatchSorter {
     const { enableFrustumCulling } = context.camera;
     const vp = context.virtualCamera.viewProjectionMatrix;
     // Masks and shaders that can move vertices require screen-space overlap tests for the entire canvas.
-    const useWorldXY =
-      enableFrustumCulling &&
-      preservesWorldXYOverlap(vp) &&
-      elements.every(
-        ({ component, subShader }) =>
-          !(component as UIRenderer)._parentMask && !VertexMergeBatcher.disablesBatching(subShader)
-      );
+    let useWorldXY = enableFrustumCulling && preservesWorldXYOverlap(vp);
+    if (useWorldXY) {
+      for (let i = 0, n = elements.length; i < n; i++) {
+        const element = elements[i];
+        if ((element.component as UIRenderer)._parentMask || VertexMergeBatcher.disablesBatching(element.subShader)) {
+          useWorldXY = false;
+          break;
+        }
+      }
+    }
 
     for (let i = 0, n = elements.length; i < n; i++) {
       const element = elements[i];
