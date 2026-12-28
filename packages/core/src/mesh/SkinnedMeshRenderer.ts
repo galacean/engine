@@ -201,13 +201,15 @@ export class SkinnedMeshRenderer extends MeshRenderer {
           this._jointTexture = null!;
           shaderData.disableMacro("RENDERER_USE_JOINT_TEXTURE");
           shaderData.enableMacro("RENDERER_JOINTS_NUM", remainUniformJointCount.toString());
-          shaderData.setFloatArray(SkinnedMeshRenderer._jointMatrixProperty, skin._skinMatrices);
         }
         boneDataCreateCache.set(boneCount, bsUniformOccupiesCount);
       }
 
+      const skinMatrices = skin._skinMatrices;
       if (this._jointTexture) {
-        this._jointTexture.setPixelBuffer(skin._skinMatrices);
+        this._jointTexture.setPixelBuffer(skinMatrices);
+      } else if (boneCount > 0 && shaderData.getFloatArray(SkinnedMeshRenderer._jointMatrixProperty) !== skinMatrices) {
+        shaderData.setFloatArray(SkinnedMeshRenderer._jointMatrixProperty, skinMatrices);
       }
     }
 
