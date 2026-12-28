@@ -817,11 +817,22 @@ export class ModelMesh extends Mesh {
   private _getVertexCount(position: VertexElement, binding: VertexBufferBinding | null | undefined): number {
     if (!binding) return 0;
 
-    // The final position only needs its own bytes, not a full stride of trailing data.
-    const size = this._getVertexElementByteLength(position);
-    const stride = binding.stride || size;
-    const remaining = binding.buffer.byteLength - position.offset - size;
-    return remaining < 0 ? 0 : 1 + Math.floor(remaining / stride);
+    // A vertex needs every per-vertex attribute in the position binding, but no final padding.
+    let count = this._getElementCount(position, binding);
+    const elements = this._vertexElements;
+    for (let i = 0, n = elements.length; i < n; i++) {
+      const element = elements[i];
+      if (element !== position && element.bindingIndex === position.bindingIndex && !element.instanceStepRate) {
+        count = Math.min(count, this._getElementCount(element, binding));
+      }
+    }
+    return count;
+  }
+
+  private _getElementCount(element: VertexElement, binding: VertexBufferBinding): number {
+    const size = this._getVertexElementByteLength(element);
+    const remaining = binding.buffer.byteLength - element.offset - size;
+    return remaining < 0 ? 0 : 1 + Math.floor(remaining / (binding.stride || size));
   }
 
   private _updateInternalVertexBuffer(releaseData: boolean): void {
@@ -838,7 +849,7 @@ export class ModelMesh extends Mesh {
       }
     }
 
-    // A rebound position buffer can fit every vertex without a full final stride.
+    // Keep a rebound buffer while its complete vertex count is unchanged.
     if (binding && !layoutChanged && binding.buffer.byteLength !== binding.stride * this.vertexCount) {
       const position = this._getVertexElement(VertexAttribute.Position);
       if (position?.bindingIndex === index && this._getVertexCount(position, binding) === this.vertexCount) return;

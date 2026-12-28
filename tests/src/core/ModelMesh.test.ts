@@ -347,12 +347,15 @@ describe("ModelMesh Test", async function () {
 
   it("reads and writes tightly packed positions after a prefix with an incomplete trailing component", () => {
     const mesh = new ModelMesh(engine);
-    const bytes = new Uint8Array(37);
+    const bytes = new Uint8Array(41);
     new Float32Array(bytes.buffer, 0, 9).set([7, 8, 9, 1, 2, 3, 4, 5, 6]);
     bytes[36] = 42;
     const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, bytes, BufferUsage.Static, true);
     try {
-      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 12, VertexElementFormat.Vector3, 0)]);
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 12, VertexElementFormat.Vector3, 0),
+        new VertexElement("INSTANCE_COLOR", 36, VertexElementFormat.UByte4, 0, 1)
+      ]);
       mesh.setVertexBufferBinding(buffer, 0);
       expect(mesh.vertexCount).toBe(2);
       expect(mesh.getPositions()).toEqual([new Vector3(1, 2, 3), new Vector3(4, 5, 6)]);
@@ -371,6 +374,7 @@ describe("ModelMesh Test", async function () {
     [44, 16, VertexElementFormat.Vector3, 3],
     [11, 16, VertexElementFormat.Vector3, 0],
     [24, 0, VertexElementFormat.Short4, 3],
+    [24, 0, VertexElementFormat.UShort4, 3],
     [12, 0, VertexElementFormat.Byte4, 3]
   ])("counts complete positions in %i bytes with stride %i and format %i", (length, stride, format, count) => {
     const mesh = new ModelMesh(engine);
@@ -388,13 +392,31 @@ describe("ModelMesh Test", async function () {
   it.each([0, 16])("keeps a position buffer rebound with stride %i", (stride) => {
     const mesh = new ModelMesh(engine);
     // Five packed positions also fit four 16-byte records without the last four padding bytes.
-    mesh.setPositions(Array.from({ length: 5 }, (_, i) => new Vector3(i, i, i)));
+    const position = (x: number) => new Vector3(x, x + 1, x + 2);
+    mesh.setPositions([0, 3, 6, 9, 12].map(position));
     mesh.uploadData(false);
     const buffer = mesh.vertexBufferBindings[0]!.buffer;
     mesh.setVertexBufferBinding(buffer, stride);
     mesh.uploadData(false);
     expect(mesh.vertexBufferBindings[0]?.buffer).toBe(buffer);
-    expect(mesh.getPositions()).toHaveLength(stride === 0 ? 5 : 4);
+    expect(mesh.getPositions()).toEqual((stride === 0 ? [0, 3, 6, 9, 12] : [0, 4, 8, 12]).map(position));
+    mesh.destroy();
+  });
+
+  it.each([0, 32])("counts only complete position and color pairs after rebinding with stride %i", (stride) => {
+    const mesh = new ModelMesh(engine);
+    const red = new Color(1, 0, 0, 1);
+    mesh.setPositions([new Vector3(), new Vector3(0, 1, 0)]);
+    mesh.setColors([red, red]);
+    mesh.uploadData(false);
+    const buffer = mesh.vertexBufferBindings[0]!.buffer;
+    // The 56 bytes hold more positions than complete colors at offset 12.
+    mesh.setVertexBufferBinding(buffer, stride);
+    const expected = stride === 0 ? [red, new Color(0, 1, 0, 1)] : [red];
+    expect(mesh.getColors()).toEqual(expected);
+    mesh.uploadData(false);
+    expect(mesh.vertexCount).toBe(expected.length);
+    expect(mesh.vertexBufferBindings[0]?.buffer).toBe(buffer);
     mesh.destroy();
   });
 
