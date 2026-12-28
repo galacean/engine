@@ -59,9 +59,11 @@ Collider dimensions use the absolute scale along each axis. Collider shapes do n
 - **Static colliders** use `Transform.lossyWorldScale`. Their centers follow the full transform hierarchy.
 - **Colliders attached to a rigid body** keep their dimensions and the distance from their centers to the body origin as the body turns, even when `Transform.lossyWorldScale` changes.
 
-Each ancestor’s first non-uniform scale sets its scaling axes relative to the body. Later scale edits reuse those axes, even after a return to uniform scale. Reparenting or assigning a new transform matrix resets the axes.
+Setting the scale of the body or an ancestor recalculates collider dimensions, center offsets, and joint anchors using the body's current orientation. Reparenting or assigning a transform matrix also triggers this calculation.
 
-For example, a rigid body and its unit box start aligned with a parent scaled to `(2, 3, 4)`. After the body turns 90° about Z, the box still measures 2 along its own X axis. Changing the parent’s X scale to 4 then makes that edge 4 units long.
+For example, a rigid body and its unit box start aligned with a parent scaled to `(2, 3, 4)`. After the body turns 90° about Z, the box still measures 2 along its own X axis. That edge now runs along the parent's Y axis, so setting the parent scale to `(2, 4, 4)` makes the edge 4 units long.
+
+Under a non-uniformly scaled ancestor, even a small scale edit after a turn can cause a sudden change in collider dimensions or anchor positions. To avoid this, keep ancestor scales uniform and stretch only a separate child that holds the visual mesh.
 
 Rotating a static collider under a single-axis mirror can reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 

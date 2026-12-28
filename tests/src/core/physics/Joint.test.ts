@@ -1516,7 +1516,7 @@ describe("Joint", function () {
     expect(Vector3.distance(box.transform.worldPosition, initial)).toBeLessThan(1e-5);
   });
 
-  it("keeps the connected anchor on a sheared body after moving and reapplying scale", () => {
+  it("recomputes the connected anchor from the current matrix after moving a sheared body", () => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
     const scaled = rootEntity.createChild();
@@ -1538,6 +1538,7 @@ describe("Joint", function () {
     physics._update(0.2);
     expect(Vector3.distance(follower.transform.worldPosition, expected)).toBeLessThan(1e-4);
     rootEntity.transform.setScale(1, 1, 1);
+    expected.set(0, 1, 0).transformCoordinate(target.transform.worldMatrix);
     physics._update(0.2);
     expect(Vector3.distance(follower.transform.worldPosition, expected)).toBeLessThan(1e-4);
   });
@@ -1765,6 +1766,34 @@ describe("Joint", function () {
     expect(Vector3.distance(owner.transform.worldPosition, new Vector3(6, 3, 2))).toBeLessThan(0.001);
   });
 
+  it("keeps the anchor and box center together through a turn and a scale edit", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    physics.gravity.set(0, 0, 0);
+    const parent = rootEntity.createChild();
+    parent.transform.setScale(2, 3, 1);
+    const arm = parent.createChild();
+    const body = arm.addComponent(RigidBody);
+    body.isKinematic = true;
+    const box = arm.addComponent(BoxCollider);
+    box.center.x = 1;
+    box.size.set(0.1, 0.1, 0.1);
+    const follower = rootEntity.createChild();
+    follower.transform.position.x = 2;
+    const joint = follower.addComponent(FixedJoint);
+    joint.connectedBody = body;
+    joint.connectedAnchor.x = 1;
+
+    const check = (y: number) => {
+      physics._update(0.2);
+      expect(follower.transform.worldPosition.y).toBeCloseTo(y, 3);
+      expect(physics.raycast(new Ray(new Vector3(0, y, 5), new Vector3(0, 0, -1)))).toBe(true);
+    };
+    arm.transform.rotation.z = 90;
+    check(2);
+    parent.transform.scale.y = 4;
+    check(4);
+  });
+
   it("preserves nested anchor lengths when the parent body turns", () => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
@@ -1781,7 +1810,9 @@ describe("Joint", function () {
     joint.connectedBody = target;
     joint.connectedAnchor.x = 1;
     mount.move(new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2));
-    physics._update(physics.fixedTimeStep);
+    // The second step solves the joint after the parent's rotation has been written back.
+    physics._update(physics.fixedTimeStep * 2);
+    expect(owner.transform.worldPosition.x).toBeCloseTo(2, 4);
 
     scaled.transform.scale.x = 2.001;
     physics._update(0.2);

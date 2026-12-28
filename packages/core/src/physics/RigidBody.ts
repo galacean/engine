@@ -6,7 +6,7 @@ import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
 import { Entity } from "../Entity";
 import type { Scene } from "../Scene";
-import { Transform, type TransformScaleChange } from "../Transform";
+import { Transform } from "../Transform";
 import { Utils } from "../Utils";
 import type { Collider } from "./collider/Collider";
 import { EntityPhysicsModifyFlags } from "./enums/EntityPhysicsModifyFlags";
@@ -545,7 +545,7 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
   override _onEnableInScene(): void {
     const scene = this.scene!;
     const hadActor = !!this._nativeActor;
-    if (!hadActor) this._updateScale(true);
+    if (!hadActor) this._updateScale();
     this._getOrCreateNativeActor();
     // Do not carry a pending transfer into another scene with this actor.
     if (hadActor) {
@@ -600,7 +600,7 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
    */
   _getShapeScale(entity: Entity): Vector3 {
     // A collider can attach before a disabled body enters the scene for the first time.
-    if (!this._nativeActor) this._updateScale(true);
+    if (!this._nativeActor) this._updateScale();
     return this._scaleBasis ? this._scaleBasis.getShapeScale(entity, this.entity) : entity.transform.lossyWorldScale;
   }
 
@@ -894,24 +894,23 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
     return this._bodyIndex !== -1 && !this._isKinematic ? this._getSyncedActor() : null;
   }
 
-  private _updateScale(rebind: boolean): void {
+  private _updateScale(): void {
     const transform = this.entity.transform;
     transform._observeScaleChanges();
-    if ((rebind || !this._scaleBasis) && transform._canUseTRS()) {
-      const parent = this.entity.parent;
-      if (!parent || parent.transform._getWorldUniformScaling()) {
-        this._scaleBasis = undefined;
-        return;
-      }
+    const parent = this.entity.parent;
+    const hasAncestorStretch = !!parent && !parent.transform._getWorldUniformScaling();
+    if (!hasAncestorStretch && transform._canUseTRS()) {
+      this._scaleBasis = undefined;
+      return;
     }
-    (this._scaleBasis ||= new RigidBodyScale()).update(transform, rebind);
+    (this._scaleBasis ||= new RigidBodyScale()).update(transform, hasAncestorStretch);
   }
 
-  private _onTransformChanged(_flags: number, change?: TransformScaleChange): void {
+  private _onTransformChanged(_flags: number, scaleEdited?: boolean): void {
     // Queries can synchronize shapes even while the actor is outside the scene.
-    if (change && this._nativeActor) this._updateScale(change === "rebind");
+    if (scaleEdited && this._nativeActor) this._updateScale();
     if (this._bodyIndex === -1) return;
-    if (change) {
+    if (scaleEdited) {
       const joints = this._joints;
       if (joints) for (let i = 0; i < joints.length; i++) joints[i]._onBodyScaleChanged(this);
     }

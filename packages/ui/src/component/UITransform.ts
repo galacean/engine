@@ -240,9 +240,9 @@ export class UITransform extends Transform {
   /**
    * @internal
    */
-  override _parentChange(change?: "rebind"): void {
+  override _parentChange(scaleEdited?: boolean): void {
     this._isParentDirty = true;
-    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus, change);
+    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus, scaleEdited);
   }
 
   /**
@@ -389,7 +389,7 @@ export class UITransform extends Transform {
     this._updateChildren(worldFlags, true);
   }
 
-  private _updateWorldFlagWithParentRectChange(flags: number, change?: "rebind"): void {
+  private _updateWorldFlagWithParentRectChange(flags: number, scaleEdited?: boolean): void {
     const { _horizontalAlignment: horizontalAlignment, _verticalAlignment: verticalAlignment } = this;
     const sizeChanged =
       horizontalAlignment === HorizontalAlignmentMode.LeftAndRight ||
@@ -403,18 +403,20 @@ export class UITransform extends Transform {
       this._localAssociatedChange();
       flags |= TransformModifyFlags.WmWp;
     }
-    if (this._notifyWorldChange(flags, change) || sizeChanged) this._updateChildren(flags, sizeChanged, change);
+    if (this._notifyWorldChange(flags, scaleEdited) || sizeChanged) {
+      this._updateChildren(flags, sizeChanged, scaleEdited);
+    }
     if (sizeChanged) this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
   }
 
-  private _updateChildren(flags: number, rectChanged: boolean, change?: "rebind"): void {
+  private _updateChildren(flags: number, rectChanged: boolean, scaleEdited?: boolean): void {
     const children = this.entity.children;
     for (let i = 0, n = children.length; i < n; i++) {
       const child = children[i].transform;
       if (rectChanged && child instanceof UITransform) {
-        child._updateWorldFlagWithParentRectChange(flags, change);
+        child._updateWorldFlagWithParentRectChange(flags, scaleEdited);
       } else if (flags) {
-        child?._propagateWorldFlags(flags, change);
+        child?._propagateWorldFlags(flags, scaleEdited);
       }
     }
   }

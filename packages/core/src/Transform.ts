@@ -318,7 +318,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
     // @ts-ignore
     scale._onValueChanged = this._onScaleChanged;
     this._localUniformScaling = scale.x === scale.y && scale.y === scale.z;
-    this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus, "rebind");
+    this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus, true);
   }
 
   /**
@@ -608,9 +608,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
   /**
    * @internal
    */
-  _parentChange(change?: "rebind"): void {
+  _parentChange(scaleEdited?: boolean): void {
     this._isParentDirty = true;
-    this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus, change);
+    this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus, scaleEdited);
   }
 
   /**
@@ -627,7 +627,7 @@ export class Transform extends Component implements ICloneHook<Transform> {
   /**
    * @internal
    */
-  _copyLocalPoseFrom(source: Transform): "rebind" | undefined {
+  _copyLocalPoseFrom(source: Transform): boolean {
     const { _position: position, _rotation: rotation, _rotationQuaternion: rotationQuaternion, _scale: scale } = this;
 
     //@ts-ignore
@@ -656,14 +656,14 @@ export class Transform extends Component implements ICloneHook<Transform> {
     this._dirtyFlag = (this._dirtyFlag & ~(rotationFlags | NON_TRS_MATRIX)) | (source._dirtyFlag & rotationFlags);
     this._setDirtyFlagTrue(TransformModifyFlags.LocalMatrix);
     if (source.entity !== this.entity) {
-      this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus, "rebind");
-      return;
+      this._propagateWorldFlags(TransformModifyFlags.WmWpWeWqWsWus, true);
+      return true;
     }
 
     // Entity notifies listeners after installing the replacement.
     this._setDirtyFlagTrue(TransformModifyFlags.WmWpWeWqWsWus | (source._dirtyFlag & OBSERVE_SCALE));
     // A very thin axis can fail decomposition yet survive the TRS rebuild unchanged.
-    if (source._isContainDirtyFlag(NON_TRS_MATRIX) && !source._hasSameLocalAxes(this)) return "rebind";
+    return source._isContainDirtyFlag(NON_TRS_MATRIX) && !source._hasSameLocalAxes(this);
   }
 
   /**
@@ -690,13 +690,13 @@ export class Transform extends Component implements ICloneHook<Transform> {
   /**
    * @internal
    */
-  _propagateWorldFlags(flags: TransformModifyFlags, change?: TransformScaleChange): void {
-    if (!this._notifyWorldChange(flags, change)) return;
+  _propagateWorldFlags(flags: TransformModifyFlags, scaleEdited?: boolean): void {
+    if (!this._notifyWorldChange(flags, scaleEdited)) return;
     // Rotating or scaling a node also moves its descendants.
     const childFlags = flags | TransformModifyFlags.WorldPosition;
     const children = this._entity._children;
     for (let i = 0, n = children.length; i < n; i++) {
-      children[i].transform?._propagateWorldFlags(childFlags, change);
+      children[i].transform?._propagateWorldFlags(childFlags, scaleEdited);
     }
   }
 
@@ -704,12 +704,10 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * @internal
    */
   _applyWorldScale(input: Vector3, out: Vector3): void {
-    // Read even on the slow path so the next scale change can notify listeners again.
-    const scale = this.lossyWorldScale;
     const trs = this._canUseTRS();
     const parent = this._getParentTransform();
     if (trs && (!parent || parent._getWorldUniformScaling())) {
-      Vector3.multiply(input, scale, out);
+      Vector3.multiply(input, this.lossyWorldScale, out);
       return;
     }
     if (trs && parent) {
@@ -810,18 +808,18 @@ export class Transform extends Component implements ICloneHook<Transform> {
     }
   }
 
-  protected _notifyWorldChange(flags: number, change?: TransformScaleChange): boolean {
+  protected _notifyWorldChange(flags: number, scaleEdited?: boolean): boolean {
     // A rotation can dirty WorldScale before a real scale edit. Only observers need both notifications.
-    if (this._isContainDirtyFlags(flags) && !(change && this._isContainDirtyFlag(OBSERVE_SCALE))) return false;
-    if (change) this._setDirtyFlagFalse(OBSERVE_SCALE);
-    this._worldAssociatedChange(flags, change);
+    if (this._isContainDirtyFlags(flags) && !(scaleEdited && this._isContainDirtyFlag(OBSERVE_SCALE))) return false;
+    if (scaleEdited) this._setDirtyFlagFalse(OBSERVE_SCALE);
+    this._worldAssociatedChange(flags, scaleEdited);
     return true;
   }
 
-  protected _worldAssociatedChange(type: number, change?: TransformScaleChange): void {
+  protected _worldAssociatedChange(type: number, scaleEdited?: boolean): void {
     const dispatchFlags = type & ~this._dirtyFlag;
     this._dirtyFlag |= type;
-    this._entity._updateFlagManager.dispatch(dispatchFlags, change);
+    this._entity._updateFlagManager.dispatch(dispatchFlags, scaleEdited);
   }
 
   protected _getParentTransform(): Transform | null {
@@ -969,9 +967,9 @@ export class Transform extends Component implements ICloneHook<Transform> {
     const localUniformScaling = x === y && y === z;
     if (replacesMatrix || this._localUniformScaling !== localUniformScaling) {
       this._localUniformScaling = localUniformScaling;
-      this._propagateWorldFlags(TransformModifyFlags.WmWsWus, "scale");
+      this._propagateWorldFlags(TransformModifyFlags.WmWsWus, true);
     } else {
-      this._propagateWorldFlags(TransformModifyFlags.WmWs, "scale");
+      this._propagateWorldFlags(TransformModifyFlags.WmWs, true);
     }
   }
 
@@ -985,9 +983,6 @@ export class Transform extends Component implements ICloneHook<Transform> {
     return this.entity._updateFlagManager.createFlag(BoolUpdateFlag);
   }
 }
-
-/** @internal */
-export type TransformScaleChange = "scale" | "rebind";
 
 /**
  * Dirty flag of transform.

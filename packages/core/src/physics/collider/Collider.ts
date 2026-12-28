@@ -7,7 +7,7 @@ import type { Engine } from "../../Engine";
 import { Entity } from "../../Entity";
 import { EntityModifyFlags } from "../../enums/EntityModifyFlags";
 import { Layer } from "../../Layer";
-import { Transform, TransformModifyFlags, type TransformScaleChange } from "../../Transform";
+import { Transform, TransformModifyFlags } from "../../Transform";
 import { UpdateFlagManager } from "../../UpdateFlagManager";
 import { ColliderDirtyFlags } from "../enums/ColliderDirtyFlags";
 import { EntityPhysicsModifyFlags } from "../enums/EntityPhysicsModifyFlags";
@@ -300,8 +300,6 @@ export class Collider extends Component {
     const targetOwner = body ?? this.scene!.physics;
     if (this._owner && this._owner !== targetOwner) this._removeShape();
 
-    // A zero scale can prevent shape creation. Observe the edit that makes the shape valid again.
-    if (body && this.entity !== body.entity) this.entity.transform._observeScaleChanges();
     const previousShape = this._nativeShape;
     let shape = previousShape;
     if (this._dirtyFlags & ColliderDirtyFlags.Geometry) {
@@ -581,11 +579,11 @@ export class Collider extends Component {
     this._markDirty(ColliderDirtyFlags.Attachment | ColliderDirtyFlags.ShapePose | this._transformPoseFlag);
   }
 
-  private _onTransformChanged(flags: TransformModifyFlags, change?: TransformScaleChange): void {
+  private _onTransformChanged(flags: TransformModifyFlags, scaleEdited?: boolean): void {
     if (!this._phasedActiveInScene) return;
     const body = this._attachedBody;
     // A rigid turn can change the projected world scale without changing the shape in body space.
-    const scaleChanged = !!change || (!body?._hasScaleBasis && (flags & TransformModifyFlags.WorldScale) !== 0);
+    const scaleChanged = scaleEdited || (!body?._hasScaleBasis && (flags & TransformModifyFlags.WorldScale) !== 0);
     let dirtyFlags = scaleChanged ? ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose : 0;
     if (
       !body &&

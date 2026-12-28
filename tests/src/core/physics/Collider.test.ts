@@ -1979,7 +1979,21 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(true);
   });
 
-  it.each(["body", "ancestor"])("retains the shear of a moving %s when an ancestor scales", (source) => {
+  it("keeps a box's width when a sheared parent turns and only the depth is edited", () => {
+    root.transform.localMatrix = new Matrix(4, 3, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    const owner = root.createChild();
+    owner.addComponent(RigidBody).isKinematic = true;
+    const box = owner.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(2.25, 0, 5), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(false);
+    root.transform.rotation.z = 90;
+    box.size.z = 2;
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.x = 1.99;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it.each(["body", "ancestor"])("uses the current matrix when rescaling a moved, sheared %s", (source) => {
     const node = root.createChild();
     node.transform.localMatrix = new Matrix(5, 0, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
     const owner = source === "body" ? node : node.createChild();
@@ -1995,11 +2009,13 @@ describe("Collider", () => {
     update();
     ray.origin.x = 4;
     expect(physics.raycast(ray)).toBe(true);
-    root.transform.setScale(1, 1, 1);
-    expect(physics.raycast(ray)).toBe(true);
-    root.transform.setScale(2, 2, 2);
-    ray.origin.set(8, 8, 10);
-    expect(physics.raycast(ray)).toBe(true);
+    // Moving rebuilt the matrix from TRS. Scaling now uses those axes, without the original shear.
+    for (const scale of [1, 2]) {
+      root.transform.setScale(scale, scale, scale);
+      Vector3.transformToVec3(box.center, owner.transform.worldMatrix, ray.origin);
+      ray.origin.z = 10;
+      expect(physics.raycast(ray)).toBe(true);
+    }
   });
 
   it("skips sizing on offset edits but catches a rotation after translation in the same step", () => {
@@ -2036,7 +2052,7 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(true);
   });
 
-  it("keeps a previously static child aligned through a rigid turn and a scale round trip", () => {
+  it("preserves the child offset through a turn and uses the current axes on rescaling", () => {
     root.transform.setScale(2, 3, 4);
     const owner = root.createChild();
     const box = owner.createChild().addComponent(BoxCollider);
@@ -2054,7 +2070,9 @@ describe("Collider", () => {
     root.transform.setScale(1, 1, 1);
     expect(hit(0, 1)).toBe(true);
     root.transform.setScale(2, 3, 4);
-    expect(hit(0, 2)).toBe(true);
+    // The child's X axis now points along the parent's Y axis.
+    expect(hit(0, 3)).toBe(true);
+    expect(hit(0, 2)).toBe(false);
     expect(hit(0, 1)).toBe(false);
   });
 
@@ -2385,7 +2403,7 @@ describe("Collider", () => {
     expect(physics.raycast(ray)).toBe(true);
   });
 
-  it.each(["body", "parent", "thin parent"])("keeps the scale axes when replacing the %s transform", (target) => {
+  it.each(["body", "parent", "thin parent"])("preserves the offset when replacing the %s transform", (target) => {
     if (target === "thin parent") {
       const matrix = new Matrix();
       Matrix.scaling(new Vector3(2, 3, 1e-7), matrix);
@@ -2406,7 +2424,7 @@ describe("Collider", () => {
     const replacement = target === "body" ? entity : root;
     replacement.addComponent(UITransform);
     expect(physics.raycast(ray)).toBe(true);
-    root.transform.scale.x = 4;
+    root.transform.scale.y = 4;
     expect(physics.raycast(ray)).toBe(false);
     ray.origin.y = 4;
     expect(physics.raycast(ray)).toBe(true);

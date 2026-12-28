@@ -648,7 +648,7 @@ export class Entity extends EngineObject {
    * @internal
    */
   _setParentChange() {
-    this._transform._parentChange("rebind");
+    this._transform._parentChange(true);
     this._dispatchModify(EntityModifyFlags.Parent, this);
   }
 
@@ -734,7 +734,7 @@ export class Entity extends EngineObject {
       }
 
       // Activation reads the new world transform, but Parent listeners expect activation to be complete.
-      this._transform._parentChange("rebind");
+      this._transform._parentChange(true);
       activeChangeFlag && this._processActive(activeChangeFlag);
       this._dispatchModify(EntityModifyFlags.Parent, this);
     } else {
@@ -826,17 +826,17 @@ export class Entity extends EngineObject {
 
   private _replaceTransform(replacement: Transform): void {
     const previous = this._transform;
-    const scaleChange = replacement._copyLocalPoseFrom(previous);
+    const scaleEdited = replacement._copyLocalPoseFrom(previous);
     this._components[0] = replacement;
     this._transform = replacement;
 
     // Listeners can read child world positions as soon as they see the replacement.
     const children = this._children;
     for (let i = 0, n = children.length; i < n; i++) {
-      children[i].transform._parentChange(scaleChange);
+      children[i].transform._parentChange(scaleEdited);
     }
     this._localMatrixUpdateFlagManager?.dispatch(TransformModifyFlags.LocalMatrix);
-    this._updateFlagManager.dispatch(TransformModifyFlags.WmWpWeWqWsWus, scaleChange);
+    this._updateFlagManager.dispatch(TransformModifyFlags.WmWpWeWqWsWus, scaleEdited);
     previous.destroy();
   }
 
