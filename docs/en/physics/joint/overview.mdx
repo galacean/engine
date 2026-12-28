@@ -31,7 +31,9 @@ All joint types share the following common characteristics:
    - Own RigidBody: The RigidBody on the entity the joint is attached to
    - Connected object: The target RigidBody specified by `connectedBody`. Set it to `null` to constrain against the world.
 
-   A body-to-body constraint is active while both bodies are enabled in the same scene. The joint retains the configured body while either body is unavailable, then reconnects when both are active again.
+   Both bodies must be enabled in the same scene. Temporarily disabling a body, joint or entity preserves the anchors and reference rotation. For example, a hinge on a door opened to 45° still reads 45° when re-enabled. Changing `connectedBody` establishes a new zero angle.
+
+   A joint connected to the world keeps its reference rotation and anchor when reparented within the same scene. If the entity or an ancestor leaves the scene, the joint uses its current pose to set the reference rotation and automatic anchor when it enters a scene again. A manually set world anchor stays in place.
 
 2. **Anchor Settings**:
 
@@ -87,7 +89,7 @@ joint.automaticConnectedAnchor = false;
 joint.connectedAnchor.set(0, 0, 0);
 ```
 
-With `automaticConnectedAnchor` enabled, editing `anchor` recalculates the connected anchor from the current poses if the scaled anchor offset changes. Set `automaticConnectedAnchor` to `true` again to recalculate even when the offset stays the same. If the joint is inactive, the engine waits until the connection is established to calculate it.
+With `automaticConnectedAnchor` enabled, editing `anchor` recalculates the connected anchor from the current poses if the scaled anchor offset changes. Set `automaticConnectedAnchor` to `true` again to recalculate even when the offset stays the same. If you change the local anchor while the joint is disabled, the engine recalculates the connected anchor when the joint resumes. Scaling alone or writing the same local anchor again preserves the connected anchor.
 
 A valid edit to `connectedAnchor` disables automatic calculation. Setting `automaticConnectedAnchor` to `false` preserves the current connected anchor.
 

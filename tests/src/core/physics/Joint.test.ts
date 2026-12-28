@@ -205,6 +205,40 @@ describe("Joint", function () {
     }
   );
 
+  it("rebinds a nested world joint when a pooled group returns to the same scene", () => {
+    const scene = engine.sceneManager.activeScene;
+    const group = scene.createRootEntity();
+    const box = group.createChild();
+    box.transform.position.x = 2;
+    const joint = box.addComponent(FixedJoint);
+    scene.removeRootEntity(group);
+
+    const parent = rootEntity.createChild();
+    parent.transform.position.x = 10;
+    parent.addChild(group);
+    scene.physics._update(0.2);
+    expect(joint.connectedAnchor.x).toBeCloseTo(12);
+    expect(box.transform.worldPosition.x).toBeCloseTo(12);
+  });
+
+  it("rebinds a world joint when the whole group moves to a new scene", () => {
+    const source = new Scene(engine);
+    engine.sceneManager.addScene(source);
+    onTestFinished(() => source.destroy());
+    const group = source.createRootEntity();
+    const door = group.createChild();
+    door.transform.position.x = 2;
+    const joint = door.addComponent(FixedJoint);
+    const parent = rootEntity.createChild();
+    parent.transform.setPosition(10, 0, 0);
+    parent.transform.setRotation(0, 0, 90);
+    parent.addChild(group);
+    engine.sceneManager.activeScene.physics._update(0.5);
+    expect(joint.connectedAnchor.x).toBeCloseTo(10);
+    expect(door.transform.worldPosition.y).toBeCloseTo(2);
+    expect(door.transform.worldRotationQuaternion.z).toBeCloseTo(Math.SQRT1_2);
+  });
+
   it("automaticConnectedAnchor", function () {
     const box = addBox(new Vector3(1, 1, 1), new Vector3(4, 4, 4));
 
@@ -427,6 +461,25 @@ describe("Joint", function () {
     const height = owner.transform.worldPosition.y;
     physics._update(0.2);
     expect(owner.transform.worldPosition.y).toBeCloseTo(height, 4);
+  });
+
+  it("retains a fixed joint's world frame until the automatic anchor is explicitly refreshed", () => {
+    const physics = engine.sceneManager.activeScene.physics;
+    const owner = rootEntity.createChild();
+    const joint = owner.addComponent(FixedJoint);
+    joint.enabled = false;
+    owner.transform.setPosition(2, 0, 0);
+    owner.transform.setRotation(0, 30, 0);
+    joint.enabled = true;
+    physics._update(0.5);
+    expect(owner.transform.position.x).toBeCloseTo(0, 3);
+    expect(owner.transform.rotation.y).toBeCloseTo(0, 2);
+
+    joint.enabled = false;
+    owner.transform.setPosition(3, 0, 0);
+    joint.automaticConnectedAnchor = true;
+    joint.enabled = true;
+    expect(joint.connectedAnchor.x).toBeCloseTo(3);
   });
 
   it("breakForce", function () {
@@ -1067,6 +1120,22 @@ describe("Joint", function () {
     }
   );
 
+  it("keeps the world anchor when animation resamples the local anchor at Float32 precision after scaling a disabled spring", () => {
+    const host = rootEntity.createChild();
+    const joint = host.addComponent(SpringJoint);
+    joint.anchor.set(0.1, 0, 0);
+    joint.enabled = false;
+    host.transform.position.x = 3;
+    host.transform.scale.x = 2;
+    const curve = new AnimationVector3Curve();
+    curve.addKey({ time: 0, value: new Vector3(Math.fround(0.1), 0, 0) });
+    const clip = new AnimationClip("hold anchor");
+    clip.addCurveBinding("", SpringJoint, "anchor", curve);
+    clip.sampleAnimation(host, 0);
+    joint.enabled = true;
+    expect(joint.connectedAnchor.x).toBe(0.1);
+  });
+
   it("keeps a spring tied to its world anchor while animation samples a constant local anchor", () => {
     const physics = engine.sceneManager.activeScene.physics;
     physics.gravity.set(0, 0, 0);
@@ -1652,6 +1721,22 @@ describe("Joint", function () {
     joint.enabled = false;
     joint.enabled = true;
     expect(joint.connectedAnchor.x).toBe(0);
+  });
+
+  it("keeps the automatic world anchor after rejecting a connected anchor edit", () => {
+    const owner = rootEntity.createChild();
+    owner.transform.position.x = 3;
+    const joint = owner.addComponent(FixedJoint);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    joint.connectedAnchor.x = NaN;
+    expect(error).toHaveBeenCalledOnce();
+
+    joint.enabled = false;
+    owner.transform.position.x = 10;
+    joint.enabled = true;
+    engine.sceneManager.activeScene.physics._update(0.5);
+    expect(joint.connectedAnchor.x).toBeNaN();
+    expect(owner.transform.position.x).toBeCloseTo(3);
   });
 
   it.each([NaN, 1e39])(
