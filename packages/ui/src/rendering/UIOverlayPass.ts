@@ -81,12 +81,7 @@ export class UIOverlayPass {
           const needsLayer = !screenHasStencil && renderer._mask?._canUseScissor === false;
           if (
             needsLayer &&
-            !renderer._hasRenderPass(
-              element.subShader,
-              element.material,
-              PipelineStage.Forward,
-              RenderQueueFlags.Transparent
-            )
+            !renderer._hasForwardPass(element.subShader, element.material, RenderQueueFlags.Transparent)
           )
             continue;
           if (needsLayer !== inLayer) {
@@ -122,7 +117,7 @@ export class UIOverlayPass {
       }
     }
 
-    scene._maskManager.exitMask(context, PipelineStage.Forward);
+    scene._maskManager.exitMask(context);
     context.camera = null!;
     this._camera.scene = null;
     engine._renderCount++;

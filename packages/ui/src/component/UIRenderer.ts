@@ -308,18 +308,13 @@ export class UIRenderer extends Renderer implements IGraphics {
   }
 
   /** @internal Check for a compatible pass before allocating a target or accepting a hit. */
-  _hasRenderPass(
-    subShader: SubShader,
-    material: Material,
-    stage: PipelineStage,
-    queues = RenderQueueFlags.All
-  ): boolean {
+  _hasForwardPass(subShader: SubShader, material: Material, queues = RenderQueueFlags.All): boolean {
     const needsStencil = this._mask?._canUseScissor === false;
     const data = material.shaderData;
     const passes = subShader.passes;
     for (let i = 0, n = passes.length; i < n; i++) {
       const pass = passes[i];
-      if (pass.getTagValue(UIRenderer._pipelineStage) !== stage) continue;
+      if (pass.getTagValue(UIRenderer._pipelineStage) !== PipelineStage.Forward) continue;
       const { _renderState: state, _renderStateDataMap: bindings } = pass;
       if (needsStencil && state.stencilState._isEnabled(bindings, data)) continue;
       if (queues === RenderQueueFlags.All || queues & (1 << state._getRenderQueueByShaderData(bindings, data)))
@@ -375,8 +370,7 @@ export class UIRenderer extends Renderer implements IGraphics {
         const material = this._getEffectiveMaterial();
         const subShader = this._getRenderSubShader(camera, material);
         const queues = overlay ? RenderQueueFlags.Transparent : RenderQueueFlags.All;
-        if (!material || !subShader || !this._hasRenderPass(subShader, material, PipelineStage.Forward, queues))
-          return false;
+        if (!material || !subShader || !this._hasForwardPass(subShader, material, queues)) return false;
         if (!mask._canUseScissor && camera?.renderTarget && !TextureUtils.hasStencil(camera.renderTarget._depthFormat))
           return false;
         const screen = UIRenderer._pickScreenPoint;

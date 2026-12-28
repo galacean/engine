@@ -21,10 +21,10 @@ export interface MaskOutput {
 /** @internal One instance per scene and renderer mask type. */
 export interface MaskHandler {
   /** Return false to skip this pass. Leave the output empty to draw it unchanged. */
-  prepare(context: RenderContext, element: RenderElement, out: MaskOutput, pass: ShaderPass, stage: string): boolean;
-  drawMask?(context: RenderContext, stage: string, element: RenderElement): void;
+  prepare(context: RenderContext, element: RenderElement, out: MaskOutput, pass: ShaderPass): boolean;
+  drawMask?(context: RenderContext, element: RenderElement): void;
   /** Release the active mask while its render target is still bound. */
-  exit?(context: RenderContext, stage: string): void;
+  exit?(context: RenderContext): void;
   /** Drop cached mask state without writing to the render target. */
   discard?(): void;
   destroy?(): void;
@@ -59,29 +59,29 @@ export class MaskManager {
     return handler;
   }
 
-  drawMask(context: RenderContext, stage: string, element: RenderElement, pass: ShaderPass, out: MaskOutput): boolean {
+  drawMask(context: RenderContext, element: RenderElement, pass: ShaderPass, out: MaskOutput): boolean {
     out.scissor = undefined;
     out.receiverStates = undefined;
     const type = element.component._maskType;
     const handler = this.getMaskHandler(type);
-    if (!handler.prepare(context, element, out, pass, stage)) return false;
+    if (!handler.prepare(context, element, out, pass)) return false;
     if (!out.receiverStates) return true;
     if (!handler.drawMask) {
       throw new Error(`Mask handler for type ${type} requested a draw without implementing drawMask`);
     }
 
     if (this._maskHandler !== handler) {
-      this.exitMask(context, stage);
+      this.exitMask(context);
       this._maskHandler = handler;
     }
-    handler.drawMask(context, stage, element);
+    handler.drawMask(context, element);
     return true;
   }
 
-  exitMask(context: RenderContext, stage: string): void {
+  exitMask(context: RenderContext): void {
     const handler = this._maskHandler;
     this._maskHandler = undefined;
-    handler?.exit?.(context, stage);
+    handler?.exit?.(context);
   }
 
   discardMasks(): void {
@@ -135,7 +135,6 @@ export function maskWriteStates(
 /** @internal Material writes can precede the first mask and rule out a full clear for the rest of the view. */
 export function prepareMaterialStencil(
   context: RenderContext,
-  stage: string,
   pass: ShaderPass,
   data: ShaderData,
   overrides?: RenderStateElementMap
@@ -153,6 +152,6 @@ export function prepareMaterialStencil(
     depthState._applyShaderDataValue(bindings, data);
     writes = state._canWrite(depthState, context.hasDepth);
   }
-  if (writes || state._canRead()) masks.exitMask(context, stage);
+  if (writes || state._canRead()) masks.exitMask(context);
   if (writes) context.canClearStencil = false;
 }

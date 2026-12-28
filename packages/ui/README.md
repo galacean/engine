@@ -77,11 +77,11 @@ Pointer hits use the continuous position on the projected mask. Scissors snap to
 
 ### Targets and custom shaders
 
-For ScreenSpaceCamera and WorldSpace, supply a stencil attachment when rendering complex masks to a custom camera target. Without it, the engine warns and skips affected draws. The engine requests stencil independently for its internal Forward and DepthOnly targets.
+For ScreenSpaceCamera and WorldSpace, supply a stencil attachment when rendering complex masks to a custom camera target. Without it, the engine warns and skips affected draws. The engine requests stencil for its internal Forward target when needed.
 
 ScreenSpaceOverlay uses the screen's stencil attachment when available and clears only the low bits used by the mask chain. Otherwise, consecutive stencil draws share a single-sample layer composited in draw order. Geometry in that layer loses screen MSAA along its edges.
 
-Custom Forward and DepthOnly passes are clipped automatically. Scissor preserves the material's stencil state. When a chain requires stencil, the engine skips passes with their own enabled stencil test to avoid replacing that test. Other compatible passes still render.
+Only Forward passes apply scissor or stencil clipping. Scissor preserves the material's stencil state. When a chain requires stencil, the engine skips passes with their own enabled stencil test to avoid replacing that test. Other compatible passes still render.
 
 ## Documentation
 

@@ -6,7 +6,6 @@ import {
   Matrix,
   MeshTopology,
   ModelMesh,
-  PipelineStage,
   RenderStateElementKey as Key,
   ShaderData,
   ShaderDataGroup,
@@ -77,8 +76,7 @@ export class UIMaskHandler implements MaskHandler {
     return (this._quadMesh = mesh);
   }
 
-  prepare(context: RenderContext, element: RenderElement, out: MaskOutput, pass: ShaderPass, stage: string): boolean {
-    if (stage !== PipelineStage.Forward && stage !== PipelineStage.DepthOnly) return true;
+  prepare(context: RenderContext, element: RenderElement, out: MaskOutput, pass: ShaderPass): boolean {
     const mask = (element.component as UIRenderer)._mask;
     if (!mask) return true;
     if (mask._canUseScissor) {
@@ -116,7 +114,7 @@ export class UIMaskHandler implements MaskHandler {
     this._quadMesh?.destroy();
   }
 
-  drawMask(context: RenderContext, _stage: string, element: RenderElement): void {
+  drawMask(context: RenderContext, element: RenderElement): void {
     const masks = (element.component as UIRenderer)._mask!._activeChain;
     const previous = this._stencilChain;
     if (previous === masks) return;

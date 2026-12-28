@@ -132,14 +132,14 @@ export class BasicRenderPipeline {
     cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.viewProjectionMatrix);
     context.applyVirtualCamera(camera._virtualCamera, depthPassEnabled);
     this._prepareRender(context);
-    const uiStencil = this._prepareUIRender?.(context, depthPassEnabled);
+    const uiNeedsStencil = this._prepareUIRender?.(context);
 
     const batcherManager = engine._batcherManager;
     cullingResults.sortBatch(batcherManager);
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
-      depthOnlyPass.onRender(context, cullingResults, uiStencil?.depthOnly);
+      depthOnlyPass.onRender(context, cullingResults);
     } else {
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
       depthOnlyPass.release();
@@ -153,7 +153,7 @@ export class BasicRenderPipeline {
       if (camera.renderTarget) {
         depthFormat = camera.renderTarget._depthFormat;
       } else {
-        const needsStencil = rhi._options.stencil || uiStencil?.forward;
+        const needsStencil = rhi._options.stencil || uiNeedsStencil;
         if (rhi._options.depth) {
           depthFormat = needsStencil ? TextureFormat.Depth24Stencil8 : TextureFormat.Depth24;
         } else {
@@ -288,7 +288,7 @@ export class BasicRenderPipeline {
 
     // Copy opaque texture
     if (camera.opaqueTextureEnabled) {
-      maskManager.exitMask(context, PipelineStage.Forward);
+      maskManager.exitMask(context);
       // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
       rhi.finishRenderTarget(
         colorTarget,
@@ -307,7 +307,7 @@ export class BasicRenderPipeline {
     }
 
     transparentQueue.render(context, PipelineStage.Forward);
-    maskManager.exitMask(context, PipelineStage.Forward);
+    maskManager.exitMask(context);
     context.canClearStencil = false;
 
     // Resolve internal MSAA color and discard transient depth/stencil before post-processing or final blit
@@ -437,7 +437,7 @@ export class BasicRenderPipeline {
     }
 
     const pass = material.shader.subShaders[0].passes[0];
-    prepareMaterialStencil(engine._renderContext, PipelineStage.Forward, pass, material.shaderData);
+    prepareMaterialStencil(engine._renderContext, pass, material.shaderData);
     const compileMacros = Shader._compileMacros;
     ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
     const program = pass._getShaderProgram(engine, compileMacros);
@@ -452,11 +452,8 @@ export class BasicRenderPipeline {
     rhi.drawPrimitive(mesh._primitive, mesh.subMesh, program);
   }
 
-  /** @internal Installed by the UI package. Only the stages with stencil-clipped UI draws need a stencil attachment. */
-  declare _prepareUIRender?: (
-    context: RenderContext,
-    depthPassEnabled: boolean
-  ) => { forward: boolean; depthOnly: boolean } | undefined;
+  /** @internal The UI package submits canvas elements and reports whether Forward needs stencil. */
+  declare _prepareUIRender?: (context: RenderContext) => boolean;
 
   private _prepareRender(context: RenderContext): void {
     const camera = context.camera;

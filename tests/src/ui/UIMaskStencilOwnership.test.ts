@@ -6,7 +6,6 @@ import {
   type MaskOutput,
   MaskType,
   Material,
-  PipelineStage,
   RenderElement,
   Scene,
   SpriteMask,
@@ -129,7 +128,7 @@ it("switches mask handlers only when a pass requests geometry, even without sten
   const getHandler = vi.spyOn(masks, "getMaskHandler").mockReturnValue(a);
   const pass = sprite.getMaterial()!.shader.subShaders[0].passes[0];
   const out: MaskOutput = {};
-  const draw = () => masks.drawMask(context, PipelineStage.Forward, element, pass, out);
+  const draw = () => masks.drawMask(context, element, pass, out);
 
   expect(context.hasStencil).toBe(false);
   expect(draw()).toBe(true);
@@ -155,7 +154,7 @@ it("switches mask handlers only when a pass requests geometry, even without sten
   getHandler.mockReturnValue(b);
   draw();
   masks.discardMasks();
-  masks.exitMask(context, PipelineStage.Forward);
+  masks.exitMask(context);
   expect(events).toEqual(["a.draw", "a.draw", "a.exit", "b.draw", "b.discard"]);
 });
 

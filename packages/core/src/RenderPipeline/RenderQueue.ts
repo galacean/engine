@@ -5,6 +5,7 @@ import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindin
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
 import { type MaskOutput, prepareMaterialStencil } from "./MaskManager";
 import { MaskType } from "./enums/MaskType";
+import { PipelineStage } from "./enums/PipelineStage";
 import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
@@ -60,7 +61,8 @@ export class RenderQueue {
 
     const { engine, instanceId: cameraId, shaderData: cameraData } = context.camera;
     const scene = context.camera.scene!;
-    const { instanceId: sceneId, shaderData: sceneData, _maskManager: maskManager } = scene;
+    const { instanceId: sceneId, shaderData: sceneData } = scene;
+    const maskManager = pipelineStageTagValue === PipelineStage.Forward ? scene._maskManager : null;
     const renderCount = engine._renderCount;
     const rhi = engine._hardwareRenderer;
     const pipelineStageKey = RenderContext.pipelineStageKey;
@@ -110,13 +112,15 @@ export class RenderQueue {
 
         let states = overrideStates;
         let scissor: Vector4 | undefined;
-        if (!states && component._maskType !== MaskType.None) {
-          const out = this._maskOutput;
-          if (!maskManager.drawMask(context, pipelineStageTagValue, curElement, shaderPass, out)) continue;
-          states = out.receiverStates;
-          scissor = out.scissor;
+        if (maskManager) {
+          if (!states && component._maskType !== MaskType.None) {
+            const out = this._maskOutput;
+            if (!maskManager.drawMask(context, curElement, shaderPass, out)) continue;
+            states = out.receiverStates;
+            scissor = out.scissor;
+          }
+          prepareMaterialStencil(context, shaderPass, materialData, states);
         }
-        prepareMaterialStencil(context, pipelineStageTagValue, shaderPass, materialData, states);
 
         const program = shaderPass._getShaderProgram(engine, compileMacros);
         if (!program.isValid) {

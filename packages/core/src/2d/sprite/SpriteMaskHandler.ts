@@ -12,6 +12,7 @@ import type { RenderContext } from "../../RenderPipeline/RenderContext";
 import type { RenderElement } from "../../RenderPipeline/RenderElement";
 import { RenderQueue } from "../../RenderPipeline/RenderQueue";
 import { MaskType } from "../../RenderPipeline/enums/MaskType";
+import { PipelineStage } from "../../RenderPipeline/enums/PipelineStage";
 import { CompareFunction } from "../../shader/enums/CompareFunction";
 import { RenderQueueType } from "../../shader/enums/RenderQueueType";
 import { StencilOperation } from "../../shader/enums/StencilOperation";
@@ -40,17 +41,17 @@ export class SpriteMaskHandler implements MaskHandler {
     return true;
   }
 
-  drawMask(context: RenderContext, stage: string, element: RenderElement): void {
-    this._setLayer(context, stage, (element.component as SpriteRenderer | TextRenderer).maskLayer);
+  drawMask(context: RenderContext, element: RenderElement): void {
+    this._setLayer(context, (element.component as SpriteRenderer | TextRenderer).maskLayer);
   }
 
-  exit(context: RenderContext, stage: string): void {
+  exit(context: RenderContext): void {
     if (context.canClearStencil) {
       const { engine } = context.camera;
       engine._hardwareRenderer.clearRenderTarget(engine, CameraClearFlags.Stencil, null);
       this.discard();
     } else {
-      this._setLayer(context, stage, SpriteMaskLayer.Nothing);
+      this._setLayer(context, SpriteMaskLayer.Nothing);
     }
   }
 
@@ -58,7 +59,7 @@ export class SpriteMaskHandler implements MaskHandler {
     this._preMaskLayer = SpriteMaskLayer.Nothing;
   }
 
-  private _setLayer(context: RenderContext, stage: string, layer: SpriteMaskLayer): void {
+  private _setLayer(context: RenderContext, layer: SpriteMaskLayer): void {
     const previous = this._preMaskLayer;
     if (previous === layer) return;
     for (const mask of this.masks) {
@@ -67,8 +68,8 @@ export class SpriteMaskHandler implements MaskHandler {
       if (visible === wasVisible) continue;
       this._queueMask(mask, visible ? this._incrementQueue : this._decrementQueue);
     }
-    this._drawQueue(context, stage, this._incrementQueue, SpriteMaskHandler._increment);
-    this._drawQueue(context, stage, this._decrementQueue, SpriteMaskHandler._decrement);
+    this._drawQueue(context, this._incrementQueue, SpriteMaskHandler._increment);
+    this._drawQueue(context, this._decrementQueue, SpriteMaskHandler._decrement);
     this._preMaskLayer = layer;
   }
 
@@ -81,12 +82,12 @@ export class SpriteMaskHandler implements MaskHandler {
     }
   }
 
-  private _drawQueue(context: RenderContext, stage: string, queue: RenderQueue, states: RenderStateElementMap): void {
+  private _drawQueue(context: RenderContext, queue: RenderQueue, states: RenderStateElementMap): void {
     if (!queue.elements.length) return;
     const batcher = context.camera.engine._batcherManager;
     queue.batch(batcher);
     batcher.primitiveChunkManagerMask.uploadBuffer();
-    queue.render(context, stage, states);
+    queue.render(context, PipelineStage.Forward, states);
     queue.clear();
   }
 }

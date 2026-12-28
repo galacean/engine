@@ -7,8 +7,6 @@ import {
   Loader,
   MaskType,
   Material,
-  PipelineStage,
-  RenderQueueFlags,
   registerMaskHandler,
   type Scene
 } from "@galacean/engine";
@@ -93,15 +91,14 @@ class ComponentsManagerExtension {
 }
 
 class BasicRenderPipelineExtension {
-  _prepareUIRender(this: BasicRenderPipeline, context: Engine["_renderContext"], depthPassEnabled: boolean) {
+  _prepareUIRender(this: BasicRenderPipeline, context: Engine["_renderContext"]): boolean {
     const camera = context.camera;
     const canvases = camera.scene!._componentsManager._canvases;
-    if (!canvases?.length) return;
+    if (!canvases?.length) return false;
 
     const elements = canvases._elements;
     const { cullingMask } = camera;
-    let forward = false,
-      depthOnly = false;
+    let needsStencil = false;
     for (let i = canvases.length - 1; i >= 0; i--) {
       const canvas = elements[i];
       if (!(cullingMask & canvas.entity.layer) || !canvas._canRender(camera)) continue;
@@ -111,22 +108,12 @@ class BasicRenderPipelineExtension {
       for (let j = 0, n = canvasElements.length; j < n; j++) {
         const element = canvasElements[j];
         const renderer = element.component as GUIComponent.UIRenderer;
-        if (renderer._mask?._canUseScissor === false) {
-          const { subShader, material } = element;
-          forward ||= renderer._hasRenderPass(subShader, material, PipelineStage.Forward);
-          if (depthPassEnabled) {
-            depthOnly ||= renderer._hasRenderPass(
-              subShader,
-              material,
-              PipelineStage.DepthOnly,
-              RenderQueueFlags.Opaque | RenderQueueFlags.AlphaTest
-            );
-          }
-        }
+        needsStencil ||=
+          renderer._mask?._canUseScissor === false && renderer._hasForwardPass(element.subShader, element.material);
         this._pushRenderElementByType(element, element.subShader);
       }
     }
-    if (forward || depthOnly) return { forward, depthOnly };
+    return needsStencil;
   }
 }
 

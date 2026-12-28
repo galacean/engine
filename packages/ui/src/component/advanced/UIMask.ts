@@ -25,7 +25,7 @@ const local = new Vector3();
 
 /**
  * Clips descendant graphics and pointer hits to a shape on this entity's XY plane.
- * See the engine-ui README for integrating custom Forward and DepthOnly shader passes.
+ * Only Forward passes apply scissor or stencil clipping.
  */
 @dependentComponents(UITransform, DependentMode.AutoAdd)
 export class UIMask extends Component {

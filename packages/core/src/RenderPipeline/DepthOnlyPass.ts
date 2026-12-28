@@ -15,7 +15,7 @@ import { PipelineStage } from "./enums/PipelineStage";
 export class DepthOnlyPass extends PipelinePass {
   renderTarget: RenderTarget | null;
 
-  override onRender(context: RenderContext, cullingResults: CullingResults, needsStencil = false): void {
+  override onRender(context: RenderContext, cullingResults: CullingResults): void {
     const { engine } = this;
     const { camera } = context;
     const { width, height } = camera.pixelViewport;
@@ -25,7 +25,7 @@ export class DepthOnlyPass extends PipelinePass {
       width,
       height,
       null,
-      needsStencil ? TextureFormat.Depth24Stencil8 : TextureFormat.Depth24,
+      TextureFormat.Depth24,
       true,
       false,
       false,
@@ -38,16 +38,12 @@ export class DepthOnlyPass extends PipelinePass {
 
     const rhi = engine._hardwareRenderer;
     context.setRenderTarget(renderTarget, PipelineUtils.defaultViewport, 0);
-    rhi.clearRenderTarget(engine, needsStencil ? CameraClearFlags.DepthStencil : CameraClearFlags.Depth, null);
-    context.canClearStencil = needsStencil;
+    rhi.clearRenderTarget(engine, CameraClearFlags.Depth, null);
 
     engine._renderCount++;
     cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
     cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
 
-    // Forward uses a different stencil attachment, so it must rebuild the mask.
-    if (needsStencil) camera.scene!._maskManager.discardMasks();
-    context.canClearStencil = false;
     camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget.depthTexture);
   }
 
