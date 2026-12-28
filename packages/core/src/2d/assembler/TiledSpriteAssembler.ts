@@ -119,10 +119,20 @@ export class TiledSpriteAssembler {
       }
     }
 
+    // Atlas trimming can move the outer edges past the inner borders. All repeated
+    // tiles lie between those borders, so only the first and last segments can set the extrema.
+    const x0 = rPos.get(0);
+    const x1 = rPos.get(1);
+    const x2 = rPos.get(rowLength - 1);
+    const x3 = rPos.get(rowLength);
+    const y0 = cPos.get(0);
+    const y1 = cPos.get(1);
+    const y2 = cPos.get(columnLength - 1);
+    const y3 = cPos.get(columnLength);
     // @ts-ignore
     const bounds = renderer._bounds;
-    bounds.min.set(rPos.get(0), cPos.get(0), 0);
-    bounds.max.set(rPos.get(rowLength), cPos.get(columnLength), 0);
+    bounds.min.set(Math.min(x0, x1, x2, x3), Math.min(y0, y1, y2, y3), 0);
+    bounds.max.set(Math.max(x0, x1, x2, x3), Math.max(y0, y1, y2, y3), 0);
     bounds.transform(modelMatrix);
   }
 
