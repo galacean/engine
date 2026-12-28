@@ -1,9 +1,9 @@
-import type { RenderStateElementMap } from "../../shader/enums/RenderStateElementKey";
 import { CameraClearFlags } from "../../enums/CameraClearFlags";
 import { SpriteMaskLayer } from "../../enums/SpriteMaskLayer";
 import {
   type MaskHandler,
-  type MaskOutput,
+  RenderStateOverrideFlags,
+  type RenderStateOverrides,
   maskReadStates,
   maskWriteStates,
   registerMaskHandler
@@ -13,8 +13,10 @@ import type { RenderElement } from "../../RenderPipeline/RenderElement";
 import { RenderQueue } from "../../RenderPipeline/RenderQueue";
 import { MaskType } from "../../RenderPipeline/enums/MaskType";
 import { PipelineStage } from "../../RenderPipeline/enums/PipelineStage";
+import type { ShaderPass } from "../../shader/ShaderPass";
 import { CompareFunction } from "../../shader/enums/CompareFunction";
 import { RenderQueueType } from "../../shader/enums/RenderQueueType";
+import type { RenderStateElementMap } from "../../shader/enums/RenderStateElementKey";
 import { StencilOperation } from "../../shader/enums/StencilOperation";
 import { SpriteMaskInteraction } from "../enums/SpriteMaskInteraction";
 import type { SpriteMask } from "./SpriteMask";
@@ -33,12 +35,17 @@ export class SpriteMaskHandler implements MaskHandler {
   private readonly _decrementQueue = new RenderQueue(RenderQueueType.Transparent);
   private _preMaskLayer = SpriteMaskLayer.Nothing;
 
-  prepare(context: RenderContext, element: RenderElement, out: MaskOutput): boolean {
-    if (!context.hasStencil) return true;
+  prepare(
+    context: RenderContext,
+    element: RenderElement,
+    _pass: ShaderPass,
+    out: RenderStateOverrides
+  ): RenderStateOverrideFlags {
+    if (!context.hasStencil) return RenderStateOverrideFlags.None;
     const inside =
       (element.component as SpriteRenderer | TextRenderer).maskInteraction === SpriteMaskInteraction.VisibleInsideMask;
-    out.receiverStates = inside ? SpriteMaskHandler._inside : SpriteMaskHandler._outside;
-    return true;
+    out.stencil = inside ? SpriteMaskHandler._inside : SpriteMaskHandler._outside;
+    return RenderStateOverrideFlags.Stencil;
   }
 
   drawMask(context: RenderContext, element: RenderElement): void {

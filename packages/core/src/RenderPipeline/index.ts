@@ -3,8 +3,8 @@ export { VertexMergeBatcher } from "./VertexMergeBatcher";
 /** @internal */
 export type { PrimitiveChunkManager } from "./PrimitiveChunkManager";
 export { Blitter } from "./Blitter";
-export { registerMaskHandler, maskReadStates, maskWriteStates } from "./MaskManager";
-export type { MaskHandler, MaskOutput } from "./MaskManager";
+export { registerMaskHandler, maskReadStates, maskWriteStates, RenderStateOverrideFlags } from "./MaskManager";
+export type { MaskHandler, RenderStateOverrides } from "./MaskManager";
 export type { RenderStateElementMap } from "../shader/enums/RenderStateElementKey";
 export { RenderElement } from "./RenderElement";
 export { RenderQueue } from "./RenderQueue";

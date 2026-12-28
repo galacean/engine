@@ -3,10 +3,10 @@ import {
   ColorWriteMask,
   CompareFunction,
   type MaskHandler,
-  type MaskOutput,
   MaskType,
   Material,
   RenderElement,
+  RenderStateOverrideFlags as Flags,
   Scene,
   SpriteMask,
   SpriteMaskInteraction,
@@ -105,7 +105,7 @@ it("only hands stencil to an intervening material when its resolved comparison r
   }
 });
 
-it("switches mask handlers only when a pass requests geometry, even without stencil", async () => {
+it("switches handlers only for the Stencil flag, ignoring overrides left by previous draws", async () => {
   const f = await createFixture(CanvasRenderMode.WorldSpace, { stencil: false });
   const masks = f.root.scene!._maskManager;
   const context = f.engine._renderContext;
@@ -115,10 +115,7 @@ it("switches mask handlers only when a pass requests geometry, even without sten
   element.component = sprite;
   const events: string[] = [];
   const makeHandler = (name: string) => ({
-    prepare: vi.fn<MaskHandler["prepare"]>((_context, _element, out) => {
-      out.receiverStates = {};
-      return true;
-    }),
+    prepare: vi.fn<MaskHandler["prepare"]>(() => Flags.Stencil),
     drawMask: () => events.push(name + ".draw"),
     exit: () => events.push(name + ".exit"),
     discard: () => events.push(name + ".discard")
@@ -127,32 +124,22 @@ it("switches mask handlers only when a pass requests geometry, even without sten
   const b = makeHandler("b");
   const getHandler = vi.spyOn(masks, "getMaskHandler").mockReturnValue(a);
   const pass = sprite.getMaterial()!.shader.subShaders[0].passes[0];
-  const out: MaskOutput = {};
-  const draw = () => masks.drawMask(context, element, pass, out);
+  const overrides = { scissor: new Vector4(1, 2, 3, 4), stencil: {} };
+  const draw = () => masks.drawMask(context, element, pass, overrides);
 
   expect(context.hasStencil).toBe(false);
-  expect(draw()).toBe(true);
-  expect(out.receiverStates).toBeDefined();
-  a.prepare.mockReturnValueOnce(false);
-  expect(draw()).toBe(false);
-  expect(out.receiverStates).toBeUndefined();
-  const rect = new Vector4(1, 2, 3, 4);
-  getHandler.mockReturnValueOnce({
-    prepare(_context, _element, out) {
-      out.scissor = rect;
-      return true;
-    }
-  });
-  expect(draw()).toBe(true);
-  expect(out.scissor).toBe(rect);
-  a.prepare.mockReturnValueOnce(true);
-  expect(draw()).toBe(true);
-  expect(out.scissor).toBeUndefined();
-  expect(out.receiverStates).toBeUndefined();
+  expect(draw()).toBe(Flags.Stencil);
+  a.prepare.mockReturnValueOnce(undefined);
+  expect(draw()).toBeUndefined();
+  getHandler.mockReturnValueOnce({ prepare: () => Flags.Scissor });
+  expect(draw()).toBe(Flags.Scissor);
+  a.prepare.mockReturnValueOnce(Flags.None);
+  expect(draw()).toBe(Flags.None);
   expect(masks.activeHandler).toBe(a);
   draw();
   getHandler.mockReturnValue(b);
-  draw();
+  b.prepare.mockReturnValueOnce(Flags.Scissor | Flags.Stencil);
+  expect(draw()).toBe(Flags.Scissor | Flags.Stencil);
   masks.discardMasks();
   masks.exitMask(context);
   expect(events).toEqual(["a.draw", "a.draw", "a.exit", "b.draw", "b.discard"]);
@@ -175,7 +162,12 @@ it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
     expect(sample()).toEqual([0, 255, 0]);
     inner.mode = UIMaskMode.VisibleInside;
     expect(sample()).toEqual([255, 0, 0]);
-    outer.enabled = inner.enabled = false;
+    // The receiver still has a mask, but an empty Outside mask needs neither override.
+    outer.enabled = false;
+    inner.mode = UIMaskMode.VisibleOutside;
+    setSpriteMask(inner, null);
+    expect(sample()).toEqual([255, 255, 255]);
+    inner.enabled = false;
     expect(sample()).toEqual([255, 255, 255]);
   }
 );

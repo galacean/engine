@@ -10,18 +10,28 @@ import type { RenderContext } from "./RenderContext";
 import type { RenderElement } from "./RenderElement";
 import { MaskType } from "./enums/MaskType";
 
-/** @internal Reused by one render queue for the current receiver pass. */
-export interface MaskOutput {
-  /** Clip only this draw without switching the active handler. */
-  scissor?: Vector4;
-  /** Draw the mask first, then apply these state overrides to the receiver. */
-  receiverStates?: RenderStateElementMap;
+/** @internal Identifies which overrides apply to the current draw. */
+export enum RenderStateOverrideFlags {
+  None = 0x0,
+  Scissor = 0x1,
+  Stencil = 0x2
+}
+
+/** @internal Reused by the render queue. Only fields selected by the returned flags are valid. */
+export interface RenderStateOverrides {
+  readonly scissor: Vector4;
+  stencil: RenderStateElementMap;
 }
 
 /** @internal One instance per scene and renderer mask type. */
 export interface MaskHandler {
-  /** Return false to skip this pass. Leave the output empty to draw it unchanged. */
-  prepare(context: RenderContext, element: RenderElement, out: MaskOutput, pass: ShaderPass): boolean;
+  /** Return None to draw unchanged or undefined to skip the pass. */
+  prepare(
+    context: RenderContext,
+    element: RenderElement,
+    pass: ShaderPass,
+    out: RenderStateOverrides
+  ): RenderStateOverrideFlags | undefined;
   drawMask?(context: RenderContext, element: RenderElement): void;
   /** Release the active mask while its render target is still bound. */
   exit?(context: RenderContext): void;
@@ -59,13 +69,16 @@ export class MaskManager {
     return handler;
   }
 
-  drawMask(context: RenderContext, element: RenderElement, pass: ShaderPass, out: MaskOutput): boolean {
-    out.scissor = undefined;
-    out.receiverStates = undefined;
+  drawMask(
+    context: RenderContext,
+    element: RenderElement,
+    pass: ShaderPass,
+    out: RenderStateOverrides
+  ): RenderStateOverrideFlags | undefined {
     const type = element.component._maskType;
     const handler = this.getMaskHandler(type);
-    if (!handler.prepare(context, element, out, pass)) return false;
-    if (!out.receiverStates) return true;
+    const flags = handler.prepare(context, element, pass, out);
+    if (flags === undefined || !(flags & RenderStateOverrideFlags.Stencil)) return flags;
     if (!handler.drawMask) {
       throw new Error(`Mask handler for type ${type} requested a draw without implementing drawMask`);
     }
@@ -75,7 +88,7 @@ export class MaskManager {
       this._maskHandler = handler;
     }
     handler.drawMask(context, element);
-    return true;
+    return flags;
   }
 
   exitMask(context: RenderContext): void {

@@ -7,6 +7,7 @@ import {
   MeshTopology,
   ModelMesh,
   RenderStateElementKey as Key,
+  RenderStateOverrideFlags,
   ShaderData,
   ShaderDataGroup,
   ShaderMacro,
@@ -19,7 +20,7 @@ import {
   maskReadStates,
   maskWriteStates
 } from "@galacean/engine";
-import type { MaskHandler, MaskOutput, RenderElement, ShaderPass } from "@galacean/engine";
+import type { MaskHandler, RenderElement, RenderStateOverrides, ShaderPass } from "@galacean/engine";
 import { cameraMaskEdgeTolerance } from "../../UIBounds";
 import type { UIMask } from "../UIMask";
 import type { UIRenderer } from "../../UIRenderer";
@@ -76,24 +77,28 @@ export class UIMaskHandler implements MaskHandler {
     return (this._quadMesh = mesh);
   }
 
-  prepare(context: RenderContext, element: RenderElement, out: MaskOutput, pass: ShaderPass): boolean {
+  prepare(
+    context: RenderContext,
+    element: RenderElement,
+    pass: ShaderPass,
+    out: RenderStateOverrides
+  ): RenderStateOverrideFlags | undefined {
     const mask = (element.component as UIRenderer)._mask;
-    if (!mask) return true;
+    if (!mask) return RenderStateOverrideFlags.None;
     if (mask._canUseScissor) {
-      out.scissor = this._getPixelRect(context, mask._insideBounds);
-      return !!out.scissor;
+      if (!this._getPixelRect(context, mask._insideBounds, out.scissor)) return;
+      return RenderStateOverrideFlags.Scissor;
     }
     // A custom stencil test cannot be replaced with the UI mask comparison.
-    if (pass._renderState.stencilState._isEnabled(pass._renderStateDataMap, element.material.shaderData)) return false;
+    if (pass._renderState.stencilState._isEnabled(pass._renderStateDataMap, element.material.shaderData)) return;
     if (context.hasStencil) {
-      out.receiverStates = this._read;
-      return true;
+      out.stencil = this._read;
+      return RenderStateOverrideFlags.Stencil;
     }
     if (!this._warnedAttachment) {
       Logger.warn("UI stencil clipping requires a stencil attachment on the camera render target.");
       this._warnedAttachment = true;
     }
-    return false;
   }
 
   exit(context: RenderContext): void {
@@ -138,7 +143,7 @@ export class UIMaskHandler implements MaskHandler {
     this._read[Key.StencilStateReferenceValue] = reference;
   }
 
-  private _getPixelRect(context: RenderContext, b: Vector4): Vector4 | undefined {
+  private _getPixelRect(context: RenderContext, b: Vector4, out: Vector4): boolean {
     const { x, y, z: width, w: height } = this._engine._hardwareRenderer.currentViewport;
     let left: number, right: number, bottom: number, top: number;
     if (context.camera._globalShaderMacro.isEnable(overlayMacro)) {
@@ -156,15 +161,16 @@ export class UIMaskHandler implements MaskHandler {
       bottom = pixelEdge(context.flipProjection ? -b.w : b.y, height);
       top = pixelEdge(context.flipProjection ? -b.y : b.w, height);
     }
-    if (right <= left || top <= bottom) return;
-    return this._pixelRect.set(x + left, y + bottom, right - left, top - bottom);
+    if (right <= left || top <= bottom) return false;
+    out.set(x + left, y + bottom, right - left, top - bottom);
+    return true;
   }
 
   private _getMaskMVP(context: RenderContext, mask: UIMask, overlay: boolean): Matrix | undefined {
     if (mask._isAxisAlignedRect && !overlay && context.singleSampleTarget) {
       // Snap the stencil quad to the same pixel centers as Scissor.
-      const rect = this._getPixelRect(context, mask._maskBounds);
-      if (!rect) return;
+      const rect = this._pixelRect;
+      if (!this._getPixelRect(context, mask._maskBounds, rect)) return;
       const { x, y, z: width, w: height } = this._engine._hardwareRenderer.currentViewport;
       const sx = 2 / width,
         sy = 2 / height;

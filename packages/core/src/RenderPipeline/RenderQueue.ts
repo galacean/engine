@@ -1,9 +1,9 @@
-import type { Vector4 } from "@galacean/engine-math";
+import { Vector4 } from "@galacean/engine-math";
 import { Utils } from "../Utils";
 import { RenderQueueType } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
-import { type MaskOutput, prepareMaterialStencil } from "./MaskManager";
+import { prepareMaterialStencil, RenderStateOverrideFlags, type RenderStateOverrides } from "./MaskManager";
 import { MaskType } from "./enums/MaskType";
 import { PipelineStage } from "./enums/PipelineStage";
 import { BatcherManager } from "./BatcherManager";
@@ -34,7 +34,7 @@ export class RenderQueue {
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
   private readonly _compileMacros = new ShaderMacroCollection();
-  private readonly _maskOutput: MaskOutput = {};
+  private readonly _overrides: RenderStateOverrides = { scissor: new Vector4(), stencil: {} };
 
   constructor(public renderQueueType: RenderQueueType) {}
 
@@ -114,10 +114,11 @@ export class RenderQueue {
         let scissor: Vector4 | undefined;
         if (maskManager) {
           if (!states && component._maskType !== MaskType.None) {
-            const out = this._maskOutput;
-            if (!maskManager.drawMask(context, curElement, shaderPass, out)) continue;
-            states = out.receiverStates;
-            scissor = out.scissor;
+            const overrides = this._overrides;
+            const flags = maskManager.drawMask(context, curElement, shaderPass, overrides);
+            if (flags === undefined) continue;
+            if (flags & RenderStateOverrideFlags.Scissor) scissor = overrides.scissor;
+            if (flags & RenderStateOverrideFlags.Stencil) states = overrides.stencil;
           }
           prepareMaterialStencil(context, shaderPass, materialData, states);
         }
@@ -198,15 +199,12 @@ export class RenderQueue {
           states,
           renderElementShaderData
         );
-        // Draw
+
+        // Keep the same clip across all instance batches for this element.
+        if (scissor) rhi.scissor(scissor.x, scissor.y, scissor.z, scissor.w);
+
         const layout = program._instanceLayout;
-        if (scissor) {
-          // Scope the clip to this UI draw, after any previous stencil owner has been released.
-          rhi.scissor(scissor.x, scissor.y, scissor.z, scissor.w);
-          rhi.drawPrimitive(curElement.primitive, curElement.subPrimitive, program);
-          const viewport = rhi.currentViewport;
-          rhi.scissor(viewport.x, viewport.y, viewport.z, viewport.w);
-        } else if (isInstanced && layout) {
+        if (isInstanced && layout) {
           const { primitive, subPrimitive, instancedRenderers } = curElement;
           const totalCount = instancedRenderers.length;
           const maxCount = layout.instanceMaxCount;
@@ -223,6 +221,11 @@ export class RenderQueue {
           primitive.instanceCount = 0;
         } else {
           rhi.drawPrimitive(curElement.primitive, curElement.subPrimitive, program);
+        }
+
+        if (scissor) {
+          const viewport = rhi.currentViewport;
+          rhi.scissor(viewport.x, viewport.y, viewport.z, viewport.w);
         }
       }
     }
