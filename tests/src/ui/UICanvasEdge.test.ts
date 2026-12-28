@@ -1,6 +1,6 @@
-import { Camera } from "@galacean/engine-core";
+import { Camera, Sprite, Texture2D } from "@galacean/engine-core";
 import { WebGLEngine } from "@galacean/engine";
-import { Image, UICanvas } from "@galacean/engine-ui";
+import { CanvasRenderMode, Image, UICanvas } from "@galacean/engine-ui";
 import { describe, expect, it } from "vitest";
 
 describe("UICanvasEdge", async () => {
@@ -11,6 +11,35 @@ describe("UICanvasEdge", async () => {
 
   const cameraEntity = root.createChild("camera");
   cameraEntity.addComponent(Camera);
+
+  it("keeps overlapping images in paint order across atlas changes and hierarchy edits", () => {
+    const entity = root.createChild("atlas");
+    const canvas = entity.addComponent(UICanvas);
+    canvas.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
+    const atlas = new Sprite(engine, new Texture2D(engine, 1, 1));
+    const images = ["back", "middle", "front"].map((name) => {
+      const image = entity.createChild(name).addComponent(Image);
+      image.sprite = atlas;
+      return image;
+    });
+    const render = () => {
+      engine.update();
+      return canvas._renderElements.map((element) => element.component.entity.name);
+    };
+    try {
+      expect(render()).toEqual(["back", "middle", "front"]);
+      expect(canvas._batchedRenderElements).toHaveLength(1);
+      images[1].sprite = new Sprite(engine, new Texture2D(engine, 1, 1));
+      expect(render()).toEqual(["back", "middle", "front"]);
+      expect(canvas._batchedRenderElements).toHaveLength(3);
+      images[1].sprite = atlas;
+      images[2].entity.siblingIndex = 0;
+      expect(render()).toEqual(["front", "back", "middle"]);
+      expect(canvas._batchedRenderElements).toHaveLength(1);
+    } finally {
+      entity.destroy();
+    }
+  });
 
   it("enabler nested under an existing root keeps descendants on the higher root", () => {
     const aEntity = root.createChild("a");
