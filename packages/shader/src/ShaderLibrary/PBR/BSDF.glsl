@@ -464,7 +464,9 @@ void initBSDFData(SurfaceData surfaceData, out BSDFData bsdfData){
     bsdfData.diffuseAO = surfaceData.ambientOcclusion;
 
     #ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION
-        float ambientAO = evaluateAmbientOcclusion((surfaceData.positionCS.xy / surfaceData.positionCS.w) * 0.5 + 0.5);
+        vec2 positionNDC = surfaceData.positionCS.xy / surfaceData.positionCS.w;
+        positionNDC.y *= -camera_ProjectionParams.x;
+        float ambientAO = evaluateAmbientOcclusion(positionNDC * 0.5 + 0.5);
         bsdfData.diffuseAO = min(bsdfData.diffuseAO, ambientAO);
     #endif
 

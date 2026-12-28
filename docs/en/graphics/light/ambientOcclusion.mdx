@@ -85,7 +85,9 @@ scene.ambientOcclusion.intensity = 1;
 
 The engine runs a depth prepass when AO needs it, even with the default `DepthTextureMode.None`. Switching AO on or off preserves `camera.depthTextureMode`. Set it to `DepthTextureMode.PrePass` if a shader also needs depth when AO is off.
 
-For cubemap faces, nonzero mip levels, or nonpositive or nonfinite intensity, the engine skips AO and blur draws and binds a white texture to keep the shader variant stable. Only an explicit `PrePass` request runs the depth prepass in these cases.
+Manual calls to `camera.render(cubeFace, mipLevel)` honor the camera switch and scene settings for any cubemap face or mip level. Set `renderTarget.autoGenerateMipmaps = false` to keep automatic mipmap generation from overwriting a manually rendered mip level.
+
+`CubeProbe` skips AO for all six faces without changing the camera switch. During capture or when intensity is nonpositive or nonfinite, an AO-enabled camera skips AO and blur draws and binds a white texture to keep the shader variant stable. Only an explicit `PrePass` request runs the depth prepass in these cases.
 
 In custom shaders, replace `SCENE_ENABLE_AMBIENT_OCCLUSION` with `CAMERA_ENABLE_AMBIENT_OCCLUSION`. Wrap the declaration of `camera_AOTexture` and any code that samples it in `#ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION` and `#endif`. When the macro is undefined, use `1.0` for full visibility.
 

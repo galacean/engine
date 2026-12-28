@@ -70,7 +70,9 @@ scene.ambientOcclusion.intensity = 1;
 
 即使保留默认值 `DepthTextureMode.None`，引擎也会在绘制 AO 时按需执行深度预通道。开关 AO 不会改变 `camera.depthTextureMode`。如果着色器在关闭 AO 后仍需要深度纹理，请显式设置 `DepthTextureMode.PrePass`。
 
-渲染立方体贴图的各个面、非零 mip 层级，或强度非正、非有限时，引擎会跳过 AO 和模糊绘制，并绑定白纹理以保持着色器变体稳定。这些情况下只有显式设置了 `PrePass` 才会执行深度预通道。
+手动调用 `camera.render(cubeFace, mipLevel)` 渲染立方体贴图的某个面或指定 mip 层级时，AO 仍遵循相机开关和场景参数。手动写入非零 mip 层级时，请设置 `renderTarget.autoGenerateMipmaps = false`，避免自动生成的 mip 覆盖绘制结果。
+
+`CubeProbe` 采集六个面时会跳过 AO，不改变相机开关。采集期间或强度非正、非有限时，已开启 AO 的相机会跳过 AO 和模糊绘制，并绑定白纹理以保持着色器变体稳定。此时只有显式设置了 `PrePass` 才会执行深度预通道。
 
 自定义着色器中的 AO 宏已从 `SCENE_ENABLE_AMBIENT_OCCLUSION` 更名为 `CAMERA_ENABLE_AMBIENT_OCCLUSION`。请用 `#ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION` 和 `#endif` 包裹 `camera_AOTexture` 的声明和采样代码。未定义该宏时，使用 `1.0` 表示完全可见。
 

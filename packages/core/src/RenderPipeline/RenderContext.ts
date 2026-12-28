@@ -28,6 +28,11 @@ export class RenderContext {
 
   camera: Camera;
   virtualCamera: VirtualCamera;
+  enableAO: boolean;
+  cubeFace: TextureCubeFace | undefined;
+  mipLevel: number;
+  viewportWidth: number;
+  viewportHeight: number;
 
   replacementShader: Shader | null;
   replacementTag: ShaderTagKey | null | undefined;

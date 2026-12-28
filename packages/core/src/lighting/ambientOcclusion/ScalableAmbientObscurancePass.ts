@@ -9,7 +9,6 @@ import { RenderContext } from "../../RenderPipeline/RenderContext";
 import { RenderBufferLoadAction } from "../../renderingHardwareInterface";
 import { Shader, ShaderData, ShaderMacro, ShaderProperty } from "../../shader";
 import { RenderTarget, Texture2D, TextureFilterMode, TextureFormat, TextureWrapMode } from "../../texture";
-import { TextureCubeFace } from "../../texture/enums/TextureCubeFace";
 import { AmbientOcclusionQuality } from "../enums/AmbientOcclusionQuality";
 
 /**
@@ -50,12 +49,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
     this._shader = shader;
   }
 
-  canRender(camera: Camera, cubeFace?: TextureCubeFace, mipLevel = 0): boolean {
-    if (!camera.enableAmbientOcclusion || cubeFace !== undefined || mipLevel !== 0) return false;
-    const { intensity } = camera.scene!.ambientOcclusion;
-    return intensity > 0 && Number.isFinite(intensity);
-  }
-
   override onRender(context: RenderContext, depthRenderTarget: RenderTarget | null): void {
     const { camera } = context;
     if (!camera.enableAmbientOcclusion) return;
@@ -75,8 +68,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
 
     const material = this._material;
     const { shaderData } = material;
-    const { pixelViewport } = camera;
-    const { width, height } = pixelViewport;
+    const { width, height } = depthRenderTarget;
     const { projectionMatrix } = context;
     const projectionScaleX = projectionMatrix.elements[0];
     const projectionScaleY = context.flipProjection ? -projectionMatrix.elements[5] : projectionMatrix.elements[5];
@@ -106,10 +98,7 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
       Math.pow(Math.sin(ambientOcclusion.minHorizonAngle), 2.0)
     );
 
-    const projectionScale = Math.min(
-      0.5 * projectionScaleX * pixelViewport.width,
-      0.5 * projectionScaleY * pixelViewport.height
-    );
+    const projectionScale = Math.min(0.5 * projectionScaleX * width, 0.5 * projectionScaleY * height);
     const farPlaneOverEdgeDistance = -camera.farClipPlane / ambientOcclusion.bilateralThreshold;
     shaderData.setFloat(ScalableAmbientObscurancePass._projectionScaleRadiusProp, radius * projectionScale);
     shaderData.setFloat(ScalableAmbientObscurancePass._farPlaneOverEdgeDistanceProp, farPlaneOverEdgeDistance);

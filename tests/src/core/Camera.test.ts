@@ -21,6 +21,7 @@ import {
   ShaderPass,
   SubShader,
   Texture2D,
+  TextureCube,
   TextureCubeFace,
   TextureFormat
 } from "@galacean/engine-core";
@@ -306,43 +307,69 @@ describe("camera test", function () {
       expect(render().cameraUniformBlock.textureUniforms.map(({ name }) => name)).not.toContain(aoTexture.name);
     });
 
-    it("uses white for cube faces and upper mip levels without allocating AO material or targets", () => {
+    it.each([DepthTextureMode.None, DepthTextureMode.PrePass])("skips probe AO with depth mode %i", (mode) => {
       const depth = vi.spyOn(main._renderPipeline["_depthOnlyPass"], "onRender");
       const bind = vi.spyOn(main.shaderData, "setTexture");
-      const expectWhite = (count: number) => {
-        const white = engine._basicResources.whiteTexture2D;
-        expect(bind.mock.calls.filter(([key, value]) => key === aoTexture && value === white)).toHaveLength(count);
-        expect(main._globalShaderMacro.isEnable(macro)).toBe(true);
-        expect(main.shaderData.getTexture(aoTexture)).toBeNull();
-        bind.mockClear();
-      };
+      const targets = trackAOTargets();
       const probe = main.entity.addComponent(CubeProbe);
       probe.width = probe.height = 32;
-      probe.onBeginRender(main);
-      probe.onEndRender(main);
-      expectWhite(6);
-      main.renderTarget = probe["_activeRenderTarget"];
-      main.render(TextureCubeFace.PositiveX);
-      expectWhite(1);
+      main.depthTextureMode = mode;
 
-      const color = new Texture2D(engine, 32, 32, TextureFormat.R8G8B8A8_UNorm, true, false);
-      let target: RenderTarget | undefined;
-      try {
-        target = new RenderTarget(engine, color.width, color.height, color);
-        main.renderTarget = target;
-        main.render(undefined, 1);
-        expectWhite(1);
-        expect(depth).not.toHaveBeenCalled();
-        main.depthTextureMode = DepthTextureMode.PrePass;
-        main.render(undefined, 1);
-        expectWhite(1);
-        expect(depth).toHaveBeenCalledOnce();
-        expect(main._renderPipeline["_saoPass"]!["_material"]).toBeNull();
-      } finally {
-        main.renderTarget = null;
-        target?.destroy();
-        color.destroy();
+      probe.onBeginRender(main);
+      const white = engine._basicResources.whiteTexture2D;
+      expect(bind.mock.calls.filter(([key, value]) => key === aoTexture && value === white)).toHaveLength(6);
+      expect(depth).toHaveBeenCalledTimes(mode === DepthTextureMode.None ? 0 : 6);
+      expect(main._globalShaderMacro.isEnable(macro)).toBe(true);
+      expect(main.shaderData.getTexture(aoTexture)).toBeNull();
+      expect(targets).toHaveLength(0);
+      expect(main._renderPipeline["_saoPass"]!["_material"]).toBeNull();
+      expect(main.enableAmbientOcclusion).toBe(true);
+
+      main.render();
+      probe.onEndRender(main);
+      expect(targets).toHaveLength(3);
+    });
+
+    it.each([false, true])("matches 2D ambient occlusion on cube faces and mips with HDR %s", (hdr) => {
+      main.enableHDR = hdr;
+      const size = 64;
+      const material = new PBRMaterial(engine);
+      material.metallic = 0;
+      for (const [width, y, z] of [
+        [6, 0, -4],
+        [1, 0.5, -3.9]
+      ]) {
+        const box = main.entity.createChild();
+        box.transform.setPosition(0, y, z);
+        const renderer = box.addComponent(MeshRenderer);
+        renderer.mesh = PrimitiveMesh.createCuboid(engine, width, width, 0.1);
+        renderer.setMaterial(material);
       }
+      const render = (cube: boolean, mip: number) => {
+        const extent = size << mip;
+        const color = cube ? new TextureCube(engine, extent) : new Texture2D(engine, extent, extent);
+        const target = new RenderTarget(engine, extent, extent, color);
+        target.autoGenerateMipmaps = false;
+        main.renderTarget = target;
+        main.render(cube ? TextureCubeFace.PositiveX : undefined, mip);
+        const pixels = new Uint8Array(size * size * 4);
+        if (color instanceof TextureCube) color.getPixelBuffer(TextureCubeFace.PositiveX, mip, pixels);
+        else color.getPixelBuffer(mip, pixels);
+        main.renderTarget = null;
+        target.destroy();
+        color.destroy();
+        // Cube faces and 2D targets have opposite row order on readback.
+        const rows = Array.from({ length: size }, (_, y) => pixels.subarray(y * size * 4, (y + 1) * size * 4));
+        return cube ? rows.reverse() : rows;
+      };
+      main.enableAmbientOcclusion = false;
+      const unoccluded = render(false, 0);
+      main.enableAmbientOcclusion = true;
+      const reference = render(false, 0);
+      expect(reference).not.toEqual(unoccluded);
+      expect(render(false, 1)).toEqual(reference);
+      expect(render(true, 0)).toEqual(reference);
+      expect(render(true, 1)).toEqual(reference);
     });
 
     it.each([

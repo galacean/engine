@@ -84,7 +84,7 @@ export class Camera extends Component {
   /**
    * Whether to use the scene's screen-space ambient occlusion settings on this camera.
    * @remarks Requests a depth prepass when needed, independently of {@link depthTextureMode}.
-   * Cube faces and nonzero mip levels skip ambient occlusion.
+   * Manual renders to cube faces and mip levels honor this setting. CubeProbe skips AO during capture.
    * @defaultValue `false`
    */
   enableAmbientOcclusion: boolean = false;
@@ -618,6 +618,11 @@ export class Camera extends Component {
    * @param mipLevel - Set mip level the data want to write
    */
   render(cubeFace?: TextureCubeFace, mipLevel: number = 0): void {
+    this._render(cubeFace, mipLevel, this.enableAmbientOcclusion);
+  }
+
+  /** @internal */
+  _render(cubeFace: TextureCubeFace | undefined, mipLevel: number, enableAO: boolean): void {
     const engine = this._engine;
     if (!engine._hardwareRenderer.supportsRendering) return;
     const scene = this.scene!;
@@ -634,6 +639,7 @@ export class Camera extends Component {
     }
 
     context.camera = this;
+    context.enableAO = enableAO;
     context.virtualCamera = virtualCamera;
     context.replacementShader = this._replacementShader;
     context.replacementTag = this._replacementSubShaderTag;

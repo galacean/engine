@@ -120,13 +120,25 @@ export class BasicRenderPipeline {
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
-    const willRenderAO = this._saoPass?.canRender(camera, cubeFace, mipLevel) ?? false;
+    const { intensity } = scene.ambientOcclusion;
+    const willRenderAO = context.enableAO && intensity > 0 && Number.isFinite(intensity);
     const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || willRenderAO;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
       rhi.capability.maxAntiAliasing
     );
+
+    context.cubeFace = cubeFace;
+    context.mipLevel = mipLevel ?? 0;
+    if (renderTarget && mipLevel) {
+      const { viewport } = camera;
+      context.viewportWidth = Math.max(1, Math.floor((renderTarget.width >> mipLevel) * viewport.z));
+      context.viewportHeight = Math.max(1, Math.floor((renderTarget.height >> mipLevel) * viewport.w));
+    } else {
+      context.viewportWidth = camera.pixelViewport.width;
+      context.viewportHeight = camera.pixelViewport.height;
+    }
 
     // Copy the background when MSAA prevents a direct blit or sRGB needs conversion to linear.
     const isSRGBBackground = !renderTarget || renderTarget.getColorTexture(0)!.isSRGBColorSpace;
@@ -175,10 +187,9 @@ export class BasicRenderPipeline {
       } else {
         depthFormat = null;
       }
-      const viewport = camera.pixelViewport;
       this._internalColorTarget = pool.allocateRenderTarget(
-        viewport.width,
-        viewport.height,
+        context.viewportWidth,
+        context.viewportHeight,
         camera._getInternalColorTextureFormat(),
         depthFormat,
         false,
@@ -192,8 +203,8 @@ export class BasicRenderPipeline {
       if (this._shouldCopyBackgroundColor) {
         const colorTexture = camera.renderTarget?.getColorTexture(0);
         this._copyBackgroundTexture = pool.allocateTexture(
-          viewport.width,
-          viewport.height,
+          context.viewportWidth,
+          context.viewportHeight,
           colorTexture?.format ?? TextureFormat.R8G8B8A8_UNorm,
           false,
           colorTexture?.isSRGBColorSpace ?? false,
@@ -205,7 +216,7 @@ export class BasicRenderPipeline {
 
     this._saoPass?.onRender(context, willRenderAO ? depthOnlyPass.renderTarget : null);
 
-    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+    this._drawRenderPass(context, camera, finalClearFlags);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
@@ -222,13 +233,7 @@ export class BasicRenderPipeline {
     }
   }
 
-  private _drawRenderPass(
-    context: RenderContext,
-    camera: Camera,
-    finalClearFlags: CameraClearFlags,
-    cubeFace?: TextureCubeFace,
-    mipLevel?: number
-  ) {
+  private _drawRenderPass(context: RenderContext, camera: Camera, finalClearFlags: CameraClearFlags) {
     const cullingResults = this._cullingResults;
     const { opaqueQueue, alphaTestQueue, transparentQueue } = cullingResults;
 
@@ -240,7 +245,9 @@ export class BasicRenderPipeline {
     const internalColorTarget = this._internalColorTarget;
     const colorTarget = internalColorTarget || camera.renderTarget;
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
-    const needFlipProjection = !!internalColorTarget || (camera.renderTarget && cubeFace == undefined);
+    const cubeFace = internalColorTarget ? undefined : context.cubeFace;
+    const mipLevel = internalColorTarget ? 0 : context.mipLevel;
+    const needFlipProjection = !!colorTarget && cubeFace === undefined;
     const keepColorFlag = !!internalColorTarget && !(finalClearFlags & CameraClearFlags.Color);
 
     if (context.flipProjection !== needFlipProjection) {
