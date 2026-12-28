@@ -6,7 +6,7 @@ import { Engine } from "./Engine";
 import { Layer } from "./Layer";
 import { Scene } from "./Scene";
 import { Script } from "./Script";
-import { Transform } from "./Transform";
+import { Transform, TransformModifyFlags } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { ReferResource } from "./asset/ReferResource";
 import { EngineObject } from "./base";
@@ -647,7 +647,7 @@ export class Entity extends EngineObject {
    * @internal
    */
   _setParentChange() {
-    this._transform._parentChange();
+    this._transform._parentChange("rebind");
     this._dispatchModify(EntityModifyFlags.Parent, this);
   }
 
@@ -733,7 +733,7 @@ export class Entity extends EngineObject {
       }
 
       // Activation reads the new world transform, but Parent listeners expect activation to be complete.
-      this._transform._parentChange();
+      this._transform._parentChange("rebind");
       activeChangeFlag && this._processActive(activeChangeFlag);
       this._dispatchModify(EntityModifyFlags.Parent, this);
     } else {
@@ -826,13 +826,18 @@ export class Entity extends EngineObject {
   private _replaceTransform(replacement: Transform): void {
     const previous = this._transform;
     replacement._copyLocalPoseFrom(previous);
+    // A very thin axis can fail decomposition yet survive the TRS rebuild unchanged.
+    const change = previous._hasNonTRSMatrix() && !previous._hasSameLocalAxes(replacement) ? "rebind" : undefined;
     this._components[0] = replacement;
     this._transform = replacement;
 
+    // Listeners can read child world positions as soon as they see the replacement.
     const children = this._children;
     for (let i = 0, n = children.length; i < n; i++) {
-      children[i].transform._parentChange();
+      children[i].transform._parentChange(change);
     }
+    this._localMatrixUpdateFlagManager?.dispatch(TransformModifyFlags.LocalMatrix);
+    this._updateFlagManager.dispatch(TransformModifyFlags.WmWpWeWqWsWus, change);
     previous.destroy();
   }
 

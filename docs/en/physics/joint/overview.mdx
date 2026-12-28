@@ -93,7 +93,9 @@ A valid edit to `connectedAnchor` disables automatic calculation. Setting `autom
 
 Each component of `anchor` and `connectedAnchor` must fit in a finite Float32. Invalid edits log an error and skip the update without changing `automaticConnectedAnchor`.
 
-Joint anchors use the signed components of each body's `Transform.lossyWorldScale`. In a sheared hierarchy, the joint anchor can differ from the corresponding point on the rendered mesh. During automatic capture, if any scale axis on the connected body is zero (so local offset conversion is undefined), the anchor falls back to the connected body's local origin; an already-captured local anchor continues to scale with the entity.
+An anchor stays at the same distance from the body origin as the body turns. Scaling the body or an ancestor updates the anchor in the same way as the [collider center](/en/docs/physics/collider/overview).
+
+If a zero scale axis prevents conversion to local coordinates during automatic capture, the connected anchor defaults to the connected body's local origin. An anchor captured earlier continues to scale with the body.
 
 Destroying the connected body has the same effect as setting `connectedBody = null`: in automatic mode, the joint pins its own anchor at its current world position; in manual mode, `connectedAnchor` keeps its numeric values as world coordinates. Changing the connection creates a new constraint, even if the previous one has broken.
 

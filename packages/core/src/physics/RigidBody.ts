@@ -6,13 +6,14 @@ import { Component } from "../Component";
 import { DependentMode, dependentComponents } from "../ComponentsDependencies";
 import { Entity } from "../Entity";
 import type { Scene } from "../Scene";
-import { Transform } from "../Transform";
+import { Transform, type TransformScaleChange } from "../Transform";
 import { Utils } from "../Utils";
 import type { Collider } from "./collider/Collider";
 import { EntityPhysicsModifyFlags } from "./enums/EntityPhysicsModifyFlags";
 import { type IShapeOwner, ShapeModifyFlags } from "./interface/IShapeOwner";
 import type { Joint } from "./joint/Joint";
 import { PhysicsUtils } from "./PhysicsUtils";
+import { RigidBodyScale } from "./RigidBodyScale";
 
 /**
  * Simulates the motion of an Entity and its compound collision shape.
@@ -52,6 +53,8 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
   _nativeActor: IDynamicActor | null;
   @ignoreClone
   private _massDirty = false;
+  @ignoreClone
+  private _scaleBasis?: RigidBodyScale;
   @ignoreClone
   private _ownedColliders: Collider[] = [];
   @ignoreClone
@@ -393,6 +396,11 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
     }
   }
 
+  /** @internal */
+  get _hasScaleBasis(): boolean {
+    return !!this._scaleBasis;
+  }
+
   /**
    * @internal
    */
@@ -534,6 +542,7 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
   override _onEnableInScene(): void {
     const scene = this.scene!;
     const hadActor = !!this._nativeActor;
+    if (!hadActor) this._updateScale(true);
     this._getOrCreateNativeActor();
     // Do not carry a pending transfer into another scene with this actor.
     if (hadActor) {
@@ -562,6 +571,34 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
    */
   _getRegisteredActor(scene: Scene): IDynamicActor | null {
     return this._phasedActiveInScene && this.scene === scene ? this._nativeActor : null;
+  }
+
+  /**
+   * @internal
+   */
+  _applyScale(input: Vector3, out: Vector3): void {
+    if (this._scaleBasis) this._scaleBasis.apply(input, out);
+    else Vector3.multiply(input, this.entity.transform.lossyWorldScale, out);
+  }
+
+  /**
+   * @internal
+   */
+  _tryInverseScale(point: Vector3): boolean {
+    if (this._scaleBasis) return this._scaleBasis.tryInverse(point);
+    const scale = this.entity.transform.lossyWorldScale;
+    if (!scale.x || !scale.y || !scale.z) return false;
+    point.divide(scale);
+    return true;
+  }
+
+  /**
+   * @internal
+   */
+  _getShapeScale(entity: Entity): Vector3 {
+    // A collider can attach before a disabled body enters the scene for the first time.
+    if (!this._nativeActor) this._updateScale(true);
+    return this._scaleBasis ? this._scaleBasis.getShapeScale(entity, this.entity) : entity.transform.lossyWorldScale;
   }
 
   /**
@@ -847,8 +884,27 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
     return this._bodyIndex !== -1 && !this._isKinematic ? this._getSyncedActor() : null;
   }
 
-  private _onTransformChanged(): void {
+  private _updateScale(rebind: boolean): void {
+    const transform = this.entity.transform;
+    transform._observeScaleChanges();
+    if ((rebind || !this._scaleBasis) && transform._canUseTRS()) {
+      const parent = this.entity.parent;
+      if (!parent || parent.transform._getWorldUniformScaling()) {
+        this._scaleBasis = undefined;
+        return;
+      }
+    }
+    (this._scaleBasis ||= new RigidBodyScale()).update(transform, rebind);
+  }
+
+  private _onTransformChanged(_flags: number, change?: TransformScaleChange): void {
+    // Queries can synchronize shapes even while the actor is outside the scene.
+    if (change && this._nativeActor) this._updateScale(change === "rebind");
     if (this._bodyIndex === -1) return;
+    if (change) {
+      const joints = this._joints;
+      if (joints) for (let i = 0; i < joints.length; i++) joints[i]._onBodyScaleChanged(this);
+    }
     const physics = this.scene!.physics;
     const writer = physics._writingBackBody;
     if (writer === this) return;

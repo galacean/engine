@@ -54,7 +54,13 @@ All Collider components share these properties:
 | [**contactOffset**](/apis/core/#Collider-contactOffset) | Contact offset in world units. Values that do not round to a positive normal Float32 log an error and leave the offset unchanged. | 0.02 |
 | [**attachedBody**](/apis/core/#Collider-attachedBody) | Read-only. The RigidBody attached to this active Collider, or `null` when disabled, inactive, or static | - |
 
-Shape dimensions use the absolute components of `Transform.lossyWorldScale`. Center offsets use the signed scale of the owning RigidBody's Entity (or the Collider's own Entity when static). Shear, which can occur when a child rotates under a non-uniformly scaled ancestor, can make the physics center differ from the rendered point. Rotating a child under a single-axis mirror can also reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
+A static collider’s center follows the full transform hierarchy. Its dimensions use the absolute components of `Transform.lossyWorldScale`. Collider shapes do not shear, so they may not match the rendered mesh under non-uniform scale.
+
+Turning a rigid body preserves each attached collider’s dimensions and the distance from its center to the body origin. For example, under a parent scaled to `(2, 3, 4)`, a unit box initially aligned with the parent still measures 2 along its own X axis after the body turns 90° about Z.
+
+Each ancestor’s first non-uniform scale sets its scaling axes relative to the body. Later scale edits reuse those axes, even after a return to uniform scale. Reparenting or assigning a new transform matrix resets the axes.
+
+Rotating a static collider under a single-axis mirror can reduce a scale component to zero. To flip only the visuals, apply the mirror to a separate render child.
 
 | Method | Description |
 | :-- | :-- |

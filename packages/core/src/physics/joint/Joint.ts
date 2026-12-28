@@ -4,7 +4,6 @@ import { Quaternion, Vector3 } from "@galacean/engine-math";
 import { Component } from "../../Component";
 import { DependentMode, dependentComponents } from "../../ComponentsDependencies";
 import { Entity } from "../../Entity";
-import { TransformModifyFlags } from "../../Transform";
 import { ignoreClone } from "../../clone/CloneDecorators";
 import type { ICloneHook } from "../../clone/ICloneHook";
 import type { PhysicsScene } from "../PhysicsScene";
@@ -22,6 +21,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   private static _tempConnectedAnchor = new Vector3();
   private static _tempQuat = new Quaternion();
   private static _tempConnectedRotation = new Quaternion();
+  private static _tempAnchorRotation = new Quaternion();
 
   /** @internal */
   @ignoreClone
@@ -69,7 +69,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /**
    * The anchor in this Entity's local space.
-   * @remarks The Entity's world scale applies to the anchor. The scaled offset must also fit in a finite Float32.
+   * @remarks The offset scales with the body and stays fixed during rotation. The scaled offset must also fit in a finite Float32.
    * Components must fit in a finite Float32. Invalid edits log an error and leave the simulated value unchanged.
    */
   get anchor(): Vector3 {
@@ -83,7 +83,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   /**
    * The anchor in the connected body's local space, or in world space when {@link connectedBody} is null.
-   * @remarks A valid edit disables {@link automaticConnectedAnchor}. If a connected body exists, its world scale is applied to the native offset.
+   * @remarks A valid edit disables {@link automaticConnectedAnchor}. The offset scales with the connected body.
    * An invalid scaled offset in manual mode keeps the previous native value. Automatic capture uses `(0, 0, 0)` when its result is invalid.
    * Components must fit in a finite Float32. Invalid edits log an error and leave the simulated value unchanged.
    */
@@ -108,7 +108,9 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
   set automaticConnectedAnchor(value: boolean) {
     this._automaticConnectedAnchor = value;
     const nativeJoint = this._nativeJoint;
-    if (value && nativeJoint && this._syncConnectedFrame(nativeJoint, false)) this._wakeBodies();
+    if (!value || !nativeJoint) return;
+
+    if (this._syncConnectedFrame(nativeJoint, false)) this._wakeBodies();
   }
 
   /**
@@ -178,10 +180,6 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     super(entity);
     this._bodyInfo.anchor._onValueChanged = this._onAnchorChanged.bind(this);
     this._connectedBodyInfo.anchor._onValueChanged = this._onConnectedAnchorChanged.bind(this);
-
-    this._onSelfTransformChanged = this._onSelfTransformChanged.bind(this);
-    this._onConnectedTransformChanged = this._onConnectedTransformChanged.bind(this);
-    entity._updateFlagManager.addListener(this._onSelfTransformChanged);
   }
 
   /**
@@ -253,11 +251,20 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     this._applyParameters(flags);
   }
 
+  /**
+   * @internal
+   */
+  _onBodyScaleChanged(body: RigidBody): void {
+    const nativeJoint = this._nativeJoint;
+    if (!nativeJoint) return;
+    const info = body === this._connectedBody ? this._connectedBodyInfo : this._bodyInfo;
+    if (PhysicsUtils.hasNonZeroComponents(info.anchor) && this._syncAnchor(nativeJoint, info)) this._wakeBodies(true);
+  }
+
   protected override _onDestroy(): void {
     this._bodyInfo.anchor._onValueChanged = null;
     this._connectedBodyInfo.anchor._onValueChanged = null;
     super._onDestroy();
-    this.entity._updateFlagManager.removeListener(this._onSelfTransformChanged);
     this._trackConnectedBody(null);
   }
 
@@ -334,9 +341,7 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
 
   private _trackConnectedBody(body: RigidBody | null): void {
     const previous = this._connectedBody;
-    previous?.entity._updateFlagManager.removeListener(this._onConnectedTransformChanged);
     previous?._detachJoint(this);
-    body?.entity._updateFlagManager.addListener(this._onConnectedTransformChanged);
     body?._attachJoint(this);
     if (this._nativeJoint) previous?.wakeUp();
     this._connectedBody = body;
@@ -348,28 +353,42 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     const position = Joint._tempVector3;
     const rotation = Joint._tempQuat;
     this.entity.getComponent(RigidBody)!._getWorldPose(position, rotation);
+
     const point = Joint._tempConnectedAnchor;
     if (automatic) {
-      Vector3.transformByQuat(this._bodyInfo.nativeAnchor, rotation, point);
+      // Use the last accepted offset, even if the caller has since entered an invalid anchor.
+      const orientation = body ? this._getAnchorRotation(this.entity, rotation) : rotation;
+      Vector3.transformByQuat(this._bodyInfo.nativeAnchor, orientation, point);
       point.add(position);
     }
+
     if (body) {
-      const inverse = Joint._tempConnectedRotation;
-      body._getWorldPose(position, inverse);
-      Quaternion.invert(inverse, inverse);
+      const connectedRotation = Joint._tempConnectedRotation;
+      body._getWorldPose(position, connectedRotation);
       if (automatic) {
-        point.subtract(position);
-        if (PhysicsUtils.hasNonZeroComponents(point)) {
-          point.transformByQuat(inverse).divide(body.entity.transform.lossyWorldScale);
-        }
+        const toLocal = this._getAnchorRotation(body.entity, connectedRotation).invert();
+        point.subtract(position).transformByQuat(toLocal);
+        if (!body._tryInverseScale(point)) point.set(0, 0, 0);
       }
-      if (updateRotation) Quaternion.multiply(inverse, rotation, rotation);
+      if (updateRotation) {
+        connectedRotation.invert();
+        Quaternion.multiply(connectedRotation, rotation, rotation);
+      }
     }
+
+    const connected = this._connectedBodyInfo;
     if (automatic) {
       if (!PhysicsUtils.isFiniteVectorF32(point)) point.set(0, 0, 0);
-      PhysicsUtils.copySilent(this._connectedBodyInfo.anchor, point);
+      PhysicsUtils.copySilent(connected.anchor, point);
     }
-    return this._syncAnchor(nativeJoint, this._connectedBodyInfo, updateRotation ? rotation : undefined);
+    return this._syncAnchor(nativeJoint, connected, updateRotation ? rotation : undefined);
+  }
+
+  private _getAnchorRotation(entity: Entity, nativeRotation: Quaternion): Quaternion {
+    // Inverting a thin scale amplifies rounding. Keep the Transform precision when both rotations agree.
+    const rotation = entity.transform.worldRotationQuaternion;
+    const source = PhysicsUtils.rotationDiffersF32(rotation, nativeRotation) ? nativeRotation : rotation;
+    return Joint._tempAnchorRotation.copyFrom(source).normalize();
   }
 
   private _onAnchorChanged(): void {
@@ -388,35 +407,23 @@ export abstract class Joint extends Component implements ICloneHook<Joint> {
     if (nativeJoint && this._syncAnchor(nativeJoint, this._connectedBodyInfo)) this._wakeBodies();
   }
 
-  private _onSelfTransformChanged(type: TransformModifyFlags): void {
-    type & TransformModifyFlags.WorldScale && this._resyncAnchorOnScale(this._bodyInfo);
-  }
-
-  private _onConnectedTransformChanged(type: TransformModifyFlags): void {
-    type & TransformModifyFlags.WorldScale && this._resyncAnchorOnScale(this._connectedBodyInfo);
-  }
-
-  private _resyncAnchorOnScale(info: JointBodyInfo): void {
-    const nativeJoint = this._nativeJoint;
-    if (!nativeJoint || !PhysicsUtils.hasNonZeroComponents(info.anchor)) return;
-    if (this._syncAnchor(nativeJoint, info)) this._wakeBodies(true);
+  private _getScaledAnchor(info: JointBodyInfo): Vector3 | null {
+    const anchor = info.anchor;
+    if (!PhysicsUtils.isFiniteVectorF32(anchor)) return null;
+    if (!PhysicsUtils.hasNonZeroComponents(anchor)) return anchor;
+    const body = info === this._bodyInfo ? this.entity.getComponent(RigidBody)! : this._connectedBody;
+    if (!body) return anchor;
+    const out = Joint._tempVector3;
+    body._applyScale(anchor, out);
+    return PhysicsUtils.isFiniteVectorF32(out) ? out : null;
   }
 
   private _syncAnchor(nativeJoint: IJoint, info: JointBodyInfo, rotation?: Quaternion): boolean {
+    const scaled = this._getScaledAnchor(info);
     const self = info === this._bodyInfo;
-    const entity = self ? this.entity : this._connectedBody?.entity;
-    const anchor = info.anchor;
-    let scaled = anchor;
-    let valid = PhysicsUtils.isFiniteVectorF32(anchor);
-    if (valid && entity && PhysicsUtils.hasNonZeroComponents(anchor)) {
-      scaled = Joint._tempVector3;
-      Vector3.multiply(anchor, entity.transform.lossyWorldScale, scaled);
-      valid = PhysicsUtils.isFiniteVectorF32(scaled);
-    }
-
     const actual = info.nativeAnchor;
-    if (!rotation && (!valid || !PhysicsUtils.differsF32(scaled, actual))) return false;
-    if (valid) actual.copyFrom(scaled);
+    if (!rotation && (!scaled || !PhysicsUtils.differsF32(scaled, actual))) return false;
+    if (scaled) actual.copyFrom(scaled);
     if (self) nativeJoint.setAnchor(actual);
     else nativeJoint.setConnectedAnchor(actual, rotation);
     return true;

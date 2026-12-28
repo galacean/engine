@@ -240,9 +240,9 @@ export class UITransform extends Transform {
   /**
    * @internal
    */
-  override _parentChange(): void {
+  override _parentChange(change?: "rebind"): void {
     this._isParentDirty = true;
-    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus);
+    this._updateWorldFlagWithParentRectChange(TransformModifyFlags.WmWpWeWqWsWus, true, change);
   }
 
   /**
@@ -384,15 +384,12 @@ export class UITransform extends Transform {
       this._updatePositionByAlignment();
       this._localAssociatedChange();
       worldFlags = TransformModifyFlags.WmWp;
-      !this._isContainDirtyFlags(worldFlags) && this._worldAssociatedChange(worldFlags);
+      this._notifyWorldChange(worldFlags);
     }
-    const children = this.entity.children;
-    for (let i = 0, n = children.length; i < n; i++) {
-      (children[i].transform as UITransform)?._updateWorldFlagWithParentRectChange?.(worldFlags);
-    }
+    this._updateChildren(worldFlags, true);
   }
 
-  private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean = true): void {
+  private _updateWorldFlagWithParentRectChange(flags: number, parentChange: boolean, change?: "rebind"): void {
     let selfChange = false;
     if (parentChange) {
       const { _horizontalAlignment: horizontalAlignment, _verticalAlignment: verticalAlignment } = this;
@@ -410,15 +407,22 @@ export class UITransform extends Transform {
         flags |= TransformModifyFlags.WmWp;
       }
     }
-    const containDirtyFlags = this._isContainDirtyFlags(flags);
-    !containDirtyFlags && this._worldAssociatedChange(flags);
-    if (selfChange || !containDirtyFlags) {
-      const children = this.entity.children;
-      for (let i = 0, n = children.length; i < n; i++) {
-        (children[i].transform as UITransform)?._updateWorldFlagWithParentRectChange?.(flags, selfChange);
-      }
+    if (this._notifyWorldChange(flags, change) || selfChange) {
+      this._updateChildren(flags, selfChange, change);
     }
     selfChange && this._entity._updateFlagManager.dispatch(UITransformModifyFlags.Size);
+  }
+
+  private _updateChildren(flags: number, rectChanged: boolean, change?: "rebind"): void {
+    const children = this.entity.children;
+    for (let i = 0, n = children.length; i < n; i++) {
+      const child = children[i].transform;
+      if (child instanceof UITransform) {
+        child._updateWorldFlagWithParentRectChange(flags, rectChanged, change);
+      } else if (flags) {
+        child?._propagateWorldFlags(flags, change);
+      }
+    }
   }
 }
 

@@ -1917,6 +1917,195 @@ describe("Collider", () => {
     for (const change of changes) expect(change).not.toHaveBeenCalled();
   });
 
+  it("keeps the box center in place when a rotated ancestor becomes its rigid body", () => {
+    root.transform.setScale(2, 1, 1);
+    const arm = root.createChild();
+    arm.transform.rotation.z = 45;
+    const child = arm.createChild();
+    child.transform.rotation.z = -45;
+    child.transform.worldPosition = new Vector3(4, 2, 0);
+    child.addComponent(BoxCollider).size.set(0.2, 0.2, 0.2);
+    const ray = new Ray(new Vector3(4, 2, 5), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+
+    arm.addComponent(RigidBody).isKinematic = true;
+    expect(physics.raycast(ray)).toBe(true);
+    ray.origin.set(3, 3, 5);
+    expect(physics.raycast(ray)).toBe(false);
+  });
+
+  it.each(["body", "ancestor"])("keeps the box center when binding after a sheared %s moves", (source) => {
+    const node = root.createChild();
+    node.transform.localMatrix = new Matrix(5, 0, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    node.transform.position.x = 1;
+    const owner = source === "body" ? node : node.createChild();
+    const box = owner.addComponent(BoxCollider);
+    box.size.set(0.05, 0.05, 0.05);
+    box.center.y = 10;
+    const center = new Vector3();
+    Vector3.transformToVec3(box.center, owner.transform.worldMatrix, center);
+    const ray = new Ray(new Vector3(center.x, center.y, 5), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+    owner.addComponent(RigidBody).isKinematic = true;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it.each(["body", "ancestor"])("recovers the center after binding with a zero rotation on the %s", (source) => {
+    const node = root.createChild();
+    node.transform.rotationQuaternion.set(0, 0, 0, 0);
+    const owner = source === "body" ? node : node.createChild();
+    owner.addComponent(RigidBody).isKinematic = true;
+    const box = owner.addComponent(BoxCollider);
+    box.center.x = 2;
+    node.transform.rotationQuaternion.identity();
+    expect(physics.raycast(new Ray(new Vector3(2, 0, 5), new Vector3(0, 0, -1)))).toBe(true);
+  });
+
+  it.each(["body", "child"])("keeps the sheared box edge on the %s after restoring scale", (location) => {
+    const owner = root.createChild();
+    const node = location === "body" ? owner : owner.createChild();
+    node.transform.localMatrix = new Matrix(5, 0, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    node.addComponent(BoxCollider);
+    const rotation = node.transform.worldRotationQuaternion.clone().normalize();
+    const ray = new Ray(new Vector3(2.44, 0, 8).transformByQuat(rotation), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+    const body = owner.addComponent(RigidBody);
+    body.isKinematic = true;
+    expect(physics.raycast(ray)).toBe(true);
+    root.transform.scale.x = 2;
+    root.transform.scale.x = 1;
+    expect(physics.raycast(ray)).toBe(true);
+    body.destroy();
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it.each(["body", "ancestor"])("retains the shear of a moving %s when an ancestor scales", (source) => {
+    const node = root.createChild();
+    node.transform.localMatrix = new Matrix(5, 0, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    const owner = source === "body" ? node : node.createChild();
+    const body = owner.addComponent(RigidBody);
+    body.isKinematic = true;
+    const box = owner.addComponent(BoxCollider);
+    box.size.set(0.05, 0.05, 0.05);
+    box.center.y = 1;
+    const ray = new Ray(new Vector3(3, 4, 10), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+    if (source === "body") body.move(new Vector3(1, 0, 0));
+    else node.transform.position.x = 1;
+    update();
+    ray.origin.x = 4;
+    expect(physics.raycast(ray)).toBe(true);
+    root.transform.setScale(1, 1, 1);
+    expect(physics.raycast(ray)).toBe(true);
+    root.transform.setScale(2, 2, 2);
+    ray.origin.set(8, 8, 10);
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("skips sizing on offset edits but catches a rotation after translation in the same step", () => {
+    root.transform.setScale(2, 3, 4);
+    const owner = root.createChild();
+    owner.addComponent(RigidBody).isKinematic = true;
+    const bracket = owner.createChild();
+    const box = bracket.createChild().addComponent(BoxCollider);
+    update();
+    const geometry = vi.spyOn(box as any, "_syncGeometry");
+    box.center.x = 1;
+    update();
+    bracket.transform.position.y = 1;
+    update();
+    expect(geometry.mock.calls.length).toBe(0);
+    bracket.transform.position.y = 2;
+    bracket.transform.rotation.z = 90;
+    // The center is now at y=9. Its rotated X edge extends 1.5 units along Y.
+    expect(physics.raycast(new Ray(new Vector3(0, 10.25, 5), new Vector3(0, 0, -1)))).toBe(true);
+    expect(geometry.mock.calls.length).toBe(1);
+  });
+
+  it("preserves a small shear in an explicit matrix under large parent scale", () => {
+    root.transform.setScale(1000, 1, 1);
+    const child = root.createChild();
+    const matrix = new Matrix();
+    matrix.elements[4] = 5e-7;
+    child.transform.localMatrix = matrix;
+    const box = child.addComponent(BoxCollider);
+    box.size.set(0.0001, 1, 1);
+    box.center.y = 1000;
+
+    const ray = new Ray(new Vector3(0.5, 1000, 5), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("keeps a previously static child aligned through a rigid turn and a scale round trip", () => {
+    root.transform.setScale(2, 3, 4);
+    const owner = root.createChild();
+    const box = owner.createChild().addComponent(BoxCollider);
+    box.center.x = 1;
+    box.size.set(0.1, 0.1, 0.1);
+    const hit = (x: number, y: number) => physics.raycast(new Ray(new Vector3(x, y, 8), new Vector3(0, 0, -1)));
+    expect(hit(2, 0)).toBe(true);
+    const body = owner.addComponent(RigidBody);
+    body.isKinematic = true;
+    body.move(new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2));
+    update();
+    expect(hit(0, 2)).toBe(true);
+    expect(hit(0, 3)).toBe(false);
+
+    root.transform.setScale(1, 1, 1);
+    expect(hit(0, 1)).toBe(true);
+    root.transform.setScale(2, 3, 4);
+    expect(hit(0, 2)).toBe(true);
+    expect(hit(0, 1)).toBe(false);
+  });
+
+  it("updates both nested bodies when a child consumes a scale change first", () => {
+    root.transform.setScale(2, 3, 4);
+    const parent = root.createChild();
+    parent.addComponent(RigidBody).isKinematic = true;
+    const child = parent.createChild();
+    child.addComponent(RigidBody).isKinematic = true;
+    const a = parent.addComponent(BoxCollider);
+    const b = child.addComponent(BoxCollider);
+    a.center.x = 1;
+    b.center.x = -1;
+    a.size.set(0.1, 0.1, 0.1);
+    b.size.set(0.1, 0.1, 0.1);
+    const hit = (x: number) => physics.raycast(new Ray(new Vector3(x, 0, 8), new Vector3(0, 0, -1)));
+    expect(hit(2)).toBe(true);
+    expect(hit(-2)).toBe(true);
+    root.transform.scale.x = 4;
+    expect(hit(4)).toBe(true);
+    expect(hit(-4)).toBe(true);
+    expect(hit(2)).toBe(false);
+  });
+
+  it("tracks repeated scale edits after a UI subtree changes parents with a disabled body", () => {
+    const a = root.createChild();
+    const b = root.createChild();
+    a.transform.setScale(2, 3, 4);
+    b.transform.setScale(5, 3, 4);
+    const panel = a.createChild();
+    const child = panel.createChild();
+    panel.addComponent(UITransform);
+    const body = child.addComponent(RigidBody);
+    body.isKinematic = true;
+    const box = child.addComponent(BoxCollider);
+    box.center.x = 1;
+    box.size.set(0.1, 0.1, 0.1);
+    const hit = (x: number) => physics.raycast(new Ray(new Vector3(x, 0, 8), new Vector3(0, 0, -1)));
+    expect(hit(2)).toBe(true);
+    body.enabled = false;
+    b.addChild(panel);
+    b.transform.scale.x = 6;
+    expect(hit(6)).toBe(false);
+    body.enabled = true;
+    expect(hit(6)).toBe(true);
+    b.transform.scale.x = 7;
+    b.transform.scale.x = 8;
+    expect(hit(8)).toBe(true);
+    expect(hit(6)).toBe(false);
+  });
+
   it("refreshes a child box after rotating a non-uniform bracket below a sheared matrix", () => {
     root.addComponent(RigidBody).isKinematic = true;
     const holder = root.createChild();
@@ -2078,19 +2267,23 @@ describe("Collider", () => {
   });
 
   it("recovers a plain child after its replaced UI ancestor realigns", () => {
-    root.addComponent(RigidBody).isKinematic = true;
-    const bracket = root.createChild();
+    root.transform.setScale(2, 3, 4);
+    const owner = root.createChild();
+    owner.addComponent(RigidBody).isKinematic = true;
+    const bracket = owner.createChild();
     bracket.createChild().addComponent(BoxCollider);
     const ray = new Ray(new Vector3(0, 3, 0), new Vector3(0, -1, 0));
     expect(physics.raycast(ray)).toBe(true);
-    const layout = root.addComponent(UITransform);
+    const layout = owner.addComponent(UITransform);
     const transform = bracket.addComponent(UITransform);
+    transform.alignRight = 5;
     transform.horizontalAlignment = HorizontalAlignmentMode.Right;
+    ray.origin.x = -10;
     expect(physics.raycast(ray)).toBe(true);
     layout.size.x = NaN;
     expect(physics.raycast(ray)).toBe(false);
     layout.size.x = 200;
-    ray.origin.x = 50;
+    ray.origin.x = 90;
     expect(physics.raycast(ray)).toBe(true);
   });
 
@@ -2146,22 +2339,122 @@ describe("Collider", () => {
     expect(physics.raycast(new Ray(new Vector3(2, 5, 0), new Vector3(0, -1, 0)), hit)).toBe(false);
   });
 
-  it("syncs collider geometry when simulated rotation changes its world scale", () => {
+  it("keeps the physical half extent when simulated rotation changes the projected world scale", () => {
     const parent = root.createChild("scaled parent");
     parent.transform.setScale(2, 1, 1);
     const entity = parent.createChild("rotating body");
     const box = entity.addComponent(BoxCollider);
     const body = entity.addComponent(RigidBody);
     body.useGravity = false;
-    body.angularVelocity = new Vector3(0, 0, 0.03);
+    body.angularVelocity.z = 3;
     update(30);
     const transform = entity.transform;
     const point = new Vector3(10, 0, 0);
     Vector3.transformByQuat(point, transform.worldRotationQuaternion, point);
     Vector3.add(point, transform.worldPosition, point);
     const closest = new Vector3();
-    // Read through a query before another simulation step can refresh the rotated shape.
-    expect(box.getClosestPoint(point, closest)).toBeCloseTo(10 - 0.5 * transform.lossyWorldScale.x, 2);
+    expect(transform.lossyWorldScale.x).toBeLessThan(1.1);
+    expect(box.getClosestPoint(point, closest)).toBeCloseTo(9, 3);
+  });
+
+  it("keeps physical dimensions through a turn and reprojects them when the box becomes static", () => {
+    root.transform.setScale(2, 3, 4);
+    const entity = root.createChild();
+    entity.addComponent(BoxCollider);
+    const body = entity.addComponent(RigidBody);
+    body.isKinematic = true;
+    const hit = (x: number, y: number) => physics.raycast(new Ray(new Vector3(x, y, 8), new Vector3(0, 0, -1)));
+    expect(hit(1.2, 0)).toBe(false);
+    body.move(new Quaternion(0, 0, Math.SQRT1_2, Math.SQRT1_2));
+    update();
+    expect(hit(1.2, 0)).toBe(true);
+    expect(hit(0, 1.2)).toBe(false);
+    body.destroy();
+    expect(hit(1.2, 0)).toBe(false);
+    expect(hit(0, 1.2)).toBe(true);
+  });
+
+  it("retries a child shape after zero scale prevented its first attachment", () => {
+    root.transform.setScale(0, 3, 4);
+    const entity = root.createChild();
+    entity.addComponent(RigidBody).isKinematic = true;
+    entity.createChild().addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 0, 8), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(false);
+    root.transform.scale.x = 2;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it.each(["body", "parent", "thin parent"])("keeps the scale axes when replacing the %s transform", (target) => {
+    if (target === "thin parent") {
+      const matrix = new Matrix();
+      Matrix.scaling(new Vector3(2, 3, 1e-7), matrix);
+      root.transform.localMatrix = matrix;
+    } else {
+      root.transform.setScale(2, 3, 4);
+    }
+    const entity = root.createChild();
+    entity.addComponent(RigidBody).isKinematic = true;
+    const box = entity.addComponent(BoxCollider);
+    box.center.x = 1;
+    box.size.set(0.1, 0.1, 0.1);
+    const ray = new Ray(new Vector3(2, 0, 8), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+    entity.transform.rotation.z = 90;
+    ray.origin.set(0, 2, 8);
+    expect(physics.raycast(ray)).toBe(true);
+    const replacement = target === "body" ? entity : root;
+    replacement.addComponent(UITransform);
+    expect(physics.raycast(ray)).toBe(true);
+    root.transform.scale.x = 4;
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.y = 4;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it.each(["body", "parent"])("updates the box center when replacing a sheared %s transform", (target) => {
+    root.transform.localMatrix = new Matrix(4, 3, 0, 0, 3, 4, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1);
+    const owner = target === "body" ? root : root.createChild();
+    owner.addComponent(RigidBody).isKinematic = true;
+    const box = owner.addComponent(BoxCollider);
+    box.center.y = 1;
+    box.size.set(0.1, 0.1, 0.1);
+    const ray = new Ray(new Vector3(3, 4, 8), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+
+    // Rebuilding from TRS preserves the Y axis length but drops the shear.
+    root.addComponent(UITransform);
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.set(0, 5, 8);
+    expect(physics.raycast(ray)).toBe(true);
+    update();
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it.each(["static", "body"])("tracks the first move of a %s collider after Transform replacement", (target) => {
+    if (target === "body") root.addComponent(RigidBody).isKinematic = true;
+    root.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(0, 0, 4), new Vector3(0, 0, -1));
+    expect(physics.raycast(ray)).toBe(true);
+    root.addComponent(UITransform).position.x = 5;
+    expect(physics.raycast(ray)).toBe(false);
+    ray.origin.x = 5;
+    expect(physics.raycast(ray)).toBe(true);
+  });
+
+  it("does not stretch a child box along Z when its local matrix shears only XY", () => {
+    root.transform.setScale(2, 1, 1);
+    const parent = root.createChild();
+    parent.addComponent(RigidBody).isKinematic = true;
+    const child = parent.createChild();
+    const matrix = new Matrix();
+    matrix.elements[4] = 2;
+    child.transform.localMatrix = matrix;
+    child.addComponent(BoxCollider);
+    const ray = new Ray(new Vector3(5, 0, 0.48), new Vector3(-1, 0, 0));
+    expect(physics.raycast(ray)).toBe(true);
+    ray.origin.z = 0.52;
+    expect(physics.raycast(ray)).toBe(false);
   });
 
   it("keeps trigger events working when a collider moves between scenes and back", () => {
@@ -3097,16 +3390,9 @@ describe("Collider", () => {
       expect(massRebuilds).not.toHaveBeenCalled();
     };
 
-    it("writes no native geometry, local pose, or mass while a body rotates around an unchanged scale axis (same-entity-center)", () => {
-      verifyNoChurnWhileRotating("same-entity-center");
-    });
-
-    // TODO(core): Transform.lossyWorldScale jitters by 1 ULP for unrotated children under rotating non-uniform parents (tracked in #3238).
-    it.skip.each(["child-position", "child-center", "child-mesh", "mirrored-parent"] as const)(
+    it.each(["same-entity-center", "child-position", "child-center", "child-mesh", "mirrored-parent"] as const)(
       "writes no native geometry, local pose, or mass while a body rotates around an unchanged scale axis (%s)",
-      (setup) => {
-        verifyNoChurnWhileRotating(setup);
-      }
+      verifyNoChurnWhileRotating
     );
 
     it.each([true, false])(

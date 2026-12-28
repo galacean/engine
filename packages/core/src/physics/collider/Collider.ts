@@ -7,7 +7,7 @@ import type { Engine } from "../../Engine";
 import { Entity } from "../../Entity";
 import { EntityModifyFlags } from "../../enums/EntityModifyFlags";
 import { Layer } from "../../Layer";
-import { Transform, TransformModifyFlags } from "../../Transform";
+import { Transform, TransformModifyFlags, type TransformScaleChange } from "../../Transform";
 import { UpdateFlagManager } from "../../UpdateFlagManager";
 import { ColliderDirtyFlags } from "../enums/ColliderDirtyFlags";
 import { EntityPhysicsModifyFlags } from "../enums/EntityPhysicsModifyFlags";
@@ -131,7 +131,7 @@ export class Collider extends Component {
 
   /**
    * The center of the Collider in the Entity's local space.
-   * @remarks The collider center follows the Entity pose, including offsets under negative scale.
+   * @remarks Negative scale mirrors the offset. Rotating a RigidBody preserves the offset in body space.
    */
   get center(): Vector3 {
     return this._center;
@@ -297,10 +297,12 @@ export class Collider extends Component {
     const targetOwner = body ?? this.scene!.physics;
     if (this._owner && this._owner !== targetOwner) this._removeShape();
 
+    // A zero scale can prevent shape creation. Observe the edit that makes the shape valid again.
+    if (body && this.entity !== body.entity) this.entity.transform._observeScaleChanges();
     const previousShape = this._nativeShape;
     let shape = previousShape;
     if (this._dirtyFlags & ColliderDirtyFlags.Geometry) {
-      const scale = this.entity.transform.lossyWorldScale;
+      const scale = body ? body._getShapeScale(this.entity) : this.entity.transform.lossyWorldScale;
       shape = this._syncGeometry?.(previousShape, Collider._getAbsoluteScale(scale)) ?? null;
       if (shape) this._dirtyFlags &= ~ColliderDirtyFlags.Geometry;
     }
@@ -396,7 +398,8 @@ export class Collider extends Component {
       current = current.parent;
     }
     if (PhysicsUtils.hasNonZeroComponents(position)) {
-      Vector3.multiply(position, actorEntity.transform.lossyWorldScale, position);
+      if (this._attachedBody) this._attachedBody._applyScale(position, position);
+      else actorEntity.transform._applyWorldScale(position, position);
     }
     if (!PhysicsUtils.isValidPose(position, rotation)) return false;
 
@@ -411,8 +414,11 @@ export class Collider extends Component {
     return true;
   }
 
-  protected _onShapePoseChanged(): void {
-    this._markDirty(ColliderDirtyFlags.ShapePose);
+  protected _onShapePoseChanged(localChange = 0): void {
+    let flags = ColliderDirtyFlags.ShapePose;
+    // A center edit or a local translation leaves the projected dimensions unchanged.
+    if (localChange && this._attachedBody?._hasScaleBasis) flags |= ColliderDirtyFlags.Geometry;
+    this._markDirty(flags);
   }
 
   protected _getLocalRotation?(): Quaternion | null;
@@ -500,6 +506,10 @@ export class Collider extends Component {
 
     this._updateAttachedBody();
     if (this._attachedBody !== previousBody) {
+      // Only a body with its own scale axes can change the dimensions on transfer.
+      if (previousBody?._hasScaleBasis || this._attachedBody?._hasScaleBasis) {
+        this._dirtyFlags |= ColliderDirtyFlags.Geometry;
+      }
       this._markAttachmentAndPoseDirty();
     }
   }
@@ -568,10 +578,11 @@ export class Collider extends Component {
     this._markDirty(ColliderDirtyFlags.Attachment | ColliderDirtyFlags.ShapePose | this._transformPoseFlag);
   }
 
-  private _onTransformChanged(flags: TransformModifyFlags): void {
+  private _onTransformChanged(flags: TransformModifyFlags, change?: TransformScaleChange): void {
     if (!this._phasedActiveInScene) return;
-    const scaleChanged = flags & TransformModifyFlags.WorldScale;
     const body = this._attachedBody;
+    // A rigid turn can change the projected world scale without changing the shape in body space.
+    const scaleChanged = !!change || (!body?._hasScaleBasis && (flags & TransformModifyFlags.WorldScale) !== 0);
     let dirtyFlags = scaleChanged ? ColliderDirtyFlags.Geometry | ColliderDirtyFlags.ShapePose : 0;
     if (
       !body &&
