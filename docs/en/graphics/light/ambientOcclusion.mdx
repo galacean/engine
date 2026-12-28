@@ -13,7 +13,7 @@ Ambient Occlusion (AO) is a rendering technique that enhances scene realism by s
 
 | Parameter              | Description |
 |------------------------|-------------|
-| [Camera depth texture mode](/apis/core/#Camera-depthTextureMode) | Set to `DepthTextureMode.PrePass` to provide the depth texture for AO |
+| [Camera depth texture mode](/apis/core/#Camera-depthTextureMode) | Requests a depth texture independently of AO. Leave it at `None` if only AO needs depth |
 | [Enable ambient occlusion](/apis/core/#Camera-enableAmbientOcclusion) | Enables AO for this camera. Off by default |
 | [Quality](/apis/core/#AmbientOcclusion-quality) | Controls the quality of AO. Lower quality improves performance, higher quality gives finer detail but costs more performance |
 | [Intensity](/apis/core/#AmbientOcclusion-intensity) | Controls the overall strength of AO; higher values make AO more pronounced |
@@ -76,25 +76,22 @@ Demonstration from `0° – 45°`:
 
 ## Using Ambient Occlusion
 
-Enable both the depth prepass and AO on each camera that needs the effect. Cameras in the same scene share quality, radius, intensity, and other AO settings. UI cameras can keep their defaults.
+Enable AO on each camera that needs the effect. Cameras in the same scene share quality, radius, intensity, and other AO settings. UI cameras can keep their defaults.
 
 ```ts
-import { DepthTextureMode } from "@galacean/engine";
-
-camera.depthTextureMode = DepthTextureMode.PrePass;
 camera.enableAmbientOcclusion = true;
 scene.ambientOcclusion.intensity = 1;
 ```
 
-When AO is enabled without a depth prepass, the camera skips AO and logs a single warning across consecutive frames. If you restore the depth prepass and then disable it again, the camera warns again.
+The engine runs a depth prepass when AO needs it, even with the default `DepthTextureMode.None`. Switching AO on or off preserves `camera.depthTextureMode`. Set it to `DepthTextureMode.PrePass` if a shader also needs depth when AO is off.
 
-Setting intensity to `0` skips the AO and blur draws while preserving the depth prepass and the current shader variant. Rendering a cubemap face or a nonzero mip level also skips AO.
+For cubemap faces, nonzero mip levels, or nonpositive or nonfinite intensity, the engine skips AO and blur draws and binds a white texture to keep the shader variant stable. Only an explicit `PrePass` request runs the depth prepass in these cases.
 
 In custom shaders, replace `SCENE_ENABLE_AMBIENT_OCCLUSION` with `CAMERA_ENABLE_AMBIENT_OCCLUSION`. Wrap the declaration of `camera_AOTexture` and any code that samples it in `#ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION` and `#endif`. When the macro is undefined, use `1.0` for full visibility.
 
-Sample `camera_AOTexture` only during forward rendering. When the camera finishes rendering, the engine unbinds the texture and returns the render target to the pool for other cameras to reuse. Do not cache this texture across frames.
+Sample `camera_AOTexture` only during forward rendering. The engine unbinds the texture and returns the render target to the pool before post-processing. Do not cache this texture across frames.
 
-When upgrading older scenes, move the scene-level AO switch to the cameras that need the effect and enable their depth prepass.
+When upgrading older scenes, move the scene-level AO switch to the cameras that need the effect. Keep each camera's existing depth texture mode.
 
 - **Effect Comparison**
 

@@ -2,7 +2,6 @@ import {
   AssetType,
   BlinnPhongMaterial,
   Camera,
-  DepthTextureMode,
   Engine,
   GLTFResource,
   Material,
@@ -152,7 +151,6 @@ describe("Built-in shader identity", () => {
     const custom = createNamesake(builtin.name);
     try {
       const camera = entity.addComponent(Camera);
-      camera.depthTextureMode = DepthTextureMode.PrePass;
       camera.enableAmbientOcclusion = true;
       camera.render();
       expect(Shader.find(builtin.name)).toBe(custom);

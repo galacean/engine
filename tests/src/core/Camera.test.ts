@@ -1,5 +1,6 @@
 import {
   Blitter,
+  BloomEffect,
   Camera,
   CameraClearFlags,
   CubeProbe,
@@ -7,9 +8,10 @@ import {
   Engine,
   Entity,
   Layer,
-  Logger,
   MeshRenderer,
   PBRMaterial,
+  PipelineStage,
+  PostProcess,
   PrimitiveMesh,
   RenderTarget,
   ReplacementFailureStrategy,
@@ -163,7 +165,6 @@ describe("camera test", function () {
       const intensity = scene.ambientOcclusion.intensity;
       const entity = scene.createRootEntity("SAO camera");
       main = entity.addComponent(Camera);
-      main.depthTextureMode = DepthTextureMode.PrePass;
       main.enableAmbientOcclusion = true;
       return () => {
         vi.restoreAllMocks();
@@ -215,19 +216,59 @@ describe("camera test", function () {
       expect(other.shaderData.getTexture(aoTexture)).toBeNull();
     });
 
-    it("warns once each time the depth prepass is missing", () => {
-      const warn = vi.spyOn(Logger, "warn");
-      for (let i = 1; i <= 2; i++) {
-        main.depthTextureMode = DepthTextureMode.None;
+    it("returns blur before Forward and releases AO between Forward and post-processing", () => {
+      main.enablePostProcess = true;
+      main.entity.addComponent(PostProcess).addEffect(BloomEffect)!.intensity.value = 1;
+      const { opaqueQueue, transparentQueue } = main._renderPipeline._cullingResults;
+      const opaque = vi.spyOn(opaqueQueue, "render").mock;
+      const transparent = vi.spyOn(transparentQueue, "render").mock;
+      const clearMask = vi.spyOn(main.scene!._maskManager, "clearMask").mock;
+      const post = vi.spyOn(main.scene!.postProcessManager, "_render").mock;
+      const bind = vi.spyOn(main.shaderData, "setTexture").mock;
+      const free = vi.spyOn(engine._renderTargetPool, "freeRenderTarget").mock;
+      const targets = trackAOTargets();
+      main.render();
+
+      const [output, blur] = targets;
+      const forward = opaque.calls.findIndex(([, stage]) => stage === PipelineStage.Forward);
+      const opaqueOrder = opaque.invocationCallOrder[forward];
+      const releaseOrder = (target: RenderTarget) =>
+        free.invocationCallOrder[free.calls.findIndex(([rt]) => rt === target)];
+      const writes = bind.calls.flatMap(([key], i) => (key === aoTexture ? [i] : []));
+      expect(writes).toHaveLength(2);
+      expect(bind.calls[writes[0]][1]).toBe(output.getColorTexture());
+      expect(bind.calls[writes[1]][1]).toBeNull();
+      expect(releaseOrder(blur)).toBeLessThan(opaqueOrder);
+      expect(bind.invocationCallOrder[writes[0]]).toBeLessThan(opaqueOrder);
+      expect(bind.invocationCallOrder[writes[1]]).toBeGreaterThan(transparent.invocationCallOrder[0]);
+      expect(bind.invocationCallOrder[writes[1]]).toBeGreaterThan(clearMask.invocationCallOrder.at(-1)!);
+      expect(releaseOrder(output)).toBeGreaterThan(bind.invocationCallOrder[writes[1]]);
+      expect(releaseOrder(output)).toBeLessThan(post.invocationCallOrder[0]);
+    });
+
+    it("runs one depth prepass for either request without changing camera settings", () => {
+      const depth = vi.spyOn(main._renderPipeline["_depthOnlyPass"], "onRender");
+      const targets = trackAOTargets();
+      const render = (mode: DepthTextureMode, ao: boolean) => {
+        depth.mockClear();
+        targets.length = 0;
         main.render();
-        main.render();
-        expect(warn).toHaveBeenCalledTimes(i);
-        expect(main.depthTextureMode).toBe(DepthTextureMode.None);
-        expect(main.shaderData.getMacros()).not.toContain(macro);
-        main.depthTextureMode = DepthTextureMode.PrePass;
-        main.render();
-        expect(main.shaderData.getMacros()).toContain(macro);
-      }
+        expect(main.depthTextureMode).toBe(mode);
+        expect(main.enableAmbientOcclusion).toBe(ao);
+        expect(depth).toHaveBeenCalledTimes(mode === DepthTextureMode.PrePass || ao ? 1 : 0);
+        expect(targets).toHaveLength(ao ? 3 : 0);
+      };
+      render(DepthTextureMode.None, true);
+      main.enableAmbientOcclusion = false;
+      render(DepthTextureMode.None, false);
+      main.depthTextureMode = DepthTextureMode.PrePass;
+      main.enableAmbientOcclusion = true;
+      render(DepthTextureMode.PrePass, true);
+      main.enableAmbientOcclusion = false;
+      render(DepthTextureMode.PrePass, false);
+      main.enableAmbientOcclusion = true;
+      main.depthTextureMode = DepthTextureMode.None;
+      render(DepthTextureMode.None, true);
     });
 
     it("keeps the PBR Forward variant but skips AO draws at zero or non-finite intensity", () => {
@@ -251,16 +292,22 @@ describe("camera test", function () {
       expect(program.isValid).toBe(true);
       expect(program.cameraUniformBlock.textureUniforms.map(({ name }) => name)).toContain(aoTexture.name);
       const targets = trackAOTargets();
-      for (const value of [0, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const depth = vi.spyOn(main._renderPipeline["_depthOnlyPass"], "onRender");
+      for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
         main.scene!.ambientOcclusion.intensity = value;
         expect(render()).toBe(program);
       }
+      expect(depth).not.toHaveBeenCalled();
+      main.depthTextureMode = DepthTextureMode.PrePass;
+      expect(render()).toBe(program);
+      expect(depth).toHaveBeenCalledOnce();
       expect(targets).toHaveLength(0);
       main.enableAmbientOcclusion = false;
       expect(render().cameraUniformBlock.textureUniforms.map(({ name }) => name)).not.toContain(aoTexture.name);
     });
 
     it("uses white for cube faces and upper mip levels without allocating AO material or targets", () => {
+      const depth = vi.spyOn(main._renderPipeline["_depthOnlyPass"], "onRender");
       const bind = vi.spyOn(main.shaderData, "setTexture");
       const expectWhite = (count: number) => {
         const white = engine._basicResources.whiteTexture2D;
@@ -279,14 +326,23 @@ describe("camera test", function () {
       expectWhite(1);
 
       const color = new Texture2D(engine, 32, 32, TextureFormat.R8G8B8A8_UNorm, true, false);
-      const target = new RenderTarget(engine, color.width, color.height, color);
-      main.renderTarget = target;
-      main.render(undefined, 1);
-      expectWhite(1);
-      expect(main._renderPipeline["_saoPass"]!["_material"]).toBeNull();
-      main.renderTarget = null;
-      target.destroy();
-      color.destroy();
+      let target: RenderTarget | undefined;
+      try {
+        target = new RenderTarget(engine, color.width, color.height, color);
+        main.renderTarget = target;
+        main.render(undefined, 1);
+        expectWhite(1);
+        expect(depth).not.toHaveBeenCalled();
+        main.depthTextureMode = DepthTextureMode.PrePass;
+        main.render(undefined, 1);
+        expectWhite(1);
+        expect(depth).toHaveBeenCalledOnce();
+        expect(main._renderPipeline["_saoPass"]!["_material"]).toBeNull();
+      } finally {
+        main.renderTarget = null;
+        target?.destroy();
+        color.destroy();
+      }
     });
 
     it.each([
@@ -318,7 +374,9 @@ describe("camera test", function () {
         main.enableAmbientOcclusion = false;
         main.render();
       } else {
+        const release = vi.spyOn(pipeline["_saoPass"]!, "release");
         main.destroy();
+        expect(release).toHaveBeenCalledOnce();
       }
       engine.resourceManager.gc();
       expect(shaderData.getTexture(aoTexture)).toBeNull();

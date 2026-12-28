@@ -9,7 +9,6 @@ import {
   BackgroundMode,
   Camera,
   Color,
-  DepthTextureMode,
   DirectLight,
   Logger,
   MeshRenderer,
@@ -39,7 +38,6 @@ WebGLEngine.create({
   cameraEntity.transform.position = new Vector3(0.8, 1, 3.5);
   const camera = cameraEntity.addComponent(Camera);
 
-  camera.depthTextureMode = DepthTextureMode.PrePass;
   camera.enableAmbientOcclusion = true;
   scene.ambientOcclusion.quality = AmbientOcclusionQuality.High;
 

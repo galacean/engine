@@ -1,7 +1,6 @@
 import { Vector2, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../../Camera";
 import { Engine } from "../../Engine";
-import { Logger } from "../../base";
 import { Material } from "../../material";
 import { Blitter } from "../../RenderPipeline/Blitter";
 import { PipelinePass } from "../../RenderPipeline/PipelinePass";
@@ -38,7 +37,6 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
   private _material: Material | null = null;
   private _saoRenderTarget: RenderTarget | null = null;
   private _blurRenderTarget: RenderTarget | null = null;
-  private _warnedMissingDepth = false;
 
   private _aoSpiralSampleCount: number;
   private _blurStepPixels: number;
@@ -52,36 +50,24 @@ export class ScalableAmbientObscurancePass extends PipelinePass<RenderTarget | n
     this._shader = shader;
   }
 
-  prepare(camera: Camera, depthPassEnabled: boolean): void {
-    if (depthPassEnabled) {
-      camera.shaderData.enableMacro(ScalableAmbientObscurancePass._enableMacro);
-    } else {
-      camera.shaderData.disableMacro(ScalableAmbientObscurancePass._enableMacro);
-      if (!this._warnedMissingDepth) {
-        Logger.warn("Camera.enableAmbientOcclusion requires DepthTextureMode.PrePass. Skipping ambient occlusion.");
-      }
-    }
-    this._warnedMissingDepth = !depthPassEnabled;
+  canRender(camera: Camera, cubeFace?: TextureCubeFace, mipLevel = 0): boolean {
+    if (!camera.enableAmbientOcclusion || cubeFace !== undefined || mipLevel !== 0) return false;
+    const { intensity } = camera.scene!.ambientOcclusion;
+    return intensity > 0 && Number.isFinite(intensity);
   }
 
-  override onRender(
-    context: RenderContext,
-    depthRenderTarget: RenderTarget | null,
-    cubeFace?: TextureCubeFace,
-    mipLevel = 0
-  ): void {
+  override onRender(context: RenderContext, depthRenderTarget: RenderTarget | null): void {
     const { camera } = context;
-    if (!camera.enableAmbientOcclusion || !depthRenderTarget) return;
+    if (!camera.enableAmbientOcclusion) return;
 
     const { engine } = this;
-    const { ambientOcclusion } = camera.scene!;
-    const { intensity, quality, radius } = ambientOcclusion;
-    if (cubeFace !== undefined || mipLevel !== 0 || !Number.isFinite(intensity) || intensity <= 0) {
-      // Keep the Forward variant stable without drawing AO for this view.
+    if (!depthRenderTarget) {
       camera.shaderData.setTexture(Camera._cameraAOTextureProperty, engine._basicResources.whiteTexture2D);
       return;
     }
 
+    const { ambientOcclusion } = camera.scene!;
+    const { intensity, quality, radius } = ambientOcclusion;
     if (!this._material) {
       this._material = new Material(engine, this._shader);
       this._material._addReferCount(1);

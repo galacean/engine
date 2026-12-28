@@ -74,7 +74,7 @@ export class Camera extends Component {
   postProcessMask: Layer = Layer.Everything;
 
   /**
-   * Depth texture mode.
+   * Explicit depth texture request. Ambient occlusion can run a depth prepass without changing this value.
    * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
    *
    * @defaultValue `DepthTextureMode.None`
@@ -83,7 +83,7 @@ export class Camera extends Component {
 
   /**
    * Whether to use the scene's screen-space ambient occlusion settings on this camera.
-   * @remarks Requires {@link depthTextureMode} to be `DepthTextureMode.PrePass`.
+   * @remarks Requests a depth prepass when needed, independently of {@link depthTextureMode}.
    * Cube faces and nonzero mip levels skip ambient occlusion.
    * @defaultValue `false`
    */
