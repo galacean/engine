@@ -164,9 +164,6 @@ export class GLTFParserContext {
           animator.animatorController = animatorController;
         }
 
-        this.resourceManager.addContentRestorer(this.contentRestorer);
-        this._createdResources.clear();
-        this._getPromises.length = 0;
         return glTFResource;
       });
     });
@@ -191,6 +188,20 @@ export class GLTFParserContext {
   /**
    * @internal
    */
+  _commit(): void {
+    // The complete model now restores textures and meshes from the same buffer reads.
+    for (const { resource } of this.contentRestorer.bufferTextures) {
+      this.resourceManager._deleteContentRestorer(resource);
+    }
+    this.resourceManager.addContentRestorer(this.contentRestorer);
+    this.glTFResource._isLoading = false;
+    this._createdResources.clear();
+    this._getPromises.length = 0;
+  }
+
+  /**
+   * @internal
+   */
   _abort(): void {
     if (this._aborted) {
       return;
@@ -208,11 +219,18 @@ export class GLTFParserContext {
       this.glTFResource._isLoading = false;
     }
 
-    // Disassociate explicitly because glTFResource._onDestroy() may be deferred until end of frame
+    // Materials can be queried before their textures arrive. Pin their current dependencies
+    // during rollback, just as ResourceManager.gc() does for live roots.
+    const materials = this.glTFResource.materials?.filter(
+      (material) => material && !material.destroyed && !this._createdResources.has(material) && !material.refCount
+    );
+    materials?.forEach((material) => material._addReferCount(1));
+    // Disassociate explicitly because glTFResource._onDestroy() may be deferred until end of frame.
     this._createdResources.forEach((resource) => {
       resource._disassociationSuperResource(this.glTFResource);
       resource.destroy();
     });
+    materials?.forEach((material) => material._addReferCount(-1));
     this._createdResources.clear();
   }
 
@@ -256,6 +274,7 @@ export class GLTFParserContext {
 
       (<AssetPromise<T>>resource)
         .then((item: T) => {
+          if (this._aborted) return;
           if (index == undefined) {
             this.glTFResource[glTFResourceKey] = item;
           } else {
@@ -275,7 +294,10 @@ export class GLTFParserContext {
             this.resourceManager._onSubAssetSuccess<T>(
               remoteAssetBaseURL,
               `${glTFResourceKey}${index === undefined ? "" : `[${index}]`}`,
-              item
+              item,
+              (item instanceof Texture2D || item instanceof Material) && this._createdResources.has(item)
+                ? () => this._createdResources.delete(item)
+                : undefined
             );
 
             if (type === GLTFParserType.Scene && (this.glTF.scene ?? 0) === index) {

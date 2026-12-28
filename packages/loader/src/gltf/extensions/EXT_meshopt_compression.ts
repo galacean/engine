@@ -1,4 +1,4 @@
-import { AssetPromise, Logger } from "@galacean/engine-core";
+import { AssetPromise } from "@galacean/engine-core";
 import type { IBufferView } from "../GLTFSchema";
 import { registerGLTFExtension } from "../parser/GLTFParser";
 import { GLTFParserContext, GLTFParserType } from "../parser/GLTFParserContext";
@@ -32,10 +32,7 @@ export class EXT_meshopt_compression extends GLTFExtensionParser {
     (context.meshoptSources ??= new Map()).set(view, schema);
     return context
       .get<ArrayBuffer>(GLTFParserType.Buffer, schema.buffer)
-      .then((arrayBuffer) => EXT_meshopt_compression.decodeBufferView(schema, arrayBuffer))
-      .catch((e) => {
-        Logger.error("EXT_meshopt_compression: buffer error", e);
-      });
+      .then((arrayBuffer) => EXT_meshopt_compression.decodeBufferView(schema, arrayBuffer));
   }
 }
 

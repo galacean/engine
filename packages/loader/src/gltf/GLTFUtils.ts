@@ -1,7 +1,6 @@
 import {
   AssetPromise,
   IndexFormat,
-  Logger,
   Texture2D,
   TextureFilterMode,
   TypedArray,
@@ -148,33 +147,28 @@ export class GLTFUtils {
     if (accessor.bufferView !== undefined) {
       const bufferViewIndex = accessor.bufferView;
       const bufferView = bufferViews![bufferViewIndex];
-      promise = context
-        .get<Uint8Array>(GLTFParserType.BufferView, accessor.bufferView)
-        .then((view) => {
-          const stride = bufferView.byteStride ?? elementStride;
-          const interleaved = stride !== elementStride;
-          let offset = accessor.byteOffset ?? 0;
-          let cacheKey: string | undefined;
-          if (interleaved) {
-            // Interleaved attributes share the same range of complete vertices
-            const firstVertex = Math.floor(offset / stride);
-            cacheKey = bufferViewIndex + ":" + componentType + ":" + firstVertex + ":" + accessorCount;
-            const cached = context.accessorBufferCache[cacheKey];
-            if (cached) return cached;
-            offset = firstVertex * stride;
-          }
+      promise = context.get<Uint8Array>(GLTFParserType.BufferView, accessor.bufferView).then((view) => {
+        const stride = bufferView.byteStride ?? elementStride;
+        const interleaved = stride !== elementStride;
+        let offset = accessor.byteOffset ?? 0;
+        let cacheKey: string | undefined;
+        if (interleaved) {
+          // Interleaved attributes share the same range of complete vertices
+          const firstVertex = Math.floor(offset / stride);
+          cacheKey = bufferViewIndex + ":" + componentType + ":" + firstVertex + ":" + accessorCount;
+          const cached = context.accessorBufferCache[cacheKey];
+          if (cached) return cached;
+          offset = firstVertex * stride;
+        }
 
-          const count = accessorCount * (stride / dataElementBytes);
-          const source = context.getBufferViewSource(bufferView, view);
-          const main = new RestoreDataAccessor(source, TypedArray, offset, count);
-          const bufferInfo = new BufferInfo(main.createView(view.buffer, view.byteOffset), interleaved, stride);
-          bufferInfo.restoreInfo = new BufferDataRestoreInfo(main);
-          if (cacheKey) context.accessorBufferCache[cacheKey] = bufferInfo;
-          return bufferInfo;
-        })
-        .catch((e) => {
-          Logger.error("GLTFUtil getAccessorBuffer error", e);
-        });
+        const count = accessorCount * (stride / dataElementBytes);
+        const source = context.getBufferViewSource(bufferView, view);
+        const main = new RestoreDataAccessor(source, TypedArray, offset, count);
+        const bufferInfo = new BufferInfo(main.createView(view.buffer, view.byteOffset), interleaved, stride);
+        bufferInfo.restoreInfo = new BufferDataRestoreInfo(main);
+        if (cacheKey) context.accessorBufferCache[cacheKey] = bufferInfo;
+        return bufferInfo;
+      });
     } else {
       const count = accessorCount * dataElementSize;
       const data = new TypedArray(count);
@@ -232,23 +226,19 @@ export class GLTFUtils {
     return AssetPromise.all([
       context.get<Uint8Array>(GLTFParserType.BufferView, indices.bufferView),
       context.get<Uint8Array>(GLTFParserType.BufferView, values.bufferView)
-    ])
-      .then(([indexView, valueView]) => {
-        const IndexArray = GLTFUtils.getComponentType(indices.componentType);
-        const valueCount = count * accessorTypeSize;
-        const indexSource = context.getBufferViewSource(bufferViews![indices.bufferView], indexView);
-        const valueSource = context.getBufferViewSource(bufferViews![values.bufferView], valueView);
-        restoreInfo.sparseIndices = new RestoreDataAccessor(indexSource, IndexArray, indices.byteOffset, count);
-        restoreInfo.sparseValues = new RestoreDataAccessor(valueSource, TypedArray, values.byteOffset, valueCount);
-        bufferInfo.data = restoreInfo.applySparse(
-          bufferInfo.data,
-          restoreInfo.sparseIndices.createView(indexView.buffer, indexView.byteOffset),
-          restoreInfo.sparseValues.createView(valueView.buffer, valueView.byteOffset)
-        );
-      })
-      .catch((e) => {
-        Logger.error("GLTFUtil processingSparseData error", e);
-      });
+    ]).then(([indexView, valueView]) => {
+      const IndexArray = GLTFUtils.getComponentType(indices.componentType);
+      const valueCount = count * accessorTypeSize;
+      const indexSource = context.getBufferViewSource(bufferViews![indices.bufferView], indexView);
+      const valueSource = context.getBufferViewSource(bufferViews![values.bufferView], valueView);
+      restoreInfo.sparseIndices = new RestoreDataAccessor(indexSource, IndexArray, indices.byteOffset, count);
+      restoreInfo.sparseValues = new RestoreDataAccessor(valueSource, TypedArray, values.byteOffset, valueCount);
+      bufferInfo.data = restoreInfo.applySparse(
+        bufferInfo.data,
+        restoreInfo.sparseIndices.createView(indexView.buffer, indexView.byteOffset),
+        restoreInfo.sparseValues.createView(valueView.buffer, valueView.byteOffset)
+      );
+    });
   }
 
   static getIndexFormat(type: AccessorComponentType): IndexFormat | undefined {

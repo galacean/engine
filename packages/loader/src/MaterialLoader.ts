@@ -18,54 +18,79 @@ const materialLoaderTypes = new Set(Object.values(MaterialLoaderType));
 @resourceLoader(AssetType.Material, ["mat"])
 class MaterialLoader extends Loader<Material> {
   load(item: LoadItem, resourceManager: ResourceManager): AssetPromise<Material> {
-    return resourceManager._request(item.url!, { ...item, type: "json" }).then((materialSchema: IMaterialSchema) => {
-      const { shaderData, shaderRef, shader: shaderName } = materialSchema;
-      for (const key in shaderData) {
-        const type = shaderData[key].type;
-        if (!materialLoaderTypes.has(type)) {
-          throw new Error(`MaterialLoader: unsupported shader data type "${type}".`);
-        }
-      }
+    return new AssetPromise<Material>((resolve, reject, _, __, onCancel) => {
+      const request = resourceManager._request<IMaterialSchema>(item.url!, { ...item, type: "json" });
+      let textures: Map<string, Texture> | undefined = new Map();
+      const release = () => {
+        textures?.forEach((texture) => texture._addReferCount(-1));
+        textures = undefined;
+      };
+      onCancel(() => {
+        release();
+        // Shader and texture requests may be shared by other consumers.
+        request.cancel();
+      });
 
-      const engine = resourceManager.engine;
-      if (shaderRef) {
-        return resourceManager.getResourceByRef<Shader>(shaderRef).then((shader) => {
-          if (!(shader instanceof Shader)) {
+      const load = async () => {
+        const schema = await request;
+        if (!textures) return;
+        const { shaderData, shaderRef, shader: shaderName } = schema;
+        for (const key in shaderData) {
+          const type = shaderData[key].type;
+          if (!materialLoaderTypes.has(type)) {
+            throw new Error(`MaterialLoader: unsupported shader data type "${type}".`);
+          }
+        }
+
+        const shader = shaderRef
+          ? await resourceManager.getResourceByRef<Shader>(shaderRef)
+          : shaderName && Shader.find(shaderName);
+        if (!textures) return;
+        if (!(shader instanceof Shader)) {
+          if (shaderRef) {
             throw new Error(`MaterialLoader: shader reference "${shaderRef.url}" did not resolve to a Shader.`);
           }
-          return this._getMaterialByShader(materialSchema, shader, engine);
-        });
-      }
-      const shader = shaderName && Shader.find(shaderName);
-      if (!shader) throw new Error(`MaterialLoader: shader "${shaderName}" not found.`);
-      return this._getMaterialByShader(materialSchema, shader, engine);
+          throw new Error(`MaterialLoader: shader "${shaderName}" not found.`);
+        }
+
+        const pending: AssetPromise<void>[] = [];
+        for (const key in shaderData) {
+          const property = shaderData[key];
+          if (property.type === MaterialLoaderType.Texture) {
+            const { value } = property;
+            pending.push(
+              resourceManager.getResourceByRef<Texture>(value).then((texture) => {
+                if (!textures) return;
+                if (!(texture instanceof Texture)) {
+                  throw new Error(`MaterialLoader: texture reference "${value.url}" did not resolve to a Texture.`);
+                }
+                // A texture can outlive its glTF load while the other material inputs are pending.
+                texture._addReferCount(1);
+                textures.set(key, texture);
+              })
+            );
+          }
+        }
+        await Promise.all(pending);
+        if (textures) {
+          const material = this._createMaterial(schema, shader, resourceManager.engine, textures);
+          release();
+          resolve(material);
+        }
+      };
+      load().catch((error) => {
+        release();
+        reject(error);
+      });
     });
   }
 
-  private async _getMaterialByShader(
-    materialSchema: IMaterialSchema,
+  private _createMaterial(
+    { name, shaderData, macros }: IMaterialSchema,
     shader: Shader,
-    engine: Engine
-  ): Promise<Material> {
-    const { name, shaderData, macros } = materialSchema;
-    const textures = new Map<string, Texture>();
-    const texturePromises = new Array<AssetPromise<void>>();
-    for (const key in shaderData) {
-      const property = shaderData[key];
-      if (property.type === MaterialLoaderType.Texture) {
-        const { value } = property;
-        texturePromises.push(
-          engine.resourceManager.getResourceByRef<Texture>(value).then((texture) => {
-            if (!(texture instanceof Texture)) {
-              throw new Error(`MaterialLoader: texture reference "${value.url}" did not resolve to a Texture.`);
-            }
-            textures.set(key, texture);
-          })
-        );
-      }
-    }
-    await Promise.all(texturePromises);
-
+    engine: Engine,
+    textures: Map<string, Texture>
+  ): Material {
     const material = new Material(engine, shader);
     try {
       material.name = name;
