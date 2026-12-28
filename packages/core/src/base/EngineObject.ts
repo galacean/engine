@@ -13,6 +13,7 @@ export class EngineObject {
   @ignoreClone
   _engine: Engine;
   /** @internal */
+  @ignoreClone
   _pendingDestroy = false;
 
   protected _destroyed = false;

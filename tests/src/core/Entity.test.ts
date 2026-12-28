@@ -57,6 +57,27 @@ describe("Entity", async () => {
     });
   });
 
+  it("does not copy a component's pending destruction to its clone", () => {
+    const source = scene.createRootEntity();
+    const component = source.addComponent(TestComponent);
+    let clone: Entity;
+    const driver = scene.createRootEntity();
+    driver.addComponent(
+      class extends Script {
+        override onUpdate(): void {
+          component.destroy();
+          clone = source.clone();
+          driver.destroy();
+        }
+      }
+    );
+    engine.update();
+    expect(component.destroyed).toBe(true);
+    expect(clone!.getComponent(TestComponent)!.pendingDestroy).toBe(false);
+    clone!.destroy();
+    source.destroy();
+  });
+
   describe("isActive", () => {
     it("normal", () => {
       const parent = new Entity(engine, "parent");
