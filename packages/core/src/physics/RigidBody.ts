@@ -412,6 +412,7 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
    */
   applyForce(force: Vector3): void {
     if (!PhysicsUtils.validateFiniteVectorF32(force, "RigidBody force")) return;
+    if (!PhysicsUtils.hasNonZeroComponents(force)) return;
     // The current mass properties convert the force, so pending Collider changes are applied first
     this._getForceActor()?.addForce(force);
   }
@@ -425,6 +426,7 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
   applyForceAtPosition(force: Vector3, position: Vector3): void {
     if (!PhysicsUtils.validateFiniteVectorF32(force, "RigidBody force")) return;
     if (!PhysicsUtils.validateFiniteVectorF32(position, "RigidBody position")) return;
+    if (!PhysicsUtils.hasNonZeroComponents(force)) return;
     this._getForceActor()?.addForceAtPosition(force, position);
   }
 
@@ -435,6 +437,7 @@ export class RigidBody extends Component implements ICloneHook<RigidBody>, IShap
    */
   applyTorque(torque: Vector3): void {
     if (!PhysicsUtils.validateFiniteVectorF32(torque, "RigidBody torque")) return;
+    if (!PhysicsUtils.hasNonZeroComponents(torque)) return;
     this._getForceActor()?.addTorque(torque);
   }
 
