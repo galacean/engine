@@ -10,6 +10,7 @@
     "preinstall": "npx only-allow pnpm",
     "pretest": "vitest --version && playwright install --with-deps chromium",
     "test": "vitest",
+    "bench:shader": "cross-env HEADLESS=true vitest --config tests/vitest.shader-benchmark.config.ts --run",
     "test:package-consumer": "vitest --config tests/vitest.package-consumer.config.ts --run",
     "coverage": "cross-env HEADLESS=true vitest --coverage",
     "examples": "pnpm --filter @galacean/engine-examples dev",
