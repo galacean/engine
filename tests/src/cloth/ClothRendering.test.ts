@@ -5,6 +5,7 @@ import {
   DirectLight,
   EngineEventType,
   MeshRenderer,
+  ModelMesh,
   SkinnedMeshRenderer,
   Skin,
   Matrix,
@@ -14,6 +15,9 @@ import {
   Script,
   ShadowType,
   UnlitMaterial,
+  Vector2,
+  Vector3,
+  Vector4,
   WebGLEngine
 } from "@galacean/engine";
 import { Cloth, ClothRuntime } from "@galacean/engine-cloth";
@@ -85,6 +89,36 @@ function vertices(stream: Buffer): Float32Array {
   stream.getData(data);
   return data;
 }
+
+it("refreshes the drawn attributes when colors and tangents trade the same space", () => {
+  const mesh = new ModelMesh(engine);
+  mesh.setPositions([new Vector3(-1, 0, 1), new Vector3(1, 0, 1), new Vector3(0, 0, -1)]);
+  mesh.setUVs([new Vector2(), new Vector2(1, 0), new Vector2(0, 1)]);
+  mesh.addSubMesh(0, 3);
+  mesh.uploadData(false);
+  const colors = Array(3).fill(new Color(0, 0, 1, 1));
+  mesh.setColors(colors);
+  mesh.uploadData(false);
+  const { renderer } = makeCloth(false, mesh);
+  renderer.enableVertexColor = true;
+  renderer.setMaterial(new PBRMaterial(engine));
+  engine.sceneManager.activeScene!.createRootEntity().addComponent(DirectLight);
+  tick();
+  const blue = pixel();
+  expect(blue[2]).toBeGreaterThan(blue[0] + 50);
+
+  mesh.setColors(null);
+  mesh.setTangents(Array(3).fill(new Vector4(1, 0, 0, 1)));
+  mesh.uploadData(false);
+  tick();
+  expect(Math.min(...pixel())).toBeGreaterThan(50);
+
+  mesh.setTangents(null);
+  mesh.setColors(colors);
+  mesh.uploadData(false);
+  tick();
+  expect(pixel()).toEqual(blue);
+});
 
 it("renders a mirrored, translated cloth once in world space with front-face culling and Charlie sheen", () => {
   const { entity, renderer, cloth } = makeCloth();

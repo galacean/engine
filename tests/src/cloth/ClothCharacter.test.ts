@@ -12,6 +12,7 @@ import {
   ModelMesh,
   PlaneColliderShape,
   PrefabResource,
+  PrimitiveMesh,
   Quaternion,
   Ray,
   Skin,
@@ -777,6 +778,50 @@ it("clamps a moving weighted bone target and excludes its backstop in world spac
   step();
   near(positions(r)[0], [0, 0, 0]);
 });
+it("shares one mesh read across prepared and live cloths without sharing particle data", () => {
+  const m = mesh();
+  const reads = vi.spyOn(m.vertexBufferBindings[0]!.buffer, "getData");
+  const bind = () => fabric(root.createChild().addComponent(MeshRenderer), m);
+  const a = bind();
+  const b = bind();
+  a.setPins([{ vertex: 0 }]);
+  expect(b.particleCount).toBe(3);
+  step();
+  a.entity.destroy();
+  const c = bind();
+  b.gravity.y = -10;
+  step();
+  expect(reads).toHaveBeenCalledTimes(1);
+  const p = new Vector3();
+  expect(b.readVertex(0, p)).toBe(true);
+  expect(p.y).toBeLessThan(0);
+  expect(c.readVertex(0, p)).toBe(true);
+  near(p, [0, 0, 0]);
+  b.entity.destroy();
+  c.entity.destroy();
+  expect(bind().particleCount).toBe(3);
+  expect(reads).toHaveBeenCalledTimes(2);
+  reads.mockRestore();
+});
+
+it("keeps simulating when only a separate proxy's texture coordinates change", () => {
+  const proxy = PrimitiveMesh.createPlane(engine, 2, 2, { keepMeshData: true });
+  const c = fabric(root.addComponent(MeshRenderer), PrimitiveMesh.createPlane(engine, 2, 2));
+  c.proxyMesh = proxy;
+  c.gravity.y = -10;
+  step();
+  const p = new Vector3();
+  expect(c.readVertex(0, p)).toBe(true);
+  const y = p.y;
+  const uv = proxy.getUVs()!;
+  uv[0].x += 0.5;
+  proxy.setUVs(uv);
+  proxy.uploadData(false);
+  step();
+  expect(c.readVertex(0, p)).toBe(true);
+  expect(p.y).toBeLessThan(y);
+});
+
 it("keeps different welds of the same uploaded mesh separate", () => {
   const m = mesh([...xyz, [0, 0, 0], [0, -1, 0], [-1, 0, 0]], [0, 0, 0, 1, 0, 0]);
   const plain = fabric(root.createChild().addComponent(MeshRenderer), m);

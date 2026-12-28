@@ -3,9 +3,21 @@ import { TypedArray } from "../base";
 import { Engine } from "../Engine";
 import { IPlatformBuffer } from "../renderingHardwareInterface";
 import { UpdateFlagManager } from "../UpdateFlagManager";
+import type { VertexElement } from "./VertexElement";
 import { BufferBindFlag } from "./enums/BufferBindFlag";
 import { BufferUsage } from "./enums/BufferUsage";
 import { SetDataOptions } from "./enums/SetDataOptions";
+
+/**
+ * Fields written across all vertices. Valid only during synchronous dispatch.
+ * @internal
+ */
+export interface VertexBufferWrite {
+  readonly stride: number;
+  readonly vertexCount: number;
+  readonly elements: readonly VertexElement[];
+  readonly elementCount: number;
+}
 
 /**
  * Buffer.
@@ -195,7 +207,7 @@ export class Buffer extends GraphicsResource {
    */
   _setData(
     data: ArrayBuffer | ArrayBufferView,
-    change: "bytes" | "restore" | Uint8Array,
+    change: "bytes" | "restore" | VertexBufferWrite,
     bufferByteOffset: number = 0,
     dataOffset: number = 0,
     dataLength?: number,
@@ -312,20 +324,29 @@ export class Buffer extends GraphicsResource {
     this._platformBuffer.destroy();
   }
 
-  private _notifyWrite(offset: number, change: number | Uint8Array): void {
+  private _notifyWrite(offset: number, change: number | VertexBufferWrite): void {
     this._isContentLost = false;
     if (!change) return;
     const stride = this._sourceStride;
     if (stride) {
       const columns = (this._editedColumns ??= new Uint8Array(stride));
       if (typeof change === "number") {
-        const start = offset % stride;
-        columns.fill(1, start, start + change);
-        if (start + change > stride) columns.fill(1, 0, start + change - stride);
-      } else if (change.length === stride) {
-        for (let i = 0; i < stride; i++) columns[i] |= change[i];
+        markColumns(columns, offset, change);
+      } else if (change.stride === stride) {
+        const elements = change.elements;
+        for (let i = 0; i < change.elementCount; i++) {
+          const element = elements[i];
+          markColumns(columns, element.offset, element._formatMetaInfo.byteLength);
+        }
       } else columns.fill(1);
     }
     this._dataUpdateManager.dispatch(offset, change);
   }
+}
+
+function markColumns(columns: Uint8Array, offset: number, length: number): void {
+  const stride = columns.length;
+  const start = offset % stride;
+  columns.fill(1, start, start + length);
+  if (start + length > stride) columns.fill(1, 0, start + length - stride);
 }

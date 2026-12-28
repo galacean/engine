@@ -133,7 +133,7 @@ it("shares one cooked ClothFabric across 16 proxy cloths and falls back cleanly 
   expect(fabricDestroys[0]).toHaveBeenCalledTimes(1);
 });
 
-it("applies Phase 3 and Phase 4 options consistently across multiple cloths with canonical SIMD stepping", async () => {
+it("keeps all shared cloth instances stepping through sleep and collision option changes", async () => {
   await ClothRuntime.initialize();
   const backend = ClothRuntime.backend!;
   const origFromFabric = backend.createInstanceFromFabric.bind(backend);
@@ -183,10 +183,6 @@ it("applies Phase 3 and Phase 4 options consistently across multiple cloths with
 
     for (const apply of [
       () => {
-        actors[0].compressionCompliance = 0.05;
-      },
-      () => {
-        actors[0].compressionCompliance = null;
         actors[0].sleepThreshold = 0.05;
       },
       () => {

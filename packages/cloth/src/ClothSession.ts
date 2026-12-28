@@ -7,6 +7,7 @@ import {
   ContentRestorer,
   Entity,
   Matrix,
+  MeshModifyFlags,
   MeshRenderer,
   ModelMesh,
   Primitive,
@@ -72,6 +73,18 @@ export class ClothSession extends ContentRestorer<Buffer> {
   readonly topology: ClothTopology;
   readonly render: ClothSurface;
 
+  readonly onMeshChanged = (type?: number, buffer?: unknown): void => {
+    if (type !== MeshModifyFlags.BufferReleased) return;
+    const { primitive, renderer } = this;
+    if (renderer._hasRenderOverride(primitive)) renderer._setRenderOverride(null, null);
+    if (primitive.indexBufferBinding?.buffer === buffer) primitive.setIndexBufferBinding(null);
+    else {
+      const bindings = primitive.vertexBufferBindings;
+      for (let i = 0; i < bindings.length; i++)
+        if (bindings[i]?.buffer === buffer) primitive.setVertexBufferBinding(i, null);
+    }
+  };
+
   constructor(
     buffer: Buffer,
     readonly ownsBuffer: boolean,
@@ -114,7 +127,7 @@ export function createSession(
   const hasTangents = !!render.tangents;
   const simFrame = owner.simulationSpace === ClothSimulationSpace.Local ? createSimFrame() : null;
   if (simFrame) sampleSimFrame(resolveFrameEntity(renderer, owner.inertiaReference), simFrame);
-  const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame, hasTangents) : null;
+  const decomp = !skin ? decomposeSurfaceRest(renderer, simFrame) : null;
   const customShear = owner.shearCompliance >= 0;
 
   let sharedFabric: SharedFabricEntry | null = null;
@@ -165,7 +178,7 @@ export function createSession(
     configureTargets(session, constraints);
     applyPoseInit(session, decomp, false);
     if (ownsBuffer) owner.engine.resourceManager.addContentRestorer(session);
-    liveSessions.set(renderer, session);
+    mesh._updateFlagManager.addListener(session.onMeshChanged);
     return session;
   } catch (e) {
     primitive?.destroy();
@@ -247,8 +260,8 @@ export function applyPoseInit(session: ClothSession, decomp: DecomposedRest | nu
   if (session.sharedFabric && decomp) {
     session.winding = decomp.winding;
     if (resetShared) session.instance.reset(session.winding);
-    if (!decomp.isZeroPos || !decomp.isIdentityRot) {
-      const { pos, rot } = decomp;
+    const { pos, rot } = decomp;
+    if (pos.x || pos.y || pos.z || rot.x || rot.y || rot.z) {
       session.instance.transport(0, 0, 0, pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w, true);
     } else if (session.simFrame && !resetShared) clearVelocity(session, true);
   } else {
@@ -442,9 +455,11 @@ function uploadSessionVertices(session: ClothSession): void {
 }
 
 export function releaseSession(session: ClothSession): void {
-  if (liveSessions.get(session.renderer) !== session) return;
-  liveSessions.delete(session.renderer);
-  session.renderer._setRenderOverride(null, null);
+  if (liveSessions.get(session.renderer) === session) {
+    liveSessions.delete(session.renderer);
+    session.renderer._setRenderOverride(null, null);
+  }
+  session.mesh._updateFlagManager.removeListener(session.onMeshChanged);
   session.primitive.destroy();
   if (session.ownsBuffer) session.resource.destroy();
   session.instance.destroy();

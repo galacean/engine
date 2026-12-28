@@ -82,13 +82,14 @@ function readMeshIndices(
 }
 
 /** Read the uploaded layout, including meshes whose CPU vertex arrays were released. */
-export function bakeSurface(
+function bakeSurface(
   mesh: ModelMesh,
   weld: boolean,
   skinned = false,
   backstop = false,
   subMeshIndex = -1,
-  cache = new Map<Buffer, Uint8Array>()
+  cache = new Map<Buffer, Uint8Array>(),
+  render = true
 ): ClothSurface {
   if (subMeshIndex >= mesh.subMeshes.length || subMeshIndex < -1)
     throw new RangeError(`Cloth subMeshIndex ${subMeshIndex} is out of bounds.`);
@@ -122,7 +123,7 @@ export function bakeSurface(
 
   // A separate normal group is only possible at a welded seam.
   let normalGroups = renderMap;
-  const seamNormals = weld && !backstop && particles.size < count ? attr(VertexAttribute.Normal, 3) : null;
+  const seamNormals = render && weld && !backstop && particles.size < count ? attr(VertexAttribute.Normal, 3) : null;
   if (seamNormals) {
     const groups = new Map<string, number>();
     normalGroups = new Uint32Array(count);
@@ -138,7 +139,7 @@ export function bakeSurface(
   }
 
   const idx = readMeshIndices(mesh, cache);
-  const tangents = attr(VertexAttribute.Tangent, 4);
+  const tangents = render ? attr(VertexAttribute.Tangent, 4) : null;
   const uv = tangents ? attr(VertexAttribute.UV, 2) : null;
   const triangles: number[] = [];
   const drawRanges: number[] = [];
@@ -217,15 +218,58 @@ export function surfaceMatches(mesh: ModelMesh, surface: ClothSurface): boolean 
   return true;
 }
 
+// Share immutable mesh snapshots across bindings. Pins and simulation state remain per instance.
+interface MeshBake {
+  key: string;
+  topology: ClothTopology;
+  render: ClothSurface;
+  users: number;
+}
+
+const meshBakes = new WeakMap<ModelMesh, MeshBake[]>();
+
+export function acquireMeshBake(
+  mesh: ModelMesh,
+  sim: ModelMesh,
+  weld: boolean,
+  skinned: boolean,
+  backstop: boolean,
+  subMeshIndex: number,
+  cache?: Map<Buffer, Uint8Array>
+): MeshBake {
+  const key = `${sim.instanceId}:${weld}:${skinned}:${backstop}:${subMeshIndex}`;
+  const bakes = meshBakes.get(mesh);
+  const existing = bakes?.find(
+    (b) => b.key === key && surfaceMatches(sim, b.topology) && (sim === mesh || surfaceMatches(mesh, b.render))
+  );
+  if (existing) {
+    existing.users++;
+    return existing;
+  }
+  const topology = bakeTopology(sim, weld, skinned, backstop, subMeshIndex, cache, sim === mesh);
+  const render = sim === mesh ? topology : bakeSurface(mesh, weld);
+  const bake = { key, topology, render, users: 1 };
+  if (bakes) bakes.push(bake);
+  else meshBakes.set(mesh, [bake]);
+  return bake;
+}
+
+export function releaseMeshBake(mesh: ModelMesh, topology: ClothTopology): void {
+  const bakes = meshBakes.get(mesh)!;
+  const i = bakes.findIndex((b) => b.topology === topology);
+  if (--bakes[i].users === 0) bakes.splice(i, 1);
+}
+
 export function bakeTopology(
   mesh: ModelMesh,
   weld: boolean,
   skinned = false,
   backstop = false,
   subMeshIndex = -1,
-  cache?: Map<Buffer, Uint8Array>
+  cache?: Map<Buffer, Uint8Array>,
+  render = true
 ): ClothTopology {
-  const surface = bakeSurface(mesh, weld, skinned, backstop, subMeshIndex, cache);
+  const surface = bakeSurface(mesh, weld, skinned, backstop, subMeshIndex, cache, render);
   const { localPositions, renderMap, triangles, activeTriangleStart, activeTriangleEnd } = surface;
   const pCount = localPositions.length / 3;
   const stretch: number[] = [];

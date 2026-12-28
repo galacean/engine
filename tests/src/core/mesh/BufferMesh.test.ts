@@ -9,10 +9,11 @@ import {
   BufferUsage,
   SetDataOptions,
   MeshRenderer,
+  ModelMesh,
   VertexElement,
   VertexElementFormat
 } from "@galacean/engine-core";
-import { WebGLEngine } from "@galacean/engine";
+import { Vector3, WebGLEngine } from "@galacean/engine";
 import { describe, beforeAll, expect, it } from "vitest";
 
 describe("BufferMesh", () => {
@@ -51,6 +52,36 @@ describe("BufferMesh", () => {
     expect(target.data).toEqual(bytes);
     source.destroy();
     target.destroy();
+  });
+
+  it.each([36, 32])("uploads the normal block after the UV block at byte %i", (offset) => {
+    const mesh = new ModelMesh(engine);
+    const stream = new Buffer(engine, BufferBindFlag.VertexBuffer, offset + 36, BufferUsage.Dynamic, true);
+    mesh.setVertexElements([
+      new VertexElement("TEXCOORD_0", 0, VertexElementFormat.Vector2, 0),
+      new VertexElement("NORMAL", offset, VertexElementFormat.Vector3, 0)
+    ]);
+    mesh.setVertexBufferBinding(stream, 12);
+    mesh.setPositions([new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+    mesh.uploadData(false);
+
+    const uv = mesh._tangentVersion;
+    const normals = mesh._normalVersion;
+    mesh.setNormals(Array(3).fill(new Vector3(0, 0, 1)));
+    mesh.uploadData(false);
+    const gpu = new Float32Array(9);
+    stream.getData(gpu, offset);
+    expect(gpu).toEqual(Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1));
+    expect(mesh._tangentVersion).toBe(uv);
+    expect(mesh._normalVersion).toBeGreaterThan(normals);
+
+    const written = mesh._normalVersion;
+    stream.setData(Float32Array.of(1), 24);
+    expect(mesh._normalVersion).toBe(written);
+    stream.setData(Float32Array.of(1), offset + 20);
+    expect(mesh._normalVersion).toBeGreaterThan(written);
+    mesh.destroy();
+    stream.destroy();
   });
 
   it("VertexElements", () => {

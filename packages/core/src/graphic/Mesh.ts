@@ -208,5 +208,6 @@ export abstract class Mesh extends ReferResource {
  */
 export enum MeshModifyFlags {
   Bounds = 0x1,
-  VertexElements = 0x2
+  VertexElements = 0x2,
+  BufferReleased = 0x4
 }

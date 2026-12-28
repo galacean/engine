@@ -124,7 +124,7 @@ export function resetSession(session: ClothSession): boolean {
   let decomp: DecomposedRest | null = null;
   if (session.sharedFabric) {
     const skin = session.renderer instanceof SkinnedMeshRenderer ? session.renderer.skin : null;
-    decomp = !skin ? decomposeSurfaceRest(session.renderer, session.simFrame, !!session.render.tangents) : null;
+    decomp = !skin ? decomposeSurfaceRest(session.renderer, session.simFrame) : null;
     const { layout, scale } = session.sharedFabric;
     const sources = rigidPinIds(session.pins).sort((a, b) => a - b);
     if (layout !== fabricLayout(session.backend, session.renderer, !!session.owner.proxyMesh, sources)) return false;

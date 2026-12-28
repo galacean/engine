@@ -69,6 +69,50 @@ describe("ModelMesh Test", async function () {
     expect(modelMesh.accessible).true;
   });
 
+  it("repacks edited fields without moving blend shape attributes into the main stream", () => {
+    const mesh = new ModelMesh(engine);
+    mesh.setPositions(positions);
+    mesh.setTangents(tangents);
+    mesh.setUVs(uvs);
+    const shape = new BlendShape("bend");
+    shape.addFrame(1, deltaPositions);
+    mesh.addBlendShape(shape);
+    mesh.uploadData(false);
+    const buffer = mesh.vertexBufferBindings[0]!.buffer;
+
+    mesh.setTangents(null);
+    mesh.setColors(colors);
+    buffer.setData(Float32Array.of(0.75, 0.125), 28);
+    mesh.uploadData(false);
+    expect(mesh.vertexElements.map((e) => [e.attribute, e.offset])).toEqual([
+      [VertexAttribute.Position, 0],
+      [VertexAttribute.UV, 12],
+      [VertexAttribute.Color, 20],
+      ["POSITION_BS0", 0]
+    ]);
+    expect(mesh.getUVs()![0]).toEqual(new Vector2(0.75, 0.125));
+    const data = new Float32Array(2);
+    buffer.getData(data, 12);
+    expect([...data]).toEqual([0.75, 0.125]);
+    mesh.destroy();
+  });
+
+  it("uses the new stride even when the vertex buffer byte length stays unchanged", () => {
+    const mesh = new ModelMesh(engine);
+    mesh.setPositions(positions);
+    mesh.setNormals(normals);
+    mesh.uploadData(false);
+    mesh.setPositions([...positions, ...positions]);
+    mesh.setNormals(null);
+    mesh.uploadData(false);
+    const binding = mesh.vertexBufferBindings[0]!;
+    expect(binding.stride).toBe(12);
+    const data = new Float32Array(3);
+    binding.buffer.getData(data, 5 * binding.stride);
+    expect([...data]).toEqual([1, 1, 0]);
+    mesh.destroy();
+  });
+
   it("set position data", () => {
     modelMesh.setPositions(positionsX);
     expect(modelMesh.vertexCount).eq(4);

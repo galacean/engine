@@ -109,7 +109,7 @@ export interface IClothInstance {
    * When `> 0`, `vertices` and `bounds` reflect the new pose.
    */
   step(dt: number, pinCount: number, colliderCount: number, targetCount: number): number;
-  /** Rigidly transport particles / clear inertia and wake; optionally republish render output. */
+  /** Rigidly transport particles and fallback tangents, clear inertia and wake. Optionally republish render output. */
   transport(
     cx: number,
     cy: number,

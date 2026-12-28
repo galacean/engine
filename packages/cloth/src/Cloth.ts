@@ -19,7 +19,7 @@ import {
   resolveClothPins
 } from "./ClothFabric";
 import { ClothSimulationSpace } from "./ClothFrame";
-import { ClothRuntime } from "./ClothRuntime";
+import { ClothRuntime, liveSessions } from "./ClothRuntime";
 import {
   ClothSession,
   createSession,
@@ -40,7 +40,7 @@ import {
   setSessionVertex,
   teleportSession
 } from "./ClothSessionOps";
-import { bakeSurface, bakeTopology, surfaceMatches } from "./TopologyBaker";
+import { acquireMeshBake, releaseMeshBake, surfaceMatches } from "./TopologyBaker";
 
 /** One value per simulation mesh vertex, before welding. */
 export type Samples = readonly number[] | Float32Array;
@@ -342,6 +342,7 @@ export class Cloth extends Component {
   _invalidateSession(): void {
     const session = this._binding;
     this._binding = null;
+    if (session) releaseMeshBake(session.mesh, session.topology);
     if (session instanceof ClothSession) {
       this._addResourceReferCount(session.primitive, -1);
       releaseSession(session);
@@ -420,17 +421,16 @@ export class Cloth extends Component {
     const replacesSession = this._binding instanceof ClothSession || this._binding?.replacesSession;
     this._invalidateSession();
     if (!(mesh instanceof ModelMesh)) throw new Error("Cloth requires an uploaded ModelMesh.");
-    const sim = this._proxyMesh ?? mesh;
     const backstop = this._constraints?.backstopRadii?.some((r) => r > 0) ?? false;
-    const topology = bakeTopology(
-      sim,
+    const { topology, render } = acquireMeshBake(
+      mesh,
+      this._proxyMesh ?? mesh,
       this._weldVertices,
       renderer instanceof SkinnedMeshRenderer,
       backstop,
       this._subMeshIndex,
       cache
     );
-    const render = sim === mesh ? topology : bakeSurface(mesh, this._weldVertices);
     return (this._binding = { renderer, mesh, topology, render, replacesSession });
   }
   private _ensureSession(): ClothSession | null {
@@ -463,6 +463,12 @@ export class Cloth extends Component {
     const prepared = binding ?? this._prepare(renderer, cache);
     const pins = prepared.pins ?? resolveClothPins(prepared, this._pins, this._weights, this._proxyMesh, cache);
     const s = createSession(this, prepared, bindInactivePins(prepared, pins), this._constraints);
+    // Backend callbacks can disable or rebind the owner during creation.
+    if (this._binding !== prepared) {
+      releaseSession(s);
+      return null;
+    }
+    liveSessions.set(renderer, s);
     this._addResourceReferCount(s.primitive, 1);
     return (this._binding = s);
   }

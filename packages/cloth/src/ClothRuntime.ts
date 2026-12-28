@@ -6,6 +6,7 @@ import { WasmClothBackend, WasmClothKernel } from "./WasmClothBackend";
 
 export const liveSessions = new Map<MeshRenderer, ClothSession>();
 
+/** Self-hosted binaries must come from the same package version as the cloth runtime. */
 export type ClothRuntimeOptions =
   | { wasmBinary: BufferSource; wasmUrl?: never; wasmSIMDUrl?: never }
   | { wasmUrl: string; wasmSIMDUrl?: string; wasmBinary?: never };

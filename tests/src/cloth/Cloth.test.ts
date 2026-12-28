@@ -1,6 +1,7 @@
 import {
   Buffer,
   BufferBindFlag,
+  BufferMesh,
   BufferUsage,
   Camera,
   Color,
@@ -620,6 +621,7 @@ it("updates both simulation and draw indices when the uploaded index buffer grow
   m.uploadData(false);
   const { renderer, component } = cloth(m);
   tick();
+  const oldIndex = m._primitive.indexBufferBinding!.buffer;
   m.setIndices(Uint16Array.of(0, 1, 2, 1, 3, 2));
   m.subMeshes[0].count = 6;
   m.uploadData(false);
@@ -628,6 +630,7 @@ it("updates both simulation and draw indices when the uploaded index buffer grow
   expect(component.readVertex(0, new Vector3())).toBe(true);
   tick();
   expect(component.getConstraintEdges()).toContain(3);
+  expect(oldIndex.destroyed).toBe(true);
   expect(renderer["_overridePrimitive"]!.indexBufferBinding).toBe(m._primitive.indexBufferBinding);
   // Draw ranges can also change without another index upload.
   m.subMeshes[0].count = 3;
@@ -781,6 +784,29 @@ it("queries and drives the replacement mesh before the next frame", () => {
   expect(vertices(renderer)[1]).toBeGreaterThan(0);
 });
 
+it("drops retired bindings from all cloths without destroying a third user's buffer", () => {
+  const m = new ModelMesh(engine);
+  m.setPositions([new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+  m.addSubMesh(0, 3);
+  m.uploadData(false);
+  const shared = m.vertexBufferBindings[0]!;
+  const other = new BufferMesh(engine);
+  other.setVertexBufferBinding(shared);
+  entity().addComponent(MeshRenderer).mesh = other;
+  const a = cloth(m);
+  const b = cloth(m);
+  tick();
+  m.setColors([new Color(), new Color(), new Color()]);
+  m.uploadData(false);
+  expect(shared.buffer.refCount).toBe(1);
+  expect(shared.buffer.destroyed).toBe(false);
+  expect(a.renderer["_overridePrimitive"]).toBeNull();
+  expect(b.renderer["_overridePrimitive"]).toBeNull();
+  tick();
+  expect(a.component.readVertex(0, new Vector3())).toBe(true);
+  expect(b.component.readVertex(0, new Vector3())).toBe(true);
+});
+
 it.each([false, true])("rebinds resized simulation meshes before reading stale vertices (proxy %s)", (proxy) => {
   const m = new ModelMesh(engine);
   const points = [new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)];
@@ -790,6 +816,7 @@ it.each([false, true])("rebinds resized simulation meshes before reading stale v
   const { component } = cloth(proxy ? mesh(points.map(({ x, y, z }) => [x, y, z])) : m);
   if (proxy) component.proxyMesh = m;
   tick();
+  const oldVertices = m.vertexBufferBindings[0]!.buffer;
   m.setPositions([...points, new Vector3(0, 0, 1), new Vector3(1, 0, 1), new Vector3(0, 1, 1)]);
   m.addSubMesh(3, 3);
   m.uploadData(false);
@@ -798,6 +825,7 @@ it.each([false, true])("rebinds resized simulation meshes before reading stale v
   expect(component.readVertex(0, new Vector3())).toBe(false);
   tick();
   expect(component.particleCount).toBe(6);
+  expect(oldVertices.destroyed).toBe(true);
   expect(component.readVertices(positions)).toBe(proxy ? 3 : 6);
   if (proxy) expect(component.setVertexPosition(5, points[0])).toBe(true);
   else expect(positions[17]).toBe(1);
@@ -1211,6 +1239,59 @@ it("stops fast spheres from tunneling when continuousCollision is enabled", () =
   expect(ccdY).toBeLessThan(-1.05);
 });
 
+it("keeps the initial pose and releases cancelled bindings when backend creation reenters", () => {
+  const m = mesh([[0, 0, 0], [1, 0, 0], [0, 0, 1]]);
+  const a = cloth(m);
+  const b = cloth(m);
+  a.root.transform.setPosition(2, 0, 0);
+  a.root.transform.setRotation(0, 0, 90);
+  b.root.transform.setPosition(6, 0, 0);
+  const backend = ClothRuntime.backend!;
+  const create = backend.createInstanceFromFabric.bind(backend);
+  const spy = vi.spyOn(backend, "createInstanceFromFabric");
+  try {
+    spy.mockImplementationOnce((fabric, pins) => {
+      b.component.addImpulse(new Vector3());
+      return create(fabric, pins);
+    });
+    a.component.addImpulse(new Vector3());
+    const p = new Vector3();
+    expect(a.component.readVertex(1, p)).toBe(true);
+    expect(p.x).toBeCloseTo(2);
+    expect(p.y).toBeCloseTo(1);
+
+    const c = cloth(m).component;
+    spy.mockImplementationOnce((fabric, pins) => {
+      c.enabled = false;
+      return create(fabric, pins);
+    });
+    expect(c.setVertexPosition(0, p)).toBe(false);
+    c.destroy();
+    expect(b.component.readVertex(1, p)).toBe(true);
+    expect(p.x).toBeCloseTo(7);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("applies compression compliance independently to cloths sharing the same rest shape", () => {
+  const m = mesh([[0, 0, 0], [1, 0, 0], [0, 0, 1]]);
+  const soft = cloth(m).component;
+  const stiff = cloth(m).component;
+  for (const c of [soft, stiff]) {
+    c.drag = c.lift = c.tetherStiffness = 0;
+    c.setPins([{ vertex: 0 }, { vertex: 2 }]);
+    c.setVertexPosition(1, new Vector3(0.5, 0, 0));
+  }
+  soft.compressionCompliance = 0.05;
+  tick();
+  const p = new Vector3();
+  expect(soft.readVertex(1, p)).toBe(true);
+  expect(p.x).toBeLessThan(0.7);
+  expect(stiff.readVertex(1, p)).toBe(true);
+  expect(p.x).toBeGreaterThan(0.9);
+});
+
 it("keeps a two-corner sheet symmetric under vertex renumbering and preserves vertex IDs when unpinned", () => {
   const count = 9 * 7;
   function sheet(id: (i: number) => number, late = false) {
@@ -1226,7 +1307,14 @@ it("keeps a two-corner sheet symmetric under vertex renumbering and preserves ve
         d = c + 1;
       triangles.push(...(col < 4 ? [i, c, b, b, c, d] : [i, c, d, i, d, b]).map(id));
     }
-    const { component } = cloth(mesh(positions, new Uint16Array(triangles)));
+    const m = new ModelMesh(engine);
+    m.setPositions(positions.map(([x, y, z]) => new Vector3(x, y, z)));
+    if (late) m.setTangents(positions.map(() => new Vector4(0, 0, 1, 1)));
+    m.setIndices(new Uint16Array(triangles));
+    m.addSubMesh(0, triangles.length);
+    m.uploadData(true);
+    const { component, root } = cloth(m);
+    root.transform.setRotation(30, 0, 0);
     component.gravity.y = -9.81;
     component.tetherSlack = 0;
     if (late) component.setVertexPosition(id(0), new Vector3());
@@ -1263,6 +1351,6 @@ it("keeps a two-corner sheet symmetric under vertex renumbering and preserves ve
   expect(p.y).toBeGreaterThan(0);
   b.readVertex(shuffle(54), p);
   expect(p.x).toBe(-0.5);
-  expect(p.z).toBe(0.75);
+  expect(p.z).toBeCloseTo(0.75 * Math.cos(Math.PI / 6), 5);
   expect(b.getConstraintEdges()).toEqual(edges);
 });
