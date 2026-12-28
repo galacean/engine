@@ -135,8 +135,10 @@ describe("Transform test", function () {
     parent.transform.setScale(2, 1, 1);
     child.transform.rotation.z = 45;
     leaf.transform.rotation.z = 45;
+    const sheared = parent.createChild();
+    sheared.transform.localMatrix = child.transform.worldMatrix;
     const changes: number[] = [];
-    for (const node of [child, leaf]) {
+    for (const node of [child, leaf, sheared]) {
       node._updateFlagManager.addListener((flags) => {
         if (flags! & TransformModifyFlags.WorldScale) changes.push(node.instanceId);
       });
@@ -144,10 +146,12 @@ describe("Transform test", function () {
 
     expect(child.transform.lossyWorldScale.x).toBeCloseTo(1.5);
     expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(1);
+    const shearedScale = sheared.transform.lossyWorldScale.x;
     parent.transform.rotation.z = 35;
     expect(changes).toEqual([]);
     expect(child.transform.lossyWorldScale.x).toBeCloseTo(1.5);
     expect(leaf.transform.lossyWorldScale.x).toBeCloseTo(1);
+    expect(sheared.transform.lossyWorldScale.x).toBe(shearedScale);
 
     // The world rotations are still dirty from the parent's turn.
     child.transform.rotation.z = 90;

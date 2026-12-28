@@ -688,10 +688,6 @@ export class Transform extends Component implements ICloneHook<Transform> {
    * @internal
    */
   _propagateWorldFlags(flags: TransformModifyFlags, change?: TransformScaleChange): void {
-    // A non-unit quaternion can change projected scale even during an inherited rigid turn.
-    if (flags === TransformModifyFlags.WmWpWeWq && this._isContainDirtyFlag(NON_UNIT_ROTATION)) {
-      flags |= TransformModifyFlags.WorldScale;
-    }
     if (!this._notifyWorldChange(flags, change)) return;
     // Rotating or scaling a node also moves its descendants.
     const childFlags = flags | TransformModifyFlags.WorldPosition;
