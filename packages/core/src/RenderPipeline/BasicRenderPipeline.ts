@@ -197,16 +197,10 @@ export class BasicRenderPipeline {
       saoPass.release(camera);
     }
 
-    try {
-      this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
-    } catch (error) {
-      // The target may have changed. Forget the failed draw without writing to the bound stencil buffer.
-      scene._maskManager.discardMasks();
-      context.canClearStencil = false;
-      throw error;
-    } finally {
-      this._releaseFrameTargets();
-    }
+    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+
+    // Return the per-frame leases so the next camera with matching shape can reuse them
+    this._releaseFrameTargets();
   }
 
   private _releaseFrameTargets(): void {

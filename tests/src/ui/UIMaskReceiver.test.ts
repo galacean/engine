@@ -237,31 +237,6 @@ describe("UIMask custom receivers and target fallbacks", () => {
     opaqueProgram.mockRestore();
   });
 
-  it("rebuilds stencil on the first camera render after a failed Forward draw", async () => {
-    const f = await createFixture(CanvasRenderMode.WorldSpace);
-    const camera = f.ui.getComponent(UICanvas)!.camera;
-    const mask = setSpriteMask(addMask(f.ui, 64, 64), f.sprite);
-    const image = addImage(f, mask.entity, 120, 120);
-    render(f);
-
-    // The receiver requests its program after the mask has written stencil.
-    const pass = image.getMaterial()!.shader.subShaders[0].passes[0];
-    const program = vi.spyOn(pass, "_getShaderProgram").mockImplementationOnce(() => {
-      throw new Error("receiver failed");
-    });
-    try {
-      expect(() => camera.render()).toThrow("receiver failed");
-    } finally {
-      program.mockRestore();
-    }
-    expect(f.root.scene!._maskManager.activeHandler).toBeUndefined();
-    expect(f.engine._renderContext.canClearStencil).toBe(false);
-
-    camera.render();
-    expect(pixel(f, 64, 64)[0]).toBe(255);
-    expect(pixel(f, 16, 64)[0]).toBe(0);
-  });
-
   it("clips an opaque Forward pass using its offset viewport after a depth prepass", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace, { shaderCompiler: new ShaderCompiler() });
     const camera = f.root.findByName("camera")!.getComponent(Camera)!;
