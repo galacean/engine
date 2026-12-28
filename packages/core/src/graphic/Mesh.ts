@@ -121,47 +121,6 @@ export abstract class Mesh extends ReferResource {
   /**
    * @internal
    */
-  _clearVertexElements(): void {
-    this._primitive.clearVertexElements();
-    this._updateFlagManager.dispatch(MeshModifyFlags.VertexElements);
-  }
-
-  /**
-   * @internal
-   */
-  _addVertexElement(element: VertexElement): void {
-    this._primitive.addVertexElement(element);
-    this._updateFlagManager.dispatch(MeshModifyFlags.VertexElements);
-  }
-
-  /**
-   * @internal
-   */
-  _removeVertexElement(index: number): void {
-    this._primitive.removeVertexElement(index);
-    this._updateFlagManager.dispatch(MeshModifyFlags.VertexElements);
-  }
-
-  /**
-   * @internal
-   * @remarks should use together with `_setVertexElementsLength`
-   */
-  _setVertexElement(index: number, element: VertexElement): void {
-    this._primitive.setVertexElement(index, element);
-    this._updateFlagManager.dispatch(MeshModifyFlags.VertexElements);
-  }
-
-  /**
-   * @internal
-   *
-   */
-  _setVertexElementsLength(length: number): void {
-    this._primitive.setVertexElementsLength(length);
-  }
-
-  /**
-   * @internal
-   */
   _setVertexBufferBinding(index: number, binding: VertexBufferBinding | null): void {
     this._primitive.setVertexBufferBinding(index, binding);
   }
@@ -185,10 +144,12 @@ export abstract class Mesh extends ReferResource {
    * @internal
    */
   protected _setVertexElements(elements: VertexElement[]): void {
-    this._clearVertexElements();
+    const primitive = this._primitive;
+    primitive.clearVertexElements();
     for (let i = 0, n = elements.length; i < n; i++) {
-      this._addVertexElement(elements[i]);
+      primitive.addVertexElement(elements[i]);
     }
+    this._updateFlagManager.dispatch(MeshModifyFlags.VertexElements);
   }
 
   /**

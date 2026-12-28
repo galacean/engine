@@ -46,7 +46,9 @@ export function getMeshoptDecoder() {
       ready: ready,
       useWorkers: function (workerCount?: number) {
         this.workerCount = workerCount ?? this.workerCount;
-        initWorkers(this.workerCount);
+        if (this.workerCount === workers.length) return;
+        this.release();
+        if (this.workerCount > 0) initWorkers(this.workerCount);
       },
       decodeGltfBuffer: function (count, stride, source, mode, filter): Promise<Uint8Array> {
         if (this.workerCount > 0 && workers.length === 0) this.useWorkers();
@@ -60,9 +62,12 @@ export function getMeshoptDecoder() {
         });
       },
       release() {
+        // Busy workers finish the requests they have already accepted
         for (let i = 0; i < workers.length; i++) {
-          workers[i].object.terminate();
+          const worker = workers[i];
+          if (!worker.pending) worker.object.terminate();
         }
+        workers.length = 0;
       }
     }));
 
@@ -127,6 +132,7 @@ export function getMeshoptDecoder() {
       worker.requests[data.id][data.action](data.value);
 
       delete worker.requests[data.id];
+      if (!worker.pending && !workers.includes(worker)) worker.object.terminate();
     };
 
     return worker;

@@ -10,9 +10,9 @@ export class BlendShape {
   name: string;
 
   /** @internal */
-  _useBlendShapeNormal: boolean = true;
+  _useBlendShapeNormal: boolean = false;
   /** @internal */
-  _useBlendShapeTangent: boolean = true;
+  _useBlendShapeTangent: boolean = false;
   /** @internal */
   _layoutChangeManager: UpdateFlagManager = new UpdateFlagManager();
   /** @internal */
@@ -81,7 +81,7 @@ export class BlendShape {
       frames[i]._dataChangeManager.removeListener(this._frameDataChangeListener);
     }
     frames.length = 0;
-    this._updateUseNormalAndTangent(true, true);
+    this._updateUseNormalAndTangent(false, false);
     this._dataChangeManager.dispatch();
   }
 
@@ -108,17 +108,20 @@ export class BlendShape {
   }
 
   private _updateUseNormalAndTangent(useNormal: boolean, useTangent: boolean): void {
-    const useBlendShapeNormal = this._useBlendShapeNormal && useNormal;
-    const useBlendShapeTangent = this._useBlendShapeTangent && useTangent;
-    if (this._useBlendShapeNormal !== useBlendShapeNormal || this._useBlendShapeTangent !== useBlendShapeTangent) {
-      this._useBlendShapeNormal = useBlendShapeNormal;
-      this._useBlendShapeTangent = useBlendShapeTangent;
-      this._layoutChangeManager.dispatch(0, this);
+    if (this._useBlendShapeNormal !== useNormal || this._useBlendShapeTangent !== useTangent) {
+      this._useBlendShapeNormal = useNormal;
+      this._useBlendShapeTangent = useTangent;
+      this._layoutChangeManager.dispatch();
     }
   }
 
   private _frameDataChangeListener(type: BlendShapeFrameDirty, frame: BlendShapeFrame): void {
-    this._updateUseNormalAndTangent(!!frame.deltaNormals, !!frame.deltaTangents);
+    if (type & BlendShapeFrameDirty.NormalTangent) {
+      this._updateUseNormalAndTangent(
+        this._useBlendShapeNormal || !!frame.deltaNormals,
+        this._useBlendShapeTangent || !!frame.deltaTangents
+      );
+    }
     this._dataChangeManager.dispatch();
   }
 }

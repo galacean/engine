@@ -1,7 +1,5 @@
+import { TypedArray } from "../../base/Constant";
 import { StaticInterfaceImplement } from "../../base/StaticInterfaceImplement";
-import { AnimationCurveLayerOwner } from "../internal/AnimationCurveLayerOwner";
-import { AnimationCurveOwner } from "../internal/animationCurveOwner/AnimationCurveOwner";
-import { Keyframe } from "../Keyframe";
 import { AnimationCurve } from "./AnimationCurve";
 import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculator";
 
@@ -11,46 +9,33 @@ import { IAnimationCurveCalculator } from "./interfaces/IAnimationCurveCalculato
 @StaticInterfaceImplement<IAnimationCurveCalculator<number>>()
 export class AnimationFloatCurve extends AnimationCurve<number> {
   /** @internal */
-  static _isCopyMode: boolean = false;
+  static override readonly _keyValueSize = 1;
   /** @internal */
-  static _supportInterpolationMode: boolean = true;
+  static readonly _isCopyMode = false;
+  /** @internal */
+  static readonly _supportInterpolationMode = true;
+
+  protected declare _values: TypedArray;
 
   /**
    * @internal
    */
-  static _initializeOwner(owner: AnimationCurveOwner<number>): void {
-    owner.defaultValue = 0;
-    owner.fixedPoseValue = 0;
-    owner.baseEvaluateData.value = 0;
-    owner.crossEvaluateData.value = 0;
+  static _lerpValue(source: number, target: number, weight: number): number {
+    return source + (target - source) * weight;
   }
 
   /**
    * @internal
    */
-  static _initializeLayerOwner(owner: AnimationCurveLayerOwner): void {
-    owner.finalValue = 0;
+  static _additiveValue(value: number, weight: number, base: number): number {
+    return base + value * weight;
   }
 
   /**
    * @internal
    */
-  static _lerpValue(srcValue: number, destValue: number, crossWeight: number): number {
-    return srcValue + (destValue - srcValue) * crossWeight;
-  }
-
-  /**
-   * @internal
-   */
-  static _additiveValue(value: number, weight: number, source: number): number {
-    return (source += value * weight);
-  }
-
-  /**
-   * @internal
-   */
-  static _subtractValue(src: number, base: number): number {
-    return src - base;
+  static _subtractValue(source: number, base: number): number {
+    return source - base;
   }
 
   /**
@@ -60,39 +45,34 @@ export class AnimationFloatCurve extends AnimationCurve<number> {
     return 0;
   }
 
-  /**
-   * @internal
-   */
-  static _setValue(source: number): number {
-    return source;
+  protected override _evaluateLinear(start: number, end: number, t: number): number {
+    const values = this._values;
+    const p0 = values[start];
+    return p0 + (values[end] - p0) * t;
   }
 
-  /**
-   * @internal
-   */
-  static _hermiteInterpolationValue(
-    frame: Keyframe<number>,
-    nextFrame: Keyframe<number>,
-    t: number,
-    dur: number
+  protected override _evaluateHermite(
+    start: number,
+    end: number,
+    a: number,
+    bd: number,
+    cd: number,
+    d: number
   ): number {
-    const t0 = frame.outTangent!;
-    const t1 = nextFrame.inTangent!;
-    if (Number.isFinite(t0) && Number.isFinite(t1)) {
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const a = 2.0 * t3 - 3.0 * t2 + 1.0;
-      const b = t3 - 2.0 * t2 + t;
-      const c = t3 - t2;
-      const d = -2.0 * t3 + 3.0 * t2;
-      return a * frame.value + b * t0 * dur + c * t1 * dur + d * nextFrame.value;
-    } else {
-      return frame.value;
-    }
+    const values = this._values;
+    return AnimationCurve._evaluateHermiteScalar(
+      values[start],
+      values[start + 1],
+      values[end - 1],
+      values[end],
+      a,
+      bd,
+      cd,
+      d
+    );
   }
 
-  constructor() {
-    super();
-    this._evaluateData.value = 0;
+  protected override _subtractFirstKey(out: number, offset: number): number {
+    return out - this._values[offset];
   }
 }

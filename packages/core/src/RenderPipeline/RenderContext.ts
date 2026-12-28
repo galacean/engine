@@ -28,6 +28,11 @@ export class RenderContext {
 
   camera: Camera;
   virtualCamera: VirtualCamera;
+  enableAO: boolean;
+  cubeFace: TextureCubeFace | undefined;
+  mipLevel: number;
+  viewportWidth: number;
+  viewportHeight: number;
 
   /** Current pass target. Null denotes the main framebuffer, including external XR framebuffers. */
   renderTarget: RenderTarget | null = null;

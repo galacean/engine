@@ -11,7 +11,6 @@ export class BlendShapeFrame {
   /** @internal */
   _dataChangeManager: UpdateFlagManager = new UpdateFlagManager();
 
-  private _dirty: BlendShapeFrameDirty = BlendShapeFrameDirty.All;
   private _deltaPositions: Vector3[] | null;
   private _deltaNormals: Vector3[] | null;
   private _deltaTangents: Vector3[] | null;
@@ -26,8 +25,7 @@ export class BlendShapeFrame {
 
   set deltaPositions(value: Vector3[]) {
     this._deltaPositions = value;
-    this._dirty |= BlendShapeFrameDirty.Position;
-    this._dataChangeManager.dispatch(this._dirty, this);
+    this._dataChangeManager.dispatch(BlendShapeFrameDirty.Position, this);
   }
 
   /**
@@ -40,8 +38,7 @@ export class BlendShapeFrame {
 
   set deltaNormals(value: Vector3[]) {
     this._deltaNormals = value;
-    this._dirty |= BlendShapeFrameDirty.Normal;
-    this._dataChangeManager.dispatch(this._dirty, this);
+    this._dataChangeManager.dispatch(BlendShapeFrameDirty.Normal, this);
   }
 
   /**
@@ -54,8 +51,7 @@ export class BlendShapeFrame {
 
   set deltaTangents(value: Vector3[]) {
     this._deltaTangents = value;
-    this._dirty |= BlendShapeFrameDirty.Tangent;
-    this._dataChangeManager.dispatch(this._dirty, this);
+    this._dataChangeManager.dispatch(BlendShapeFrameDirty.Tangent, this);
   }
 
   /**
@@ -99,5 +95,6 @@ export enum BlendShapeFrameDirty {
   Position = 0x1,
   Normal = 0x2,
   Tangent = 0x4,
+  NormalTangent = 0x6,
   All = 0x7
 }

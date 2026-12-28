@@ -147,8 +147,6 @@ export function applySceneData(
   const ambientOcclusion = sceneData.ambientOcclusion;
   if (ambientOcclusion) {
     const sceneAO = scene.ambientOcclusion;
-    if (ambientOcclusion.enabledAmbientOcclusion != undefined)
-      sceneAO.enabled = ambientOcclusion.enabledAmbientOcclusion;
     if (ambientOcclusion.quality != undefined) sceneAO.quality = ambientOcclusion.quality;
     if (ambientOcclusion.intensity != undefined) sceneAO.intensity = ambientOcclusion.intensity;
     if (ambientOcclusion.radius != undefined) sceneAO.radius = ambientOcclusion.radius;

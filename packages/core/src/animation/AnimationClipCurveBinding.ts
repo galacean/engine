@@ -1,7 +1,7 @@
 import { Component } from "../Component";
 import { ComponentConstructor, Entity } from "../Entity";
 import { KeyframeValueType } from "./Keyframe";
-import { AnimationCurve } from "./animationCurve";
+import { AnimationCurve } from "./animationCurve/AnimationCurve";
 import { IAnimationCurveCalculator } from "./animationCurve/interfaces/IAnimationCurveCalculator";
 import { AnimationCurveLayerOwner } from "./internal/AnimationCurveLayerOwner";
 import { AnimationCurveOwner } from "./internal/animationCurveOwner/AnimationCurveOwner";
@@ -30,10 +30,23 @@ export class AnimationClipCurveBinding {
    * @remarks support property:"a.b", array: "a.b[0]", method: "a.b('c', 0)"
    */
   getProperty?: string;
-  /** The animation curve. */
-  curve: AnimationCurve<KeyframeValueType> | undefined;
 
-  private _tempCurveOwner = new WeakMap<Entity, AnimationCurveOwner<KeyframeValueType>>();
+  private _curve: AnimationCurve<KeyframeValueType> | undefined;
+  private _tempCurveOwner: WeakMap<Component, AnimationCurveOwner<KeyframeValueType>> | undefined;
+
+  /**
+   * The animation curve.
+   */
+  get curve(): AnimationCurve<KeyframeValueType> | undefined {
+    return this._curve;
+  }
+
+  set curve(curve: AnimationCurve<KeyframeValueType> | undefined) {
+    if (curve === this._curve) return;
+    this._curve = curve;
+    if (this._tempCurveOwner) this._tempCurveOwner = undefined;
+    AnimationCurve._lengthVersion++;
+  }
 
   /**
    * @internal
@@ -41,7 +54,7 @@ export class AnimationClipCurveBinding {
   _createCurveOwner(entity: Entity, component: Component): AnimationCurveOwner<KeyframeValueType> {
     const curveType = (<unknown>this.curve!.constructor) as IAnimationCurveCalculator<KeyframeValueType>;
     const owner = new AnimationCurveOwner(entity, this.type, component, this.property, this.getProperty, curveType);
-    curveType._initializeOwner(owner);
+    if (curveType._isCopyMode) curveType._initializeOwner(owner);
     owner.saveDefaultValue();
     return owner;
   }
@@ -50,11 +63,10 @@ export class AnimationClipCurveBinding {
    * @internal
    */
   _createCurveLayerOwner(owner: AnimationCurveOwner<KeyframeValueType>): AnimationCurveLayerOwner {
-    const curveType = (<unknown>this.curve!.constructor) as IAnimationCurveCalculator<KeyframeValueType>;
     const layerOwner = new AnimationCurveLayerOwner();
     layerOwner.curveOwner = owner;
-    curveType._initializeLayerOwner(layerOwner);
-    // If curve.keys.length is 0, updateFinishedState will assign 0 to the target, causing an error, so initialize by assigning defaultValue to finalValue.
+    if (owner.cureType._isCopyMode) owner.cureType._initializeLayerOwner(layerOwner);
+    // If curve.keyCount is 0, updateFinishedState will assign 0 to the target, causing an error, so initialize by assigning defaultValue to finalValue
     layerOwner.initFinalValue();
     return layerOwner;
   }
@@ -63,10 +75,11 @@ export class AnimationClipCurveBinding {
    * @internal
    */
   _getTempCurveOwner(entity: Entity, component: Component): AnimationCurveOwner<KeyframeValueType> {
-    let owner = this._tempCurveOwner.get(entity);
+    const owners = (this._tempCurveOwner ??= new WeakMap());
+    let owner = owners.get(component);
     if (!owner) {
       owner = this._createCurveOwner(entity, component);
-      this._tempCurveOwner.set(entity, owner);
+      owners.set(component, owner);
     }
     return owner;
   }

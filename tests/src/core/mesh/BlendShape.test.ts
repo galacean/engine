@@ -131,11 +131,11 @@ describe("BlendShape", () => {
     expect(blendShape["_useBlendShapeNormal"]).to.be.eq(true);
     expect(blendShape["_useBlendShapeTangent"]).to.be.eq(true);
 
-    // Test that _userBlendShapeNormal and _useBlendShapeTangent change to false.
+    // A position-only frame keeps the channels contributed by earlier frames.
     blendShape.addFrame(0.3, deltaPositions);
     expect(blendShape.frames.length).to.be.eq(3);
-    expect(blendShape["_useBlendShapeNormal"]).to.be.eq(false);
-    expect(blendShape["_useBlendShapeTangent"]).to.be.eq(false);
+    expect(blendShape["_useBlendShapeNormal"]).to.be.eq(true);
+    expect(blendShape["_useBlendShapeTangent"]).to.be.eq(true);
   });
 
   it("clearFrames", () => {
@@ -152,6 +152,13 @@ describe("BlendShape", () => {
 
     // Test that clearFrames works correctly.
     blendShape.clearFrames();
+    expect(blendShape._useBlendShapeNormal).toBe(false);
+    expect(blendShape._useBlendShapeTangent).toBe(false);
+    blendShape.addFrame(0.4, deltaPositions, deltaNormals);
+    blendShape.addFrame(0.7, deltaPositions, null, deltaTangents);
+    expect(blendShape._useBlendShapeNormal).toBe(true);
+    expect(blendShape._useBlendShapeTangent).toBe(true);
+    blendShape.clearFrames();
 
     // Test that blendShapeFrame not be released.
     expect(blendShape.frames.length).to.be.eq(0);
@@ -163,6 +170,37 @@ describe("BlendShape", () => {
     expect(blendShapeFrame.deltaTangents[0]).to.deep.include({ x: 0, y: 1, z: 0 });
     expect(blendShapeFrame.deltaTangents[1]).to.deep.include({ x: 1, y: 1, z: 1 });
   });
+
+  it.each(["deltaNormals", "deltaTangents"] as const)(
+    "preserves the frame layout when restoring %s after positions",
+    (attribute) => {
+      const mesh = PrimitiveMesh.createPlane(engine, 1, 1);
+      try {
+        const shape = new BlendShape("test");
+        const deltas = Array.from({ length: mesh.vertexCount }, () => new Vector3());
+        const frame = shape.addFrame(1, deltas, deltas, deltas);
+        mesh.addBlendShape(shape);
+        mesh.uploadData(true);
+
+        const attributes = () => mesh.vertexElements.map((element) => element.attribute);
+        const layout = attributes();
+        expect(layout).toContain("NORMAL_BS0");
+        expect(layout).toContain("TANGENT_BS0");
+        expect(frame.deltaNormals).toBeNull();
+        expect(frame.deltaTangents).toBeNull();
+
+        frame.deltaPositions = deltas;
+        expect(attributes()).toEqual(layout);
+        frame[attribute] = deltas;
+        expect(attributes()).toEqual(layout);
+        frame[attribute === "deltaNormals" ? "deltaTangents" : "deltaNormals"] = deltas;
+        mesh.uploadData(true);
+        expect(attributes()).toEqual(layout);
+      } finally {
+        mesh.destroy();
+      }
+    }
+  );
 
   it("_releaseData", () => {
     const blendShape = new BlendShape("BlendShape");

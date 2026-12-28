@@ -2,7 +2,7 @@
  * Depth texture mode.
  */
 export enum DepthTextureMode {
-  /* No depth texture. */
+  /* No explicit depth texture request. */
   None,
   /* Generate depth texture by pre-pass rendering. */
   PrePass

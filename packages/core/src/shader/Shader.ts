@@ -228,6 +228,7 @@ export class Shader implements IReferable {
         }
       }
     }
+    engine._shaderProgramMaps.length = 0;
   }
 
   private static _resolveUsePass(passName: string): ShaderPass {

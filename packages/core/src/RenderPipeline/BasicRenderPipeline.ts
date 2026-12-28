@@ -45,7 +45,7 @@ export class BasicRenderPipeline {
   private _internalColorTarget: RenderTarget | null = null;
   private _cascadedShadowCasterPass: CascadedShadowCasterPass;
   private _depthOnlyPass: DepthOnlyPass;
-  private _saoPass: ScalableAmbientObscurancePass;
+  private _saoPass: ScalableAmbientObscurancePass | null = null;
   private _opaqueTexturePass: OpaqueTexturePass;
   private _finalPass: FinalPass;
   private _copyBackgroundTexture: Texture2D | null;
@@ -62,7 +62,6 @@ export class BasicRenderPipeline {
     this._cullingResults = new CullingResults();
     this._cascadedShadowCasterPass = new CascadedShadowCasterPass(camera);
     this._depthOnlyPass = new DepthOnlyPass(engine);
-    this._saoPass = new ScalableAmbientObscurancePass(engine, shaders.scalableAmbientOcclusion);
     this._opaqueTexturePass = new OpaqueTexturePass(engine);
     this._finalPass = new FinalPass(engine, shaders.finalSRGB, shaders.finalAntiAliasing);
   }
@@ -76,13 +75,28 @@ export class BasicRenderPipeline {
     const shaderData = this._camera.shaderData;
     shaderData.setTexture(Camera._cameraDepthTextureProperty, null);
     shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
+    this._releaseFrameTargets();
     this._depthOnlyPass.release();
-    this._saoPass.destroy(this._camera);
+    this._saoPass?.destroy(this._camera);
     this._opaqueTexturePass.release();
     this._finalPass.destroy();
 
-    this._releaseFrameTargets();
     this._camera = null!;
+  }
+
+  /** @internal */
+  _prepareShaderData(): void {
+    const camera = this._camera;
+    if (camera.enableAmbientOcclusion) {
+      this._saoPass ??= new ScalableAmbientObscurancePass(
+        camera.engine,
+        Engine._builtinShaders.scalableAmbientOcclusion
+      );
+      camera.shaderData.enableMacro(ScalableAmbientObscurancePass._enableMacro);
+    } else {
+      // A cloned camera can inherit the macro without owning a pass.
+      camera.shaderData.disableMacro(ScalableAmbientObscurancePass._enableMacro);
+    }
   }
 
   /**
@@ -93,6 +107,11 @@ export class BasicRenderPipeline {
    * @param ignoreClear - Ignore clear flag
    */
   render(context: RenderContext, cubeFace?: TextureCubeFace, mipLevel?: number, ignoreClear?: CameraClearFlags) {
+    // A previous draw may have been interrupted before it returned its frame targets.
+    this._saoPass?.release(this._camera);
+    this._releaseFrameTargets();
+    this._cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.All);
+
     const camera = this._camera;
     const { engine, renderTarget } = camera;
     const scene = camera.scene!;
@@ -101,17 +120,25 @@ export class BasicRenderPipeline {
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
     const depthOnlyPass = this._depthOnlyPass;
-    const ambientOcclusionEnabled = scene.ambientOcclusion._isValid();
-
-    // Ambient occlusion enable will force enable depth prepass
-    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || ambientOcclusionEnabled;
+    const { intensity } = scene.ambientOcclusion;
+    const willRenderAO = context.enableAO && intensity > 0 && Number.isFinite(intensity);
+    const depthPassEnabled = camera.depthTextureMode === DepthTextureMode.PrePass || willRenderAO;
     const finalClearFlags = camera.clearFlags & ~(ignoreClear ?? CameraClearFlags.None);
     const msaaSamples = Math.min(
       renderTarget ? renderTarget.antiAliasing : camera.msaaSamples,
       rhi.capability.maxAntiAliasing
     );
 
-    cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.All);
+    context.cubeFace = cubeFace;
+    context.mipLevel = mipLevel ?? 0;
+    if (renderTarget && mipLevel) {
+      const { viewport } = camera;
+      context.viewportWidth = Math.max(1, Math.floor((renderTarget.width >> mipLevel) * viewport.z));
+      context.viewportHeight = Math.max(1, Math.floor((renderTarget.height >> mipLevel) * viewport.w));
+    } else {
+      context.viewportWidth = camera.pixelViewport.width;
+      context.viewportHeight = camera.pixelViewport.height;
+    }
 
     // Copy the background when MSAA prevents a direct blit or sRGB needs conversion to linear.
     const isSRGBBackground = !renderTarget || renderTarget.getColorTexture(0)!.isSRGBColorSpace;
@@ -160,10 +187,9 @@ export class BasicRenderPipeline {
           depthFormat = needsStencil ? TextureFormat.Stencil : null;
         }
       }
-      const viewport = camera.pixelViewport;
       this._internalColorTarget = pool.allocateRenderTarget(
-        viewport.width,
-        viewport.height,
+        context.viewportWidth,
+        context.viewportHeight,
         camera._getInternalColorTextureFormat(),
         depthFormat,
         false,
@@ -177,8 +203,8 @@ export class BasicRenderPipeline {
       if (this._shouldCopyBackgroundColor) {
         const colorTexture = camera.renderTarget?.getColorTexture(0);
         this._copyBackgroundTexture = pool.allocateTexture(
-          viewport.width,
-          viewport.height,
+          context.viewportWidth,
+          context.viewportHeight,
           colorTexture?.format ?? TextureFormat.R8G8B8A8_UNorm,
           false,
           colorTexture?.isSRGBColorSpace ?? false,
@@ -188,36 +214,26 @@ export class BasicRenderPipeline {
       }
     }
 
-    // Scalable ambient obscurance pass
-    // Before opaque pass so materials can sample ambient occlusion in BRDF
-    const saoPass = this._saoPass;
-    if (ambientOcclusionEnabled) {
-      saoPass.onRender(context, depthOnlyPass.renderTarget!);
-    } else {
-      saoPass.release(camera);
-    }
+    this._saoPass?.onRender(context, willRenderAO ? depthOnlyPass.renderTarget : null);
 
-    this._drawRenderPass(context, camera, finalClearFlags, cubeFace, mipLevel);
+    this._drawRenderPass(context, camera, finalClearFlags);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
   }
 
   private _releaseFrameTargets(): void {
-    const pool = this._camera.engine._renderTargetPool;
-    pool.freeRenderTarget(this._internalColorTarget);
-    pool.freeTexture(this._copyBackgroundTexture);
-    this._internalColorTarget = null;
-    this._copyBackgroundTexture = null;
+    if (this._internalColorTarget) {
+      this._camera.engine._renderTargetPool.freeRenderTarget(this._internalColorTarget);
+      this._internalColorTarget = null;
+    }
+    if (this._copyBackgroundTexture) {
+      this._camera.engine._renderTargetPool.freeTexture(this._copyBackgroundTexture);
+      this._copyBackgroundTexture = null;
+    }
   }
 
-  private _drawRenderPass(
-    context: RenderContext,
-    camera: Camera,
-    finalClearFlags: CameraClearFlags,
-    cubeFace?: TextureCubeFace,
-    mipLevel?: number
-  ) {
+  private _drawRenderPass(context: RenderContext, camera: Camera, finalClearFlags: CameraClearFlags) {
     const cullingResults = this._cullingResults;
     const { opaqueQueue, alphaTestQueue, transparentQueue } = cullingResults;
 
@@ -229,7 +245,9 @@ export class BasicRenderPipeline {
     const internalColorTarget = this._internalColorTarget;
     const colorTarget = internalColorTarget || camera.renderTarget;
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
-    const needFlipProjection = !!internalColorTarget || (camera.renderTarget && cubeFace == undefined);
+    const cubeFace = internalColorTarget ? undefined : context.cubeFace;
+    const mipLevel = internalColorTarget ? 0 : context.mipLevel;
+    const needFlipProjection = !!colorTarget && cubeFace === undefined;
     const keepColorFlag = !!internalColorTarget && !(finalClearFlags & CameraClearFlags.Color);
 
     if (context.flipProjection !== needFlipProjection) {
@@ -309,6 +327,7 @@ export class BasicRenderPipeline {
     transparentQueue.render(context, PipelineStage.Forward);
     maskManager.exitMask(context);
     context.canClearStencil = false;
+    this._saoPass?.release(camera);
 
     // Resolve internal MSAA color and discard transient depth/stencil before post-processing or final blit
     if (internalColorTarget) {
