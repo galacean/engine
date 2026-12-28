@@ -88,7 +88,7 @@ function config({ location, pkgJson }) {
       const umdConfig = pkgJson.umd;
 
       if (compress) {
-        curPlugins.push(minify({ sourceMap: true }));
+        curPlugins.push(minify({ sourceMap: true, ecma: 2020 }));
       }
 
       const file = path.join(location, "dist", compress ? "browser.min.js" : "browser.js");
@@ -262,59 +262,193 @@ function shaderParserModuleConfig() {
   };
 }
 
-async function makeRollupConfig({ type, compress = true, visualizer = true, ..._ }) {
-  return config({ ..._ })[type](compress, visualizer);
+function sanitizeEmscriptenGlue(code, exportVar, parse) {
+  const ast = parse(code);
+  const edits = [];
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (node.type === "VariableDeclarator" && node.id?.type === "Identifier" && node.init) {
+      if (node.id.name === "ENVIRONMENT_IS_NODE") {
+        edits.push([node.init.start, node.init.end, "false"]);
+        return;
+      }
+      if (node.id.name === "_scriptName" || node.id.name === "_scriptDir") {
+        edits.push([node.init.start, node.init.end, "undefined"]);
+        return;
+      }
+    }
+    if (node.type === "IfStatement") {
+      if (
+        node.test?.type === "Identifier" &&
+        (node.test.name === "ENVIRONMENT_IS_NODE" || node.test.name === "_scriptDir")
+      ) {
+        edits.push([node.consequent.start, node.consequent.end, "{}"]);
+        if (node.alternate) walk(node.alternate);
+        return;
+      }
+      const text = code.slice(node.start, node.end);
+      if (
+        (/^if\s*\(\s*typeof\s+(exports|define)\s*===?/.test(text) && text.includes(exportVar)) ||
+        (/^if\s*\(\s*typeof\s+__filename\b/.test(text) && text.includes("_scriptDir"))
+      ) {
+        edits.push([node.start, node.end, ""]);
+        return;
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === "start" || key === "end" || key === "type") continue;
+      const child = node[key];
+      if (Array.isArray(child)) {
+        for (let i = 0; i < child.length; i++) walk(child[i]);
+      } else if (child && typeof child.type === "string") {
+        walk(child);
+      }
+    }
+  };
+  walk(ast);
+  edits.sort((a, b) => b[0] - a[0]);
+  let out = code;
+  for (let i = 0; i < edits.length; i++) {
+    const [start, end, replacement] = edits[i];
+    out = out.slice(0, start) + replacement + out.slice(end);
+  }
+  out = out
+    .replace(
+      /new WebAssembly\.RuntimeError\(/g,
+      'new (typeof WebAssembly!=="undefined"&&WebAssembly.RuntimeError||Error)('
+    )
+    .replace(
+      /if\s*\(\s*typeof WebAssembly\s*!==\s*["']object["']\s*\)/g,
+      'if(!Module["instantiateWasm"]&&typeof WebAssembly!=="object")'
+    );
+  const classic = out.replace(new RegExp(`\\bvar\\s+${exportVar}\\s*=`), `globalThis.${exportVar}=`);
+  const esm = `${out}\nexport default ${exportVar};\n`;
+  return { classic, esm };
 }
 
-let promises = [];
+function attachRuntimeAssets(build, { location, pkgJson, emitAssets }) {
+  const { assetDirectory, emscriptenGlue } = pkgJson;
+  if (!assetDirectory) return build;
 
-switch (BUILD_TYPE) {
-  case "UMD":
-    promises.push(...getUMD());
-    break;
-  case "MODULE":
-    promises.push(...getModule());
-    break;
-  case "BUNDLED":
-    promises.push(...getBundled());
-    break;
-  case "ALL":
-    promises.push(...getAll());
-    break;
-  default:
-    break;
+  const glueByPath = new Map();
+  if (emscriptenGlue) {
+    for (const [rel, exportVar] of Object.entries(emscriptenGlue)) {
+      glueByPath.set(path.resolve(location, rel), exportVar);
+    }
+  }
+  const sourceDirectory = path.join(location, assetDirectory);
+  const urlPattern = new RegExp(`new URL\\((["'])(?:\\.\\.\\/)+${assetDirectory}\\/`, "g");
+  build.plugins.push({
+    name: "package-asset-urls",
+    transform(code) {
+      if (!code.includes(`${assetDirectory}/`)) return null;
+      const next = code.replace(urlPattern, `new URL($1./${assetDirectory}/`);
+      return next === code ? null : { code: next, map: null };
+    },
+    renderDynamicImport({ format, targetModuleId }) {
+      // Preserve native dynamic import() in Node CJS for external .mjs runtime glue.
+      if (format === "cjs" && targetModuleId === null) {
+        return { left: "import(", right: ")" };
+      }
+      return null;
+    }
+  });
+  if (emitAssets) {
+    build.plugins.push({
+      name: "package-assets",
+      buildStart() {
+        this.addWatchFile(sourceDirectory);
+        fs.rmSync(path.join(location, "dist", assetDirectory), { recursive: true, force: true });
+      },
+      generateBundle({ format }) {
+        if (format === "cjs") return;
+        for (const filename of fs.readdirSync(sourceDirectory)) {
+          const abs = path.resolve(sourceDirectory, filename);
+          const exportVar = glueByPath.get(abs);
+          if (exportVar) {
+            const stem = filename.replace(/\.js$/, "");
+            const { classic, esm } = sanitizeEmscriptenGlue(fs.readFileSync(abs, "utf8"), exportVar, (src) =>
+              this.parse(src)
+            );
+            this.emitFile({ type: "asset", fileName: `${assetDirectory}/${stem}.js`, source: classic });
+            this.emitFile({ type: "asset", fileName: `${assetDirectory}/${stem}.mjs`, source: esm });
+          } else {
+            this.emitFile({
+              type: "asset",
+              fileName: `${assetDirectory}/${filename}`,
+              source: fs.readFileSync(abs)
+            });
+          }
+        }
+      }
+    });
+  }
+  return build;
+}
+
+function makeRollupConfig({ location, pkgJson, type, compress = true }) {
+  const nodeEntryPath = path.join(location, "src/node.ts");
+  const hasNodeEntry = type === "module" && fs.existsSync(nodeEntryPath);
+  const emitAssets = type === "module" || (BUILD_TYPE === "UMD" && compress);
+
+  if (!hasNodeEntry) {
+    const build = config({ location, pkgJson })[type](compress);
+    return attachRuntimeAssets(build, { location, pkgJson, type, compress, emitAssets });
+  }
+
+  // Shared ESM build (browser `dist/module.js` + thin Node `dist/node.module.js`) + Node CJS `dist/main.js`.
+  const esmBuild = config({ location, pkgJson }).module();
+  const baseExternal = esmBuild.external;
+  const isNodeExternal = (id, parent, isResolved) =>
+    id === "node:fs/promises" ||
+    id === "node:url" ||
+    (typeof baseExternal === "function" ? baseExternal(id, parent, isResolved) : false);
+  esmBuild.input = {
+    module: path.join(location, "src/index.ts"),
+    "node.module": nodeEntryPath
+  };
+  esmBuild.external = isNodeExternal;
+  esmBuild.output = [
+    {
+      dir: path.join(location, "dist"),
+      format: "es",
+      sourcemap: true,
+      entryFileNames: "[name].js",
+      chunkFileNames: "[name].js"
+    }
+  ];
+  attachRuntimeAssets(esmBuild, { location, pkgJson, type, compress, emitAssets });
+
+  const cjsBuild = config({ location, pkgJson }).module();
+  cjsBuild.input = nodeEntryPath;
+  cjsBuild.external = isNodeExternal;
+  cjsBuild.output = [cjsBuild.output[1]];
+  attachRuntimeAssets(cjsBuild, { location, pkgJson, type, compress, emitAssets: false });
+
+  return [esmBuild, cjsBuild];
 }
 
 function getUMD() {
   const configs = pkgs.filter((pkg) => pkg.pkgJson.umd);
   return configs
-    .map((config) => makeRollupConfig({ ...config, type: "umd" }))
-    .concat(
-      configs.map((config) =>
-        makeRollupConfig({
-          ...config,
-          type: "umd",
-          compress: false,
-          visualizer: false
-        })
-      )
-    );
+    .flatMap((config) => makeRollupConfig({ ...config, type: "umd" }))
+    .concat(configs.flatMap((config) => makeRollupConfig({ ...config, type: "umd", compress: false })));
 }
 
 function getModule() {
   const configs = pkgs.filter((pkg) => pkg.pkgJson.name !== "@galacean/engine-shader-parser");
-  const result = configs.map((config) => makeRollupConfig({ ...config, type: "module" }));
+  const result = configs.flatMap((config) => makeRollupConfig({ ...config, type: "module" }));
   result.push(shaderParserModuleConfig());
 
   // Build shader package "sources" subpath entry (raw .shader strings for editor)
   const shaderPkg = pkgs.find((pkg) => pkg.pkgJson.name === "@galacean/engine-shader");
   if (shaderPkg) {
-    result.push(makeRollupConfig({ ...shaderPkg, type: "sources" }));
+    result.push(...[].concat(makeRollupConfig({ ...shaderPkg, type: "sources" })));
   }
 
   const analyzerPkg = pkgs.find((pkg) => pkg.pkgJson.name === "@galacean/engine-shader-analyzer");
   if (analyzerPkg) {
-    result.push(makeRollupConfig({ ...analyzerPkg, type: "analyzerCli" }));
+    result.push(...[].concat(makeRollupConfig({ ...analyzerPkg, type: "analyzerCli" })));
   }
 
   return result;
@@ -332,8 +466,19 @@ function getBundled() {
   return [];
 }
 
-function getAll() {
-  return [...getModule(), ...getUMD(), ...getBundled()];
+function getBuildConfigs() {
+  switch (BUILD_TYPE) {
+    case "UMD":
+      return getUMD();
+    case "MODULE":
+      return getModule();
+    case "BUNDLED":
+      return getBundled();
+    case "ALL":
+      return [...getModule(), ...getUMD(), ...getBundled()];
+    default:
+      return [];
+  }
 }
 
-export default Promise.all(promises);
+export default getBuildConfigs();

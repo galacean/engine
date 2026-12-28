@@ -25,9 +25,21 @@ const engine = await WebGLEngine.create({
 });
 ```
 
+The UMD, ESM, and CommonJS bundles keep the PhysX JavaScript glue separate from the main entry and lazily load both the shared glue (`physx.release.mjs` / `physx.release.js`, reused by both standard and SIMD builds) and the selected `.wasm` binary in parallel from `./libs/` beside the entry file. Both the glue factory and compiled `WebAssembly.Module` instances are cached per URL across repeated initializations. When self-hosting, copy `dist/libs/` alongside that entry file.
+
+In 2.0, direct npm imports and URLs on npm mirrors such as jsDelivr use `@galacean/engine-physics-physx/dist/libs/*`. The Galacean CDN serves `dist/` as the version root, so its runtime files live under `<version>/libs/*`.
+
+In Vite development, add `@galacean/engine-physics-physx` to `optimizeDeps.exclude` so `new URL("./libs/*", import.meta.url)` resolves relative to the package (Vite production builds, Node.js, and module Workers require no extra configuration).
+
+ESM pages, module Workers, and Node.js load `physx.release.mjs` via `import()` with zero script injection or global `PHYSX` pollution (compatible with Trusted Types and Strict CSP). Classic UMD `<script>` pages and classic Workers load `physx.release.js` so cross-origin UMD hosts only need CORS on `.wasm` and work with static file hosts serving non-JS MIME types. A classic Worker loading UMD from another directory via `importScripts()` requires explicit `glueUrl` and `.wasm` URLs.
+
+To host runtime assets separately, set `wasmModeUrl` for `physx.release.wasm` and `wasmSIMDModeUrl` for `physx.release.simd.wasm` in the second constructor argument, and optionally `glueUrl` to relocate the shared JavaScript glue as well.
+
+For custom instantiation (such as mini-game subpackages with `WXWebAssembly`/`TTWebAssembly`, or precompiled `WebAssembly.Module`), pass a `PhysXRuntimeLoader` callback (`() => Promise<any>`) as the second constructor argument, or register a host-wide default via `PhysXPhysics.setDefaultRuntimeLoader(loader)`. Pass `PhysXRuntimeMode.WebAssemblySIMD` explicitly when the custom loader supplies the SIMD build.
+
 ## Backend Notes
 
-PhysX provides complete physics functionality and high-performance simulation. It requires WebAssembly; `Auto` runtime mode only selects between SIMD and non-SIMD WebAssembly builds. Choosing the PhysX backend adds about 2.5 MB of wasm/js runtime files, which can affect package size and initialization speed.
+PhysX requires WebAssembly. `Auto` selects SIMD when supported and otherwise uses the standard build. Startup fetches the shared glue (~14 KB gzipped) and the selected `.wasm` binary in parallel (about 2.35 MiB for standard or 2.81 MiB for SIMD uncompressed; ~0.95 MiB gzipped).
 
 | Feature                        | physics-physx |
 | ------------------------------ | ------------- |
