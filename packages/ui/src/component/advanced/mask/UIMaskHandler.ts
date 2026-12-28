@@ -17,7 +17,7 @@ import {
   Vector4
 } from "@galacean/engine";
 import type { MaskHandler, RenderElement, RenderStateElementMap, ShaderPass } from "@galacean/engine";
-import { cameraMaskEdgeTolerance } from "../../UIBounds";
+import { cameraMaskEdgeTolerance, overlayMaskEdgeTolerance } from "../../UIBounds";
 import type { UIMask } from "../UIMask";
 import type { UIRenderer } from "../../UIRenderer";
 
@@ -41,7 +41,7 @@ function pixelEdge(edge: number, pixels: number): number {
 }
 
 function overlayEdge(edge: number, scale: number, pixels: number): number {
-  return Math.max(0, Math.min(pixels, Math.ceil((edge - 1 / 1024) * scale - 0.5)));
+  return Math.max(0, Math.min(pixels, Math.ceil((edge - overlayMaskEdgeTolerance) * scale - 0.5)));
 }
 
 /** @internal Clips a receiver with one scissor or draws its full mask chain into stencil. */

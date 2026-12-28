@@ -30,7 +30,13 @@ import { UIHitResult } from "../input/UIHitResult";
 import { IElement } from "../interface/IElement";
 import { IGroupAble } from "../interface/IGroupAble";
 import { UIMask } from "./advanced/UIMask";
-import { getAxisAlignedFrustumBounds, isBehindEye, preservesWorldXYOverlap, projectBox } from "./UIBounds";
+import {
+  getAxisAlignedFrustumBounds,
+  intersectBounds,
+  isBehindEye,
+  preservesWorldXYOverlap,
+  projectBox
+} from "./UIBounds";
 import { UIGroup } from "./UIGroup";
 import { UIRenderer } from "./UIRenderer";
 import { UITransform } from "./UITransform";
@@ -478,23 +484,18 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       if (subShader && VertexMergeBatcher.disablesBatching(subShader)) {
         bounds.set(0, 0, width, height);
       } else {
-        let left = box.min.x - origin.x,
-          bottom = box.min.y - origin.y;
-        let right = box.max.x - origin.x,
-          top = box.max.y - origin.y;
-        if (enableFrustumCulling && (left > width || right < 0 || bottom > height || top < 0)) continue;
-        if (mask) {
-          const b = mask._insideBounds;
-          left = Math.max(left, b.x);
-          bottom = Math.max(bottom, b.y);
-          right = Math.min(right, b.z);
-          top = Math.min(top, b.w);
-        }
+        bounds.set(box.min.x - origin.x, box.min.y - origin.y, box.max.x - origin.x, box.max.y - origin.y);
+        if (enableFrustumCulling && (bounds.x > width || bounds.z < 0 || bounds.y > height || bounds.w < 0)) continue;
+        if (mask) intersectBounds(bounds, mask._insideBounds);
         if (enableFrustumCulling) {
-          if (left > right || bottom > top) continue;
-          bounds.set(left, bottom, right, top);
+          if (bounds.x > bounds.z || bounds.y > bounds.w) continue;
         } else {
-          bounds.set(Math.max(0, left), Math.max(0, bottom), Math.min(width, right), Math.min(height, top));
+          bounds.set(
+            Math.max(0, bounds.x),
+            Math.max(0, bounds.y),
+            Math.min(width, bounds.z),
+            Math.min(height, bounds.w)
+          );
         }
       }
       renderer._prepareRender(context, this);
@@ -541,15 +542,11 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           continue;
         } else if (inside) {
           projectBox(worldBounds, vp, true, bounds);
-          const left = Math.max(bounds.x, inside.x),
-            bottom = Math.max(bounds.y, inside.y);
-          const right = Math.min(bounds.z, inside.z),
-            top = Math.min(bounds.w, inside.w);
+          intersectBounds(bounds, inside);
           if (enableFrustumCulling) {
-            if (left > right || bottom > top) continue;
-            bounds.set(left, bottom, right, top);
+            if (bounds.x > bounds.z || bounds.y > bounds.w) continue;
           } else {
-            bounds.set(Math.max(-1, left), Math.max(-1, bottom), Math.min(1, right), Math.min(1, top));
+            bounds.set(Math.max(-1, bounds.x), Math.max(-1, bounds.y), Math.min(1, bounds.z), Math.min(1, bounds.w));
           }
         }
       }

@@ -114,6 +114,14 @@ export function projectBox(box: BoundingBox, matrix: Matrix, clipDepth: boolean,
   return !anyOut;
 }
 
+/** Intersect a with b in place. Both store (left, bottom, right, top). */
+export function intersectBounds(a: Vector4, b: Vector4): void {
+  a.set(Math.max(a.x, b.x), Math.max(a.y, b.y), Math.min(a.z, b.z), Math.min(a.w, b.w));
+}
+
+/** Shared by Overlay scissor rounding and picking, in canvas pixels. */
+export const overlayMaskEdgeTolerance = 1 / 1024;
+
 /** NDC roundoff band for camera mask edges and pointer hits. */
 export function cameraMaskEdgeTolerance(coordinate: number): number {
   return (1 + Math.abs(coordinate)) * 4.7683716e-7;

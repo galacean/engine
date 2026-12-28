@@ -100,6 +100,11 @@ it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera
     expectClick(f, image, 64, 52, true);
     expectClick(f, image, 54, 52, false);
     expectClick(f, image, 98, 52, false);
+    // The child supplies the left edge, the parent supplies the right edge.
+    expectClick(f, image, 60, 52, true);
+    expectClick(f, image, 88, 52, false);
+    expectClick(f, image, 64, 40, mode === CanvasRenderMode.ScreenSpaceOverlay);
+    expectClick(f, image, 64, 88, mode !== CanvasRenderMode.ScreenSpaceOverlay);
 
     (parent.entity.transform as UITransform).size.x = 32;
     render(f);

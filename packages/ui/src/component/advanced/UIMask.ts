@@ -17,7 +17,14 @@ import { UIMaskMode } from "../../enums/UIMaskMode";
 import { UIMaskShape } from "../../enums/UIMaskShape";
 import { UICanvas } from "../UICanvas";
 import { UITransform } from "../UITransform";
-import { cameraMaskEdgeTolerance, insideMaskEdge, projectBox, projectOverlayMask } from "../UIBounds";
+import {
+  cameraMaskEdgeTolerance,
+  insideMaskEdge,
+  intersectBounds,
+  overlayMaskEdgeTolerance,
+  projectBox,
+  projectOverlayMask
+} from "../UIBounds";
 
 const unitQuad = new BoundingBox(null, new Vector3(1, 1, 0));
 const projected = new Matrix();
@@ -181,8 +188,9 @@ export class UIMask extends Component {
     );
   }
 
-  /** @internal Tests the full chain. Sprite hits use the trimmed quad without sampling alpha. */
+  /** @internal Scissor chains share the draw bounds. Sprite hits use the trimmed quad without sampling alpha. */
   _contains(x: number, y: number, vp: Matrix | null): boolean {
+    if (this._canUseScissor) return this._containsPoint(x, y, vp);
     const masks = this._activeChain;
     for (let i = 0, n = masks.length; i < n; i++) {
       const mask = masks[i];
@@ -202,8 +210,7 @@ export class UIMask extends Component {
     if (parent) bounds.copyFrom(parent._insideBounds);
     else bounds.set(-Infinity, -Infinity, Infinity, Infinity);
     if (!this._outside) {
-      const b = this._maskBounds;
-      bounds.set(Math.max(bounds.x, b.x), Math.max(bounds.y, b.y), Math.min(bounds.z, b.z), Math.min(bounds.w, b.w));
+      intersectBounds(bounds, this._maskBounds);
       if (!this._hasValidGeometry || bounds.x >= bounds.z || bounds.y >= bounds.w) {
         this._culledEnd = this._subtreeEnd;
         return;
@@ -297,10 +304,10 @@ export class UIMask extends Component {
   }
 
   private _containsPoint(x: number, y: number, vp: Matrix | null): boolean {
-    const tx = vp ? cameraMaskEdgeTolerance(x) : 1 / 1024;
-    const ty = vp ? cameraMaskEdgeTolerance(y) : 1 / 1024;
+    const tx = vp ? cameraMaskEdgeTolerance(x) : overlayMaskEdgeTolerance;
+    const ty = vp ? cameraMaskEdgeTolerance(y) : overlayMaskEdgeTolerance;
     if (this._isAxisAlignedRect && !this._outside) {
-      const b = this._maskBounds;
+      const b = this._canUseScissor ? this._insideBounds : this._maskBounds;
       return x >= b.x - tx && x < b.z - tx && (vp ? y > b.y + ty && y <= b.w + ty : y >= b.y - ty && y < b.w - ty);
     }
     const m = this._inverse.elements;
