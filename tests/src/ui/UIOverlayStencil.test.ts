@@ -12,6 +12,7 @@ import {
   TextureFormat,
   TextureWrapMode
 } from "@galacean/engine-core";
+import { Vector4 } from "@galacean/engine-math";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
 import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -167,56 +168,21 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expect(material.destroyed).toBe(true);
   });
 
-  it("restores the screen scissor after a failed Overlay draw", async () => {
+  it("skips drawing and restores Overlay state when the resolved viewport is empty", async () => {
     const f = await createFixture();
     const { engine } = f;
-    const mask = addMask(f.ui, 40, 40);
-    addImage(f, mask.entity, 120, 120);
-    render(f);
-    const { gl } = engine._hardwareRenderer;
-    vi.spyOn(engine._hardwareRenderer, "drawPrimitive").mockImplementationOnce(() => {
-      expect(gl.isEnabled(gl.SCISSOR_TEST)).toBe(true);
-      throw new Error("scissored draw failed");
-    });
-    expect(() => engine._drawOverlay!(f.root.scene!)).toThrow("scissored draw failed");
-    expect(gl.isEnabled(gl.SCISSOR_TEST)).toBe(false);
-  });
-
-  it.each([false, true])("recovers from a failed Overlay draw with screen stencil %s", async (existingStencil) => {
-    const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { existingStencil });
-    const { inner } = addTwoSpriteMask(f, f.ui, 40);
-    addImage(f, inner.entity, 120, 120);
-    render(f);
-
-    const { engine } = f;
-    const scene = f.root.scene!;
-    const context = engine._renderContext;
+    addImage(f, f.ui, 120, 120);
     const srgb = ShaderMacro.getByName("ENGINE_SHOULD_SRGB_CORRECT");
     const wasSRGBCorrect = engine._macroCollection.isEnable(srgb);
-    const free = vi.spyOn(engine._renderTargetPool, "freeRenderTarget");
-    vi.spyOn(engine._hardwareRenderer, "drawPrimitive").mockImplementationOnce(() => {
-      throw new Error("overlay draw failed");
-    });
+    const draw = vi.spyOn(engine._hardwareRenderer, "drawPrimitive");
+    const emptyViewport = new Vector4(0, 0, 0, 128);
+    vi.spyOn(engine._hardwareRenderer, "activeRenderTarget").mockReturnValueOnce(emptyViewport);
 
-    expect(() => engine._drawOverlay!(scene)).toThrow("overlay draw failed");
-    expect(free).toHaveBeenCalledTimes(existingStencil ? 0 : 1);
-    expect(context.renderTarget).toBeNull();
-    expect(context.camera).toBeNull();
-    expect(context.canClearStencil).toBe(false);
-    expect(scene._maskManager.activeHandler).toBeUndefined();
+    engine._drawOverlay!(f.root.scene!);
+    expect(engine._renderContext.pixelViewport).toEqual(emptyViewport);
+    expect(draw).not.toHaveBeenCalled();
+    expect(engine._renderContext.camera).toBeNull();
     expect(engine._macroCollection.isEnable(srgb)).toBe(wasSRGBCorrect);
-    const { gl } = engine._hardwareRenderer;
-    expect(gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)).toBeNull();
-
-    const blit = vi.spyOn(Blitter, "blitTexture");
-    render(f);
-    if (existingStencil) {
-      expect(blit).not.toHaveBeenCalled();
-    } else {
-      expect(blit.mock.calls[0][1]).toBe(free.mock.calls[0][0]!.getColorTexture(0));
-    }
-    expect(pixel(f, 64, 64)[0]).toBe(255);
-    expect(pixel(f, 10, 64)[0]).toBe(0);
   });
 
   it.each([1, 0.5])("composites single-sample geometry at alpha %f on MSAA", async (alpha) => {

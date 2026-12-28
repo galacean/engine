@@ -52,16 +52,15 @@ export class UIOverlayPass {
     this._camera.scene = scene;
     context.camera = this._camera as unknown as Camera;
     context.flipProjection = false;
+    context.setRenderTarget(null, UIOverlayPass._viewport);
+    // The screen is shared. Only clear the low bits used by the active mask chain.
+    context.canClearStencil = false;
+
     const wasSRGBCorrect = macros.isEnable(UIOverlayPass._shouldSRGBCorrect);
-    let layer: RenderTarget | undefined;
-    try {
-      context.setRenderTarget(null, UIOverlayPass._viewport);
+    macros.enable(UIOverlayPass._shouldSRGBCorrect);
+    const { z: width, w: height } = context.pixelViewport;
+    if (width && height) {
       const screenHasStencil = context.hasStencil;
-      // The screen is shared. Only clear the low bits used by the active mask chain.
-      context.canClearStencil = false;
-      macros.enable(UIOverlayPass._shouldSRGBCorrect);
-      const { z: width, w: height } = context.pixelViewport;
-      if (!width || !height) return;
       for (let i = 0; i < canvases.length; i++) {
         const ui = canvases.get(i);
         this._setCanvasView(context, ui);
@@ -70,6 +69,7 @@ export class UIOverlayPass {
       // Different canvases can append indices to the same chunk.
       engine._batcherManager.uploadBuffer();
 
+      let layer: RenderTarget | undefined;
       let inLayer = false;
       for (let i = 0; i < canvases.length; i++) {
         const ui = canvases.get(i);
@@ -116,22 +116,17 @@ export class UIOverlayPass {
         }
         this._flushQueue(context);
       }
-      if (inLayer) this._compositeLayer(scene, layer!);
-    } finally {
-      this._renderQueue.clear();
-      if (layer && context.renderTarget === layer) {
-        // A failed draw left the disposable layer bound. Do not draw cleanup geometry into it.
-        scene._maskManager.discardMasks();
-        context.canClearStencil = false;
-        context.setRenderTarget(null, UIOverlayPass._viewport);
+      if (layer) {
+        if (inLayer) this._compositeLayer(scene, layer);
+        engine._renderTargetPool.freeRenderTarget(layer);
       }
-      if (layer) engine._renderTargetPool.freeRenderTarget(layer);
-      scene._maskManager.exitMask(context, PipelineStage.Forward);
-      context.camera = null!;
-      this._camera.scene = null;
-      engine._renderCount++;
-      if (!wasSRGBCorrect) macros.disable(UIOverlayPass._shouldSRGBCorrect);
     }
+
+    scene._maskManager.exitMask(context, PipelineStage.Forward);
+    context.camera = null!;
+    this._camera.scene = null;
+    engine._renderCount++;
+    if (!wasSRGBCorrect) macros.disable(UIOverlayPass._shouldSRGBCorrect);
   }
 
   private _flushQueue(context: RenderContext): void {

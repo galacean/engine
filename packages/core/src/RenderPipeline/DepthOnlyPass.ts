@@ -42,14 +42,12 @@ export class DepthOnlyPass extends PipelinePass {
     context.canClearStencil = needsStencil;
 
     engine._renderCount++;
-    try {
-      cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
-      cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
-    } finally {
-      // The prepass target is separate from Forward. Its stencil contents are not reused.
-      if (needsStencil) camera.scene!._maskManager.discardMasks();
-      context.canClearStencil = false;
-    }
+    cullingResults.opaqueQueue.render(context, PipelineStage.DepthOnly);
+    cullingResults.alphaTestQueue.render(context, PipelineStage.DepthOnly);
+
+    // Forward uses a different stencil attachment, so it must rebuild the mask.
+    if (needsStencil) camera.scene!._maskManager.discardMasks();
+    context.canClearStencil = false;
     camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, renderTarget.depthTexture);
   }
 

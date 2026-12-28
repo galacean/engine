@@ -200,11 +200,8 @@ export class RenderQueue {
           // Scope the clip to this UI draw, after any previous stencil owner has been released.
           const viewport = context.pixelViewport;
           rhi.scissor(scissor.x, scissor.y, scissor.z, scissor.w);
-          try {
-            rhi.drawPrimitive(curElement.primitive, curElement.subPrimitive, program);
-          } finally {
-            rhi.scissor(viewport.x, viewport.y, viewport.z, viewport.w);
-          }
+          rhi.drawPrimitive(curElement.primitive, curElement.subPrimitive, program);
+          rhi.scissor(viewport.x, viewport.y, viewport.z, viewport.w);
         } else if (isInstanced && layout) {
           const { primitive, subPrimitive, instancedRenderers } = curElement;
           const totalCount = instancedRenderers.length;

@@ -236,13 +236,11 @@ export class UIMaskHandler implements MaskHandler {
     program.bind();
     // The first assignment registers the sampler in the RenderElement uniform block.
     if (texture) data.setTexture("renderElement_MaskTexture", texture);
-    try {
-      program.regroupUniformBlocks();
-      program.uploadAll(program.renderElementUniformBlock, data);
-      program.uploadMultiGroupUniforms(undefined, undefined, undefined, undefined, data);
-    } finally {
-      if (texture) data.setTexture("renderElement_MaskTexture", null);
-    }
+    program.regroupUniformBlocks();
+    program.uploadAll(program.renderElementUniformBlock, data);
+    program.uploadMultiGroupUniforms(undefined, undefined, undefined, undefined, data);
+    if (texture) data.setTexture("renderElement_MaskTexture", null);
+
     this._write[Key.StencilStateWriteMask] = bits;
     this._write[Key.StencilStateReferenceValue] = mask ? bits : 0;
     pass._renderState._applyStates(engine, false, pass._renderStateDataMap, data, this._write, data);
