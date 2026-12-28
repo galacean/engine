@@ -376,10 +376,7 @@ export class Engine extends EventDispatcher {
       this._render(scenes);
     }
 
-    // Process pending destroys
     this._processPendingDestroyObjects();
-
-    this._frameInProcess = false;
 
     if (this._waitingDestroy) {
       this._destroy();
@@ -481,11 +478,23 @@ export class Engine extends EventDispatcher {
   private _processPendingDestroyObjects(): void {
     const pending = this._pendingDestroyObjects;
     this._processingPendingDestroys = true;
+    let error: string | undefined;
     for (let i = 0, n = pending.length; i < n; i++) {
-      pending[i].destroy();
+      const object = pending[i];
+      // An earlier callback may already have destroyed this object.
+      if (!object._pendingDestroy) continue;
+
+      error = object._destroyNow();
+      if (error) {
+        object._pendingDestroy = false;
+        pending.splice(0, i + 1);
+        break;
+      }
     }
-    pending.length = 0;
     this._processingPendingDestroys = false;
+    this._frameInProcess = false;
+    if (error) throw error;
+    pending.length = 0;
   }
 
   private _destroy(): void {

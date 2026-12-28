@@ -96,3 +96,11 @@ const entity = directLight.entity;
 ```typescript
 directLight.enabled = false;
 ```
+
+### 移除有依赖关系的组件
+
+如果脚本依赖 `MeshRenderer`，请先销毁脚本，再销毁它依赖的渲染器。同一实体上还有其他渲染器能满足依赖时，可以单独销毁其中一个。克隆实体会保留剩余组件的顺序和引用关系。
+
+在 `onUpdate` 中调用 `destroy()` 时，引擎会在帧末实际移除组件前检查依赖。如果移除后会缺少必要组件或形成循环依赖，引擎会抛错，组件仍然可用。解除依赖后可以再次调用 `destroy()`。
+
+在脚本的 `onDestroy()` 中释放资源。帧末处理销毁请求时，引擎不会再次调用你重写的 `destroy()`。

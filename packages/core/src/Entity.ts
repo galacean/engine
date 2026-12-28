@@ -284,7 +284,8 @@ export class Entity extends EngineObject {
     const isTransform = Entity._isTransformType(type);
     if (isTransform) {
       Entity._checkTransformDependencies(type);
-      ComponentsDependencies._removeCheck(this, this._transform.constructor as ComponentConstructor, type);
+      const error = ComponentsDependencies._getRemovalError(this._transform, type);
+      if (error) throw error;
     } else {
       ComponentsDependencies._addCheck(this, type);
     }
@@ -506,20 +507,30 @@ export class Entity extends EngineObject {
     }
 
     const components = this._components;
-    const componentCount = components.length;
-    for (let i = 1; i < componentCount; i++) {
-      cloneEntity.addComponent(components[i].constructor as ComponentConstructor);
+    const order = ComponentsDependencies._getBuildOrder(components);
+    cloneMap.set(this, cloneEntity);
+    for (let i = 1, n = order.length; i < n; i++) {
+      const source = order[i];
+      cloneMap.set(source, cloneEntity.addComponent(source.constructor as ComponentConstructor));
+    }
+
+    // A component constructor may have replaced the initial Transform.
+    cloneMap.set(this._transform, cloneEntity._transform);
+
+    // Restore source slots for field copying without overwriting components added by constructors.
+    const targets = cloneEntity._components;
+    if (order !== components || targets.length !== components.length) {
+      for (let i = 1, n = components.length; i < n; i++) {
+        const target = cloneMap.get(components[i]) as Component;
+        if (targets[i] === target) continue;
+        targets[targets.indexOf(target, i + 1)] = targets[i];
+        targets[i] = target;
+      }
     }
 
     if (!templateOwner) {
       cloneEntity._templateResource = sourceResource;
       sourceResource?._addReferCount(1);
-    }
-
-    cloneMap.set(this, cloneEntity);
-    const targetComponents = cloneEntity._components;
-    for (let i = 0; i < componentCount; i++) {
-      cloneMap.set(components[i], targetComponents[i]);
     }
 
     cloneEntity.layer = this.layer;
@@ -552,9 +563,10 @@ export class Entity extends EngineObject {
     }
     this._templateResource = null;
 
-    const components = this._components;
-    for (let i = components.length - 1; i >= 0; i--) {
-      components[i].destroy();
+    const order = ComponentsDependencies._getBuildOrder(this._components);
+    for (let i = order.length - 1; i >= 0; i--) {
+      // A previous onDestroy may have removed another component from the list.
+      order[i]?.destroy();
     }
     this._components.length = 0;
     this._templateOwner = null;
@@ -582,7 +594,6 @@ export class Entity extends EngineObject {
     // A replaced Transform is detached from the component slot immediately but
     // can still reach here later because object destruction may be deferred
     if (index < 0) return;
-    ComponentsDependencies._removeCheck(this, component.constructor as ComponentConstructor);
     components.splice(index, 1);
   }
 
