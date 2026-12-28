@@ -74,12 +74,20 @@ export class Camera extends Component {
   postProcessMask: Layer = Layer.Everything;
 
   /**
-   * Depth texture mode.
+   * Explicit depth texture request. Ambient occlusion can run a depth prepass without changing this value.
    * If `DepthTextureMode.PrePass` is used, the depth texture can be accessed in the shader using `camera_DepthTexture`.
    *
    * @defaultValue `DepthTextureMode.None`
    */
   depthTextureMode: DepthTextureMode = DepthTextureMode.None;
+
+  /**
+   * Whether to use the scene's screen-space ambient occlusion settings on this camera.
+   * @remarks Requests a depth prepass when needed, independently of {@link depthTextureMode}.
+   * Manual renders to cube faces and mip levels honor this setting. CubeProbe skips AO during capture.
+   * @defaultValue `false`
+   */
+  enableAmbientOcclusion: boolean = false;
 
   /**
    * Opacity texture down sampling.
@@ -610,6 +618,11 @@ export class Camera extends Component {
    * @param mipLevel - Set mip level the data want to write
    */
   render(cubeFace?: TextureCubeFace, mipLevel: number = 0): void {
+    this._render(cubeFace, mipLevel, this.enableAmbientOcclusion);
+  }
+
+  /** @internal */
+  _render(cubeFace: TextureCubeFace | undefined, mipLevel: number, enableAO: boolean): void {
     const engine = this._engine;
     if (!engine._hardwareRenderer.supportsRendering) return;
     const scene = this.scene!;
@@ -626,6 +639,7 @@ export class Camera extends Component {
     }
 
     context.camera = this;
+    context.enableAO = enableAO;
     context.virtualCamera = virtualCamera;
     context.replacementShader = this._replacementShader;
     context.replacementTag = this._replacementSubShaderTag;
@@ -638,6 +652,7 @@ export class Camera extends Component {
     }
 
     this._updateShaderData();
+    this._renderPipeline._prepareShaderData();
 
     // union scene and camera macro.
     ShaderMacroCollection.unionCollection(

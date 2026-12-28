@@ -5,6 +5,7 @@ import {
   BackgroundMode,
   Camera,
   BloomEffect,
+  DepthTextureMode,
   DiffuseMode,
   Entity,
   FogMode,
@@ -666,9 +667,10 @@ describe("SceneParser v2 entity tree", () => {
   });
 
   it("should add components and apply props (Stage 3-4)", async () => {
+    const ao = { enableAmbientOcclusion: true, depthTextureMode: DepthTextureMode.PrePass };
     const data = createSceneData(
       [{ name: "CamEntity", components: [0] }],
-      [{ type: "Camera", props: { nearClipPlane: 0.5, farClipPlane: 500 } }],
+      [{ type: "Camera", props: { nearClipPlane: 0.5, farClipPlane: 500, ...ao } }],
       [0]
     );
 
@@ -683,6 +685,7 @@ describe("SceneParser v2 entity tree", () => {
     expect(camera).to.not.be.null;
     expect(camera.nearClipPlane).to.equal(0.5);
     expect(camera.farClipPlane).to.equal(500);
+    expect(camera).toMatchObject(ao);
   });
 
   it("should apply component props and calls from the same schema", async () => {
@@ -1303,7 +1306,6 @@ describe("applySceneData scene property parsing", () => {
         rootEntities: [0],
         background: { mode: BackgroundMode.SolidColor, color: [0, 0, 0, 1] },
         ambientOcclusion: {
-          enabledAmbientOcclusion: true,
           intensity: 0.8,
           radius: 0.5,
           bias: 0.02,
@@ -1318,7 +1320,6 @@ describe("applySceneData scene property parsing", () => {
     );
 
     const ao = scene.ambientOcclusion;
-    expect(ao.enabled).to.equal(true);
     expect(ao.intensity).to.equal(0.8);
     expect(ao.radius).to.equal(0.5);
     expect(ao.bias).to.equal(0.02);
@@ -1364,6 +1365,6 @@ describe("applySceneData scene property parsing", () => {
 
     expect(scene.castShadows).to.equal(true);
     expect(scene.fogMode).to.equal(FogMode.None);
-    expect(scene.ambientOcclusion.enabled).to.equal(false);
+    expect(scene.ambientOcclusion.intensity).to.equal(1);
   });
 });

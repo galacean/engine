@@ -18,12 +18,11 @@ export class DepthOnlyPass extends PipelinePass {
   override onRender(context: RenderContext, cullingResults: CullingResults): void {
     const { engine } = this;
     const { camera } = context;
-    const { width, height } = camera.pixelViewport;
     const renderTarget = PipelineUtils.recreateRenderTargetIfNeeded(
       engine,
       this.renderTarget,
-      width,
-      height,
+      context.viewportWidth,
+      context.viewportHeight,
       null,
       TextureFormat.Depth24,
       true,

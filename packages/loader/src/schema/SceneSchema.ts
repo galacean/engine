@@ -46,7 +46,6 @@ export interface SceneFile extends HierarchyFile {
       fogColor?: Vec4Tuple;
     };
     ambientOcclusion?: {
-      enabledAmbientOcclusion?: boolean;
       quality?: number;
       intensity?: number;
       radius?: number;

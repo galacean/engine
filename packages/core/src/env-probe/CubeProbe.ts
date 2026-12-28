@@ -31,7 +31,7 @@ export class CubeProbe extends Probe {
     for (let faceIndex = 0; faceIndex < 6; faceIndex++) {
       // Change camera parameters
       this._setCamera(faceIndex, camera);
-      camera.render(TextureCubeFace.PositiveX + faceIndex);
+      camera._render(TextureCubeFace.PositiveX + faceIndex, 0, false);
     }
 
     this._restoreCamera(camera);

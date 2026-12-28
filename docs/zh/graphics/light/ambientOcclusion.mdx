@@ -14,7 +14,8 @@ order: 7
 
 | 参数                  | 说明 |
 |-----------------------|------|
-| [启用](/apis/core/#AmbientOcclusion-enabled)  | 是否启用环境光遮蔽效果 |
+| [相机深度纹理模式](/apis/core/#Camera-depthTextureMode) | 独立控制是否请求深度纹理。仅 AO 需要深度时，保留默认值 `None` 即可 |
+| [启用环境光遮蔽](/apis/core/#Camera-enableAmbientOcclusion) | 控制当前相机是否使用 AO，默认关闭 |
 | [质量](/apis/core/#AmbientOcclusion-quality)  | 控制 AO 的质量，低质量能获得更好的性能，高质量更细腻但更耗性能 |
 | [强度](/apis/core/#AmbientOcclusion-intensity) | 控制 AO 的整体强弱，数值越大，AO 越明显 |
 | [对比度](/apis/core/#AmbientOcclusion-power)  | 调整 AO 暗部的对比度，较高的值会让暗部更黑 |
@@ -60,10 +61,24 @@ order: 7
 
 ## 使用环境光遮蔽
 
-1. 在 **场景** 中找到 **环境光遮蔽 (Ambient Occlusion)**。 
-2. 点击 **启用（Enable）**。 
+在需要 AO 的相机上开启环境光遮蔽。场景中的相机共享质量、半径和强度等参数。UI 相机可以保留默认设置。
 
-<Image src="https://mdn.alipayobjects.com/huamei_9ahbho/afts/img/A*FOuFQ4lKRLEAAAAAgEAAAAgAegDwAQ/original" />
+```ts
+camera.enableAmbientOcclusion = true;
+scene.ambientOcclusion.intensity = 1;
+```
+
+即使保留默认值 `DepthTextureMode.None`，引擎也会在绘制 AO 时按需执行深度预通道。开关 AO 不会改变 `camera.depthTextureMode`。如果着色器在关闭 AO 后仍需要深度纹理，请显式设置 `DepthTextureMode.PrePass`。
+
+手动调用 `camera.render(cubeFace, mipLevel)` 渲染立方体贴图的某个面或指定 mip 层级时，AO 仍遵循相机开关和场景参数。手动写入非零 mip 层级时，请设置 `renderTarget.autoGenerateMipmaps = false`，避免自动生成的 mip 覆盖绘制结果。
+
+`CubeProbe` 采集六个面时会跳过 AO，不改变相机开关。采集期间或强度非正、非有限时，已开启 AO 的相机会跳过 AO 和模糊绘制，并绑定白纹理以保持着色器变体稳定。此时只有显式设置了 `PrePass` 才会执行深度预通道。
+
+自定义着色器中的 AO 宏已从 `SCENE_ENABLE_AMBIENT_OCCLUSION` 更名为 `CAMERA_ENABLE_AMBIENT_OCCLUSION`。请用 `#ifdef CAMERA_ENABLE_AMBIENT_OCCLUSION` 和 `#endif` 包裹 `camera_AOTexture` 的声明和采样代码。未定义该宏时，使用 `1.0` 表示完全可见。
+
+请仅在前向渲染时采样 `camera_AOTexture`。前向渲染结束后，引擎会在进入后处理前解除绑定并将渲染目标归还池中。请勿跨帧缓存这张纹理。
+
+升级旧场景时，请将场景级 AO 开关迁移到需要该效果的相机上，保留各相机已有的深度纹理模式。
 
 
 - **效果对比**
