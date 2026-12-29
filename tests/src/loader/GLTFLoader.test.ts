@@ -631,6 +631,38 @@ afterAll(() => {
 });
 
 describe("glTF Loader test", function () {
+  it("keeps supported interleaved attributes when a custom matrix has no vertex format", async () => {
+    const stride = 3 + 9 + 1; // POSITION, _MATRIX and _ID in floats
+    const vertices = new Float32Array(3 * stride);
+    vertices[stride] = vertices[2 * stride + 1] = 1;
+    const accessor = { bufferView: 0, componentType: 5126, count: 3 };
+    const glTF = {
+      asset: { version: "2.0" },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, _MATRIX: 1, _ID: 2 } }] }],
+      accessors: [
+        { ...accessor, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] },
+        { ...accessor, type: "MAT3", byteOffset: 12 },
+        { ...accessor, type: "SCALAR", byteOffset: 48 }
+      ],
+      bufferViews: [{ buffer: 0, byteStride: stride * 4, byteLength: vertices.byteLength }],
+      buffers: [{ byteLength: vertices.byteLength }]
+    };
+    const url = URL.createObjectURL(createGLBBlob(glTF, vertices.buffer));
+    let resource: GLTFResource | undefined;
+    try {
+      resource = await engine.resourceManager.load<GLTFResource>({ type: AssetType.GLTF, url });
+      const mesh = resource.meshes![0][0];
+      expect(mesh.vertexCount).toBe(3);
+      expect(mesh.vertexElements.map((element) => element.attribute).sort()).toEqual(["POSITION", "_ID"]);
+    } finally {
+      resource?.destroy();
+      URL.revokeObjectURL(url);
+    }
+  });
+
   it("resolves external buffers in logical space before virtual mapping", async () => {
     const resourceManager = engine.resourceManager;
     const glTFVirtualPath = "Assets/Models/Hero.gltf";

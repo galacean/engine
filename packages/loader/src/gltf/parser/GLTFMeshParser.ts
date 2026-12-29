@@ -46,17 +46,22 @@ export class GLTFMeshParser extends GLTFParser {
     const promises = new Array<AssetPromise<void>>();
     for (const attribute in attributes) {
       const accessor = accessors![attributes[attribute]];
+      const dataElementSize = GLTFUtils.getAccessorTypeSize(accessor.type);
+      const elementNormalized = accessor.normalized;
+      const elementFormat = GLTFUtils.getElementFormat(accessor.componentType, dataElementSize, elementNormalized);
+      if (elementFormat === undefined) {
+        if (attribute.startsWith("_")) continue;
+        throw new Error(`Unsupported glTF vertex format for ${attribute}.`);
+      }
+
       const promise = GLTFUtils.getAccessorBuffer(context, gltf.bufferViews, accessor).then((accessorBuffer) => {
         if (context._aborted) throw "canceled";
-        const dataElementSize = GLTFUtils.getAccessorTypeSize(accessor.type);
         const accessorCount = accessor.count;
         const vertices = accessorBuffer.data;
 
         let vertexElement: VertexElement;
         const meshId = mesh.instanceId;
         const vertexBindingInfos = accessorBuffer.vertexBindingInfos;
-        const elementNormalized = accessor.normalized;
-        const elementFormat = GLTFUtils.getElementFormat(accessor.componentType, dataElementSize, elementNormalized)!;
 
         let scaleFactor!: number;
         elementNormalized && (scaleFactor = GLTFUtils.getNormalizedComponentScale(accessor.componentType));
