@@ -568,6 +568,35 @@ describe("ModelMesh Test", async function () {
     }
   });
 
+  it("retains internal attributes across a temporary shrink and merges newer buffer writes", () => {
+    const mesh = new ModelMesh(engine);
+    const normals = positionsX.map(() => new Vector3(0, 0, 1));
+    const colors = positionsX.map(() => new Color(1, 1, 1, 1));
+    mesh.setPositions(positionsX);
+    mesh.setNormals(normals);
+    mesh.setColors(colors);
+    mesh.uploadData(false);
+
+    const initial = mesh.vertexBufferBindings[0]!;
+    const offset = mesh.getVertexElement(VertexAttribute.Normal)!.offset;
+    initial.buffer.setData(new Float32Array([0, 1, 0]), 3 * initial.stride + offset);
+    mesh.setColors(colors);
+    mesh.setPositions(positions);
+    mesh.uploadData(false);
+    expect(mesh.getColors()).toHaveLength(3);
+    mesh.vertexBufferBindings[0]!.buffer.setData(new Float32Array([1, 0, 0]), offset);
+
+    mesh.setPositions(positionsX);
+    expect(mesh.getNormals()).toEqual([new Vector3(1, 0, 0), normals[1], normals[2], new Vector3(0, 1, 0)]);
+    expect(mesh.getColors()).toEqual(colors);
+    mesh.uploadData(false);
+    const binding = mesh.vertexBufferBindings[0]!;
+    const last = new Float32Array(7);
+    binding.buffer.getData(last, 3 * binding.stride + offset);
+    expect(Array.from(last)).toEqual([0, 1, 0, 1, 1, 1, 1]);
+    mesh.destroy();
+  });
+
   it("keeps appended vertices when the old buffer receives a late write", () => {
     const mesh = new ModelMesh(engine);
     const first = new Vector3(1, 2, 3);
