@@ -707,6 +707,20 @@ describe("glTF Loader test", function () {
     });
   });
 
+  it("shares repacked positions when the last vertex has no stride padding", async () => {
+    const data = new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+    const primitive = { attributes: { POSITION: 0 } };
+    const geometry = {
+      meshes: [{ primitives: [primitive, primitive] }],
+      accessors: [{ bufferView: 0, componentType: 5126, type: "VEC3", count: 3, min: [0, 0, 0], max: [1, 1, 0] }],
+      bufferViews: [{ buffer: 0, byteStride: 16, byteLength: data.byteLength }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh, other) => {
+      expect(mesh.getPositions()![2]).toEqual(new Vector3(0, 1, 0));
+      expect(mesh.vertexBufferBindings[0]!.buffer.instanceId).toBe(other.vertexBufferBindings[0]!.buffer.instanceId);
+    });
+  });
+
   it("keeps RGB16 opaque without reading the GLB padding as alpha", async () => {
     const data = new Float32Array(16);
     data[6] = data[12] = 1;

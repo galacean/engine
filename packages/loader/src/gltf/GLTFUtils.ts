@@ -148,11 +148,8 @@ export class GLTFUtils {
     const stride = byteStride / bytes;
     const expandColor = size === 3 && targetSize === 4 && vertex?.element.attribute.startsWith("COLOR_");
 
-    // Share the complete conversion across primitives, keeping sparse edits and RGB expansion distinct.
-    const key =
-      vertex && stride !== size && (accessor.sparse || expandColor)
-        ? `${vertex.index}:${targetSize}:${expandColor}`
-        : undefined;
+    // Strided attributes may need repacking even without sparse edits or RGB expansion.
+    const key = vertex && stride !== size ? `${vertex.index}:${targetSize}:${expandColor}` : undefined;
     const cached = key && context.packedVertexBuffers[key];
     if (cached) return cached;
 
