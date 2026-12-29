@@ -1,14 +1,10 @@
 import { Matrix } from "@galacean/engine";
+import type { ClothTopologyBuffers } from "./ClothBackend";
 import type { ClothSurface, ClothTopology } from "./TopologyBaker";
 
 /** Multi-source Dijkstra over world rest edge lengths. Disconnected islands stay unanchored. */
-export function bakeTethers(
-  rest: Float32Array,
-  edges: Uint32Array,
-  sources: number[],
-  anchors: Uint32Array,
-  lengths: Float32Array
-): void {
+export function bakeTethers(topo: ClothTopologyBuffers, sources: number[]): void {
+  const { rest, stretchEdges: edges, anchors, tetherLengths: lengths } = topo;
   anchors.fill(0xffffffff);
   if (!sources.length) return;
   const nbrs: number[][] = Array.from({ length: anchors.length }, () => []);

@@ -1,15 +1,20 @@
-import { Quaternion, SkinnedMeshRenderer, Vector3 } from "@galacean/engine";
-import type { ClothSkinnedConstraints } from "./Cloth";
+import { Buffer, Quaternion, SkinnedMeshRenderer, Vector3 } from "@galacean/engine";
+import type { ClothPin, ClothSkinnedConstraints, ClothWeights } from "./Cloth";
 import { type BoundPin, sampleReferencePose, writeSimFrame } from "./ClothAbi";
 import * as AbiLayout from "./ClothAbiLayout";
+import { bakeTethers } from "./ClothBaking";
 import {
   type DecomposedRest,
+  type PreparedSurface,
+  acquireSurface,
+  buildTargetList,
   decomposeSurfaceRest,
   fabricLayout,
   hasCustomInertia,
+  needsBackstop,
   rigidPinIds,
-  resolveFrameEntity,
-  updateSlotTethers
+  resolveClothPins,
+  resolveFrameEntity
 } from "./ClothFabric";
 import { sampleSimFrame, simFramesEqual, worldDirToSim, worldPointToSim } from "./ClothFrame";
 import {
@@ -23,16 +28,17 @@ import {
   sampleAnchors,
   sampleRef,
   syncLocalFrame,
+  tetherSources,
   wakeSession
 } from "./ClothSession";
+import { releaseMeshBake } from "./TopologyBaker";
 
 const _vec = new Vector3();
 const _tpRot = new Quaternion();
 const _tpDelta = new Quaternion();
 const _cmdDir = new Float32Array(3);
 
-function snapMotion(session: ClothSession): void {
-  clearColliderHistory(session);
+function snapAnchors(session: ClothSession): void {
   sampleAnchors(session, "snap");
   session.wakeRemaining = 1 / session.owner.solverFrequency;
 }
@@ -93,19 +99,64 @@ export function setSessionVertex(
   return true;
 }
 
+/** Keep the live simulation unless changing backstops splits or joins welded particles. */
+export function setSessionConstraints(
+  session: ClothSession,
+  constraints: ClothSkinnedConstraints | null,
+  declarations: ClothPin[],
+  weights: ClothWeights
+): { prepared: PreparedSurface; pins: ClothPin[] } | null {
+  const { owner, renderer, mesh, topology } = session;
+  const backstop = needsBackstop(constraints);
+  if (backstop === topology.backstop) {
+    configureSessionTargets(session, constraints);
+    return null;
+  }
+
+  const cache = weights === "colorRed" ? new Map<Buffer, Uint8Array>() : undefined;
+  const prepared = acquireSurface(owner, renderer, mesh, backstop, cache);
+  try {
+    // Adding a normal to the weld key can only split existing welds, removing it can only join them.
+    if (prepared.topology.localPositions.length === topology.localPositions.length) {
+      configureSessionTargets(session, constraints, session.pins, prepared);
+      return null;
+    }
+    // Rewelding can activate a pin and bind its offset. Keep that change private until validation succeeds.
+    const pins = declarations.map((pin) => ({ ...pin }));
+    prepared.pins = resolveClothPins(prepared, pins, weights, owner.proxyMesh, cache);
+    buildTargetList(renderer, prepared.topology, constraints, prepared.pins, false);
+    prepared.replacesSession = true;
+    return { prepared, pins };
+  } catch (error) {
+    if (session.topology !== prepared.topology) releaseMeshBake(mesh, prepared.topology);
+    throw error;
+  }
+}
+
 export function configureSessionTargets(
   session: ClothSession,
   constraints: ClothSkinnedConstraints | null,
-  pins = session.pins
+  pins = session.pins,
+  bake?: PreparedSurface
 ): void {
   if (pins !== session.pins && samePins(session.pins, pins)) return;
-  configureTargets(session, constraints, pins);
+  const previous = session.sharedFabric ? null : tetherSources(session);
+  configureTargets(session, constraints, pins, 0, bake?.topology);
+  if (bake) {
+    releaseMeshBake(session.mesh, session.topology);
+    session.topology = bake.topology;
+    session.render = bake.render;
+  }
+  if (previous) {
+    // Source order breaks ties between equidistant anchors.
+    const next = tetherSources(session);
+    if (next.length !== previous.length || next.some((id, i) => id !== previous[i]))
+      bakeTethers(session.instance.acquireTopology()!, next);
+  }
   // A binding can change between updates. Keep prevFrame at the last consumed substep.
   if (session.simFrame)
     sampleSimFrame(resolveFrameEntity(session.renderer, session.owner.inertiaReference), session.simFrame);
-  const topo = session.instance.acquireTopology();
-  if (topo) updateSlotTethers(topo, session.instance.acquireViews(), session.pins, session.targets.length);
-  snapMotion(session);
+  snapAnchors(session);
 }
 
 function samePins(a: BoundPin[], b: BoundPin[]): boolean {
@@ -153,7 +204,8 @@ export function clearSessionInertia(session: ClothSession): void {
       session.instance.transport(0, 0, 0, _vec.x, _vec.y, _vec.z, dq.x, dq.y, dq.z, dq.w, false);
     } else clearVelocity(session);
   } else clearReferenceMotion(session);
-  snapMotion(session);
+  clearColliderHistory(session);
+  snapAnchors(session);
 }
 
 export function teleportSession(session: ClothSession): void {
@@ -178,7 +230,8 @@ export function teleportSession(session: ClothSession): void {
       session.inertia = hasCustomInertia(session.owner);
     } else clearReferenceMotion(session);
   }
-  snapMotion(session);
+  clearColliderHistory(session);
+  snapAnchors(session);
   publishSession(session);
 }
 

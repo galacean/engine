@@ -289,7 +289,7 @@ describe("Cloth bindings, collisions and backend lifecycle", () => {
     expect(vSoft.x).toBeGreaterThan(0);
   });
 
-  it("swept CCD catches fast BoxCollider pass-through", () => {
+  it.each([false, true])("stops a fast cloth at a thin box only with continuous collision (CCD %s)", (ccd) => {
     const boxEntity = root.createChild("fastBox");
     const box = boxEntity.addComponent(ClothBoxCollider);
     box.size.set(2, 0.1, 2);
@@ -302,16 +302,16 @@ describe("Cloth bindings, collisions and backend lifecycle", () => {
 
     const { cloth } = createCloth(root, m);
     cloth.gravity.set(0, 0, 0);
-    cloth.continuousCollision = true;
+    cloth.continuousCollision = ccd;
     cloth.colliders = [box];
     stepScene(engine);
-    // Launch fast downward through thin obstacle (0.3 -> -0.5).
-    cloth.addImpulse(new Vector3(0, -1.5, 0));
-    for (let s = 0; s < 10; s++) stepScene(engine);
+    cloth.addImpulse(new Vector3(0, -0.075, 0));
+    stepScene(engine);
 
-    const p = new Float32Array(9);
-    cloth.readVertices(p);
-    expect(p[1]).toBeGreaterThanOrEqual(0.04);
+    const p = new Vector3();
+    expect(cloth.readVertex(0, p)).toBe(true);
+    if (ccd) expect(p.y).toBeCloseTo(0.05 + cloth.collisionMargin, 5);
+    else expect(p.y).toBeLessThan(-0.05);
   });
 
   it("decouples quad diagonal shearCompliance from structural stretchCompliance", () => {

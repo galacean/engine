@@ -892,8 +892,9 @@ export class ModelMesh extends Mesh {
   }
 
   private _readColorVertexData(attributeType: string): Color[] | null {
-    return this._readVertexData<Color>(attributeType, (dataReader: TypedArray, offset: number) => {
-      return new Color(dataReader[offset], dataReader[offset + 1], dataReader[offset + 2], dataReader[offset + 3]);
+    const hasAlpha = this._primitive._vertexElementMap[attributeType]._formatMetaInfo.size === 4;
+    return this._readVertexData<Color>(attributeType, (data, offset) => {
+      return new Color(data[offset], data[offset + 1], data[offset + 2], hasAlpha ? data[offset + 3] : 1);
     });
   }
 
@@ -1133,13 +1134,14 @@ export class ModelMesh extends Mesh {
     elementIndex: VertexElementIndex,
     vertices: Color[]
   ): void {
-    this._writeAdvancedVertexData(attribute, elementIndex, (typedArray: TypedArray, offset: number, index: number) => {
+    const hasAlpha = this._primitive._vertexElementMap[attribute]._formatMetaInfo.size === 4;
+    this._writeAdvancedVertexData(attribute, elementIndex, (typedArray, offset, index) => {
       const vertex = vertices[index];
       if (vertex) {
         typedArray[offset] = vertex.r;
         typedArray[offset + 1] = vertex.g;
         typedArray[offset + 2] = vertex.b;
-        typedArray[offset + 3] = vertex.a;
+        if (hasAlpha) typedArray[offset + 3] = vertex.a;
       }
     });
   }

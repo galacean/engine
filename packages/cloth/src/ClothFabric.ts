@@ -16,27 +16,19 @@ import {
 } from "@galacean/engine";
 import type { Cloth, ClothPin, ClothSkinnedConstraints, ClothWeights } from "./Cloth";
 import { type BoundPin, writeRestPositions, writeRestPose, writeTopologyBuffers } from "./ClothAbi";
-import * as AbiLayout from "./ClothAbiLayout";
-import type {
-  ClothFabricDescriptor,
-  ClothStepViews,
-  ClothTopologyBuffers,
-  IClothBackend,
-  IClothFabric,
-  IClothInstance
-} from "./ClothBackend";
+import type { ClothFabricDescriptor, IClothBackend, IClothFabric, IClothInstance } from "./ClothBackend";
 import { bakeTethers } from "./ClothBaking";
 import {
   ClothSimFrame,
   ClothSimulationSpace,
+  bindPinOffset,
   createSimFrame,
-  entityPointToOtherLocal64,
   entityToSimMatrix64,
   sampleSimFrame
 } from "./ClothFrame";
 import { mirrorGrid } from "./MirroredGrid";
 import { WasmClothBackend } from "./WasmClothBackend";
-import { ClothSurface, ClothTopology, readMeshAttribute } from "./TopologyBaker";
+import { ClothSurface, ClothTopology, acquireMeshBake, readMeshAttribute } from "./TopologyBaker";
 
 export interface DecomposedRest {
   winding: number;
@@ -67,11 +59,34 @@ export interface SharedFabricEntry {
 
 const fabricCaches = new WeakMap<ClothTopology, Map<string, SharedFabricEntry>>();
 
-const _inverse = new Matrix();
+const _restMatrix = new Matrix();
 const _scaleMatrix = new Matrix();
 const _v0 = new Vector3();
 const _v1 = new Vector3();
 const _v2 = new Vector3();
+
+export function needsBackstop(constraints: ClothSkinnedConstraints | null): boolean {
+  return constraints?.backstopRadii?.some((r) => r > 0) ?? false;
+}
+
+export function acquireSurface(
+  owner: Cloth,
+  renderer: MeshRenderer,
+  mesh: ModelMesh,
+  backstop: boolean,
+  cache?: Map<Buffer, Uint8Array>
+): PreparedSurface {
+  const { topology, render } = acquireMeshBake(
+    mesh,
+    owner.proxyMesh ?? mesh,
+    owner.weldVertices,
+    renderer instanceof SkinnedMeshRenderer,
+    backstop,
+    owner.subMeshIndex,
+    cache
+  );
+  return { renderer, mesh, topology, render };
+}
 
 export function buildFabricDescriptor(prepared: PreparedSurface, hasProxy: boolean): ClothFabricDescriptor {
   const { mesh, topology, render } = prepared;
@@ -85,20 +100,6 @@ export function buildFabricDescriptor(prepared: PreparedSurface, hasProxy: boole
     hasTangents: !!render.tangents,
     hasProxy
   };
-}
-
-export function updateSlotTethers(
-  topo: ClothTopologyBuffers,
-  views: ClothStepViews,
-  pins: readonly BoundPin[],
-  targetCount: number
-): void {
-  const sources = rigidPinIds(pins);
-  for (let i = 0, off = 0; i < targetCount; i++, off += AbiLayout.STRIDE_TARGET) {
-    if (views.targets[off + AbiLayout.TARGET_MAX_DISTANCE] === 0)
-      sources.push(views.targetsU32[off + AbiLayout.TARGET_PARTICLE]);
-  }
-  bakeTethers(topo.rest, topo.stretchEdges, sources, topo.anchors, topo.tetherLengths);
 }
 
 export function buildOutputPrimitive(
@@ -191,7 +192,7 @@ export function acquireSharedFabric(
     writeTopologyBuffers(topo, grid ?? topology, grid ?? render, hasProxy);
     Matrix.scaling(scale, _scaleMatrix);
     writeRestPose(topo, grid ?? topology, grid ?? render, null, [], _scaleMatrix, winding, hasProxy);
-    bakeTethers(topo.rest, topo.stretchEdges, roots, topo.anchors, topo.tetherLengths);
+    bakeTethers(topo, roots);
     fabric.cook(winding, split);
   } catch (e) {
     fabric.destroy();
@@ -260,11 +261,11 @@ export function rigidPinIds(pins: readonly BoundPin[]): number[] {
   return sources;
 }
 
-/** Borrowed until the next rest or pin calculation. */
+/** Borrowed until the next rest calculation. */
 export function restMatrix(entity: Entity, frame: ClothSimFrame | null): Matrix {
   if (!frame) return entity.transform.worldMatrix;
-  entityToSimMatrix64(entity, frame, _inverse.elements);
-  return _inverse;
+  entityToSimMatrix64(entity, frame, _restMatrix.elements);
+  return _restMatrix;
 }
 
 /** Factors shear-free world matrix into `T * R * diag(sx, sy, sz)` with `det(R) = +1`. */
@@ -369,14 +370,9 @@ export function resolveClothPins(
     const local = new Vector3();
     if (pin.localPosition) local.copyFrom(pin.localPosition);
     else if (pin.target) {
-      if (vertices) {
-        local.copyFromArray(vertices, v * (vertices.length / count));
-        Matrix.invert(target.transform.worldMatrix, _inverse);
-        Vector3.transformCoordinate(local, _inverse, local);
-      } else {
-        local.copyFromArray(rest.localPositions, particle * 3);
-        entityPointToOtherLocal64(owner, local, target, local);
-      }
+      if (vertices) local.copyFromArray(vertices, v * (vertices.length / count));
+      else local.copyFromArray(rest.localPositions, particle * 3);
+      bindPinOffset(vertices ? null : owner, target, local);
       pin.localPosition = local;
     } else local.copyFromArray(rest.localPositions, particle * 3);
     upsert(particle, weight, target, local);
@@ -448,17 +444,15 @@ export function buildTargetList(
     } else {
       first[id] = i;
       const weight = pinWeights.get(id);
-      if (weight === undefined && (maxDistance !== Infinity || radius > 0)) targets.push(i);
-      else if (fillAll && weight !== 1) freeTargets.push(i);
+      if (weight === undefined && (maxDistance !== Infinity || radius > 0)) {
+        if (radius > 0 && !top.normals) throw new Error("Cloth backstops require NORMAL.");
+        targets.push(i);
+      } else if (fillAll && weight !== 1) freeTargets.push(i);
     }
   }
   const constrainedCount = targets.length;
   for (let i = 0; i < freeTargets.length; i++) targets.push(freeTargets[i]);
-  if (targets.length) {
-    if (!isSkinned || !top.weights || !top.joints)
-      throw new Error("Cloth skinned constraints require a skin, JOINTS_0 and WEIGHTS_0.");
-    if (!top.normals && constraints?.backstopRadii?.some((r) => r > 0))
-      throw new Error("Cloth backstops require NORMAL.");
-  }
+  if (targets.length && (!isSkinned || !top.weights || !top.joints))
+    throw new Error("Cloth skinned constraints require a skin, JOINTS_0 and WEIGHTS_0.");
   return { targets, constrainedCount };
 }

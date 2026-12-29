@@ -5,11 +5,13 @@ import {
   BufferUsage,
   Camera,
   Color,
+  Matrix,
   MeshRenderer,
   MeshTopology,
   ModelMesh,
   PrimitiveMesh,
   Scene,
+  Skin,
   SkinnedMeshRenderer,
   Vector2,
   Vector3,
@@ -501,6 +503,53 @@ it.each([false, true])("rebuilds welded particles on same-size upload (prepared 
   expect(pos.x).toBe(5);
 });
 
+it("reuses a prepared mesh without publishing stale constraints during backend creation", () => {
+  const m = new ModelMesh(engine);
+  m.setPositions([new Vector3(), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+  m.setBoneIndices([new Vector4(), new Vector4(), new Vector4()]);
+  m.setBoneWeights(Array.from({ length: 3 }, () => new Vector4(1, 0, 0, 0)));
+  m.addSubMesh(0, 3);
+  m.uploadData(true);
+  const root = entity();
+  const renderer = root.addComponent(SkinnedMeshRenderer);
+  renderer.mesh = m;
+  const skin = new Skin("binding");
+  skin.bones = [root.createChild()];
+  skin.inverseBindMatrices = [new Matrix()];
+  renderer.skin = skin;
+  const c = root.addComponent(Cloth);
+  const reads = vi.spyOn(m.vertexBufferBindings[0]!.buffer, "getData");
+  const backend = ClothRuntime.backend!;
+  const create = backend.createInstance.bind(backend);
+  vi.spyOn(backend, "createInstance").mockImplementationOnce((desc) => {
+    c.setSkinnedConstraints({ maxDistances: [0, 0, 0] });
+    return create(desc);
+  });
+  c.addImpulse(new Vector3());
+  c.addImpulse(new Vector3(0, 1, 0));
+  tick();
+  expect(vertices(renderer)[1]).toBeCloseTo(0, 5);
+  expect(reads).toHaveBeenCalledTimes(1);
+
+  // A pinned vertex needs no normal. A rejected backstop on a free vertex must not retain the bake.
+  c.setPins([{ vertex: 0 }]);
+  c.setSkinnedConstraints({ backstopRadii: [1, 0, 0] });
+  expect(() => c.setSkinnedConstraints({ backstopRadii: [1, 1, 0] })).toThrow(/NORMAL/);
+  c.enabled = false;
+  reads.mockClear();
+  c.enabled = true;
+  tick();
+  expect(reads).toHaveBeenCalledTimes(1);
+
+  // A failed pin removal after a mesh update must leave the previous declaration usable.
+  m.addSubMesh(0, 0);
+  expect(() => c.setPins([])).toThrow(/NORMAL/);
+  c.setSkinnedConstraints({ backstopRadii: [1, 0, 0] });
+  tick();
+  c.blendWeight = 0.5;
+  tick();
+});
+
 it("rewelds a skinned seam when influences or backstop normals change", () => {
   const m = new ModelMesh(engine);
   // A custom stream can lose NORMAL without rebinding or writing its bytes.
@@ -520,12 +569,20 @@ it("rewelds a skinned seam when influences or backstop normals change", () => {
   m.setNormals(normals);
   m.setBoneIndices(joints);
   m.setBoneWeights(weights);
-  m.addSubMesh(0, 6);
+  m.addSubMesh(0, 3);
+  m.addSubMesh(3, 3);
   m.uploadData(false);
   const root = entity();
-  root.addComponent(SkinnedMeshRenderer).mesh = m;
+  const renderer = root.addComponent(SkinnedMeshRenderer);
+  renderer.mesh = m;
+  const skin = new Skin("seam");
+  skin.bones = [root.createChild(), root.createChild()];
+  skin.inverseBindMatrices = [new Matrix(), new Matrix()];
+  renderer.skin = skin;
   const c = root.addComponent(Cloth);
-  c.setSkinnedConstraints({ backstopRadii: new Float32Array(6).fill(0.05) });
+  c.subMeshIndex = 0;
+  const backstop = { backstopRadii: new Float32Array(6).fill(0.05) };
+  c.setSkinnedConstraints(backstop);
   expect(c.particleCount).toBe(5);
   joints[3].set(1, 0, 0, 0);
   m.setBoneIndices(joints);
@@ -538,6 +595,39 @@ it("rewelds a skinned seam when influences or backstop normals change", () => {
   normals[3].set(1, 0, 0);
   m.setNormals(normals);
   m.uploadData(false);
+  expect(c.particleCount).toBe(6);
+  tick();
+
+  // Disabling the backstop joins vertices 0 and 3. A rejected join must keep both particles live.
+  const point = new Vector3();
+  const anchor = root.createChild();
+  c.setPins([{ vertex: 0 }, { vertex: 3, target: root.createChild() }]);
+  expect(() => c.setSkinnedConstraints(null)).toThrow(/welded particle/);
+  expect(c.particleCount).toBe(6);
+  expect(c.readVertex(3, point)).toBe(true);
+  c.setPins([{ vertex: 3, target: anchor }]);
+  // An inactive pin binds only on a successful join, at the target's latest position.
+  expect(() => c.setSkinnedConstraints({ maxDistances: [0, 1, 1, 1, 1, 1] })).toThrow(/vertices 0 and 3/);
+  expect(c.readVertex(3, point)).toBe(true);
+  anchor.transform.position.x = 2;
+  c.setSkinnedConstraints(null);
+  const creates = vi.spyOn(ClothRuntime.backend!, "createInstance");
+  tick();
+  expect(c.particleCount).toBe(5);
+
+  expect(c.readVertex(0, point)).toBe(true);
+  expect(point.x).toBeCloseTo(0);
+
+  // A backend can request the replacement while the old weld is being released.
+  const previous = creates.mock.results[0].value;
+  const destroy = previous.destroy.bind(previous);
+  vi.spyOn(previous, "destroy").mockImplementationOnce(() => {
+    destroy();
+    c.addImpulse(new Vector3());
+  });
+  c.setSkinnedConstraints(backstop);
+  expect(c.readVertex(0, new Vector3())).toBe(true);
+  tick();
   expect(c.particleCount).toBe(6);
   m.setNormals(null);
   m.uploadData(false);
@@ -1200,7 +1290,7 @@ it("resolves self-collision while respecting rest distances and pins", () => {
   expect(b[1]).toBeCloseTo(0, 5);
 });
 
-it("stops fast spheres from tunneling when continuousCollision is enabled", () => {
+it("keeps the sphere sweep across a pin edit and discards it on teleport", () => {
   const tri = mesh(
     [
       [0, 0, 0],
@@ -1209,34 +1299,36 @@ it("stops fast spheres from tunneling when continuousCollision is enabled", () =
     ],
     new Uint8Array([0, 1, 2])
   );
+  const sphere = entity().addComponent(ClothSphereCollider);
+  sphere.radius = 0.1;
+  sphere.entity.transform.setPosition(0, 1, 0);
   const makeTest = (ccd: boolean) => {
     const actor = cloth(tri);
     actor.component.sleepWhenCulled = false;
-    actor.component.gravity.set(0, 0, 0);
     actor.component.solverFrequency = 60;
     actor.component.continuousCollision = ccd;
-    const s = entity().addComponent(ClothSphereCollider);
-    s.radius = 0.1;
-    s.entity.transform.setPosition(0, 1, 0);
-    actor.component.colliders = [s];
-    return { actor, s };
+    actor.component.colliders = [sphere];
+    return actor;
   };
-
   const discrete = makeTest(false);
   const ccd = makeTest(true);
+  const edited = makeTest(true);
+  const teleported = makeTest(true);
   clock += 1000 / 60;
   engine.update();
 
-  // Sweep both spheres from y = +1 to y = -1 straight through y = 0 in a single 60 Hz substep.
-  discrete.s.entity.transform.setPosition(0, -1, 0);
-  ccd.s.entity.transform.setPosition(0, -1, 0);
+  // The sphere crosses vertex 0 in one substep. A soft pin on vertex 2 adds no tether.
+  sphere.entity.transform.setPosition(0, -1, 0);
+  edited.component.setPins([{ vertex: 2, weight: 0.5 }]);
+  teleported.component.teleport();
   clock += 1000 / 60;
   engine.update();
 
-  const discreteY = vertices(discrete.actor.renderer)[1];
-  const ccdY = vertices(ccd.actor.renderer)[1];
-  expect(Math.abs(discreteY)).toBeLessThan(0.01);
-  expect(ccdY).toBeLessThan(-1.05);
+  const y = vertices(ccd.renderer)[1];
+  expect(y).toBeCloseTo(-1.11, 5);
+  expect(vertices(edited.renderer)[1]).toBeCloseTo(y, 5);
+  expect(vertices(discrete.renderer)[1]).toBeCloseTo(0, 5);
+  expect(vertices(teleported.renderer)[1]).toBeCloseTo(0, 5);
 });
 
 it("keeps the initial pose and releases cancelled bindings when backend creation reenters", () => {

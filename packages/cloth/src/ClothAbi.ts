@@ -234,30 +234,32 @@ export function sampleTargets(
   reference?: MovingReference
 ): boolean {
   const mats = updateSkinMatrices(skinMats, skin, frame, reference);
+  const { joints, weights, renderMap, localPositions, normals } = top;
   const floats = views.targets;
   let moved = false;
   for (let i = 0, p = 0; i < targets.length; i++, p += AbiLayout.STRIDE_TARGET) {
     const v = targets[i];
-    const me = (resolveSkinMatrix(mats, top.joints!, top.weights!, v) ?? _blend).elements;
-    const li = 3 * top.renderMap[v];
-    const lx = top.localPositions[li];
-    const ly = top.localPositions[li + 1];
-    const lz = top.localPositions[li + 2];
+    const me = (resolveSkinMatrix(mats, joints!, weights!, v) ?? _blend).elements;
+    const li = 3 * renderMap[v];
+    const lx = localPositions[li];
+    const ly = localPositions[li + 1];
+    const lz = localPositions[li + 2];
     floats[p + AbiLayout.TARGET_CURRENT] = lx * me[0] + ly * me[4] + lz * me[8] + me[12];
     floats[p + AbiLayout.TARGET_CURRENT + 1] = lx * me[1] + ly * me[5] + lz * me[9] + me[13];
     floats[p + AbiLayout.TARGET_CURRENT + 2] = lx * me[2] + ly * me[6] + lz * me[10] + me[14];
     const backstop = floats[p + AbiLayout.TARGET_BACKSTOP_RADIUS] > 0;
     if (backstop) {
       const ni = 3 * v;
-      const nx = top.normals![ni];
-      const ny = top.normals![ni + 1];
-      const nz = top.normals![ni + 2];
+      const nx = normals![ni];
+      const ny = normals![ni + 1];
+      const nz = normals![ni + 2];
       const det3 = mulAdj3(me, nx, ny, nz, true, _adjOut);
       const s = det3 < 0 ? -1 : 1;
       const rx = det3 !== 0 ? _adjOut[0] * s : nx * me[0] + ny * me[4] + nz * me[8];
       const ry = det3 !== 0 ? _adjOut[1] * s : nx * me[1] + ny * me[5] + nz * me[9];
       const rz = det3 !== 0 ? _adjOut[2] * s : nx * me[2] + ny * me[6] + nz * me[10];
-      const len = Math.hypot(rx, ry, rz);
+      // Three Float32 factors at most, so their squared length fits in a JS number.
+      const len = Math.sqrt(rx * rx + ry * ry + rz * rz);
       const inv = len > 0 ? 1 / len : 0;
       floats[p + AbiLayout.TARGET_CURRENT_NORMAL] = rx * inv;
       floats[p + AbiLayout.TARGET_CURRENT_NORMAL + 1] = ry * inv;

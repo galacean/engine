@@ -69,6 +69,25 @@ describe("ModelMesh Test", async function () {
     expect(modelMesh.accessible).true;
   });
 
+  it.each([3, 4])("reads and writes %i color components without touching the adjacent position", (size) => {
+    const mesh = new ModelMesh(engine);
+    const data = size === 3 ? Float32Array.of(1, 0, 0, 2, 3, 4) : Float32Array.of(1, 0, 0, 0.5, 2, 3, 4);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Dynamic, true);
+    const format = size === 3 ? VertexElementFormat.Vector3 : VertexElementFormat.Vector4;
+    mesh.setVertexElements([
+      new VertexElement(VertexAttribute.Color, 0, format, 0),
+      new VertexElement(VertexAttribute.Position, size * 4, VertexElementFormat.Vector3, 0)
+    ]);
+    mesh.setVertexBufferBinding(buffer, data.byteLength);
+    expect(mesh.getColors()).toEqual([new Color(1, 0, 0, size === 3 ? 1 : 0.5)]);
+    mesh.setColors([new Color(0, 1, 0, 0.25)]);
+    mesh.uploadData(false);
+    buffer.getData(data);
+    expect([...data]).toEqual(size === 3 ? [0, 1, 0, 2, 3, 4] : [0, 1, 0, 0.25, 2, 3, 4]);
+    mesh.destroy();
+    buffer.destroy();
+  });
+
   it("repacks edited fields without moving blend shape attributes into the main stream", () => {
     const mesh = new ModelMesh(engine);
     mesh.setPositions(positions);

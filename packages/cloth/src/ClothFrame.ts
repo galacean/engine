@@ -97,10 +97,14 @@ export function worldDirToSim(
   out[offset + 2] = frame[13] * x + frame[14] * y + frame[15] * z;
 }
 
-function composeWorldMatrix64(entity: Entity, out: Float64Array): void {
-  if (!entity.parent) return writeLocalAffine64(entity, out);
+function collectAncestors(entity: Entity): void {
   _chain.length = 0;
   for (let cur: Entity | null = entity; cur; cur = cur.parent) _chain.push(cur);
+}
+
+function composeWorldMatrix64(entity: Entity, out: Float64Array): void {
+  if (!entity.parent) return writeLocalAffine64(entity, out);
+  collectAncestors(entity);
   writeLocalAffine64(_chain[_chain.length - 1], out);
   for (let i = _chain.length - 2; i >= 0; i--) {
     writeLocalAffine64(_chain[i], _matA);
@@ -163,7 +167,7 @@ export function writePoint(
   w: ArrayLike<number>,
   local: Readonly<Vector3>,
   frame: ClothSimFrame | null,
-  out: Float32Array,
+  out: NumBuf,
   offset: number
 ): void {
   const zero = local.x === 0 && local.y === 0 && local.z === 0;
@@ -233,17 +237,25 @@ export function mulAdj3(
   return a00 * c00 + a01 * c01 + a02 * c02;
 }
 
-export function entityPointToOtherLocal64(src: Entity, srcLocal: Readonly<Vector3>, dst: Entity, out: Vector3): void {
-  composeWorldMatrix64(src, _world64);
+/** A live vertex is already in world space. Rest vertices start in the mesh owner's space. */
+export function bindPinOffset(owner: Entity | null, target: Entity, point: Vector3): void {
   const w = _world64;
-  const { x: lx, y: ly, z: lz } = srcLocal;
-  const wx = w[0] * lx + w[4] * ly + w[8] * lz + w[12];
-  const wy = w[1] * lx + w[5] * ly + w[9] * lz + w[13];
-  const wz = w[2] * lx + w[6] * ly + w[10] * lz + w[14];
-  composeWorldMatrix64(dst, w);
-  const det = mulAdj3(w, wx - w[12], wy - w[13], wz - w[14], false, _adj);
-  if (Math.abs(det) <= 1e-18) out.set(0, 0, 0);
-  else out.set(_adj[0] / det, _adj[1] / det, _adj[2] / det);
+  if (owner) {
+    composeWorldMatrix64(owner, w);
+    writePoint(w, point, null, _adj, 0);
+    point.copyFromArray(_adj);
+  }
+  // Invert each local transform. Composing rotations can hide a zero scale behind rounding error.
+  collectAncestors(target);
+  while (_chain.length) {
+    writeLocalAffine64(_chain.pop()!, w);
+    const det = mulAdj3(w, point.x - w[12], point.y - w[13], point.z - w[14], false, _adj);
+    if (!det) {
+      _chain.length = 0;
+      throw new Error("Cloth pin target transform is not invertible. Provide localPosition explicitly.");
+    }
+    point.set(_adj[0] / det, _adj[1] / det, _adj[2] / det);
+  }
 }
 
 export function entityOffsetToSim(

@@ -13,9 +13,11 @@ import {
 import type { SceneCollider } from "./ClothColliderSync";
 import {
   type PreparedSurface,
+  acquireSurface,
   bindInactivePins,
   checkTargetLengths,
   computeActiveRestArea,
+  needsBackstop,
   resolveClothPins
 } from "./ClothFabric";
 import { ClothSimulationSpace } from "./ClothFrame";
@@ -37,10 +39,11 @@ import {
   readSessionVertex,
   readSessionVertices,
   resetSession,
+  setSessionConstraints,
   setSessionVertex,
   teleportSession
 } from "./ClothSessionOps";
-import { acquireMeshBake, releaseMeshBake, surfaceMatches } from "./TopologyBaker";
+import { releaseMeshBake, surfaceMatches } from "./TopologyBaker";
 
 /** One value per simulation mesh vertex, before welding. */
 export type Samples = readonly number[] | Float32Array;
@@ -51,6 +54,7 @@ export interface ClothPin {
   vertex: number;
   weight?: number;
   target?: Entity;
+  /** Required when an explicit target has a non-invertible transform at bind time, such as a zero scale. */
   localPosition?: Vector3;
 }
 
@@ -234,12 +238,21 @@ export class Cloth extends Component {
       backstopRadii: value.backstopRadii?.slice()
     };
     const binding = this._currentBinding;
+    if (binding instanceof ClothSession && !binding.sharedFabric) {
+      const replacement = setSessionConstraints(binding, next, this._pins, this._weights);
+      this._constraints = next;
+      if (replacement) {
+        this._pins = replacement.pins;
+        this._invalidateSession(replacement.prepared);
+      }
+      return;
+    }
     if (binding) checkTargetLengths(next, binding.topology.renderMap.length);
-    const needsNormals = next?.backstopRadii?.some((r) => r > 0) ?? false;
-    if (binding instanceof ClothSession && !binding.sharedFabric && needsNormals === !!binding.topology.normals)
-      configureSessionTargets(binding, next);
-    else this._invalidateSession();
     this._constraints = next;
+    // Keep the bake, but invalidate any in-flight creation using the old configuration.
+    if (binding && !(binding instanceof ClothSession) && binding.topology.backstop === needsBackstop(next))
+      this._binding = { ...binding };
+    else this._invalidateSession();
   }
   getConstraintEdges(): Uint32Array {
     const b = this._activeOrPrepared();
@@ -284,17 +297,30 @@ export class Cloth extends Component {
     // An interleaved buffer needs just one read when this call also bakes the topology.
     const cache = weights === "colorRed" ? new Map<Buffer, Uint8Array>() : undefined;
     const binding = this._activeOrPrepared(this.renderer, cache);
+    let prepared: PreparedSurface | undefined;
     if (binding) {
       const resolved = resolveClothPins(binding, owned, weights, this._proxyMesh, cache);
       if (binding instanceof ClothSession)
         configureSessionTargets(binding, binding.targetConfig, bindInactivePins(binding, resolved));
-      else {
-        binding.pins = resolved;
-        if (binding.replacesSession) this._publishInitialPose();
-      }
+      else prepared = { ...binding, pins: resolved };
     }
+    const { _pins: previousPins, _weights: previousWeights } = this;
     this._pins = owned;
     this._weights = typeof weights === "string" ? weights : (weights?.slice() ?? null);
+    if (prepared) this._binding = prepared;
+    if (prepared?.replacesSession) {
+      try {
+        this._publishInitialPose();
+      } catch (error) {
+        // A backend callback may already have replaced this binding.
+        if (this._binding === prepared) {
+          this._binding = binding;
+          this._pins = previousPins;
+          this._weights = previousWeights;
+        }
+        throw error;
+      }
+    }
   }
   reset(): void {
     if (this._binding instanceof ClothSession) {
@@ -339,9 +365,10 @@ export class Cloth extends Component {
   /**
    * @internal
    */
-  _invalidateSession(): void {
+  _invalidateSession(replacement: PreparedSurface | null = null): void {
     const session = this._binding;
-    this._binding = null;
+    // Publish the new binding before the backend can reenter during destroy().
+    this._binding = replacement;
     if (session) releaseMeshBake(session.mesh, session.topology);
     if (session instanceof ClothSession) {
       this._addResourceReferCount(session.primitive, -1);
@@ -421,17 +448,9 @@ export class Cloth extends Component {
     const replacesSession = this._binding instanceof ClothSession || this._binding?.replacesSession;
     this._invalidateSession();
     if (!(mesh instanceof ModelMesh)) throw new Error("Cloth requires an uploaded ModelMesh.");
-    const backstop = this._constraints?.backstopRadii?.some((r) => r > 0) ?? false;
-    const { topology, render } = acquireMeshBake(
-      mesh,
-      this._proxyMesh ?? mesh,
-      this._weldVertices,
-      renderer instanceof SkinnedMeshRenderer,
-      backstop,
-      this._subMeshIndex,
-      cache
-    );
-    return (this._binding = { renderer, mesh, topology, render, replacesSession });
+    const prepared = acquireSurface(this, renderer, mesh, needsBackstop(this._constraints), cache);
+    prepared.replacesSession = replacesSession;
+    return (this._binding = prepared);
   }
   private _ensureSession(): ClothSession | null {
     if (!this._phasedActiveInScene) return null;

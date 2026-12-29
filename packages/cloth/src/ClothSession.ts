@@ -30,6 +30,7 @@ import {
 } from "./ClothAbi";
 import * as AbiLayout from "./ClothAbiLayout";
 import type { IClothBackend, IClothInstance } from "./ClothBackend";
+import { bakeTethers } from "./ClothBaking";
 import { SceneCollider, countColliders, writeColliders } from "./ClothColliderSync";
 import {
   type DecomposedRest,
@@ -45,7 +46,7 @@ import {
   releaseFabric,
   resolveFrameEntity,
   restMatrix,
-  updateSlotTethers
+  rigidPinIds
 } from "./ClothFabric";
 import { ClothSimFrame, ClothSimulationSpace, createSimFrame, sampleSimFrame, simFramesEqual } from "./ClothFrame";
 import { ClothRuntime, liveSessions } from "./ClothRuntime";
@@ -70,8 +71,8 @@ export class ClothSession extends ContentRestorer<Buffer> {
   readonly prevFrame: ClothSimFrame | null;
   readonly renderer: MeshRenderer;
   readonly mesh: ModelMesh;
-  readonly topology: ClothTopology;
-  readonly render: ClothSurface;
+  topology: ClothTopology;
+  render: ClothSurface;
 
   readonly onMeshChanged = (type?: number, buffer?: unknown): void => {
     if (type !== MeshModifyFlags.BufferReleased) return;
@@ -194,9 +195,10 @@ export function configureTargets(
   session: ClothSession,
   constraints: ClothSkinnedConstraints | null,
   pins: BoundPin[] = session.pins,
-  writeFrom = 0
+  writeFrom = 0,
+  topology = session.topology
 ): void {
-  const { renderer, topology, instance } = session;
+  const { renderer, instance } = session;
   const wantFull = wantsFullBlendTargets(session);
   const { targets, constrainedCount } = buildTargetList(renderer, topology, constraints, pins, wantFull);
   if (targets.length) instance.reserve("targets", targets.length);
@@ -289,13 +291,16 @@ export function applyPoseInit(session: ClothSession, decomp: DecomposedRest | nu
   writeParams(session.instance.acquireViews(), owner, session.inertia, session.simFrame);
   clearColliderHistory(session);
   sampleAnchors(session, "init");
-  if (!session.sharedFabric)
-    updateSlotTethers(
-      session.instance.acquireTopology()!,
-      session.instance.acquireViews(),
-      session.pins,
-      session.targets.length
-    );
+  if (!session.sharedFabric) bakeTethers(session.instance.acquireTopology()!, tetherSources(session));
+}
+
+export function tetherSources(session: ClothSession): number[] {
+  const sources = rigidPinIds(session.pins);
+  const { targets, targetsU32 } = session.instance.acquireViews();
+  for (let i = 0, p = 0; i < session.constrainedTargetCount; i++, p += AbiLayout.STRIDE_TARGET) {
+    if (targets[p + AbiLayout.TARGET_MAX_DISTANCE] === 0) sources.push(targetsU32[p + AbiLayout.TARGET_PARTICLE]);
+  }
+  return sources;
 }
 
 export function clearColliderHistory(session: ClothSession): void {

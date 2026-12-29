@@ -1,13 +1,12 @@
 import { Buffer, MeshTopology, ModelMesh, Vector3, VertexAttribute } from "@galacean/engine";
 
 export interface ClothSurface {
-  geometryVersion: number;
-  normalVersion: number | null;
-  tangentVersion: number | null;
+  versions: { geometry: number; normals: number | null; tangents: number | null };
   drawRanges: number[];
   localPositions: number[];
   renderMap: Uint32Array;
   normalGroups: Uint32Array;
+  hasHardSeams: boolean;
   triangles: number[];
   activeTriangleStart: number;
   activeTriangleEnd: number;
@@ -19,6 +18,7 @@ export interface ClothSurface {
 }
 
 export interface ClothTopology extends ClothSurface {
+  backstop: boolean;
   stretch: number[];
   shearStart: number;
   bend: number[];
@@ -81,6 +81,18 @@ function readMeshIndices(
   return new T(bytes.buffer, bytes.byteOffset, bytes.byteLength / T.BYTES_PER_ELEMENT);
 }
 
+function normalsSplitWelds(map: Uint32Array, normals: Float32Array): boolean {
+  const first = new Int32Array(map.length).fill(-1);
+  for (let i = 0, j = 0; i < map.length; i++, j += 3) {
+    const p = map[i];
+    const k = first[p];
+    if (k === -1) first[p] = j;
+    else if (normals[k] !== normals[j] || normals[k + 1] !== normals[j + 1] || normals[k + 2] !== normals[j + 2])
+      return true;
+  }
+  return false;
+}
+
 /** Read the uploaded layout, including meshes whose CPU vertex arrays were released. */
 function bakeSurface(
   mesh: ModelMesh,
@@ -97,11 +109,10 @@ function bakeSurface(
   const attr = (n: VertexAttribute, c: number) => readMeshAttribute(mesh, n, c, cache);
   const pos = attr(VertexAttribute.Position, 3);
   if (!pos) throw new Error("Cloth requires an uploaded ModelMesh with POSITION vertices.");
-  const normals = backstop ? attr(VertexAttribute.Normal, 3) : null;
   const joints = skinned ? attr(VertexAttribute.BoneIndex, 4) : null;
   const weights = skinned ? attr(VertexAttribute.BoneWeight, 4) : null;
   const localPositions: number[] = [];
-  const renderMap = new Uint32Array(count);
+  let renderMap = new Uint32Array(count);
   const particles = new Map<string, number>();
   for (let i = 0; i < count; i++) {
     const j = 3 * i;
@@ -111,7 +122,6 @@ function bakeSurface(
       for (let k = i * 4; k < i * 4 + 4; k++) if (weights[k]) inf.push(`${joints[k]}:${weights[k]}`);
       key += "|" + inf.sort().join(",");
     }
-    if (weld && normals) key += `|${normals[j]},${normals[j + 1]},${normals[j + 2]}`;
     let p = weld ? particles.get(key) : undefined;
     if (p === undefined) {
       p = localPositions.length / 3;
@@ -121,21 +131,26 @@ function bakeSurface(
     renderMap[i] = p;
   }
 
-  // A separate normal group is only possible at a welded seam.
+  // Hard seams split render normals and, with backstops enabled, simulation particles.
   let normalGroups = renderMap;
-  const seamNormals = render && weld && !backstop && particles.size < count ? attr(VertexAttribute.Normal, 3) : null;
-  if (seamNormals) {
+  const hasWelds = weld && particles.size < count;
+  const normals = backstop || (render && hasWelds) ? attr(VertexAttribute.Normal, 3) : null;
+  const hasHardSeams = hasWelds && !!normals && normalsSplitWelds(renderMap, normals);
+  if (hasHardSeams) {
     const groups = new Map<string, number>();
     normalGroups = new Uint32Array(count);
+    if (backstop) localPositions.length = 0;
     for (let i = 0, j = 0; i < count; i++, j += 3) {
-      const key = `${renderMap[i]}:${seamNormals[j]},${seamNormals[j + 1]},${seamNormals[j + 2]}`;
+      const key = `${renderMap[i]}:${normals[j]},${normals[j + 1]},${normals[j + 2]}`;
       let group = groups.get(key);
       if (group === undefined) {
         group = groups.size;
         groups.set(key, group);
+        if (backstop) localPositions.push(pos[j], pos[j + 1], pos[j + 2]);
       }
       normalGroups[i] = group;
     }
+    if (backstop) renderMap = normalGroups;
   }
 
   const idx = readMeshIndices(mesh, cache);
@@ -185,13 +200,16 @@ function bakeSurface(
     }
   }
   return {
-    geometryVersion: mesh._geometryVersion,
-    normalVersion: normals || seamNormals ? mesh._normalVersion : null,
-    tangentVersion: tangents ? mesh._tangentVersion : null,
+    versions: {
+      geometry: mesh._geometryVersion,
+      normals: normals ? mesh._normalVersion : null,
+      tangents: tangents ? mesh._tangentVersion : null
+    },
     drawRanges,
     localPositions,
     renderMap,
     normalGroups,
+    hasHardSeams,
     triangles,
     activeTriangleStart,
     activeTriangleEnd: subMeshIndex < 0 ? triangles.length / 3 : activeTriangleEnd,
@@ -199,16 +217,16 @@ function bakeSurface(
     tangents,
     joints,
     weights,
-    normals
+    normals: backstop ? normals : null
   };
 }
 
 /** Submeshes can be edited in place, independently of vertex and index uploads. */
 export function surfaceMatches(mesh: ModelMesh, surface: ClothSurface): boolean {
-  if (mesh.destroyed || mesh._geometryVersion !== surface.geometryVersion) return false;
-  const { normalVersion, tangentVersion, drawRanges } = surface;
-  if (normalVersion !== null && normalVersion !== mesh._normalVersion) return false;
-  if (tangentVersion !== null && tangentVersion !== mesh._tangentVersion) return false;
+  const { versions, drawRanges } = surface;
+  if (mesh.destroyed || versions.geometry !== mesh._geometryVersion) return false;
+  if (versions.normals !== null && versions.normals !== mesh._normalVersion) return false;
+  if (versions.tangents !== null && versions.tangents !== mesh._tangentVersion) return false;
   const { subMeshes } = mesh;
   if (drawRanges.length !== subMeshes.length * 3) return false;
   for (let i = 0, j = 0; i < subMeshes.length; i++, j += 3) {
@@ -237,17 +255,34 @@ export function acquireMeshBake(
   subMeshIndex: number,
   cache?: Map<Buffer, Uint8Array>
 ): MeshBake {
-  const key = `${sim.instanceId}:${weld}:${skinned}:${backstop}:${subMeshIndex}`;
+  const key = `${sim.instanceId}:${weld}:${skinned}:${subMeshIndex}`;
   const bakes = meshBakes.get(mesh);
-  const existing = bakes?.find(
-    (b) => b.key === key && surfaceMatches(sim, b.topology) && (sim === mesh || surfaceMatches(mesh, b.render))
-  );
-  if (existing) {
-    existing.users++;
-    return existing;
+  let matched: MeshBake | undefined;
+  if (bakes) {
+    for (let i = 0; i < bakes.length; i++) {
+      const b = bakes[i];
+      if (b.key !== key || !surfaceMatches(sim, b.topology) || (sim !== mesh && !surfaceMatches(mesh, b.render)))
+        continue;
+      if (b.topology.backstop === backstop) {
+        b.users++;
+        return b;
+      }
+      matched = b;
+    }
   }
-  const topology = bakeTopology(sim, weld, skinned, backstop, subMeshIndex, cache, sim === mesh);
-  const render = sim === mesh ? topology : bakeSurface(mesh, weld);
+  let topology: ClothTopology | undefined;
+  if (matched && !matched.topology.hasHardSeams) {
+    const prior = matched.topology;
+    const hasWelds = prior.localPositions.length < 3 * sim.vertexCount;
+    const normals = backstop ? readMeshAttribute(sim, VertexAttribute.Normal, 3, (cache ??= new Map())) : null;
+    // A proxy without backstops did not sample its normals. Check its welds on demand.
+    if (!normals || !hasWelds || sim === mesh || !normalsSplitWelds(prior.renderMap, normals)) {
+      const normalVersion = normals || (sim === mesh && hasWelds) ? sim._normalVersion : null;
+      topology = { ...prior, backstop, normals, versions: { ...prior.versions, normals: normalVersion } };
+    }
+  }
+  topology ??= bakeTopology(sim, weld, skinned, backstop, subMeshIndex, cache, sim === mesh);
+  const render = sim === mesh ? topology : (matched?.render ?? bakeSurface(mesh, weld));
   const bake = { key, topology, render, users: 1 };
   if (bakes) bakes.push(bake);
   else meshBakes.set(mesh, [bake]);
@@ -386,5 +421,12 @@ export function bakeTopology(
       bend.push(c, d);
     }
   }
-  return { ...surface, stretch, shearStart, bend, activeMask: activeMask?.indexOf(0) === -1 ? null : activeMask };
+  return {
+    ...surface,
+    backstop,
+    stretch,
+    shearStart,
+    bend,
+    activeMask: activeMask?.indexOf(0) === -1 ? null : activeMask
+  };
 }

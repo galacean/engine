@@ -23,6 +23,7 @@ import {
   Vector2,
   Vector3,
   Vector4,
+  VertexAttribute,
   WebGLEngine
 } from "@galacean/engine";
 import {
@@ -757,6 +758,70 @@ it("drops tangential motion history when a shape changes owner, moves slots or r
   expect(check()).toBe(2);
 });
 
+it.each([false, true])("requires explicit pin offsets only for singular targets (live %s)", (live) => {
+  const r = root.addComponent(MeshRenderer);
+  const c = fabric(r, mesh());
+  const target = root.createChild();
+  target.transform.setPosition(0, 2, 0);
+  target.transform.setScale(1e-7, 1e-7, 1e-7);
+  const flat = root.createChild();
+  flat.transform.setScale(0, 1, 1);
+  const child = flat.createChild();
+  flat.transform.setRotation(10, 15, 50);
+  child.transform.setRotation(-7, 60, 0);
+  if (live) step();
+  c.setPins([{ vertex: 1, target }]);
+  expect(() => c.setPins([{ vertex: 1, target: live ? child : flat }])).toThrow(/localPosition/);
+  target.transform.position.y += 0.5;
+  step();
+  near(positions(r)[1], [1, 0.5, 0]);
+  flat.transform.setRotation(0, 0, 0);
+  c.setPins([{ vertex: 1, target: flat, localPosition: new Vector3(0, 1, 0) }]);
+  step();
+  near(positions(r)[1], [0, 1, 0]);
+});
+
+it.each([
+  [false, true],
+  [true, true],
+  [true, false]
+])("preserves motion across backstop changes (proxy %s, weld %s)", (proxy, weld) => {
+  const m = mesh([...xyz, [1, 0, 0], [1, 1, 0], [0, 1, 0]], [0, 0, 0, 0, 0, 0]);
+  const r = root.addComponent(SkinnedMeshRenderer);
+  const render = proxy ? mesh() : m;
+  const c = fabric(r, render);
+  if (proxy) c.proxyMesh = m;
+  c.weldVertices = weld;
+  const skin = new Skin("backstop");
+  skin.bones = [root.createChild()];
+  skin.inverseBindMatrices = [new Matrix()];
+  r.skin = skin;
+  c.gravity.y = -10;
+  c.damping = 0;
+  step();
+  const { buffer, stride } = m.vertexBufferBindings[0]!;
+  const reads = vi.spyOn(buffer, "getData");
+  const renderReads = proxy && vi.spyOn(render.vertexBufferBindings[0]!.buffer, "getData");
+  const config = { backstopRadii: [0.01, 0, 0, 0, 0, 0], backstopDistances: [5, 0, 0, 0, 0, 0] };
+  c.setSkinnedConstraints(config);
+  step();
+  near(positions(r)[0], [0, -0.003, 0]);
+  c.setSkinnedConstraints(null);
+  step();
+  near(positions(r)[0], [0, -0.006, 0]);
+  expect(c.particleCount).toBe(weld ? 4 : 6);
+  expect(reads).toHaveBeenCalledTimes(1); // Only enabling needs to read the normal stream.
+  reads.mockRestore();
+  if (renderReads) {
+    // A new hard seam splits the proxy but leaves its render mesh unchanged.
+    buffer.setData(Float32Array.of(1, 0, 0), 3 * stride + m.getVertexElement(VertexAttribute.Normal)!.offset);
+    c.setSkinnedConstraints(config);
+    expect(c.particleCount).toBe(weld ? 5 : 6);
+    expect(renderReads).not.toHaveBeenCalled();
+    renderReads.mockRestore();
+  }
+});
+
 it("clamps a moving weighted bone target and excludes its backstop in world space", () => {
   const r = root.addComponent(SkinnedMeshRenderer),
     c = fabric(r, mesh([[0, 0, 0]], [0]));
@@ -773,7 +838,7 @@ it("clamps a moving weighted bone target and excludes its backstop in world spac
   bone.transform.setPosition(0, 0, 0);
   bone.transform.setRotation(0, 90, 0);
   c.setSkinnedConstraints({ backstopRadii: [1] });
-  step();
+  c.reset();
   c.gravity.x = -1000;
   step();
   near(positions(r)[0], [0, 0, 0]);
@@ -1087,7 +1152,9 @@ it("keeps the last valid constraints when a rejected edit is followed by blend e
   r.skin = skin;
   c.setSkinnedConstraints({ maxDistances: [0, Infinity, Infinity] });
   step();
-  expect(() => c.setSkinnedConstraints({ maxDistances: [-1, Infinity, Infinity] })).toThrow(/Invalid cloth constraint/);
+  expect(() => c.setSkinnedConstraints({ maxDistances: [-1, Infinity, Infinity], backstopRadii: [0, 0, 1] })).toThrow(
+    /Invalid cloth constraint/
+  );
   bone.transform.position.x = 0.25;
   c.blendWeight = 0.5;
   step();
