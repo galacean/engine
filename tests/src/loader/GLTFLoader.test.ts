@@ -656,7 +656,7 @@ describe("glTF Loader test", function () {
     return URL.createObjectURL(createGLBBlob(glTF, vertices.buffer));
   }
 
-  async function checkTriangle(data: ArrayBuffer, geometry: object, check: (mesh: ModelMesh) => void) {
+  async function checkTriangle(data: ArrayBuffer, geometry: object, check: (...meshes: ModelMesh[]) => void) {
     const glTF = {
       asset: { version: "2.0" },
       scenes: [{ nodes: [0] }],
@@ -672,9 +672,9 @@ describe("glTF Loader test", function () {
         url,
         params: { keepMeshData: true }
       });
-      const mesh = resource.meshes![0][0];
-      expect(mesh.vertexCount).toBe(3);
-      check(mesh);
+      const meshes = resource.meshes![0];
+      expect(meshes[0].vertexCount).toBe(3);
+      check(...meshes);
     } finally {
       resource?.destroy();
       URL.revokeObjectURL(url);
@@ -711,16 +711,21 @@ describe("glTF Loader test", function () {
     const data = new Float32Array(16);
     data[6] = data[12] = 1;
     new Uint16Array(data.buffer, 56, 3).set([0, 0, 65535]);
+    const attributes = { POSITION: 0, COLOR_0: 1, _RAW: 1 };
     const geometry = {
-      meshes: [{ primitives: [{ attributes: { POSITION: 0, COLOR_0: 1 } }] }],
+      meshes: [{ primitives: [{ attributes }, { attributes }] }],
       accessors: [
         { bufferView: 0, byteOffset: 4, componentType: 5126, type: "VEC3", count: 3, min: [0, 0, 0], max: [1, 1, 0] },
         { bufferView: 0, byteOffset: 16, componentType: 5123, type: "VEC3", count: 3, normalized: true }
       ],
       bufferViews: [{ buffer: 0, byteStride: 20, byteLength: 62 }]
     };
-    await checkTriangle(data.buffer, geometry, (mesh) => {
+    await checkTriangle(data.buffer, geometry, (mesh, other) => {
+      const bufferId = (m: ModelMesh, name: string) =>
+        m.vertexBufferBindings[m.vertexElements.find((e) => e.attribute === name)!.bindingIndex]!.buffer.instanceId;
       expect(mesh.getColors()).toEqual([new Color(0, 0, 0, 1), new Color(0, 0, 0, 1), new Color(0, 0, 1, 1)]);
+      expect(bufferId(mesh, "COLOR_0")).not.toBe(bufferId(mesh, "_RAW"));
+      expect(bufferId(mesh, "COLOR_0")).toBe(bufferId(other, "COLOR_0"));
     });
   });
 
@@ -729,8 +734,9 @@ describe("glTF Loader test", function () {
     data[8] = 1;
     new Uint8Array(data.buffer, 60, 2).set([0, 2]);
     data.set([0, 0, 1, 0, 1, 0], 16);
+    const primitive = { attributes: { POSITION: 0 } };
     const geometry = {
-      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      meshes: [{ primitives: [primitive, primitive] }],
       accessors: [
         {
           bufferView: 0,
@@ -749,7 +755,8 @@ describe("glTF Loader test", function () {
         { buffer: 0, byteOffset: 64, byteLength: 24 }
       ]
     };
-    await checkTriangle(data.buffer, geometry, (mesh) => {
+    await checkTriangle(data.buffer, geometry, (mesh, other) => {
+      expect(mesh.vertexBufferBindings[0]!.buffer.instanceId).toBe(other.vertexBufferBindings[0]!.buffer.instanceId);
       expect(mesh.getPositions()).toEqual([new Vector3(0, 0, 1), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
     });
   });

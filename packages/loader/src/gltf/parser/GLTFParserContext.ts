@@ -33,6 +33,7 @@ export class GLTFParserContext {
 
   glTF: IGLTF;
   accessorBufferCache: Record<string, BufferInfo> = {};
+  packedVertexBuffers: Record<string, AssetPromise<BufferInfo> | undefined> = {};
   meshoptSources?: Map<IBufferView, IEXTMeshoptCompressionSchema>;
   contentRestorer: GLTFContentRestorer;
   buffers?: ArrayBuffer[];

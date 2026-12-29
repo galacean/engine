@@ -136,17 +136,25 @@ export class GLTFUtils {
     context: GLTFParserContext,
     bufferViews: IBufferView[] | undefined,
     accessor: IAccessor,
-    vertexElement?: VertexElement
+    vertex?: { index: number; element: VertexElement }
   ): AssetPromise<BufferInfo> {
     const { componentType, count, bufferView: viewIndex, byteOffset = 0 } = accessor;
     const TypedArray = GLTFUtils.getComponentType(componentType);
     const bytes = TypedArray.BYTES_PER_ELEMENT;
     const size = GLTFUtils.getAccessorTypeSize(accessor.type);
-    const targetSize = vertexElement?._formatMetaInfo.size ?? size;
+    const targetSize = vertex?.element._formatMetaInfo.size ?? size;
     const bufferView = viewIndex !== undefined ? bufferViews![viewIndex] : undefined;
     const byteStride = bufferView?.byteStride ?? size * bytes;
     const stride = byteStride / bytes;
-    const expandColor = size === 3 && targetSize === 4 && vertexElement?.attribute.startsWith("COLOR_");
+    const expandColor = size === 3 && targetSize === 4 && vertex?.element.attribute.startsWith("COLOR_");
+
+    // Share the complete conversion across primitives, keeping sparse edits and RGB expansion distinct.
+    const key =
+      vertex && stride !== size && (accessor.sparse || expandColor)
+        ? `${vertex.index}:${targetSize}:${expandColor}`
+        : undefined;
+    const cached = key && context.packedVertexBuffers[key];
+    if (cached) return cached;
 
     const createBuffer = (view?: Uint8Array): BufferInfo => {
       if (viewIndex !== undefined && !view) throw new Error(`Failed to load glTF buffer view ${viewIndex}.`);
@@ -190,11 +198,13 @@ export class GLTFUtils {
         ? AssetPromise.resolve(createBuffer())
         : context.get<Uint8Array>(GLTFParserType.BufferView, viewIndex).then(createBuffer);
 
-    return accessor.sparse
+    const result = accessor.sparse
       ? promise.then((bufferInfo) =>
           GLTFUtils.processingSparseData(context, accessor, bufferInfo).then(() => bufferInfo)
         )
       : promise;
+    if (key) context.packedVertexBuffers[key] = result;
+    return result;
   }
 
   static bufferToVector3Array(
