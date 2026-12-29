@@ -54,9 +54,11 @@ jobs:
       - name: Install
         run: pnpm install
       - run: npm run build
-      - name: Test packed shader packages
+      - name: Test packed packages
         if: matrix.os == 'ubuntu-latest'
-        run: pnpm run test:package-consumer
+        run: |
+          pnpm b:umd
+          pnpm run test:package-consumer
 
   codecov:
     runs-on: macos-latest

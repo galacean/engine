@@ -52,51 +52,28 @@ export class GLTFMeshParser extends GLTFParser {
         const accessorCount = accessor.count;
         const vertices = accessorBuffer.data;
 
-        let vertexElement: VertexElement;
         const meshId = mesh.instanceId;
-        const vertexBindingInfos = accessorBuffer.vertexBindingInfos;
+        const { interleaved, stride, vertexBindingInfos } = accessorBuffer;
         const elementNormalized = accessor.normalized;
         const elementFormat = GLTFUtils.getElementFormat(accessor.componentType, dataElementSize, elementNormalized)!;
 
-        let scaleFactor!: number;
-        elementNormalized && (scaleFactor = GLTFUtils.getNormalizedComponentScale(accessor.componentType));
-
-        let elementOffset: number;
-        if (accessorBuffer.interleaved) {
-          const byteOffset = accessor.byteOffset || 0;
-          const stride = accessorBuffer.stride;
-          elementOffset = byteOffset % stride;
-          if (vertexBindingInfos[meshId] === undefined) {
-            vertexElement = new VertexElement(attribute, elementOffset, elementFormat, bufferBindIndex);
-
-            let vertexBuffer = accessorBuffer.vertexBuffer;
-            if (!vertexBuffer) {
-              vertexBuffer = context._trackResource(
-                new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, keepMeshData)
-              );
-              accessorBuffer.vertexBuffer = vertexBuffer;
-              meshRestoreInfo.vertexBuffers.push(new BufferRestoreInfo(vertexBuffer, accessorBuffer.restoreInfo));
-            }
-            mesh.setVertexBufferBinding(vertexBuffer, stride, bufferBindIndex);
-            vertexBindingInfos[meshId] = bufferBindIndex++;
-          } else {
-            vertexElement = new VertexElement(attribute, elementOffset, elementFormat, vertexBindingInfos[meshId]);
-          }
-        } else {
-          elementOffset = 0;
-          vertexElement = new VertexElement(attribute, elementOffset, elementFormat, bufferBindIndex);
-
-          let vertexBuffer = accessorBuffer.vertexBuffer;
-          if (!vertexBuffer) {
-            vertexBuffer = context._trackResource(
+        const elementOffset = interleaved ? (accessor.byteOffset ?? 0) % stride : 0;
+        let binding = interleaved ? vertexBindingInfos[meshId] : undefined;
+        if (binding === undefined) {
+          let buffer = accessorBuffer.vertexBuffer;
+          if (!buffer) {
+            buffer = context._trackResource(
               new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, keepMeshData)
             );
-            meshRestoreInfo.vertexBuffers.push(new BufferRestoreInfo(vertexBuffer, accessorBuffer.restoreInfo));
+            if (interleaved) accessorBuffer.vertexBuffer = buffer;
+            buffer._trackSource(stride);
+            meshRestoreInfo.vertexBuffers.push(new BufferRestoreInfo(buffer, accessorBuffer.restoreInfo));
           }
-          mesh.setVertexBufferBinding(vertexBuffer, accessorBuffer.stride, bufferBindIndex);
-          vertexBindingInfos[meshId] = bufferBindIndex++;
+          binding = bufferBindIndex++;
+          mesh.setVertexBufferBinding(buffer, stride, binding);
+          if (interleaved) vertexBindingInfos[meshId] = binding;
         }
-        vertexElements.push(vertexElement);
+        vertexElements.push(new VertexElement(attribute, elementOffset, elementFormat, binding));
 
         if (attribute === "POSITION") {
           vertexCount = accessorCount;
@@ -120,6 +97,7 @@ export class GLTFMeshParser extends GLTFParser {
             }
           }
           if (elementNormalized) {
+            const scaleFactor = GLTFUtils.getNormalizedComponentScale(accessor.componentType);
             min.scale(scaleFactor);
             max.scale(scaleFactor);
           }
@@ -155,6 +133,7 @@ export class GLTFMeshParser extends GLTFParser {
       return Promise.all(promises).then(() => {
         if (context._aborted) throw "canceled";
         mesh.uploadData(!keepMeshData);
+        meshRestoreInfo.geometryVersion = mesh._geometryVersion;
         return mesh;
       });
     });

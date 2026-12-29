@@ -7,7 +7,7 @@ export { MeshTopology } from "./enums/MeshTopology";
 export { SetDataOptions } from "./enums/SetDataOptions";
 export { VertexElementFormat } from "./enums/VertexElementFormat";
 export { IndexBufferBinding } from "./IndexBufferBinding";
-export { Mesh } from "./Mesh";
+export { Mesh, MeshModifyFlags } from "./Mesh";
 export { SubMesh } from "./SubMesh";
 export { VertexBufferBinding } from "./VertexBufferBinding";
 export { VertexElement } from "./VertexElement";

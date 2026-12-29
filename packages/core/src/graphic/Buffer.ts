@@ -3,9 +3,21 @@ import { TypedArray } from "../base";
 import { Engine } from "../Engine";
 import { IPlatformBuffer } from "../renderingHardwareInterface";
 import { UpdateFlagManager } from "../UpdateFlagManager";
+import type { VertexElement } from "./VertexElement";
 import { BufferBindFlag } from "./enums/BufferBindFlag";
 import { BufferUsage } from "./enums/BufferUsage";
 import { SetDataOptions } from "./enums/SetDataOptions";
+
+/**
+ * Fields written across all vertices. Valid only during synchronous dispatch.
+ * @internal
+ */
+export interface VertexBufferWrite {
+  readonly stride: number;
+  readonly vertexCount: number;
+  readonly elements: readonly VertexElement[];
+  readonly elementCount: number;
+}
 
 /**
  * Buffer.
@@ -16,6 +28,9 @@ export class Buffer extends GraphicsResource {
   /** @internal */
   _platformBuffer: IPlatformBuffer;
 
+  // Restorable streams remember only the byte columns changed since the source was loaded.
+  private _sourceStride = 0;
+  private _editedColumns?: Uint8Array;
   private _type: BufferBindFlag;
   private _byteLength: number;
   private _bufferUsage: BufferUsage;
@@ -179,27 +194,57 @@ export class Buffer extends GraphicsResource {
 
   setData(
     data: ArrayBuffer | ArrayBufferView,
+    bufferByteOffset?: number,
+    dataOffset?: number,
+    dataLength?: number,
+    options?: SetDataOptions
+  ): void {
+    this._setData(data, "bytes", bufferByteOffset, dataOffset, dataLength, options);
+  }
+
+  /**
+   * @internal
+   */
+  _setData(
+    data: ArrayBuffer | ArrayBufferView,
+    change: "bytes" | "restore" | VertexBufferWrite,
     bufferByteOffset: number = 0,
     dataOffset: number = 0,
     dataLength?: number,
     options: SetDataOptions = SetDataOptions.None
   ): void {
-    this._platformBuffer.setData(this._byteLength, data, bufferByteOffset, dataOffset, dataLength, options);
-
+    const byteSize = (<TypedArray>data).BYTES_PER_ELEMENT || 1;
+    const length = dataLength || data.byteLength / byteSize - dataOffset;
+    const dataByteLength = length * byteSize;
+    this._platformBuffer.setData(this._byteLength, data, bufferByteOffset, dataOffset, length, options);
     if (this._readable) {
-      const arrayBuffer = data.constructor === ArrayBuffer ? data : (<ArrayBufferView>data).buffer;
-
-      if (this._data!.buffer !== arrayBuffer) {
-        const byteSize = (<TypedArray>data).BYTES_PER_ELEMENT || 1; // TypeArray is BYTES_PER_ELEMENT, unTypeArray is 1
-        const dataByteLength = dataLength ? byteSize * dataLength : data.byteLength;
-        const isArrayBufferView = (<ArrayBufferView>data).byteOffset !== undefined;
-        const byteOffset = isArrayBufferView ? (<ArrayBufferView>data).byteOffset + dataOffset * byteSize : dataOffset;
-        const srcData = new Uint8Array(arrayBuffer, byteOffset, dataByteLength);
-        this._data!.set(srcData, bufferByteOffset);
+      const isView = ArrayBuffer.isView(data);
+      const source = isView ? data.buffer : data;
+      const offset = (isView ? data.byteOffset : 0) + dataOffset * byteSize;
+      const cache = this._data!;
+      if (cache.buffer !== source || offset !== cache.byteOffset + bufferByteOffset) {
+        cache.set(new Uint8Array(source, offset, dataByteLength), bufferByteOffset);
+      }
+      // Discard replaces the whole store. Copy first, since data may alias the cache.
+      if (options === SetDataOptions.Discard) {
+        cache.fill(0, 0, bufferByteOffset);
+        cache.fill(0, bufferByteOffset + dataByteLength);
       }
     }
-    this._isContentLost = false;
-    this._dataUpdateManager.dispatch();
+    if (change === "restore") {
+      this._isContentLost = false;
+      this._dataUpdateManager.dispatch(0, this._editedColumns ?? 0);
+      this._editedColumns = undefined;
+    } else if (options === SetDataOptions.Discard) {
+      this._notifyWrite(0, this._byteLength);
+    } else {
+      this._notifyWrite(bufferByteOffset, change === "bytes" ? dataByteLength : change);
+    }
+  }
+
+  /** @internal */
+  _trackSource(stride: number): void {
+    this._sourceStride = stride;
   }
 
   /**
@@ -236,11 +281,19 @@ export class Buffer extends GraphicsResource {
    * @param byteLength - Number of bytes to copy
    */
   copyFromBuffer(srcBuffer: Buffer, srcByteOffset: number, dstByteOffset: number, byteLength: number): void {
+    if (!byteLength) return;
     this._platformBuffer.copyFromBuffer(srcBuffer._platformBuffer, srcByteOffset, dstByteOffset, byteLength);
+    if (this._readable) {
+      const data = this._data!;
+      if (srcBuffer._readable)
+        data.set(srcBuffer._data!.subarray(srcByteOffset, srcByteOffset + byteLength), dstByteOffset);
+      else this.getData(data, dstByteOffset, dstByteOffset, byteLength);
+    }
+    this._notifyWrite(dstByteOffset, byteLength);
   }
 
   /**
-   * Mark buffer as readable, the `data` property will be not accessible anymore.
+   * Release the readable data cache.
    */
   markAsUnreadable(): void {
     this._data = null;
@@ -270,4 +323,30 @@ export class Buffer extends GraphicsResource {
     }
     this._platformBuffer.destroy();
   }
+
+  private _notifyWrite(offset: number, change: number | VertexBufferWrite): void {
+    this._isContentLost = false;
+    if (!change) return;
+    const stride = this._sourceStride;
+    if (stride) {
+      const columns = (this._editedColumns ??= new Uint8Array(stride));
+      if (typeof change === "number") {
+        markColumns(columns, offset, change);
+      } else if (change.stride === stride) {
+        const elements = change.elements;
+        for (let i = 0; i < change.elementCount; i++) {
+          const element = elements[i];
+          markColumns(columns, element.offset, element._formatMetaInfo.byteLength);
+        }
+      } else columns.fill(1);
+    }
+    this._dataUpdateManager.dispatch(offset, change);
+  }
+}
+
+function markColumns(columns: Uint8Array, offset: number, length: number): void {
+  const stride = columns.length;
+  const start = offset % stride;
+  columns.fill(1, start, start + length);
+  if (start + length > stride) columns.fill(1, 0, start + length - stride);
 }

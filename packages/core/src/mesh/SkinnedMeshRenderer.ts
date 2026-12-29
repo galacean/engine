@@ -4,6 +4,7 @@ import { RenderContext } from "../RenderPipeline/RenderContext";
 import { RenderElement } from "../RenderPipeline/RenderElement";
 import { RendererUpdateFlags } from "../Renderer";
 import { ignoreClone } from "../clone/CloneDecorators";
+import { Primitive } from "../graphic/Primitive";
 import { ShaderProperty } from "../shader";
 import { Texture2D } from "../texture/Texture2D";
 import { TextureFilterMode } from "../texture/enums/TextureFilterMode";
@@ -154,7 +155,26 @@ export class SkinnedMeshRenderer extends MeshRenderer {
     }
   }
 
+  /**
+   * @internal
+   */
+  override _setRenderOverride(
+    primitive: Primitive | null,
+    worldBounds: BoundingBox | null,
+    invertFrontFace = false
+  ): void {
+    const changed = !!this._overridePrimitive !== !!primitive;
+    super._setRenderOverride(primitive, worldBounds, invertFrontFace);
+    if (changed) {
+      if (primitive) this.shaderData.disableMacro("RENDERER_HAS_BLENDSHAPE");
+      this._onSkinUpdated(SkinUpdateFlag.BoneCountChanged, this.skin?.bones.length ?? 0);
+    }
+  }
+
   protected override _update(context: RenderContext): void {
+    super._update(context);
+    if (this._overridePrimitive) return;
+
     const { skin } = this;
     if (skin && skin.bones.length > 0) {
       skin._updateSkinMatrices(this);
@@ -214,16 +234,10 @@ export class SkinnedMeshRenderer extends MeshRenderer {
         this._jointTexture.setPixelBuffer(skin._skinMatrices);
       }
     }
-
-    super._update(context);
   }
 
-  /**
-   * @internal
-   */
   protected override _updateBounds(worldBounds: BoundingBox): void {
-    const rootBone = this.skin?.rootBone;
-    if (rootBone) {
+    if (!this._overrideWorldBounds && this.skin?.rootBone) {
       BoundingBox.transform(this._localBounds, this._transformEntity!.transform.worldMatrix, worldBounds);
     } else {
       super._updateBounds(worldBounds);
@@ -262,7 +276,8 @@ export class SkinnedMeshRenderer extends MeshRenderer {
     switch (type) {
       case SkinUpdateFlag.BoneCountChanged:
         const shaderData = this.shaderData;
-        if (<number>value > 0) {
+        this._jointDataCreateCache.y = -1;
+        if (!this._overridePrimitive && <number>value > 0) {
           shaderData.enableMacro("RENDERER_HAS_SKIN");
           shaderData.setInt(SkinnedMeshRenderer._jointCountProperty, <number>value);
         } else {
@@ -277,7 +292,6 @@ export class SkinnedMeshRenderer extends MeshRenderer {
   }
 
   private _applySkin(lastSkin: Skin | null, value: Skin | null): void {
-    const lastSkinBoneCount = lastSkin?.bones?.length ?? 0;
     const lastRootBone = lastSkin?.rootBone ?? this.entity;
     lastSkin?._updatedManager.removeListener(this._onSkinUpdated);
 
@@ -285,9 +299,7 @@ export class SkinnedMeshRenderer extends MeshRenderer {
     const rootBone = value?.rootBone ?? this.entity;
     value?._updatedManager.addListener(this._onSkinUpdated);
 
-    if (lastSkinBoneCount !== skinBoneCount) {
-      this._onSkinUpdated(SkinUpdateFlag.BoneCountChanged, skinBoneCount);
-    }
+    this._onSkinUpdated(SkinUpdateFlag.BoneCountChanged, skinBoneCount);
     if (lastRootBone !== rootBone) {
       this._onSkinUpdated(SkinUpdateFlag.RootBoneChanged, rootBone);
     }

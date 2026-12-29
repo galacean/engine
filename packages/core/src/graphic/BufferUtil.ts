@@ -7,6 +7,7 @@ import { VertexElementFormat } from "./enums/VertexElementFormat";
  */
 export interface ElementInfo {
   size: number;
+  byteLength: number;
   type: DataType;
   normalized: boolean;
   normalizedScaleFactor: number;
@@ -124,6 +125,7 @@ export class BufferUtil {
       default:
         break;
     }
-    return { size, type, normalized, normalizedScaleFactor };
+    const bytes = type === DataType.FLOAT ? 4 : type === DataType.SHORT || type === DataType.UNSIGNED_SHORT ? 2 : 1;
+    return { size, byteLength: size * bytes, type, normalized, normalizedScaleFactor };
   }
 }

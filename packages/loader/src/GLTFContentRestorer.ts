@@ -77,13 +77,12 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
                 const mesh = meshInfo.mesh;
                 for (const bufferRestoreInfo of meshInfo.vertexBuffers) {
                   const vertexData = this._getBufferData(buffers, bufferRestoreInfo.data);
-                  bufferRestoreInfo.buffer.setData(vertexData);
+                  bufferRestoreInfo.buffer._setData(vertexData, "restore");
                 }
 
-                if (meshInfo.indexBuffer) {
-                  const indexData = this._getBufferData(buffers, meshInfo.indexBuffer);
-                  mesh.setIndices(<Uint8Array | Uint16Array | Uint32Array>indexData);
-                }
+                const indices = meshInfo.indexBuffer
+                  ? (this._getBufferData(buffers, meshInfo.indexBuffer) as Uint8Array | Uint16Array | Uint32Array)
+                  : null;
 
                 for (const restoreInfo of meshInfo.blendShapes) {
                   const frame = restoreInfo.blendShape.frames[0];
@@ -121,7 +120,7 @@ export class GLTFContentRestorer extends ContentRestorer<GLTFResource> {
                     );
                   }
                 }
-                mesh.uploadData(true);
+                meshInfo.geometryVersion = mesh._restoreGeometry(indices, meshInfo.geometryVersion);
               }
               resolve(this.resource);
             })
@@ -190,6 +189,7 @@ export class BufferTextureRestoreInfo {
  */
 export class ModelMeshRestoreInfo {
   public mesh: ModelMesh;
+  public geometryVersion: number;
   public vertexBuffers: BufferRestoreInfo[] = [];
   public indexBuffer: BufferDataRestoreInfo;
   public blendShapes: BlendShapeRestoreInfo[] = [];
