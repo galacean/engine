@@ -445,6 +445,30 @@ describe("ModelMesh Test", async function () {
     }
   });
 
+  it.each(["single", "batch"])("applies pending color removal before counting a rebound buffer (%s)", (mode) => {
+    const mesh = new ModelMesh(engine);
+    const data = new Float32Array([1, 2, 3, 4, 5, 6]);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+    try {
+      mesh.setPositions([new Vector3(), new Vector3()]);
+      mesh.setColors([new Color(), new Color()]);
+      mesh.uploadData(false);
+
+      mesh.setColors(null);
+      mesh.setUVs([new Vector2(), new Vector2(1, 1)]);
+      const binding = new VertexBufferBinding(buffer, 12);
+      if (mode === "single") mesh.setVertexBufferBinding(binding);
+      else mesh.setVertexBufferBindings([binding, binding]);
+      expect(mesh.vertexCount).toBe(2);
+      mesh.uploadData(false);
+      expect(mesh.getVertexElement(VertexAttribute.UV)!.bindingIndex).toBe(mode === "single" ? 1 : 2);
+      expect(mesh.getPositions()).toEqual([new Vector3(1, 2, 3), new Vector3(4, 5, 6)]);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
   it.each([0, 16])("keeps a position buffer rebound with stride %i", (stride) => {
     const mesh = new ModelMesh(engine);
     // Five packed positions also fit four 16-byte records without the last four padding bytes.

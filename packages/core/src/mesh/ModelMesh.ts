@@ -114,7 +114,7 @@ export class ModelMesh extends Mesh {
       return;
     }
 
-    this._updateAdvancedVertexDataMarks(VertexElementFlags.Position, VertexElementIndex.Position);
+    this._updateAdvancedVertexDataMarks(positions, VertexElementFlags.Position, VertexElementIndex.Position);
     this._positions = positions;
 
     this._vertexCount = positions?.length ?? 0;
@@ -775,15 +775,17 @@ export class ModelMesh extends Mesh {
       throw "The array provided needs to be the same size as vertex count.";
     }
 
-    this._updateAdvancedVertexDataMarks(elementChangeFlag, elementIndex);
+    this._updateAdvancedVertexDataMarks(vertices, elementChangeFlag, elementIndex);
   }
 
   private _updateAdvancedVertexDataMarks<T extends VertexType>(
+    vertices: T[] | null,
     elementChangeFlag: VertexElementFlags,
     elementIndex: VertexElementIndex
   ): void {
     this._advancedElementUpdateFlag |= elementChangeFlag;
-    this._advancedDataUpdateFlag |= elementChangeFlag;
+    if (vertices) this._advancedDataUpdateFlag |= elementChangeFlag;
+    else this._advancedDataUpdateFlag &= ~elementChangeFlag;
     this._advancedVertexDataVersions[elementIndex] = this._dataVersionCounter++;
   }
 
@@ -807,8 +809,13 @@ export class ModelMesh extends Mesh {
         if (!bsManager._vertexBuffers.length) bsManager._vertexElementsDirtyFlag.flag = true;
       }
     }
+
     const position = this._getVertexElement(VertexAttribute.Position);
     if (position?.bindingIndex === index) {
+      // Layout changes without data are removals. Leave additions pending until all custom slots are bound.
+      const removals = this._advancedElementUpdateFlag & ~this._advancedDataUpdateFlag;
+      if (removals & VertexElementFlags.Position) return;
+      if (removals) this._updateAdvancedVertexElements(removals);
       this._vertexCount = this._getVertexCount(position, binding);
     }
   }
@@ -990,8 +997,8 @@ export class ModelMesh extends Mesh {
     return stride;
   }
 
-  private _updateAdvancedVertexElements(): void {
-    const advancedElementUpdateFlag = this._advancedElementUpdateFlag;
+  private _updateAdvancedVertexElements(advancedElementUpdateFlag: VertexElementFlags, forUpload = false): void {
+    const flags = this._internalVertexElementsFlags;
 
     if (advancedElementUpdateFlag & VertexElementFlags.Position) {
       this._updateAdvancedVertexElement(this._positions, VertexAttribute.Position, VertexElementFlags.Position);
@@ -1048,17 +1055,17 @@ export class ModelMesh extends Mesh {
     if (advancedElementUpdateFlag & VertexElementFlags.UV7) {
       this._updateAdvancedVertexElement(this._uv7, VertexAttribute.UV7, VertexElementFlags.UV7);
     }
+
+    if (flags !== this._internalVertexElementsFlags) {
+      this._internalVertexLayoutDirty = true;
+      if (!forUpload) this._layoutInternalVertexElements(true);
+    }
+    this._advancedElementUpdateFlag &= ~advancedElementUpdateFlag;
   }
 
   private _updateVertexElements(forUpload = false): void {
     if (this._advancedElementUpdateFlag) {
-      const flags = this._internalVertexElementsFlags;
-      this._updateAdvancedVertexElements();
-      if (flags !== this._internalVertexElementsFlags) {
-        this._internalVertexLayoutDirty = true;
-        if (!forUpload) this._layoutInternalVertexElements(true);
-      }
-      this._advancedElementUpdateFlag = VertexElementFlags.None;
+      this._updateAdvancedVertexElements(this._advancedElementUpdateFlag, forUpload);
     }
 
     const bsManager = this._blendShapeManager;
