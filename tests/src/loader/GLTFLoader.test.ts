@@ -631,26 +631,33 @@ afterAll(() => {
 });
 
 describe("glTF Loader test", function () {
-  it("keeps supported interleaved attributes when a custom matrix has no vertex format", async () => {
-    const stride = 3 + 9 + 1; // POSITION, _MATRIX and _ID in floats
+  function createInterleavedMeshURL(attribute: string, extensionsUsed?: string[], extensionsRequired?: string[]) {
+    const stride = 3 + 9 + 1 + 1; // POSITION, _MATRIX, _ID and a padded byte attribute
     const vertices = new Float32Array(3 * stride);
     vertices[stride] = vertices[2 * stride + 1] = 1;
     const accessor = { bufferView: 0, componentType: 5126, count: 3 };
     const glTF = {
       asset: { version: "2.0" },
+      extensionsUsed,
+      extensionsRequired,
       scene: 0,
       scenes: [{ nodes: [0] }],
       nodes: [{ mesh: 0 }],
-      meshes: [{ primitives: [{ attributes: { POSITION: 0, _MATRIX: 1, _ID: 2 } }] }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, _MATRIX: 1, _ID: 2, [attribute]: 3 } }] }],
       accessors: [
         { ...accessor, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] },
         { ...accessor, type: "MAT3", byteOffset: 12 },
-        { ...accessor, type: "SCALAR", byteOffset: 48 }
+        { ...accessor, type: "SCALAR", byteOffset: 48 },
+        { ...accessor, type: "SCALAR", byteOffset: 52, componentType: 5121, normalized: true }
       ],
       bufferViews: [{ buffer: 0, byteStride: stride * 4, byteLength: vertices.byteLength }],
       buffers: [{ byteLength: vertices.byteLength }]
     };
-    const url = URL.createObjectURL(createGLBBlob(glTF, vertices.buffer));
+    return URL.createObjectURL(createGLBBlob(glTF, vertices.buffer));
+  }
+
+  it("keeps supported interleaved attributes alongside unsupported custom and optional extension data", async () => {
+    const url = createInterleavedMeshURL("EXT_test:OPACITY", ["EXT_test"]);
     let resource: GLTFResource | undefined;
     try {
       resource = await engine.resourceManager.load<GLTFResource>({ type: AssetType.GLTF, url });
@@ -659,6 +666,21 @@ describe("glTF Loader test", function () {
       expect(mesh.vertexElements.map((element) => element.attribute).sort()).toEqual(["POSITION", "_ID"]);
     } finally {
       resource?.destroy();
+      URL.revokeObjectURL(url);
+    }
+  });
+
+  it.each([
+    { attribute: "NORMAL" },
+    { attribute: "EXT_undeclared:OPACITY" },
+    { attribute: "EXT_required:OPACITY", used: ["EXT_required"], required: ["EXT_required"] },
+    { attribute: "Custom_Material:OPACITY", used: ["Custom_Material"] }
+  ])("rejects unsupported vertex formats for $attribute", async ({ attribute, used, required }) => {
+    const url = createInterleavedMeshURL(attribute, used, required);
+    try {
+      const loading = engine.resourceManager.load({ type: AssetType.GLTF, url });
+      await expect(loading).rejects.toThrow(`Unsupported glTF vertex format for ${attribute}.`);
+    } finally {
       URL.revokeObjectURL(url);
     }
   });

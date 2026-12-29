@@ -51,6 +51,17 @@ export class GLTFMeshParser extends GLTFParser {
       const elementFormat = GLTFUtils.getElementFormat(accessor.componentType, dataElementSize, elementNormalized);
       if (elementFormat === undefined) {
         if (attribute.startsWith("_")) continue;
+
+        // An unknown optional extension can supply <extension>:<attribute> alongside the fallback geometry.
+        const extension = /^([^:]+):[^:]+$/.exec(attribute)?.[1];
+        if (
+          extension &&
+          gltf.extensionsUsed?.includes(extension) &&
+          !gltf.extensionsRequired?.includes(extension) &&
+          !GLTFParser.hasExtensionParser(extension)
+        ) {
+          continue;
+        }
         throw new Error(`Unsupported glTF vertex format for ${attribute}.`);
       }
 
