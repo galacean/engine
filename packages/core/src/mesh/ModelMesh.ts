@@ -769,6 +769,10 @@ export class ModelMesh extends Mesh {
     }
 
     const data = this._readVertexData(element, onVertexParse);
+    // A later write to the old buffer cannot supersede vertices appended beyond its capacity.
+    if (data && vertices && this._advancedDataUpdateFlag & flag) {
+      for (let i = data.length, n = Math.min(vertices.length, this._vertexCount); i < n; i++) data[i] = vertices[i];
+    }
     // Refreshing the array length must not demote a retained write to the new buffer's initial version (-1).
     versions[elementIndex] = Math.max(cachedVersion, bufferDataVersion);
     return data;

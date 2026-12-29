@@ -504,6 +504,26 @@ describe("ModelMesh Test", async function () {
     }
   });
 
+  it("keeps appended vertices when the old buffer receives a late write", () => {
+    const mesh = new ModelMesh(engine);
+    const first = new Vector3(1, 2, 3);
+    const normal = new Vector3(0, 0, 1);
+    mesh.setPositions([first]);
+    mesh.setNormals([normal]);
+    mesh.uploadData(false);
+
+    mesh.setPositions([first, new Vector3(4, 5, 6)]);
+    mesh.setNormals([normal, new Vector3(0, 1, 0)]);
+    mesh.vertexBufferBindings[0]!.buffer.setData(new Float32Array([1, 0, 0]), 12);
+    expect(mesh.getNormals()).toEqual([new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+    mesh.uploadData(false);
+
+    const uploaded = new Float32Array(12);
+    mesh.vertexBufferBindings[0]!.buffer.getData(uploaded);
+    expect(Array.from(uploaded)).toEqual([1, 2, 3, 1, 0, 0, 4, 5, 6, 0, 1, 0]);
+    mesh.destroy();
+  });
+
   it("keeps position removal pending when reading a rebound buffer", () => {
     const mesh = new ModelMesh(engine);
     const data = new Float32Array([1, 2, 3, 4, 5, 6]);
