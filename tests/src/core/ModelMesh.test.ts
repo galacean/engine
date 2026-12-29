@@ -421,12 +421,25 @@ describe("ModelMesh Test", async function () {
       mesh.setVertexBufferBinding(buffer, 24);
       expect(mesh.getPositions()).toHaveLength(2);
 
-      mesh.setVertexElements([position, new VertexElement(VertexAttribute.Color, 12, VertexElementFormat.Vector3, 0)]);
+      const withColor = [position, new VertexElement(VertexAttribute.Color, 12, VertexElementFormat.Vector3, 0)];
+      mesh.setVertexElements(withColor);
       expect(mesh.vertexCount).toBe(1);
       expect(mesh.getPositions()).toEqual([new Vector3(1, 2, 3)]);
 
+      const edited = [new Vector3(7, 8, 9)];
+      mesh.setPositions(edited);
+      mesh.setVertexElements([position]);
+      const expanded = mesh.getPositions()!;
+      expect(expanded).toEqual([edited[0], new Vector3(4, 5, 6)]);
+      expect(edited).toHaveLength(1);
+      mesh.setVertexElements(withColor);
+      expect(mesh.getPositions()).toEqual(edited);
+      expect(expanded).toHaveLength(2);
+
       mesh.setNormals([new Vector3(0, 0, 1)]);
       mesh.uploadData(false);
+      buffer.getData(data);
+      expect(data[0]).toBe(7);
       mesh.setColors(null);
       mesh.setUVs(mesh.getPositions()!.map(() => new Vector2()));
       mesh.uploadData(false);
@@ -439,6 +452,28 @@ describe("ModelMesh Test", async function () {
       mesh.setVertexElements([position]);
       expect(mesh.vertexCount).toBe(2);
       expect(mesh.getPositions()![1]).toEqual(new Vector3(4, 5, 6));
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it("does not upload newly exposed normals as pending edits", () => {
+    const mesh = new ModelMesh(engine);
+    const data = new Uint8Array(32);
+    data.set([0, 128, 220, 0], 28);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+    const normal = new VertexElement(VertexAttribute.Normal, 12, VertexElementFormat.NormalizedUByte4, 0);
+    try {
+      mesh.setVertexBufferBinding(buffer, 16);
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 16, VertexElementFormat.Vector3, 0), normal]);
+      mesh.setNormals([new Vector3(1, 0, 0)]);
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0), normal]);
+      expect(mesh.getNormals()![1].z).toBeCloseTo(220 / 255);
+      mesh.uploadData(false);
+      buffer.getData(data);
+      expect(data[12]).toBe(255);
+      expect(data[30]).toBe(220);
     } finally {
       mesh.destroy();
       buffer.destroy();
