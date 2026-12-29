@@ -43,8 +43,6 @@ export class ModelMesh extends Mesh {
   private _advancedElementUpdateFlag: VertexElementFlags = VertexElementFlags.None;
   private _advancedDataUpdateFlag: VertexElementFlags = VertexElementFlags.None;
   private _advancedVertexDataVersions: number[] = new Array<number>(14); // Only have 14 vertex element can set advanced data
-  // A read can extend a cached array without extending the edit submitted by its setter.
-  private _pendingVertexCounts: number[] = [];
   private _advancedDataSyncToBuffer: boolean = false;
 
   private _internalVertexBufferIndex: number = -1;
@@ -133,7 +131,7 @@ export class ModelMesh extends Mesh {
       VertexElementIndex.Position,
       this._readVector3VertexData
     );
-    this._positions = positions;
+    if (!this._hasPendingExternalData(VertexElementFlags.Position)) this._positions = positions;
     return positions;
   }
 
@@ -157,7 +155,7 @@ export class ModelMesh extends Mesh {
       VertexElementIndex.Normal,
       this._readVector3VertexData
     );
-    this._normals = normals;
+    if (!this._hasPendingExternalData(VertexElementFlags.Normal)) this._normals = normals;
     return normals;
   }
 
@@ -181,7 +179,7 @@ export class ModelMesh extends Mesh {
       VertexElementIndex.Color,
       this._readColorVertexData
     );
-    this._colors = colors;
+    if (!this._hasPendingExternalData(VertexElementFlags.Color)) this._colors = colors;
     return colors;
   }
 
@@ -205,7 +203,7 @@ export class ModelMesh extends Mesh {
       VertexElementIndex.BoneWeight,
       this._readVector4VertexData
     );
-    this._boneWeights = boneWeights;
+    if (!this._hasPendingExternalData(VertexElementFlags.BoneWeight)) this._boneWeights = boneWeights;
     return boneWeights;
   }
 
@@ -229,7 +227,7 @@ export class ModelMesh extends Mesh {
       VertexElementIndex.BoneIndex,
       this._readVector4VertexData
     );
-    this._boneIndices = boneIndices;
+    if (!this._hasPendingExternalData(VertexElementFlags.BoneIndex)) this._boneIndices = boneIndices;
     return boneIndices;
   }
 
@@ -253,7 +251,7 @@ export class ModelMesh extends Mesh {
       VertexElementIndex.Tangent,
       this._readVector4VertexData
     );
-    this._tangents = tangents;
+    if (!this._hasPendingExternalData(VertexElementFlags.Tangent)) this._tangents = tangents;
     return tangents;
   }
 
@@ -331,7 +329,7 @@ export class ModelMesh extends Mesh {
           VertexElementIndex.UV,
           this._readVector2VertexData
         );
-        this._uv = uvs;
+        if (!this._hasPendingExternalData(VertexElementFlags.UV)) this._uv = uvs;
         return uvs;
       case 1:
         const uv1s = this._getVertexElementData(
@@ -340,7 +338,7 @@ export class ModelMesh extends Mesh {
           VertexElementIndex.UV1,
           this._readVector2VertexData
         );
-        this._uv1 = uv1s;
+        if (!this._hasPendingExternalData(VertexElementFlags.UV1)) this._uv1 = uv1s;
         return uv1s;
       case 2:
         const uv2s = this._getVertexElementData(
@@ -349,7 +347,7 @@ export class ModelMesh extends Mesh {
           VertexElementIndex.UV2,
           this._readVector2VertexData
         );
-        this._uv2 = uv2s;
+        if (!this._hasPendingExternalData(VertexElementFlags.UV2)) this._uv2 = uv2s;
         return uv2s;
       case 3:
         const uv3s = this._getVertexElementData(
@@ -358,7 +356,7 @@ export class ModelMesh extends Mesh {
           VertexElementIndex.UV3,
           this._readVector2VertexData
         );
-        this._uv3 = uv3s;
+        if (!this._hasPendingExternalData(VertexElementFlags.UV3)) this._uv3 = uv3s;
         return uv3s;
       case 4:
         const uv4s = this._getVertexElementData(
@@ -367,7 +365,7 @@ export class ModelMesh extends Mesh {
           VertexElementIndex.UV4,
           this._readVector2VertexData
         );
-        this._uv4 = uv4s;
+        if (!this._hasPendingExternalData(VertexElementFlags.UV4)) this._uv4 = uv4s;
         return uv4s;
       case 5:
         const uv5s = this._getVertexElementData(
@@ -376,7 +374,7 @@ export class ModelMesh extends Mesh {
           VertexElementIndex.UV5,
           this._readVector2VertexData
         );
-        this._uv5 = uv5s;
+        if (!this._hasPendingExternalData(VertexElementFlags.UV5)) this._uv5 = uv5s;
         return uv5s;
       case 6:
         const uv6s = this._getVertexElementData(
@@ -385,7 +383,7 @@ export class ModelMesh extends Mesh {
           VertexElementIndex.UV6,
           this._readVector2VertexData
         );
-        this._uv6 = uv6s;
+        if (!this._hasPendingExternalData(VertexElementFlags.UV6)) this._uv6 = uv6s;
         return uv6s;
       case 7:
         const uv7s = this._getVertexElementData(
@@ -394,7 +392,7 @@ export class ModelMesh extends Mesh {
           VertexElementIndex.UV7,
           this._readVector2VertexData
         );
-        this._uv7 = uv7s;
+        if (!this._hasPendingExternalData(VertexElementFlags.UV7)) this._uv7 = uv7s;
         return uv7s;
     }
     throw "The index of channel needs to be in range [0 - 7].";
@@ -745,6 +743,11 @@ export class ModelMesh extends Mesh {
     return this._advancedElementUpdateFlag & ~this._advancedDataUpdateFlag;
   }
 
+  // A read of a resized external binding is a temporary view, not a replacement for the setter's data.
+  private _hasPendingExternalData(flag: VertexElementFlags): boolean {
+    return !!(flag & this._advancedDataUpdateFlag & ~this._internalVertexElementsFlags);
+  }
+
   private _getVertexElementData<T extends VertexType>(
     vertices: T[] | null,
     vertexAttribute: VertexAttribute,
@@ -778,8 +781,12 @@ export class ModelMesh extends Mesh {
     }
 
     const data = this._readVertexData(element, onVertexParse);
-    // A later write to the old buffer cannot supersede vertices appended beyond its capacity.
-    if (data && vertices && this._advancedDataUpdateFlag & flag) {
+    if (this._hasPendingExternalData(flag)) {
+      // A newer external write supersedes the setter. Cache it without staging an attribute removal.
+      this._advancedElementUpdateFlag &= ~flag;
+      this._advancedDataUpdateFlag &= ~flag;
+    } else if (data && vertices && this._advancedDataUpdateFlag & flag) {
+      // A later write to the old internal buffer cannot supersede vertices appended beyond its capacity.
       for (let i = data.length, n = Math.min(vertices.length, this._vertexCount); i < n; i++) data[i] = vertices[i];
     }
     // Refreshing the array length must not demote a retained write to the new buffer's initial version (-1).
@@ -807,7 +814,6 @@ export class ModelMesh extends Mesh {
     this._advancedElementUpdateFlag |= elementChangeFlag;
     if (vertices) this._advancedDataUpdateFlag |= elementChangeFlag;
     else this._advancedDataUpdateFlag &= ~elementChangeFlag;
-    this._pendingVertexCounts[elementIndex] = vertices?.length ?? 0;
     this._advancedVertexDataVersions[elementIndex] = this._dataVersionCounter++;
   }
 
@@ -1112,7 +1118,7 @@ export class ModelMesh extends Mesh {
     elementIndex: VertexElementIndex,
     vertices: Vector2[]
   ): void {
-    this._writeAdvancedVertexData(attribute, elementIndex, (typedArray: TypedArray, offset: number, index: number) => {
+    this._writeAdvancedVertexData(attribute, elementIndex, vertices.length, (typedArray, offset, index) => {
       const vertex = vertices[index]; // vertex maybe null or advanced data array length less than vertexCount
       if (vertex) {
         typedArray[offset] = vertex.x;
@@ -1126,7 +1132,7 @@ export class ModelMesh extends Mesh {
     elementIndex: VertexElementIndex,
     vertices: Vector3[]
   ): void {
-    this._writeAdvancedVertexData(attribute, elementIndex, (typedArray: TypedArray, offset: number, index: number) => {
+    this._writeAdvancedVertexData(attribute, elementIndex, vertices.length, (typedArray, offset, index) => {
       const vertex = vertices[index];
       if (vertex) {
         typedArray[offset] = vertex.x;
@@ -1141,7 +1147,7 @@ export class ModelMesh extends Mesh {
     elementIndex: VertexElementIndex,
     vertices: Vector4[]
   ): void {
-    this._writeAdvancedVertexData(attribute, elementIndex, (typedArray: TypedArray, offset: number, index: number) => {
+    this._writeAdvancedVertexData(attribute, elementIndex, vertices.length, (typedArray, offset, index) => {
       const vertex = vertices[index];
       if (vertex) {
         typedArray[offset] = vertex.x;
@@ -1157,7 +1163,7 @@ export class ModelMesh extends Mesh {
     elementIndex: VertexElementIndex,
     vertices: Color[]
   ): void {
-    this._writeAdvancedVertexData(attribute, elementIndex, (typedArray, offset, index, size) => {
+    this._writeAdvancedVertexData(attribute, elementIndex, vertices.length, (typedArray, offset, index, size) => {
       const vertex = vertices[index];
       if (vertex) {
         typedArray[offset] = vertex.r;
@@ -1171,6 +1177,7 @@ export class ModelMesh extends Mesh {
   private _writeAdvancedVertexData(
     attribute: VertexAttribute,
     elementIndex: VertexElementIndex,
+    length: number,
     onVertexWrite: (typedArray: TypedArray, offset: number, index: number, size: number) => void
   ): void {
     const primitive = this._primitive;
@@ -1193,10 +1200,11 @@ export class ModelMesh extends Mesh {
       const { BYTES_PER_ELEMENT } = typedArray;
 
       const { normalized, size, normalizedScaleFactor } = formatMetaInfo;
-      const count =
-        bindingIndex === this._internalVertexBufferIndex
-          ? this.vertexCount
-          : Math.min(this.vertexCount, this._pendingVertexCounts[elementIndex]);
+      const count = Math.min(this.vertexCount, length);
+      // A partial upload leaves the hidden tail in the buffer unchanged.
+      if (count < length && bindingIndex !== this._internalVertexBufferIndex) {
+        this._advancedVertexDataVersions[elementIndex] = -1;
+      }
       for (let i = 0; i < count; i++) {
         const offset = (i * byteStride + byteOffset) / BYTES_PER_ELEMENT;
         onVertexWrite(typedArray, offset, i, size);

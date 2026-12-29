@@ -458,6 +458,35 @@ describe("ModelMesh Test", async function () {
     }
   });
 
+  it.each([false, true])("preserves colors across resizes (partial upload: %s)", (partial) => {
+    const mesh = new ModelMesh(engine);
+    const data = new Uint8Array(32);
+    data.fill(255, 28);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+    const color = new VertexElement(VertexAttribute.Color, 12, VertexElementFormat.NormalizedUByte4, 0);
+    const position = (offset: number) =>
+      new VertexElement(VertexAttribute.Position, offset, VertexElementFormat.Vector3, 0);
+    try {
+      mesh.setVertexBufferBinding(buffer, 16);
+      mesh.setVertexElements([position(0), color]);
+      const edits = [new Color(0, 1, 1, 1), new Color(1, 0, 1, 1)];
+      mesh.setColors(edits);
+      mesh.setVertexElements([position(16), color]);
+      if (partial) mesh.uploadData(false);
+      else expect(mesh.getColors()).toEqual([edits[0]]);
+
+      mesh.setVertexElements([position(0), color]);
+      mesh.uploadData(false);
+      buffer.getData(data);
+      expect(data[13]).toBe(255);
+      expect(Array.from(data.slice(28))).toEqual([255, partial ? 255 : 0, 255, 255]);
+      expect(mesh.getColors()![1].g).toBe(partial ? 1 : 0);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
   it("does not upload newly exposed normals as pending edits", () => {
     const mesh = new ModelMesh(engine);
     const data = new Uint8Array(32);
