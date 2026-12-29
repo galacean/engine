@@ -750,7 +750,11 @@ export class ModelMesh extends Mesh {
 
     const versions = this._advancedVertexDataVersions;
     const bufferDataVersion = this._vertexBufferInfos[element.bindingIndex]?.dataVersion ?? -1;
-    if ((versions[elementIndex] ?? -1) >= bufferDataVersion) return vertices;
+    if ((versions[elementIndex] ?? -1) >= bufferDataVersion) {
+      // A shared attribute can change the readable count without changing the buffer.
+      if (!vertices || vertices.length === this._vertexCount || bufferDataVersion < 0) return vertices;
+      if (this._advancedDataUpdateFlag & (1 << elementIndex)) return vertices;
+    }
     // The internal buffer still uses the last uploaded layout until it is repacked.
     if (element.bindingIndex === this._internalVertexBufferIndex) {
       element = this._primitive._vertexElementMap[vertexAttribute];
@@ -950,6 +954,17 @@ export class ModelMesh extends Mesh {
       elements.splice(elements.indexOf(element), 1);
       this._internalVertexElementsFlags &= ~flag;
       this._blendShapeManager._vertexElementOffset--;
+
+      // Only a limiting attribute in the external position binding can expose more vertices.
+      const index = element.bindingIndex;
+      if (index === this._internalVertexBufferIndex || element.instanceStepRate) return;
+      if (this._advancedDataUpdateFlag & VertexElementFlags.Position) return;
+      const position = this._getVertexElement(VertexAttribute.Position);
+      if (position?.bindingIndex !== index) return;
+      const binding = this._primitive.vertexBufferBindings[index];
+      if (binding && this._getElementCount(element, binding) === this._vertexCount) {
+        this._vertexCount = this._getVertexCount(position, binding);
+      }
     }
   }
 

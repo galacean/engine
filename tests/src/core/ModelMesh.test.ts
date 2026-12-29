@@ -411,6 +411,30 @@ describe("ModelMesh Test", async function () {
     }
   });
 
+  it("refreshes cached positions when a shared attribute limits the vertex count and is removed", () => {
+    const mesh = new ModelMesh(engine);
+    const data = new Float32Array([1, 2, 3, 1, 0, 0, 4, 5, 6]);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+    try {
+      const position = new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0);
+      mesh.setVertexElements([position]);
+      mesh.setVertexBufferBinding(buffer, 24);
+      expect(mesh.getPositions()).toHaveLength(2);
+
+      mesh.setVertexElements([position, new VertexElement(VertexAttribute.Color, 12, VertexElementFormat.Vector3, 0)]);
+      expect(mesh.vertexCount).toBe(1);
+      expect(mesh.getPositions()).toEqual([new Vector3(1, 2, 3)]);
+
+      mesh.setColors(null);
+      mesh.uploadData(false);
+      expect(mesh.vertexCount).toBe(2);
+      expect(mesh.getPositions()![1]).toEqual(new Vector3(4, 5, 6));
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
   it.each([0, 16])("keeps a position buffer rebound with stride %i", (stride) => {
     const mesh = new ModelMesh(engine);
     // Five packed positions also fit four 16-byte records without the last four padding bytes.
