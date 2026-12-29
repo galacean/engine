@@ -469,6 +469,63 @@ describe("ModelMesh Test", async function () {
     }
   });
 
+  it.each([false, true])("preserves normals when rebinding exposes another vertex (late write: %s)", (lateWrite) => {
+    const mesh = new ModelMesh(engine);
+    const data = new Float32Array(21); // The last vertex has a position and UV but no color.
+    data.set([1, 0, 0, 1, 0], 8);
+    data.set([0, 1, 0, 0, 1], 16);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+    try {
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0),
+        new VertexElement(VertexAttribute.UV, 12, VertexElementFormat.Vector2, 0),
+        new VertexElement(VertexAttribute.Color, 20, VertexElementFormat.Vector3, 0)
+      ]);
+      mesh.setVertexBufferBinding(buffer, 32);
+      mesh.setNormals([new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+      mesh.uploadData(false);
+      if (lateWrite) mesh.vertexBufferBindings[1]!.buffer.setData(new Float32Array([0, 0, 1]));
+
+      mesh.setColors(null);
+      mesh.setVertexBufferBinding(buffer, 32);
+      mesh.uploadData(false);
+
+      const first = lateWrite ? new Vector3(0, 0, 1) : new Vector3(1, 0, 0);
+      expect(mesh.vertexCount).toBe(3);
+      expect(mesh.getNormals()).toEqual([first, new Vector3(0, 1, 0), new Vector3()]);
+      const uploaded = new Float32Array(9);
+      mesh.vertexBufferBindings[1]!.buffer.getData(uploaded);
+      expect(Array.from(uploaded)).toEqual([first.x, 0, first.z, 0, 1, 0, 0, 0, 0]);
+      mesh.calculateTangents();
+      expect(mesh.getTangents()).toHaveLength(3);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
+  it("keeps position removal pending when reading a rebound buffer", () => {
+    const mesh = new ModelMesh(engine);
+    const data = new Float32Array([1, 2, 3, 4, 5, 6]);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
+    try {
+      mesh.setPositions([new Vector3()]);
+      mesh.uploadData(false);
+      mesh.setPositions(null);
+      mesh.setVertexBufferBinding(buffer, 12);
+      expect(mesh.getPositions()).toBeNull();
+      mesh.uploadData(false);
+      expect(mesh.getVertexElement(VertexAttribute.Position)).toBeNull();
+      expect(mesh.vertexCount).toBe(0);
+
+      mesh.setVertexElements([new VertexElement(VertexAttribute.Position, 0, VertexElementFormat.Vector3, 0)]);
+      expect(mesh.getPositions()).toEqual([new Vector3(1, 2, 3), new Vector3(4, 5, 6)]);
+    } finally {
+      mesh.destroy();
+      buffer.destroy();
+    }
+  });
+
   it.each([0, 16])("keeps a position buffer rebound with stride %i", (stride) => {
     const mesh = new ModelMesh(engine);
     // Five packed positions also fit four 16-byte records without the last four padding bytes.

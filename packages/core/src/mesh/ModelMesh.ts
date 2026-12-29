@@ -739,30 +739,38 @@ export class ModelMesh extends Mesh {
     return null;
   }
 
+  private get _pendingVertexRemovals(): VertexElementFlags {
+    return this._advancedElementUpdateFlag & ~this._advancedDataUpdateFlag;
+  }
+
   private _getVertexElementData<T extends VertexType>(
     vertices: T[] | null,
     vertexAttribute: VertexAttribute,
     elementIndex: VertexElementIndex,
     onVertexParse: (dataReader: TypedArray, offset: number, size: number) => T
   ): T[] | null {
+    const flag = 1 << elementIndex;
+    if (this._pendingVertexRemovals & flag) return null;
+
     let element = this._getVertexElement(vertexAttribute);
     if (!element) return vertices;
 
     const versions = this._advancedVertexDataVersions;
+    const cachedVersion = versions[elementIndex] ?? -1;
     const bufferDataVersion = this._vertexBufferInfos[element.bindingIndex]?.dataVersion ?? -1;
-    if ((versions[elementIndex] ?? -1) >= bufferDataVersion) {
+    if (cachedVersion >= bufferDataVersion) {
       // A shared attribute can change the readable count without changing the buffer.
-      if (!vertices || vertices.length === this._vertexCount || bufferDataVersion < 0) return vertices;
-      if (this._advancedDataUpdateFlag & (1 << elementIndex)) return vertices;
+      if (!vertices || vertices.length === this._vertexCount || this._advancedDataUpdateFlag & flag) return vertices;
     }
     // The internal buffer still uses the last uploaded layout until it is repacked.
     if (element.bindingIndex === this._internalVertexBufferIndex) {
       element = this._primitive._vertexElementMap[vertexAttribute];
-      if (!element) return vertices;
+      if (!element || !this._primitive.vertexBufferBindings[element.bindingIndex]) return vertices;
     }
 
     const data = this._readVertexData(element, onVertexParse);
-    versions[elementIndex] = bufferDataVersion;
+    // Refreshing the array length must not demote a retained write to the new buffer's initial version (-1).
+    versions[elementIndex] = Math.max(cachedVersion, bufferDataVersion);
     return data;
   }
 
@@ -813,7 +821,7 @@ export class ModelMesh extends Mesh {
     const position = this._getVertexElement(VertexAttribute.Position);
     if (position?.bindingIndex === index) {
       // Layout changes without data are removals. Leave additions pending until all custom slots are bound.
-      const removals = this._advancedElementUpdateFlag & ~this._advancedDataUpdateFlag;
+      const removals = this._pendingVertexRemovals;
       if (removals & VertexElementFlags.Position) return;
       if (removals) this._updateAdvancedVertexElements(removals);
       this._vertexCount = this._getVertexCount(position, binding);
@@ -852,26 +860,23 @@ export class ModelMesh extends Mesh {
 
     const binding = this._primitive.vertexBufferBindings[index];
     const layoutChanged = this._internalVertexLayoutDirty;
-    if (binding && layoutChanged) {
-      const info = this._vertexBufferInfos[index];
-      if (info.dataVersion >= 0 && binding.buffer.readable) {
-        this._readRetainedVertexData(this._internalVertexElementsFlags);
-        info.reset();
-      }
-    }
-
     // Keep a rebound buffer while its complete vertex count is unchanged.
-    if (binding && !layoutChanged && binding.buffer.byteLength !== binding.stride * this.vertexCount) {
+    if (binding && !layoutChanged) {
+      if (binding.buffer.byteLength === binding.stride * this.vertexCount) return;
       const position = this._getVertexElement(VertexAttribute.Position);
       if (position?.bindingIndex === index && this._getVertexCount(position, binding) === this.vertexCount) return;
+    }
+
+    // Both resizing and repacking can discard newer writes to the previous buffer.
+    if (binding?.buffer.readable) {
+      this._readRetainedVertexData(this._internalVertexElementsFlags);
+      this._vertexBufferInfos[index].reset();
     }
 
     const stride = (!layoutChanged && binding?.stride) || this._layoutInternalVertexElements();
     this._internalVertexLayoutDirty = false;
     const byteLength = stride * this.vertexCount;
-    if (binding && binding.stride === stride && binding.buffer.byteLength === byteLength) {
-      if (!layoutChanged) return;
-    } else {
+    if (!binding || binding.stride !== stride || binding.buffer.byteLength !== byteLength) {
       if (binding) this._setVertexBufferBinding(index, null);
       if (!byteLength) return;
       const usage = releaseData ? BufferUsage.Static : BufferUsage.Dynamic;
@@ -912,7 +917,11 @@ export class ModelMesh extends Mesh {
       throw "Not allowed to access data while vertex buffer readable is false.";
     }
 
-    const vertexCount = this.vertexCount;
+    // During a resize the old internal buffer may contain fewer records than the new layout.
+    const vertexCount =
+      vertexElement.bindingIndex === this._internalVertexBufferIndex
+        ? Math.min(this.vertexCount, this._getElementCount(vertexElement, bufferBinding))
+        : this.vertexCount;
     const formatMetaInfo = vertexElement._formatMetaInfo;
     const vertices = new Array<T>(vertexCount);
     const dataReader = this._getVertexTypedArray(buffer.data!.buffer, formatMetaInfo.type)!;
