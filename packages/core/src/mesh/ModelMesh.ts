@@ -954,17 +954,6 @@ export class ModelMesh extends Mesh {
       elements.splice(elements.indexOf(element), 1);
       this._internalVertexElementsFlags &= ~flag;
       this._blendShapeManager._vertexElementOffset--;
-
-      // Only a limiting attribute in the external position binding can expose more vertices.
-      const index = element.bindingIndex;
-      if (index === this._internalVertexBufferIndex || element.instanceStepRate) return;
-      if (this._advancedDataUpdateFlag & VertexElementFlags.Position) return;
-      const position = this._getVertexElement(VertexAttribute.Position);
-      if (position?.bindingIndex !== index) return;
-      const binding = this._primitive.vertexBufferBindings[index];
-      if (binding && this._getElementCount(element, binding) === this._vertexCount) {
-        this._vertexCount = this._getVertexCount(position, binding);
-      }
     }
   }
 

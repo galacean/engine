@@ -411,7 +411,7 @@ describe("ModelMesh Test", async function () {
     }
   });
 
-  it("refreshes cached positions when a shared attribute limits the vertex count and is removed", () => {
+  it("recounts cached positions on explicit layout changes but not on attribute removal", () => {
     const mesh = new ModelMesh(engine);
     const data = new Float32Array([1, 2, 3, 1, 0, 0, 4, 5, 6]);
     const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, true);
@@ -425,8 +425,18 @@ describe("ModelMesh Test", async function () {
       expect(mesh.vertexCount).toBe(1);
       expect(mesh.getPositions()).toEqual([new Vector3(1, 2, 3)]);
 
-      mesh.setColors(null);
+      mesh.setNormals([new Vector3(0, 0, 1)]);
       mesh.uploadData(false);
+      mesh.setColors(null);
+      mesh.setUVs(mesh.getPositions()!.map(() => new Vector2()));
+      mesh.uploadData(false);
+      expect(mesh.getVertexElement(VertexAttribute.Color)).toBeNull();
+      expect(mesh.vertexCount).toBe(1);
+      expect(mesh.getPositions()).toHaveLength(1);
+      expect(mesh.getNormals()).toEqual([new Vector3(0, 0, 1)]);
+      expect(mesh.getUVs()).toHaveLength(1);
+
+      mesh.setVertexElements([position]);
       expect(mesh.vertexCount).toBe(2);
       expect(mesh.getPositions()![1]).toEqual(new Vector3(4, 5, 6));
     } finally {
