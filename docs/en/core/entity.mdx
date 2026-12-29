@@ -185,3 +185,12 @@ When temporarily not using an entity, it can be deactivated by calling the entit
 ```typescript
 newEntity.isActive = false;
 ```
+
+While an entity is activating or deactivating, moving it or adding or removing its direct children throws an error. This also applies to changes made by a child's `onEnable` or `onDisable` callback.
+
+To move a direct child, wait until the assignment to `isActive` returns. You can move it in the same frame.
+
+```typescript
+group.isActive = false;
+receiver.addChild(child);
+```
