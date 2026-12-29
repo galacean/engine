@@ -73,6 +73,30 @@ describe("UIMask core", () => {
     expect(samples(true)).toEqual(single);
   });
 
+  it("samples the same fractional Sprite region as Image for Inside and Outside masks", async () => {
+    const f = await createFixture();
+    const sprite = makeHalfAlphaSprite(f, 0, 255);
+    sprite.texture!.filterMode = TextureFilterMode.Point;
+    // The region spans one texel, with its first quarter on the transparent side of u = 0.5.
+    sprite.region.set(0.375, 0, 0.5, 1);
+    const mask = setSpriteMask(addMask(f.ui, 80, 80), sprite);
+    const image = addImage(f, mask.entity, 80, 80);
+    const samples = () => {
+      render(f);
+      return [34, 43, 44, 84].map((x) => pixel(f, x, 64)[0]);
+    };
+
+    mask.enabled = false;
+    image.sprite = sprite;
+    const expected = samples();
+    expect(expected).toEqual([0, 0, 255, 255]);
+    mask.enabled = true;
+    image.sprite = f.sprite;
+    expect(samples()).toEqual(expected);
+    mask.mode = UIMaskMode.VisibleOutside;
+    expect(samples()).toEqual(expected.map((value) => 255 - value));
+  });
+
   it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
     "switches Rect and Sprite descendants between Scissor and Stencil in mode %i",
     async (mode) => {
@@ -87,13 +111,13 @@ describe("UIMask core", () => {
       expectVisible(f, child, 20, 64, false);
       // Mask never clips graphics on its own entity.
       expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);
-      expect(mask._canUseScissor).toBe(true);
+      expect(mask._scissorRect).not.toBeNull();
 
       // Switch to Sprite mask with half-alpha texture: left visible, right transparent.
       setSpriteMask(mask, makeHalfAlphaSprite(f, 200, 50));
       mask.alphaThreshold = 0.5;
       render(f);
-      expect(mask._canUseScissor).toBe(false);
+      expect(mask._scissorRect).toBeNull();
       expect(pixel(f, 54, 64)[0]).toBeGreaterThan(220);
       expect(pixel(f, 74, 64)[0]).toBe(0);
       // Mask never clips graphics on its own entity (green selfImage stays visible on transparent right half).
@@ -105,26 +129,68 @@ describe("UIMask core", () => {
     }
   );
 
-  it("intersects up to 8 axis-aligned Inside rects in one scissor and ignores the 9th ancestor", async () => {
+  it("intersects more than eight Inside rectangles without reserving stencil bits", async () => {
     const f = await createFixture();
+    let parent = f.ui;
+    for (let i = 0; i < 9; i++) {
+      parent = addMask(parent, 120 - i * 8, 120 - i * 8).entity;
+    }
+    const image = addImage(f, parent, 128, 128);
+    // The eighth rectangle starts at 32, the ninth at 36.
+    expectVisible(f, image, 34, 64, false);
+    expectVisible(f, image, 38, 64, true);
+    expect(image._mask!._stencilChain).toHaveLength(0);
+  });
+
+  it("limits only stencil shapes and keeps intersecting rectangles after overflow", async () => {
+    const f = await createFixture();
+    const outer = addMask(f.ui, 48, 96);
+    let parent = outer.entity;
+    for (let i = 0; i < 8; i++) {
+      parent = setSpriteMask(addMask(parent, 96, 96), f.sprite).entity;
+    }
+    const ninth = setSpriteMask(addMask(parent, 8, 8), f.sprite);
+    const inner = addMask(ninth.entity, 96, 32);
+    const image = addImage(f, inner.entity, 128, 128);
     const warn = vi.spyOn(Logger, "warn").mockImplementation(() => {});
     try {
-      let parent = f.ui;
-      for (let i = 0; i < 8; i++) {
-        parent = addMask(parent, 120 - i * 8, 120 - i * 8).entity;
-      }
-      const ninth = addMask(parent, 8, 8);
-      const image = addImage(f, ninth.entity, 128, 128);
-      render(f);
-      expect(image._mask!._canUseScissor).toBe(true);
-      // 8th mask size is 64x64 ([32, 96]); 9th (8x8) is ignored.
-      expectVisible(f, image, 50, 64, true);
-      expectVisible(f, image, 20, 64, false);
+      expectVisible(f, image, 48, 64, true);
+      expectVisible(f, image, 32, 64, false);
+      expectVisible(f, image, 64, 40, false);
+      expect(inner._stencilChain).toHaveLength(8);
       expect(warn).toHaveBeenCalledTimes(1);
+      // Changing the shape in place makes the ninth mask contribute immediately.
+      ninth.shape = UIMaskShape.Rect;
+      expectVisible(f, image, 48, 64, false);
+      expectVisible(f, image, 64, 64, true);
     } finally {
       warn.mockRestore();
     }
   });
+
+  it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
+    "combines a scissor and an Outside stencil with one mask draw (mode=%i)",
+    async (mode) => {
+      const f = await createFixture(mode);
+      f.root.findByName("camera")!.getComponent(Camera)!.msaaSamples = MSAASamples.None;
+      const outer = addMask(f.ui, 64, 96);
+      const hole = addMask(outer.entity, 16, 16);
+      hole.mode = UIMaskMode.VisibleOutside;
+      const inner = addMask(hole.entity, 96, 48);
+      const image = addImage(f, inner.entity, 128, 128);
+      const handler = f.root.scene!._maskManager.getMaskHandler(MaskType.UI) as UIMaskHandler;
+      const draw = vi.spyOn(f.engine._hardwareRenderer, "drawPrimitive");
+      render(f);
+      const writes = draw.mock.calls.filter(([primitive]) => primitive === handler.quadMesh._primitive);
+      draw.mockRestore();
+      expect(writes).toHaveLength(1);
+      expect(inner._stencilReference).toBe(0);
+      expectVisible(f, image, 64, 64, false);
+      expectVisible(f, image, 44, 64, true);
+      expectVisible(f, image, 24, 64, false);
+      expectVisible(f, image, 64, 34, false);
+    }
+  );
 
   it("switches two custom materials between a shared scissor and a rotated stencil mask", async () => {
     const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { shaderCompiler: new ShaderCompiler() });
@@ -142,7 +208,7 @@ describe("UIMask core", () => {
     }
   });
 
-  it("switches a nested rectangle chain to stencil when any ancestor rotates or samples a Sprite", async () => {
+  it("reserves stencil bits only for rotated rectangles and Sprite masks", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace);
     let parent = f.ui;
     const masks: UIMask[] = [];
@@ -155,13 +221,13 @@ describe("UIMask core", () => {
     const image = addImage(f, parent, 128, 128);
     expectVisible(f, image, 64, 64, true);
     expectVisible(f, image, 10, 64, false);
-    expect(masks[3]._canUseScissor).toBe(false);
+    expect(masks[3]._stencilChain).toHaveLength(4);
     for (const m of masks) m.entity.transform.setRotation(0, 0, 0);
     render(f);
-    expect(masks[3]._canUseScissor).toBe(true);
+    expect(masks[3]._stencilChain).toHaveLength(0);
     setSpriteMask(masks[1], makeHalfAlphaSprite(f));
     render(f);
-    expect(masks[3]._canUseScissor).toBe(false);
+    expect(masks[3]._stencilChain).toHaveLength(1);
     expect(pixel(f, 74, 64)[0]).toBe(0);
     setSpriteMask(masks[0], f.sprite);
     render(f);
@@ -170,10 +236,10 @@ describe("UIMask core", () => {
     masks[1].shape = UIMaskShape.Rect;
     render(f);
     expect(pixel(f, 74, 64)[0]).toBeGreaterThan(220);
-    expect(masks[3]._canUseScissor).toBe(false);
+    expect(masks[3]._stencilChain).toHaveLength(1);
     masks[0].shape = UIMaskShape.Rect;
     render(f);
-    expect(masks[3]._canUseScissor).toBe(true);
+    expect(masks[3]._stencilChain).toHaveLength(0);
   });
 
   it("uses the same handler for independent Scissor and Stencil masks in one camera view", async () => {
@@ -197,6 +263,26 @@ describe("UIMask core", () => {
     expect(pixel(f, 112, 64)[0]).toBe(0);
   });
 
+  it("extends a stencil chain on a cleared target without a fullscreen reset", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace);
+    const outer = setSpriteMask(addMask(f.ui, 96, 96), f.sprite);
+    addImage(f, outer.entity, 128, 128);
+    const inner = setSpriteMask(addMask(outer.entity, 48, 48), f.sprite);
+    addImage(f, inner.entity, 128, 128).color.set(0, 1, 0, 1);
+
+    const write = vi.spyOn(f.root.scene!._maskManager, "applyStencilWrite");
+    render(f);
+    const writes = write.mock.calls.map(([, , bits, ref]) => [bits, ref]);
+    write.mockRestore();
+    expect(writes).toEqual([
+      [1, 1],
+      [2, 2]
+    ]);
+    expect(pixel(f, 64, 64)[1]).toBe(255);
+    expect(pixel(f, 28, 64)[0]).toBe(255);
+    expect(pixel(f, 8, 64)[0]).toBe(0);
+  });
+
   it("reuses Stencil ancestor prefix across siblings and isolates SpriteMask & cross-group uniforms", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace);
     const outer = addMask(f.ui, 96, 96);
@@ -216,7 +302,7 @@ describe("UIMask core", () => {
     const unrelated = rightImg.getMaterial()!.clone().shaderData;
     unrelated.setMatrix("renderElement_MaskMVP", new Matrix());
     unrelated.setVector4("renderElement_MaskUV", new Vector4());
-    unrelated.setVector4("renderElement_MaskSampling", new Vector4());
+    unrelated.setFloat("renderElement_MaskAlphaThreshold", 0);
     unrelated.setTexture("renderElement_MaskTexture", f.sprite.texture);
 
     // Add a 2D SpriteMask + SpriteRenderer in the same scene.
@@ -315,8 +401,8 @@ describe("UIMask core", () => {
     const cloned = mask.entity.clone().getComponent(UIMask)!;
     expect(cloned.mode).toBe(UIMaskMode.VisibleOutside);
     expect(cloned.sprite).toBe(sprite);
-    expect(cloned._activeChain).toHaveLength(0);
-    expect(cloned._canUseScissor).toBe(false);
+    expect(cloned._stencilChain).toHaveLength(0);
+    expect(cloned._scissorRect).toBeNull();
     const clonedImage = cloned.entity.findByName("image")!.getComponent(Image)!;
     expect(clonedImage._maskType).toBe(MaskType.None);
     cloned.entity.destroy();
@@ -378,6 +464,17 @@ describe("UIMask core", () => {
     expectVisible(f, image, 84, 64, false);
     outer.mode = UIMaskMode.VisibleOutside;
     expectVisible(f, image, 84, 64, true);
+  });
+
+  it("refreshes clipping and picking when the mask's UITransform is replaced", async () => {
+    const f = await createFixture();
+    const mask = addMask(f.ui, 20, 20);
+    const image = addImage(f, mask.entity, 128, 128);
+    expectVisible(f, image, 94, 64, false);
+
+    // The replacement has the same pose but its default size is 100 × 100.
+    mask.entity.addComponent(UITransform);
+    expectVisible(f, image, 94, 64, true);
   });
 
   it("refreshes geometry on re-enable and listens to subsequent transform changes", async () => {
@@ -442,11 +539,11 @@ describe("UIMask core", () => {
 
     expectVisible(f, image, 44, 64, false);
     expectVisible(f, image, 64, 44, true);
-    expect(inner._hierarchyDepth).toBe(3);
+    expect(branch._parentMask).toBe(vertical);
     branch.entity.parent = horizontal.entity;
     expectVisible(f, image, 44, 64, true);
     expectVisible(f, image, 64, 44, false);
-    expect(inner._hierarchyDepth).toBe(4);
+    expect(branch._parentMask).toBe(horizontal);
   });
 
   it.each([0, 90, 180, 45])(
@@ -563,8 +660,7 @@ describe("UIMask core", () => {
     const image = addImage(f, farOutside.entity, 60, 60);
     image.entity.transform.setPosition(0, 0, 16); // world z = -9 (axial depth 19 < far 20)
     render(f);
-    expect(farOutside._activeChain).toHaveLength(1);
-    expect(farOutside._activeChain[0]).toBe(insideSprite);
+    expect(image._mask!._stencilChain).toHaveLength(1);
     expect(image._parentMask).toBe(farOutside);
     expect(image._mask).toBe(insideSprite);
     expect(pixel(f, 64, 64)[0]).toBeGreaterThan(220);

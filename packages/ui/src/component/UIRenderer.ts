@@ -91,8 +91,7 @@ export class UIRenderer extends Renderer implements IGraphics {
 
   /** @internal Last mask contributing to the current view. */
   get _mask(): UIMask | null {
-    const masks = this._parentMask?._activeChain;
-    return masks?.length ? masks[masks.length - 1] : null;
+    return this._parentMask?._effectiveMask ?? null;
   }
 
   /**
@@ -309,7 +308,7 @@ export class UIRenderer extends Renderer implements IGraphics {
 
   /** @internal Check for a compatible pass before allocating a target or accepting a hit. */
   _hasForwardPass(subShader: SubShader, material: Material, queues = RenderQueueFlags.All): boolean {
-    const needsStencil = this._mask?._canUseScissor === false;
+    const needsStencil = this._mask?._stencilChain.length;
     const data = material.shaderData;
     const passes = subShader.passes;
     for (let i = 0, n = passes.length; i < n; i++) {
@@ -371,7 +370,11 @@ export class UIRenderer extends Renderer implements IGraphics {
         const subShader = this._getRenderSubShader(camera, material);
         const queues = overlay ? RenderQueueFlags.Transparent : RenderQueueFlags.All;
         if (!material || !subShader || !this._hasForwardPass(subShader, material, queues)) return false;
-        if (!mask._canUseScissor && camera?.renderTarget && !TextureUtils.hasStencil(camera.renderTarget._depthFormat))
+        if (
+          mask._stencilChain.length &&
+          camera?.renderTarget &&
+          !TextureUtils.hasStencil(camera.renderTarget._depthFormat)
+        )
           return false;
         const screen = UIRenderer._pickScreenPoint;
         const x = vp ? screen.x / screen.w : hitPointWorld.x - (overlayOrigin?.x ?? 0);

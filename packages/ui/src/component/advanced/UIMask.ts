@@ -1,7 +1,9 @@
 import {
   BoundingBox,
+  type Canvas,
   Component,
   DependentMode,
+  Logger,
   MathUtil,
   Matrix,
   Sprite,
@@ -21,17 +23,20 @@ import {
   cameraMaskEdgeTolerance,
   insideMaskEdge,
   intersectBounds,
+  intersectScissorBounds,
   overlayMaskEdgeTolerance,
   projectBox,
   projectOverlayMask
 } from "../UIBounds";
 
+const maxStencilDepth = 8;
 const unitQuad = new BoundingBox(null, new Vector3(1, 1, 0));
 const projected = new Matrix();
 const local = new Vector3();
 
 /**
  * Clips descendant graphics and pointer hits to a shape on this entity's XY plane.
+ * Axis-aligned Inside rectangles share a scissor. Up to eight other shapes can use stencil per chain.
  * Only Forward passes apply scissor or stencil clipping.
  */
 @dependentComponents(UITransform, DependentMode.AutoAdd)
@@ -41,27 +46,27 @@ export class UIMask extends Component {
   /** @internal Nearest enabled ancestor, even when its shape is empty. */
   @ignoreClone
   _parentMask: UIMask | null = null;
-  /** @internal Depth among enabled masks, including empty shapes. The first mask has depth one. */
+  /** @internal Last contributing mask. Empty Outside shapes and excess stencil levels inherit the parent clip. */
   @ignoreClone
-  _hierarchyDepth = 1;
+  _effectiveMask: UIMask | null = null;
   /** @internal Exclusive end of the masked subtree in canvas render order. */
   @ignoreClone
   _subtreeEnd = 0;
   /** @internal End of the outermost culled subtree, or zero when visible. */
   @ignoreClone
   _culledEnd = 0;
-  /** @internal Intersection of the projected bounds of all active Inside masks. */
+  /** @internal Conservative bounds for culling and sorting in the current view. */
   @ignoreClone
-  readonly _insideBounds = new Vector4();
-  /** @internal Active masks in root-to-leaf order for the current view. */
+  readonly _renderBounds = new Vector4();
+  /** @internal Only masks that write stencil, in bit order. */
   @ignoreClone
-  readonly _activeChain: UIMask[] = [];
+  readonly _stencilChain: UIMask[] = [];
   /** @internal Each active Inside mask requires a set bit, each Outside mask a clear bit. */
   @ignoreClone
   _stencilReference = 0;
-  /** @internal The entire effective chain clips to the intersection in _insideBounds. */
+  /** @internal Intersection of axis-aligned Inside rectangles, independent of stencil geometry. */
   @ignoreClone
-  _canUseScissor = false;
+  _scissorRect: Vector4 | null = null;
 
   // Cached geometry for this component. Descendants only store references to masks.
   /** @internal Maps the unit quad to world coordinates or to canvas pixels in Overlay mode. */
@@ -73,18 +78,19 @@ export class UIMask extends Component {
   /** @internal An axis-aligned projected rectangle with constant clip-space W and no depth clipping. */
   @ignoreClone
   _isAxisAlignedRect = false;
-  /** @internal A texture always has matching UV and sampling vectors after resolution. */
+  /** @internal Texture used for sprite alpha clipping. */
   @ignoreClone
   _maskTexture: Texture2D | null = null;
   /** @internal Packed UV endpoints for the trimmed sprite. */
   @ignoreClone
   _maskUV: Vector4 | null = null;
-  /** @internal Half a texel in UV units (xy) and the alpha threshold (z). */
-  @ignoreClone
-  _sampling: Vector4 | null = null;
 
   @ignoreClone
   private readonly _basis = new Matrix();
+  @ignoreClone
+  private _nestedRect?: Vector4;
+  @ignoreClone
+  private _warnedStencilOverflow = false;
   @ignoreClone
   private _hasValidGeometry = false;
   @ignoreClone
@@ -148,7 +154,6 @@ export class UIMask extends Component {
 
   set alphaThreshold(value: number) {
     this._alphaThreshold = Number.isNaN(value) ? 0.5 : MathUtil.clamp(value, 0, 1);
-    if (this._sampling) this._sampling.z = this._alphaThreshold;
   }
 
   /** @internal Point-filtered stencil sprites and picking share the inverse of the projected basis. */
@@ -178,8 +183,24 @@ export class UIMask extends Component {
     }
   }
 
+  /** @internal Recompute in parent-first order because a new target can reuse the same projection. */
+  _updateRenderBounds(width: number, height: number, overlay: Canvas | null, flipY: boolean): void {
+    const bounds = this._renderBounds;
+    const parent = this._parentMask;
+    if (parent) bounds.copyFrom(parent._renderBounds);
+    else bounds.set(-Infinity, -Infinity, Infinity, Infinity);
+
+    if (this._effectiveMask !== this || this._outside) return;
+    if (this._isAxisAlignedRect) {
+      intersectScissorBounds(bounds, this._scissorRect!, width, height, overlay, flipY);
+    } else {
+      intersectBounds(bounds, this._maskBounds);
+    }
+  }
+
   /** @internal Vertical overlay rays have the same projected XY at every depth. */
   _rejectsOverlayPoint(x: number, y: number): boolean {
+    if (this._scissorRect) return !containsRect(this._scissorRect, x, y, null);
     return (
       this._shape === UIMaskShape.Rect &&
       this._hasValidGeometry &&
@@ -190,8 +211,8 @@ export class UIMask extends Component {
 
   /** @internal Scissor chains share the draw bounds. Sprite hits use the trimmed quad without sampling alpha. */
   _contains(x: number, y: number, vp: Matrix | null): boolean {
-    if (this._canUseScissor) return this._containsPoint(x, y, vp);
-    const masks = this._activeChain;
+    if (this._scissorRect && !containsRect(this._scissorRect, x, y, vp)) return false;
+    const masks = this._stencilChain;
     for (let i = 0, n = masks.length; i < n; i++) {
       const mask = masks[i];
       if (mask._containsPoint(x, y, vp) === mask._outside) return false;
@@ -200,30 +221,55 @@ export class UIMask extends Component {
   }
 
   private _updateClipState(parent: UIMask | null): void {
-    const masks = this._activeChain;
+    const masks = this._stencilChain;
     masks.length = 0;
-    this._canUseScissor = false;
+    const inherited = parent?._effectiveMask ?? null;
+    this._effectiveMask = null;
+    this._scissorRect = null;
     this._culledEnd = parent?._culledEnd ?? 0;
     if (this._culledEnd) return;
 
-    const bounds = this._insideBounds;
-    if (parent) bounds.copyFrom(parent._insideBounds);
-    else bounds.set(-Infinity, -Infinity, Infinity, Infinity);
-    if (!this._outside) {
-      intersectBounds(bounds, this._maskBounds);
-      if (!this._hasValidGeometry || bounds.x >= bounds.z || bounds.y >= bounds.w) {
-        this._culledEnd = this._subtreeEnd;
-        return;
-      }
+    if (!this._hasValidGeometry) {
+      if (this._outside) this._effectiveMask = inherited;
+      else this._culledEnd = this._subtreeEnd;
+      return;
     }
-    if (parent) masks.push(...parent._activeChain);
-    this._stencilReference = parent?._stencilReference ?? 0;
-    if (this._hasValidGeometry) {
-      const inherited = masks[masks.length - 1];
+    const scissor = this._isAxisAlignedRect && !this._outside;
+    const chain = inherited?._stencilChain;
+    if (!scissor && chain?.length === maxStencilDepth) {
+      this._effectiveMask = inherited;
+      if (!this._warnedStencilOverflow) {
+        Logger.warn(`UIMask supports ${maxStencilDepth} nested stencil masks. Ignoring this mask.`);
+        this._warnedStencilOverflow = true;
+      }
+      return;
+    }
+    // Stencil geometry can cover samples in a scissor's edge pixel even when the shapes are disjoint.
+    const parentRect = inherited?._scissorRect ?? null;
+    const rect = scissor ? this._intersectScissor(parentRect) : parentRect;
+    if (rect && (rect.x >= rect.z || rect.y >= rect.w)) {
+      this._culledEnd = this._subtreeEnd;
+      return;
+    }
+
+    this._scissorRect = rect;
+    this._effectiveMask = this;
+    if (chain) {
+      for (let i = 0; i < chain.length; i++) masks[i] = chain[i];
+    }
+    this._stencilReference = inherited?._stencilReference ?? 0;
+    if (!scissor) {
       if (!this._outside) this._stencilReference |= 1 << masks.length;
       masks.push(this);
-      this._canUseScissor = this._isAxisAlignedRect && !this._outside && (!inherited || inherited._canUseScissor);
     }
+  }
+
+  private _intersectScissor(parent: Vector4 | null): Vector4 {
+    if (!parent) return this._maskBounds;
+    const rect = (this._nestedRect ??= new Vector4());
+    rect.copyFrom(parent);
+    intersectBounds(rect, this._maskBounds);
+    return rect;
   }
 
   private _updateUVs(): void {
@@ -237,7 +283,6 @@ export class UIMask extends Component {
     if (texture) {
       const uv = sprite!._getUVs();
       (this._maskUV ??= new Vector4()).set(uv[0].x, uv[0].y, uv[3].x, uv[3].y);
-      (this._sampling ??= new Vector4()).set(0.5 / texture.width, 0.5 / texture.height, this._alphaThreshold, 0);
     }
     this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.UV;
   }
@@ -306,10 +351,6 @@ export class UIMask extends Component {
   private _containsPoint(x: number, y: number, vp: Matrix | null): boolean {
     const tx = vp ? cameraMaskEdgeTolerance(x) : overlayMaskEdgeTolerance;
     const ty = vp ? cameraMaskEdgeTolerance(y) : overlayMaskEdgeTolerance;
-    if (this._isAxisAlignedRect && !this._outside) {
-      const b = this._canUseScissor ? this._insideBounds : this._maskBounds;
-      return x >= b.x - tx && x < b.z - tx && (vp ? y > b.y + ty && y <= b.w + ty : y >= b.y - ty && y < b.w - ty);
-    }
     const m = this._inverse.elements;
     const u = m[0] * x + m[4] * y + m[8];
     const v = m[1] * x + m[5] * y + m[9];
@@ -336,11 +377,12 @@ export class UIMask extends Component {
   override _onDisableInScene(): void {
     this.entity._updateFlagManager.removeListener(this._onTransformChanged);
     this._parentMask = null;
-    this._activeChain.length = 0;
+    this._stencilChain.length = 0;
     this._stencilReference = 0;
     this._maskTexture = null;
     this._dirtyUpdateFlag = UIMaskUpdateFlags.WorldVolumeAndUV | UIMaskUpdateFlags.ClipState;
-    this._canUseScissor = false;
+    this._effectiveMask = null;
+    this._scissorRect = null;
     this.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
   }
 
@@ -371,6 +413,12 @@ export class UIMask extends Component {
         break;
     }
   };
+}
+
+function containsRect(b: Vector4, x: number, y: number, vp: Matrix | null): boolean {
+  const tx = vp ? cameraMaskEdgeTolerance(x) : overlayMaskEdgeTolerance;
+  const ty = vp ? cameraMaskEdgeTolerance(y) : overlayMaskEdgeTolerance;
+  return x >= b.x - tx && x < b.z - tx && (vp ? y > b.y + ty && y <= b.w + ty : y >= b.y - ty && y < b.w - ty);
 }
 
 const enum UIMaskUpdateFlags {

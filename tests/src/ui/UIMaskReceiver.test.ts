@@ -201,39 +201,43 @@ describe("UIMask custom receivers and target fallbacks", () => {
     expectClick(camFixture, camImg, 64, 64, false);
   });
 
-  it("clips the transparent queue clone and skips only the conflicting opaque pass", async () => {
+  it("keeps both batched images in the transparent queue and skips only the conflicting opaque pass", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace, {
       stencil: false,
       shaderCompiler: new ShaderCompiler()
     });
     const outer = setSpriteMask(addMask(f.ui, 64, 64), f.sprite);
     const inner = setSpriteMask(addMask(outer.entity, 40, 40), f.sprite);
-    const image = addImage(f, inner.entity, 120, 120);
-    image.color.set(0, 1, 0, 1);
     const shader = createCustomShader(
       "Test/MaskedQueueClone",
       'UsePass "2D/UIDefault/Default/Default"',
       "StencilState = { Enabled = true; }"
     );
     shader.subShaders[0].passes[0]._renderState.renderQueueType = RenderQueueType.Opaque;
-    image.setMaterial(new Material(f.engine, shader));
+    const material = new Material(f.engine, shader);
+    for (const x of [-30, 30]) {
+      const image = addImage(f, inner.entity, 60, 120, x);
+      image.color.set(0, 1, 0, 1);
+      image.setMaterial(material);
+    }
     const opaqueProgram = vi.spyOn(shader.subShaders[0].passes[0], "_getShaderProgram");
+    const samples = () => [16, 40, 52, 76, 88, 112].map((x) => pixel(f, x, 64)[1]);
 
     render(f);
-    // Only the built-in UI pass can draw this chain using stencil.
-    expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
-    expect([...pixel(f, 16, 64)]).toEqual([0, 0, 0, 255]);
+    const batches = f.ui.getComponent(UICanvas)!._batchedRenderElements;
+    expect(batches.map((element) => element.subPrimitive.count)).toEqual([12]);
+    expect(samples()).toEqual([0, 0, 255, 255, 0, 0]);
 
     // A single Sprite still requires stencil and the incompatible pass must stay skipped.
     inner.enabled = false;
     render(f);
     expect(opaqueProgram).not.toHaveBeenCalled();
-    expect([...pixel(f, 64, 64)]).toEqual([0, 255, 0, 255]);
-    expect([...pixel(f, 16, 64)]).toEqual([0, 0, 0, 255]);
+    expect(samples()).toEqual([0, 255, 255, 255, 255, 0]);
 
     outer.enabled = false;
     render(f);
     expect(opaqueProgram).toHaveBeenCalled();
+    expect(samples()).toEqual([255, 255, 255, 255, 255, 255]);
     opaqueProgram.mockRestore();
   });
 

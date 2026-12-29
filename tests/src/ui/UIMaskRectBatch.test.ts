@@ -152,6 +152,140 @@ it("scales Overlay scissors to the bound drawing buffer independently on each ax
   expect([23, 24, 71, 72].map((y) => pixel(f, 32, y)[0])).toEqual([0, 255, 255, 0]);
 });
 
+it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
+  "keeps adjacent decorations batched until the scissor covers their column (mode=%i)",
+  async (mode) => {
+    const f = await createFixture(mode);
+    const canvas = f.ui.getComponent(UICanvas)!;
+    const panels = [-3, 3].map((y) => {
+      const panel = addMask(f.ui, 80, 8);
+      panel.entity.transform.position.y = y;
+      addImage(f, panel.entity, 112, 8);
+      addImage(f, f.ui, 12, 8, 46.25).entity.transform.position.y = y;
+      return panel;
+    });
+    // Both rows overlap vertically. The decorations start at x=104.25, just outside column 103.
+    for (const offset of [0, 0.2, 0.51, 0.2]) {
+      for (const panel of panels) panel.entity.transform.position.x = offset;
+      render(f);
+      expect(canvas._batchedRenderElements.length).toBe(offset > 0.5 ? 4 : 3);
+    }
+  }
+);
+
+it("uses the flipped Forward target to resolve a scissor edge on a pixel center", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace);
+  const canvas = f.ui.getComponent(UICanvas)!;
+  const mask = addMask(f.ui, 40, 40);
+  // At y=64.5 the flipped scissor includes row 64. The receiver starts at y=64.6.
+  mask.entity.transform.position.y = -19.5;
+  addImage(f, mask.entity, 40, 2).entity.transform.position.y = 21.1;
+  render(f);
+  expect(canvas._renderElements.length).toBe(1);
+  mask.entity.transform.position.y -= 0.01;
+  render(f);
+  expect(canvas._renderElements.length).toBe(0);
+});
+
+it("matches the device pixel grid when culling an offset mip viewport", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace);
+  const canvas = f.ui.getComponent(UICanvas)!;
+  const camera = canvas.camera;
+  const color = new Texture2D(f.engine, 200, 200, TextureFormat.R8G8B8A8_UNorm, true, false);
+  const target = new RenderTarget(f.engine, 200, 200, color, TextureFormat.Depth24);
+  target.autoGenerateMipmaps = false;
+  camera.renderTarget = target;
+  camera.viewport.set(0.1, 0.2, 29 / 100, 29 / 100);
+  const mask = addMask(f.ui, 40, 100);
+  mask.entity.transform.position.x = 20;
+  const image = addImage(f, mask.entity, 1, 10, -21.5);
+  try {
+    // At mip 1 the viewport is 29 pixels wide. Column 14 straddles the mask's left edge.
+    camera.render(undefined, 1);
+    expect(canvas._renderElements.length).toBe(1);
+    image.entity.transform.position.x -= 4;
+    camera.render(undefined, 1);
+    expect(canvas._renderElements.length).toBe(0);
+  } finally {
+    camera.renderTarget = null;
+    target.destroy(true);
+    color.destroy(true);
+  }
+});
+
+it("updates Overlay culling when only the drawing buffer size changes", async () => {
+  const f = await createFixture(CanvasRenderMode.ScreenSpaceOverlay, { antialias: true });
+  const canvas = f.ui.getComponent(UICanvas)!;
+  const mask = addMask(f.ui, 40, 100);
+  mask.entity.transform.position.x = 21;
+  // The image ends at 64.75 and the mask starts at 65. They share a pixel only at half resolution.
+  addImage(f, mask.entity, 60, 100, -50.25);
+  for (const width of [128, 64, 128]) {
+    f.canvas.width = width;
+    render(f);
+    expect(canvas._renderElements.length).toBe(width === 64 ? 1 : 0);
+  }
+});
+
+it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
+  "preserves MSAA edge coverage when a foreground image clones its material (mode=%i)",
+  async (mode) => {
+    const overlay = mode === CanvasRenderMode.ScreenSpaceOverlay;
+    const f = await createFixture(mode, { antialias: overlay });
+    if (overlay) {
+      f.canvas.width = 64;
+      f.canvas.height = 96;
+    }
+    // Scissor admits the entire column even though the mask starts 0.46 physical pixels into it.
+    const mask = addMask(f.ui, 40, 100);
+    mask.entity.transform.position.x = overlay ? 20.92 : 20.46;
+    addImage(f, mask.entity, 112, 112);
+    const front = addImage(f, f.ui, 60, 112, -29.55);
+    front.color.set(0, 1, 0, 1);
+
+    render(f);
+    const shared = pixel(f, f.canvas.width / 2, f.canvas.height / 2);
+    front.setMaterial(front.getMaterial()!.clone());
+    render(f);
+    expect(pixel(f, f.canvas.width / 2, f.canvas.height / 2)).toEqual(shared);
+  }
+);
+
+it("retains partially covered MSAA samples when camera culling is enabled", async () => {
+  const f = await createFixture(CanvasRenderMode.WorldSpace);
+  const camera = f.ui.getComponent(UICanvas)!.camera;
+  const mask = addMask(f.ui, 40, 100);
+  mask.entity.transform.position.x = 20.46;
+  // The image ends at x=64.45. Scissor starts at x=64 even though the rectangle starts at x=64.46.
+  addImage(f, mask.entity, 60, 112, -29.55 - mask.entity.transform.position.x);
+  render(f);
+  const withCulling = pixel(f, 64, 64);
+  camera.enableFrustumCulling = false;
+  render(f);
+  expect(pixel(f, 64, 64)).toEqual(withCulling);
+});
+
+it.each([false, true])(
+  "keeps a mixed mask chain visible across the same scissor column (sprite first=%s)",
+  async (spriteFirst) => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace);
+    const outer = addMask(f.ui, 40, 100);
+    const inner = addMask(outer.entity, 40, 100);
+    const rect = spriteFirst ? inner : outer;
+    setSpriteMask(spriteFirst ? outer : inner, f.sprite);
+    outer.entity.transform.worldPosition.x = spriteFirst ? 44.45 : 84.46;
+    inner.entity.transform.worldPosition.x = spriteFirst ? 84.46 : 44.45;
+    addImage(f, inner.entity, 128, 128);
+
+    // Move the rectangle's left edge across the sprite's right edge at 64.45 without changing the scissor.
+    render(f);
+    const disjoint = pixel(f, 64, 64);
+    (rect.entity.transform as UITransform).size.x = 40.5;
+    render(f);
+    expect(pixel(f, 64, 64)).toEqual(disjoint);
+  }
+);
+
 it("rejects an empty snapped rectangle until it covers a pixel center", async () => {
   const f = await createFixture();
   const mask = addMask(f.ui, 0.25, 16);

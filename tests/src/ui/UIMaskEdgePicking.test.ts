@@ -1,5 +1,6 @@
 import {
   Camera,
+  DepthTextureMode,
   MSAASamples,
   RenderTarget,
   Texture2D,
@@ -115,12 +116,15 @@ it("keeps the same WorldSpace edge tolerance when switching between Scissor and 
   }
 });
 
-it("matches camera Scissor and Stencil clipping on an unflipped single-sample cube face", async () => {
-  const { f, camera, cover, transform } = await createEdge();
+it.each([DepthTextureMode.None, DepthTextureMode.PrePass])("clips cube face edges with depth mode %i", async (mode) => {
+  const { f, camera, cover, transform, image } = await createEdge();
   const color = new TextureCube(f.engine, 128, TextureFormat.R8G8B8A8_UNorm, false, false);
   const target = new RenderTarget(f.engine, 128, 128, color, TextureFormat.Depth24Stencil8);
   camera.renderTarget = target;
+  camera.depthTextureMode = mode;
   camera.viewport.set(0.125, 0.25, 0.5, 0.5);
+  // Only row 64 can cover this image. Culling with the depth texture's flipped Y would discard it.
+  (image.entity.transform as UITransform).size.y = 1;
   const rgba = new Uint8Array(4);
   try {
     for (const stencil of [false, true]) {

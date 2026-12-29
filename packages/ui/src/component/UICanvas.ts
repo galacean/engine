@@ -44,8 +44,6 @@ import { UIInteractive } from "./interactive/UIInteractive";
 
 type RenderContext = Engine["_renderContext"];
 
-const maxUIMaskDepth = 8;
-
 /**
  * The UI Canvas component serves as the root node for UI elements,
  * handling rendering and events based on it.
@@ -114,8 +112,6 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   private readonly _orderedMasks: UIMask[] = [];
   @ignoreClone
   private _maskView?: Matrix | Vector2;
-  @ignoreClone
-  private _hasMaskDepthOverflow = false;
   @ignoreClone
   private _center: Vector3 = new Vector3();
   private _centerDirtyFlag: BoolUpdateFlag;
@@ -468,7 +464,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     const { width, height } = this.engine.canvas;
     const { frameCount } = this.engine.time;
     const { cullingMask, enableFrustumCulling } = context.camera;
-    const renderers = this._prepareRenderers(origin);
+    const renderers = this._prepareRenderers(origin, context);
     for (let i = 0, n = renderers.length; i < n; i++) {
       const renderer = renderers[i];
       if (!(cullingMask & renderer.entity.layer) || renderer._getRootCanvas() !== this) continue;
@@ -486,7 +482,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       } else {
         bounds.set(box.min.x - origin.x, box.min.y - origin.y, box.max.x - origin.x, box.max.y - origin.y);
         if (enableFrustumCulling && (bounds.x > width || bounds.z < 0 || bounds.y > height || bounds.w < 0)) continue;
-        if (mask) intersectBounds(bounds, mask._insideBounds);
+        if (mask) intersectBounds(bounds, mask._renderBounds);
         if (enableFrustumCulling) {
           if (bounds.x > bounds.z || bounds.y > bounds.w) continue;
         } else {
@@ -514,7 +510,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       worldXY && view[2] === 0 && view[6] === 0 && view[10] !== 0
         ? getAxisAlignedFrustumBounds(frustum, UICanvas._frustumBounds)
         : null;
-    const renderers = this._prepareRenderers(vp);
+    const renderers = this._prepareRenderers(vp, context);
     for (let i = 0, n = renderers.length; i < n; i++) {
       const renderer = renderers[i];
       if (!(cullingMask & renderer.entity.layer) || renderer._getRootCanvas() !== this) {
@@ -525,7 +521,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
         i = mask._culledEnd - 1;
         continue;
       }
-      const inside = mask?._insideBounds;
+      const inside = mask?._renderBounds;
       const worldBounds = renderer._getRenderBounds(UICanvas._renderBounds);
       if (!worldBounds) continue;
       const outsideFrustum =
@@ -556,26 +552,36 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   }
 
   /** Rebuilds the hierarchy as needed, then resolves masks in parent-first order for drawing or picking. */
-  private _prepareRenderers(view?: Matrix | Vector2): UIRenderer[] {
+  private _prepareRenderers(view?: Matrix | Vector2, context?: RenderContext): UIRenderer[] {
     const { _orderedRenderers: renderers, _orderedMasks: masks, entity } = this;
     const uiHierarchyVersion = entity._uiHierarchyVersion;
     const hierarchyChanged = this._hierarchyVersion !== uiHierarchyVersion;
     if (hierarchyChanged) {
-      const hadMaskDepthOverflow = this._hasMaskDepthOverflow;
-      this._hasMaskDepthOverflow = false;
       masks.length = 0;
       renderers.length = this._walk(this.entity, renderers);
       UICanvas._tempGroupAbleList.length = 0;
       this._hierarchyVersion = uiHierarchyVersion;
       ++UICanvas._hierarchyCounter;
-      if (this._hasMaskDepthOverflow && !hadMaskDepthOverflow) {
-        Logger.warn(`UIMask supports ${maxUIMaskDepth} enabled ancestor masks. Additional masks are ignored.`);
-      }
     }
     if (masks.length) {
       const viewChanged = this._updateMaskView(view) || hierarchyChanged;
+      const overlay = view instanceof Vector2 ? this.engine.canvas : null;
+      const flipY = !!context?.flipProjection;
+      let width = 0,
+        height = 0;
+      if (context && overlay) {
+        const viewport = this.engine._hardwareRenderer.currentViewport;
+        width = viewport.z;
+        height = viewport.w;
+      } else if (context) {
+        // Forward is not bound yet. The current device viewport can still belong to a previous pass.
+        width = Math.trunc(context.viewportWidth);
+        height = Math.trunc(context.viewportHeight);
+      }
       for (let i = 0; i < masks.length; i++) {
-        masks[i]._resolve(view, viewChanged);
+        const mask = masks[i];
+        mask._resolve(view, viewChanged);
+        if (context && !mask._culledEnd) mask._updateRenderBounds(width, height, overlay, flipY);
       }
     }
     return renderers;
@@ -683,16 +689,10 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
           tempGroupAbleList[groupAbleCount++] = component;
         }
       } else if (component instanceof UIMask) {
-        const maskDepth = (childMask?._hierarchyDepth ?? 0) + 1;
-        if (maskDepth <= maxUIMaskDepth) {
-          this._orderedMasks.push(component);
-          component._parentMask = childMask;
-          component._hierarchyDepth = maskDepth;
-          component._culledEnd = 0;
-          childMask = component;
-        } else {
-          this._hasMaskDepthOverflow = true;
-        }
+        this._orderedMasks.push(component);
+        component._parentMask = childMask;
+        component._culledEnd = 0;
+        childMask = component;
       } else if (component instanceof UIGroup) {
         if (component._isRootCanvasDirty) Utils.setRootCanvas(component, this);
         if (component._isGroupDirty) Utils.setGroup(component, group);

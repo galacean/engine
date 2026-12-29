@@ -65,13 +65,13 @@ Easier operations in the [Editor](https://galacean.antgroup.com/editor/).
 
 ## UI masks
 
-Place a `UIMask` on a parent UI entity. Its `UITransform` defines the rectangle used by `UIMaskShape.Rect`. For `UIMaskShape.Sprite`, assign a `sprite` and set `alphaThreshold` to control which pixels count as inside. The default mode is `UIMaskMode.VisibleInside`. Use `VisibleOutside` to keep the area outside the shape. Each descendant uses the first eight enabled ancestor masks, counted from its root Canvas toward the descendant. Further masks are ignored. A change to a mask's shape or size does not free its place in the chain. Rendering and picking use the same ancestors. Sprite mask rendering tests alpha, while pointer picking uses the Sprite's trimmed rectangle.
+Place a `UIMask` on a parent UI entity. Its `UITransform` defines the rectangle used by `UIMaskShape.Rect`. For `UIMaskShape.Sprite`, assign a `sprite` and set `alphaThreshold` to control which pixels count as inside. The default mode is `UIMaskMode.VisibleInside`. Use `VisibleOutside` to keep the area outside the shape. Rendering and picking use the same ancestors. Sprite mask rendering tests alpha, while pointer picking uses the Sprite's trimmed rectangle.
 
 ### Clipping and batching
 
-The renderer intersects the mask bounds and applies a single hardware scissor when every active mask is an Inside rectangle aligned with the viewport axes after projection. For camera views, each rectangle must also lie fully within the near and far planes and have constant clip-space W. Images and text under the same mask can batch together when their other render state matches. Different masks use separate batches.
+The renderer intersects all `VisibleInside` rectangles aligned with the viewport axes after projection and applies a single hardware scissor. For camera views, each rectangle must also lie fully within the near and far planes and have constant clip-space W. Images and text under the same mask can batch together when their other render state matches. Different masks use separate batches.
 
-If any mask requires stencil, the entire chain uses stencil. This includes Sprite masks, VisibleOutside masks and rectangles that fail the scissor conditions above. Each active level uses one bit starting at the least significant bit. Two levels use `0x03` and eight use `0xff`. Keep custom stencil values out of those bits while sharing the target. The separate 2D SpriteMask uses a full-byte overlap counter.
+Sprite masks, `VisibleOutside` masks and other rectangles use stencil alongside the scissor. Each stencil mask uses one bit starting at the least significant bit. The renderer uses the first eight stencil masks from the root Canvas down and ignores deeper stencil masks. Scissor rectangles use no bits and still apply at any depth. Keep custom stencil values out of the bits used by UI masks. The separate 2D SpriteMask uses a full-byte overlap counter.
 
 Pointer hits use the continuous position on the projected mask. Scissors snap to pixel centers. Stencil geometry uses the GPU's rasterization rules, so hits very close to an edge can differ from the visible samples.
 
@@ -80,6 +80,8 @@ Pointer hits use the continuous position on the projected mask. Scissors snap to
 For ScreenSpaceCamera and WorldSpace, supply a stencil attachment when rendering complex masks to a custom camera target. Without it, the engine warns and skips affected draws. The engine requests stencil for its internal Forward target when needed.
 
 ScreenSpaceOverlay uses the screen's stencil attachment when available and clears only the low bits used by the mask chain. Otherwise, consecutive stencil draws share a single-sample layer composited in draw order. Geometry in that layer loses screen MSAA along its edges.
+
+The offscreen layer starts transparent and uses source-over compositing. Custom blends such as Multiply and Additive see only colors already drawn into that layer. To blend with the scene behind the UI, use ScreenSpaceCamera with a stencil attachment.
 
 Only Forward passes apply scissor or stencil clipping. Scissor preserves the material's stencil state. When a chain requires stencil, the engine skips passes with their own enabled stencil test to avoid replacing that test. Other compatible passes still render.
 

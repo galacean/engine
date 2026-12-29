@@ -47,9 +47,7 @@ export class RenderElement implements IPoolElement {
 
   /**
    * @internal
-   * Copy identity fields from `source` and reset per-queue batch state, so the same
-   * logical element can live in multiple queues (e.g. an Opaque + Transparent multi-pass
-   * material) without one queue's batching corrupting another's `instancedRenderers`.
+   * Queue copies share the pre-batched draw range and build their own instance lists.
    */
   _cloneFrom(source: RenderElement): void {
     this.set(
@@ -65,6 +63,7 @@ export class RenderElement implements IPoolElement {
     this.distanceForSort = source.distanceForSort;
     this.subShader = source.subShader;
     this.subDistancePriority = source.subDistancePriority;
+    this._isBatched = source._isBatched;
   }
 
   dispose(): void {

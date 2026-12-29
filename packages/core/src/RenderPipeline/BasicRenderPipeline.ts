@@ -2,6 +2,7 @@ import { Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { Utils } from "../Utils";
 import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
@@ -116,6 +117,7 @@ export class BasicRenderPipeline {
     const { engine, renderTarget } = camera;
     const scene = camera.scene!;
     const independentCanvasEnabled = camera._isIndependentCanvasEnabled();
+    const forwardFlipY = independentCanvasEnabled || (!!renderTarget && cubeFace === undefined);
     const rhi = engine._hardwareRenderer;
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
@@ -133,8 +135,11 @@ export class BasicRenderPipeline {
     context.mipLevel = mipLevel ?? 0;
     if (renderTarget && mipLevel) {
       const { viewport } = camera;
-      context.viewportWidth = Math.max(1, Math.floor((renderTarget.width >> mipLevel) * viewport.z));
-      context.viewportHeight = Math.max(1, Math.floor((renderTarget.height >> mipLevel) * viewport.w));
+      const width = renderTarget.width >> mipLevel;
+      const height = renderTarget.height >> mipLevel;
+      // Match Camera.pixelViewport and the device before truncating normalized mip dimensions.
+      context.viewportWidth = Math.max(1, Math.floor(Utils._snapViewportPixel(width * viewport.z, width)));
+      context.viewportHeight = Math.max(1, Math.floor(Utils._snapViewportPixel(height * viewport.w, height)));
     } else {
       context.viewportWidth = camera.pixelViewport.width;
       context.viewportHeight = camera.pixelViewport.height;
@@ -155,9 +160,9 @@ export class BasicRenderPipeline {
 
     cullingResults.reset();
 
-    // Depth use camera's view and projection matrix
+    // UI culling and sorting must use the same projection as the Forward draws.
     cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.viewProjectionMatrix);
-    context.applyVirtualCamera(camera._virtualCamera, depthPassEnabled);
+    context.applyVirtualCamera(camera._virtualCamera, forwardFlipY);
     this._prepareRender(context);
     const uiNeedsStencil = this._prepareUIRender?.(context);
 
@@ -166,6 +171,8 @@ export class BasicRenderPipeline {
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
+      // DepthOnly always renders to a 2D texture, even when Forward targets a cube face.
+      if (!context.flipProjection) context.applyVirtualCamera(camera._virtualCamera, true);
       depthOnlyPass.onRender(context, cullingResults);
     } else {
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
@@ -216,7 +223,11 @@ export class BasicRenderPipeline {
 
     this._saoPass?.onRender(context, willRenderAO ? depthOnlyPass.renderTarget : null);
 
-    this._drawRenderPass(context, camera, finalClearFlags);
+    if (context.flipProjection !== forwardFlipY) {
+      cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.ProjectionMatrix);
+      context.applyVirtualCamera(camera._virtualCamera, forwardFlipY);
+    }
+    this._drawRenderPass(context, finalClearFlags);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
@@ -233,7 +244,8 @@ export class BasicRenderPipeline {
     }
   }
 
-  private _drawRenderPass(context: RenderContext, camera: Camera, finalClearFlags: CameraClearFlags) {
+  private _drawRenderPass(context: RenderContext, finalClearFlags: CameraClearFlags) {
+    const camera = this._camera;
     const cullingResults = this._cullingResults;
     const { opaqueQueue, alphaTestQueue, transparentQueue } = cullingResults;
 
@@ -247,14 +259,7 @@ export class BasicRenderPipeline {
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
     const cubeFace = internalColorTarget ? undefined : context.cubeFace;
     const mipLevel = internalColorTarget ? 0 : context.mipLevel;
-    const needFlipProjection = !!colorTarget && cubeFace === undefined;
     const keepColorFlag = !!internalColorTarget && !(finalClearFlags & CameraClearFlags.Color);
-
-    if (context.flipProjection !== needFlipProjection) {
-      // Just add projection matrix update type is enough
-      cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.ProjectionMatrix);
-      context.applyVirtualCamera(camera._virtualCamera, needFlipProjection);
-    }
 
     if (keepColorFlag) {
       if (this._shouldCopyBackgroundColor) {
@@ -314,10 +319,9 @@ export class BasicRenderPipeline {
         RenderBufferStoreAction.StoreAndResolve
       );
 
+      const flipProjection = context.flipProjection;
       this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
-
-      // Should revert to original render target
-      context.flipProjection = needFlipProjection;
+      context.flipProjection = flipProjection;
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
@@ -415,9 +419,7 @@ export class BasicRenderPipeline {
         continue;
       }
 
-      // First queue keeps the original element; subsequent queues each get an isolated
-      // clone so per-queue batch state (`_isBatched`, `instancedRenderers`) doesn't
-      // leak across queues for multi-pass materials (e.g. Opaque + Transparent)
+      // Only the first queue can reuse the element. Each queue batches instances independently.
       let elementForQueue: RenderElement;
       if (pushedQueueFlags === RenderQueueFlags.None) {
         elementForQueue = renderElement;

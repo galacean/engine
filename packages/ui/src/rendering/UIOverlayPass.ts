@@ -78,7 +78,7 @@ export class UIOverlayPass {
         for (let j = 0; j < elements.length; j++) {
           const element = elements[j];
           const renderer = element.component as UIRenderer;
-          const needsLayer = !screenHasStencil && renderer._mask?._canUseScissor === false;
+          const needsLayer = !screenHasStencil && !!renderer._mask?._stencilChain.length;
           if (
             needsLayer &&
             !renderer._hasForwardPass(element.subShader, element.material, RenderQueueFlags.Transparent)

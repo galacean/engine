@@ -109,7 +109,7 @@ class BasicRenderPipelineExtension {
         const element = canvasElements[j];
         const renderer = element.component as GUIComponent.UIRenderer;
         needsStencil ||=
-          renderer._mask?._canUseScissor === false && renderer._hasForwardPass(element.subShader, element.material);
+          !!renderer._mask?._stencilChain.length && renderer._hasForwardPass(element.subShader, element.material);
         this._pushRenderElementByType(element, element.subShader);
       }
     }

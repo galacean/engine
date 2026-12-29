@@ -1,6 +1,7 @@
-import { BoundingBox, type BoundingFrustum, Matrix, Ray, Vector3, Vector4 } from "@galacean/engine";
+import { BoundingBox, type BoundingFrustum, type Canvas, Matrix, Ray, Vector3, Vector4 } from "@galacean/engine";
 
 const vertex = new Vector4();
+const scissorPixels = new Vector4();
 const axisX = new Vector3();
 const axisY = new Vector3();
 const normal = new Vector3();
@@ -125,6 +126,73 @@ export const overlayMaskEdgeTolerance = 1 / 1024;
 /** NDC roundoff band for camera mask edges and pointer hits. */
 export function cameraMaskEdgeTolerance(coordinate: number): number {
   return (1 + Math.abs(coordinate)) * 4.7683716e-7;
+}
+
+/** First pixel center on or beyond an NDC edge. Shared by Scissor and single-sample Stencil. */
+function pixelEdge(edge: number, pixels: number): number {
+  if (edge <= -1 || pixels === 0) return 0;
+  if (edge >= 1) return pixels;
+  const pixel = Math.floor((edge + 1) * 0.5 * pixels);
+  const center = Math.fround((pixel + 0.5 - 0.5 * pixels) * Math.fround(2 / pixels));
+  const tolerance = Math.fround(cameraMaskEdgeTolerance(center));
+  return center >= Math.fround(Math.fround(edge) - tolerance) ? pixel : pixel + 1;
+}
+
+function overlayEdge(edge: number, scale: number, pixels: number): number {
+  return Math.max(0, Math.min(pixels, Math.ceil((edge - overlayMaskEdgeTolerance) * scale - 0.5)));
+}
+
+/** Viewport-local pixel bounds (left, bottom, right, top) shared by sorting and drawing. */
+export function getScissorBounds(
+  rect: Vector4,
+  width: number,
+  height: number,
+  overlay: Canvas | null,
+  flipY: boolean,
+  out: Vector4
+): void {
+  if (overlay) {
+    // An external framebuffer can have a different resolution from the canvas.
+    const sx = width / overlay.width;
+    const sy = height / overlay.height;
+    out.set(
+      overlayEdge(rect.x, sx, width),
+      overlayEdge(rect.y, sy, height),
+      overlayEdge(rect.z, sx, width),
+      overlayEdge(rect.w, sy, height)
+    );
+  } else {
+    out.set(
+      pixelEdge(rect.x, width),
+      pixelEdge(flipY ? -rect.w : rect.y, height),
+      pixelEdge(rect.z, width),
+      pixelEdge(flipY ? -rect.y : rect.w, height)
+    );
+  }
+}
+
+/** Map whole pixels admitted by the scissor back to canvas coordinates or unflipped NDC. */
+export function intersectScissorBounds(
+  bounds: Vector4,
+  rect: Vector4,
+  width: number,
+  height: number,
+  overlay: Canvas | null,
+  flipY: boolean
+): void {
+  if (width <= 0 || height <= 0) return;
+  getScissorBounds(rect, width, height, overlay, flipY, scissorPixels);
+  const { x, y, z, w } = scissorPixels;
+  if (overlay) {
+    const sx = overlay.width / width;
+    const sy = overlay.height / height;
+    scissorPixels.set(x * sx, y * sy, z * sx, w * sy);
+  } else {
+    const sx = 2 / width;
+    const sy = 2 / height;
+    scissorPixels.set(x * sx - 1, flipY ? 1 - w * sy : y * sy - 1, z * sx - 1, flipY ? 1 - y * sy : w * sy - 1);
+  }
+  intersectBounds(bounds, scissorPixels);
 }
 
 // Resolve points on a shared edge consistently, accounting for camera projection orientation.

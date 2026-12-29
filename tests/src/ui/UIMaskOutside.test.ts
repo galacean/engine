@@ -41,7 +41,7 @@ describe("UIMask VisibleOutside", () => {
     const image = addImage(f, mask.entity, 120, 120);
 
     render(f);
-    expect(mask._canUseScissor).toBe(false);
+    expect(mask._scissorRect).toBeNull();
     expectVisible(f, image, 64, 64, false);
     expectVisible(f, image, 20, 64, true);
 

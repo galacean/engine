@@ -4,7 +4,6 @@ Shader "2D/UIMaskStencil" {
       Tags { pipelineStage = "Forward" }
       VertexShader = vert;
       FragmentShader = frag;
-      #include "ShaderLibrary/UI/MaskSampling.glsl"
 
       struct Attributes { vec3 POSITION; };
       struct Varyings { vec2 unitXY; };
@@ -13,7 +12,7 @@ Shader "2D/UIMaskStencil" {
       vec4 renderElement_UIFragCoordToMaskSpace;
       sampler2D renderElement_MaskTexture;
       vec4 renderElement_MaskUV;
-      vec4 renderElement_MaskSampling;
+      float renderElement_MaskAlphaThreshold;
 
       Varyings vert(Attributes attr) {
         Varyings v;
@@ -23,13 +22,19 @@ Shader "2D/UIMaskStencil" {
       }
       void frag(Varyings v) {
         #ifdef UI_MASK_STENCIL_SPRITE
+          vec2 unitXY = v.unitXY;
           #ifdef UI_MASK_STENCIL_POINT
             // Reconstruct UV at the pixel center to avoid interpolating across a point-filter boundary.
-            vec2 unitXY = uiMaskUnitXY(renderElement_UIMaskSprite * uiMaskSamplePoint(renderElement_UIFragCoordToMaskSpace));
-          #else
-            vec2 unitXY = v.unitXY;
+            vec4 mapping = renderElement_UIFragCoordToMaskSpace;
+            vec2 point = (gl_FragCoord.xy - mapping.zw) * mapping.xy;
+            vec4 q = renderElement_UIMaskSprite * vec4(point, 1.0, 0.0);
+            unitXY = q.xy;
+            #ifndef CAMERA_UI_OVERLAY
+              unitXY /= q.z == 0.0 ? 1.0 : q.z;
+            #endif
           #endif
-          if (!sampleUIMask(renderElement_MaskTexture, unitXY, renderElement_MaskUV, renderElement_MaskSampling)) discard;
+          vec2 uv = mix(renderElement_MaskUV.xy, renderElement_MaskUV.zw, unitXY);
+          if (textureLod(renderElement_MaskTexture, uv, 0.0).a < renderElement_MaskAlphaThreshold) discard;
         #endif
         gl_FragColor = vec4(0.0);
       }
