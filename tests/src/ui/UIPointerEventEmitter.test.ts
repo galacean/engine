@@ -426,6 +426,56 @@ describe("UIPointerEventEmitter Multi-Canvas Raycast", async () => {
     expect(firstScripts.every((script) => script.downCount === 0 && script.clickCount === 0)).toBe(true);
   });
 
+  it.each([CanvasRenderMode.ScreenSpaceOverlay, CanvasRenderMode.ScreenSpaceCamera, CanvasRenderMode.WorldSpace])(
+    "suspends nested rendering and picking with the root in mode %i",
+    (mode) => {
+      const root = createRoot("nested");
+      const camera = createCamera(root);
+      const outer = createScreenSpaceCanvas(root, "outer", camera, 0, 10);
+      outer.renderMode = mode;
+      const inner = outer.entity.createChild("inner").addComponent(UICanvas);
+      inner.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
+      const script = createVisibleImage(inner.entity, "image");
+      const image = script.entity.getComponent(Image)!;
+      image.sprite!.texture!.setPixelBuffer(new Uint8Array([255, 0, 0, 255]));
+      const gl = canvasDOM.getContext("webgl2") || canvasDOM.getContext("webgl")!;
+      const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+      function redPixelCount(): number {
+        gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] > 240 && pixels[i + 1] < 15 && pixels[i + 2] < 15) count++;
+        }
+        return count;
+      }
+      const manager = scene._componentsManager;
+      const registry = mode === CanvasRenderMode.ScreenSpaceOverlay ? manager._overlayCanvases : manager._canvases;
+
+      engine.update();
+      simulateClickAtCenter();
+      expect(script.clickCount).toBe(1);
+      const visiblePixels = redPixelCount();
+      expect(visiblePixels).toBeGreaterThan(0);
+      const position = script.entity.transform.worldPosition.clone();
+      outer.enabled = false;
+      simulateClickAtCenter();
+      expect(script.clickCount).toBe(1);
+      expect(redPixelCount()).toBe(0);
+      expect(manager._overlayCanvases.length + manager._canvases.length).toBe(0);
+      expect(inner.enabled && image.enabled).toBe(true);
+      expect(image._getRootCanvas()).toBe(outer);
+
+      outer.enabled = true;
+      engine.update();
+      simulateClickAtCenter();
+      expect(script.clickCount).toBe(2);
+      expect(redPixelCount()).toBe(visiblePixels);
+      expect(registry.length).toBe(1);
+      expect(registry.get(0)).toBe(outer);
+      expect(Vector3.equals(script.entity.transform.worldPosition, position)).toBe(true);
+    }
+  );
+
   it("11. Raycast sorting preserves canvas indices and lifecycle operations", () => {
     const root = createRoot("test11_root");
     const camera = createCamera(root);

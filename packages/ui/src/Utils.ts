@@ -15,9 +15,9 @@ export class Utils {
   static setRootCanvas(element: IElement, rootCanvas: UICanvas | null): void {
     element._isRootCanvasDirty = false;
     this._registerRootCanvas(element, rootCanvas);
-    const fromEntity = element instanceof UICanvas ? element.entity.parent : element.entity;
+    // A canvas must also observe reparenting of its own entity.
     const toEntity = rootCanvas?.entity.parent ?? null;
-    this._registerListener(fromEntity, toEntity, element._rootCanvasListener, element._rootCanvasListeningEntities);
+    this._registerListener(element.entity, toEntity, element._rootCanvasListener, element._rootCanvasListeningEntities);
   }
 
   static cleanRootCanvas(element: IElement): void {
@@ -33,8 +33,7 @@ export class Utils {
         const components = entity._components;
         for (let i = 0, n = components.length; i < n; i++) {
           const component = components[i];
-          // @ts-ignore
-          if (component instanceof UICanvas && component._phasedActiveInScene) {
+          if (component instanceof UICanvas) {
             rootCanvas = component;
             break;
           }

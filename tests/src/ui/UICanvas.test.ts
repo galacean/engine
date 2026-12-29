@@ -103,7 +103,7 @@ describe("UICanvas", async () => {
     expect(childCanvas._isRootCanvas).to.eq(false);
     rootCanvas.enabled = false;
     // @ts-ignore
-    expect(childCanvas._isRootCanvas).to.eq(true);
+    expect(childCanvas._isRootCanvas).to.eq(false);
     rootCanvas.enabled = true;
     // @ts-ignore
     expect(childCanvas._isRootCanvas).to.eq(false);

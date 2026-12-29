@@ -393,8 +393,23 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
    * @internal
    */
   override _onDisableInScene(): void {
-    this._setIsRootCanvas(false);
-    Utils.cleanRootCanvas(this);
+    // Disabling the component suspends rendering without changing canvas ownership.
+    if (!this.enabled) {
+      this._updateCameraObserver();
+      this._setRealRenderMode(CanvasRealRenderMode.None);
+    } else {
+      this._setIsRootCanvas(false);
+      Utils.cleanRootCanvas(this);
+    }
+  }
+
+  protected override _onDestroy(): void {
+    super._onDestroy();
+    // Component skips the disable callbacks for disabled or inactive components.
+    if (!this.enabled || !this.entity._isActiveInScene) {
+      this._setIsRootCanvas(false);
+      Utils.cleanRootCanvas(this);
+    }
   }
 
   /**
@@ -548,7 +563,10 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   }
 
   private _updateCameraObserver(): void {
-    const camera = this._isRootCanvas && this._renderMode === CanvasRenderMode.ScreenSpaceCamera ? this._camera : null;
+    const camera =
+      this._isRootCanvas && this._phasedActiveInScene && this._renderMode === CanvasRenderMode.ScreenSpaceCamera
+        ? this._camera
+        : null;
     const preCamera = this._cameraObserver;
     if (preCamera !== camera) {
       this._cameraObserver = camera;
@@ -620,28 +638,30 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   }
 
   private _setIsRootCanvas(isRootCanvas: boolean): void {
-    if (this._isRootCanvas !== isRootCanvas) {
-      this._isRootCanvas = isRootCanvas;
-      this._updateCameraObserver();
-      this._setRealRenderMode(this._getRealRenderMode());
-      if (isRootCanvas) {
+    const changed = this._isRootCanvas !== isRootCanvas;
+    this._isRootCanvas = isRootCanvas;
+    this._updateCameraObserver();
+    this._setRealRenderMode(this._getRealRenderMode());
+    if (isRootCanvas) {
+      if (changed) {
         this.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
-      } else {
-        const { _disorderedElements: disorderedElements } = this;
-        disorderedElements.forEach((element: IElement) => {
-          if (element instanceof UICanvas) {
-            const rootCanvas = Utils.searchRootCanvasInParents(element);
-            element._setIsRootCanvas(!rootCanvas);
-            Utils.setRootCanvas(element, rootCanvas);
-          } else {
-            Utils.setRootCanvasDirty(element);
-            Utils.setGroupDirty(<IGroupAble>element);
-          }
-        });
-        disorderedElements.length = 0;
-        disorderedElements.garbageCollection();
-        this._orderedRenderers.length = 0;
       }
+    } else if (changed || this._disorderedElements.length > 0) {
+      // An initially disabled canvas can own descendants before its first enable.
+      const { _disorderedElements: disorderedElements } = this;
+      disorderedElements.forEach((element: IElement) => {
+        if (element instanceof UICanvas) {
+          const rootCanvas = Utils.searchRootCanvasInParents(element);
+          element._setIsRootCanvas(!rootCanvas);
+          Utils.setRootCanvas(element, rootCanvas);
+        } else {
+          Utils.setRootCanvasDirty(element);
+          Utils.setGroupDirty(<IGroupAble>element);
+        }
+      });
+      disorderedElements.length = 0;
+      disorderedElements.garbageCollection();
+      this._orderedRenderers.length = 0;
     }
   }
 
@@ -658,7 +678,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
   }
 
   private _getRealRenderMode(): number {
-    if (this._isRootCanvas) {
+    if (this._isRootCanvas && this._phasedActiveInScene) {
       const mode = this._renderMode;
       // @ts-ignore
       if (mode === CanvasRenderMode.ScreenSpaceCamera && !this._camera?._phasedActiveInScene) {
