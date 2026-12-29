@@ -656,6 +656,31 @@ describe("glTF Loader test", function () {
     return URL.createObjectURL(createGLBBlob(glTF, vertices.buffer));
   }
 
+  async function checkTriangle(data: ArrayBuffer, geometry: object, check: (mesh: ModelMesh) => void) {
+    const glTF = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      buffers: [{ byteLength: data.byteLength }],
+      ...geometry
+    };
+    const url = URL.createObjectURL(createGLBBlob(glTF, data));
+    let resource: GLTFResource | undefined;
+    try {
+      resource = await engine.resourceManager.load<GLTFResource>({
+        type: AssetType.GLTF,
+        url,
+        params: { keepMeshData: true }
+      });
+      const mesh = resource.meshes![0][0];
+      expect(mesh.vertexCount).toBe(3);
+      check(mesh);
+    } finally {
+      resource?.destroy();
+      URL.revokeObjectURL(url);
+    }
+  }
+
   it.each([
     [4, 16],
     [12, 4],
@@ -667,35 +692,83 @@ describe("glTF Loader test", function () {
     data.set([0, 1, 1], 10 + position / 4);
     data.set([0.5, 1], 10 + uv / 4);
     const accessor = { bufferView: 0, componentType: 5126, count: 3 };
-    const glTF = {
-      asset: { version: "2.0" },
-      scenes: [{ nodes: [0] }],
-      nodes: [{ mesh: 0 }],
+    const geometry = {
       meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, targets: [{ POSITION: 0 }] }] }],
       accessors: [
         { ...accessor, type: "VEC3", byteOffset: position, min: [0, 0, 0], max: [1, 1, 1] },
         { ...accessor, type: "VEC2", byteOffset: uv }
       ],
-      bufferViews: [{ buffer: 0, byteStride: 20, byteLength: data.byteLength }],
-      buffers: [{ byteLength: data.byteLength }]
+      bufferViews: [{ buffer: 0, byteStride: 20, byteLength: data.byteLength }]
     };
-    const url = URL.createObjectURL(createGLBBlob(glTF, data.buffer));
-    let resource: GLTFResource | undefined;
-    try {
-      resource = await engine.resourceManager.load<GLTFResource>({
-        type: AssetType.GLTF,
-        url,
-        params: { keepMeshData: true }
-      });
-      const mesh = resource.meshes![0][0];
-      expect(mesh.vertexCount).toBe(3);
+    await checkTriangle(data.buffer, geometry, (mesh) => {
       expect(mesh.getPositions()![2]).toEqual(new Vector3(0, 1, 1));
       expect(mesh.getUVs()![2]).toEqual(new Vector2(0.5, 1));
       expect(mesh.blendShapes[0].frames[0].deltaPositions![2]).toEqual(new Vector3(0, 1, 1));
-    } finally {
-      resource?.destroy();
-      URL.revokeObjectURL(url);
-    }
+    });
+  });
+
+  it("keeps RGB16 opaque without reading the GLB padding as alpha", async () => {
+    const data = new Float32Array(16);
+    data[6] = data[12] = 1;
+    new Uint16Array(data.buffer, 56, 3).set([0, 0, 65535]);
+    const geometry = {
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, COLOR_0: 1 } }] }],
+      accessors: [
+        { bufferView: 0, byteOffset: 4, componentType: 5126, type: "VEC3", count: 3, min: [0, 0, 0], max: [1, 1, 0] },
+        { bufferView: 0, byteOffset: 16, componentType: 5123, type: "VEC3", count: 3, normalized: true }
+      ],
+      bufferViews: [{ buffer: 0, byteStride: 20, byteLength: 62 }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh) => {
+      expect(mesh.getColors()).toEqual([new Color(0, 0, 0, 1), new Color(0, 0, 0, 1), new Color(0, 0, 1, 1)]);
+    });
+  });
+
+  it("applies sparse positions at the accessor offset and stride", async () => {
+    const data = new Float32Array(22);
+    data[8] = 1;
+    new Uint8Array(data.buffer, 60, 2).set([0, 2]);
+    data.set([0, 0, 1, 0, 1, 0], 16);
+    const geometry = {
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      accessors: [
+        {
+          bufferView: 0,
+          byteOffset: 16,
+          componentType: 5126,
+          type: "VEC3",
+          count: 3,
+          min: [0, 0, 0],
+          max: [1, 1, 1],
+          sparse: { count: 2, indices: { bufferView: 1, componentType: 5121 }, values: { bufferView: 2 } }
+        }
+      ],
+      bufferViews: [
+        { buffer: 0, byteStride: 16, byteLength: 60 },
+        { buffer: 0, byteOffset: 60, byteLength: 2 },
+        { buffer: 0, byteOffset: 64, byteLength: 24 }
+      ]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh) => {
+      expect(mesh.getPositions()).toEqual([new Vector3(0, 0, 1), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+    });
+  });
+
+  it("packs quantized positions without a base view for all morph vertices", async () => {
+    const data = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    const geometry = {
+      extensionsUsed: ["KHR_mesh_quantization"],
+      extensionsRequired: ["KHR_mesh_quantization"],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }] }] }],
+      accessors: [
+        { componentType: 5123, type: "VEC3", count: 3, min: [0, 0, 0], max: [0, 0, 0] },
+        { bufferView: 0, componentType: 5126, type: "VEC3", count: 3, min: [0, 0, 0], max: [1, 1, 0] }
+      ],
+      bufferViews: [{ buffer: 0, byteLength: data.byteLength }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh) => {
+      expect(mesh.blendShapes[0].frames[0].deltaPositions![2]).toEqual(new Vector3(0, 1, 0));
+    });
   });
 
   it("keeps supported interleaved attributes alongside unsupported custom and optional extension data", async () => {

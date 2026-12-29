@@ -65,50 +65,31 @@ export class GLTFMeshParser extends GLTFParser {
         throw new Error(`Unsupported glTF vertex format for ${attribute}.`);
       }
 
-      const promise = GLTFUtils.getAccessorBuffer(context, gltf.bufferViews, accessor).then((accessorBuffer) => {
+      const vertexElement = new VertexElement(attribute, 0, elementFormat, 0);
+      const buffer = GLTFUtils.getAccessorBuffer(context, gltf.bufferViews, accessor, vertexElement);
+      const promise = buffer.then((accessorBuffer) => {
         if (context._aborted) throw "canceled";
         const accessorCount = accessor.count;
         const vertices = accessorBuffer.data;
 
-        let vertexElement: VertexElement;
         const meshId = mesh.instanceId;
         const vertexBindingInfos = accessorBuffer.vertexBindingInfos;
 
-        let scaleFactor!: number;
-        elementNormalized && (scaleFactor = GLTFUtils.getNormalizedComponentScale(accessor.componentType));
-
         const elementOffset = accessorBuffer.getElementOffset(accessor);
-        if (accessorBuffer.interleaved) {
-          const stride = accessorBuffer.stride;
-          if (vertexBindingInfos[meshId] === undefined) {
-            vertexElement = new VertexElement(attribute, elementOffset, elementFormat, bufferBindIndex);
-
-            let vertexBuffer = accessorBuffer.vertexBuffer;
-            if (!vertexBuffer) {
-              vertexBuffer = context._trackResource(
-                new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, keepMeshData)
-              );
-              accessorBuffer.vertexBuffer = vertexBuffer;
-              meshRestoreInfo.vertexBuffers.push(new BufferRestoreInfo(vertexBuffer, accessorBuffer.restoreInfo));
-            }
-            mesh.setVertexBufferBinding(vertexBuffer, stride, bufferBindIndex);
-            vertexBindingInfos[meshId] = bufferBindIndex++;
-          } else {
-            vertexElement = new VertexElement(attribute, elementOffset, elementFormat, vertexBindingInfos[meshId]);
-          }
-        } else {
-          vertexElement = new VertexElement(attribute, elementOffset, elementFormat, bufferBindIndex);
-
+        if (vertexBindingInfos[meshId] === undefined) {
           let vertexBuffer = accessorBuffer.vertexBuffer;
           if (!vertexBuffer) {
             vertexBuffer = context._trackResource(
               new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, keepMeshData)
             );
+            accessorBuffer.vertexBuffer = vertexBuffer;
             meshRestoreInfo.vertexBuffers.push(new BufferRestoreInfo(vertexBuffer, accessorBuffer.restoreInfo));
           }
           mesh.setVertexBufferBinding(vertexBuffer, accessorBuffer.stride, bufferBindIndex);
           vertexBindingInfos[meshId] = bufferBindIndex++;
         }
+        vertexElement.offset = elementOffset;
+        vertexElement.bindingIndex = vertexBindingInfos[meshId];
         vertexElements.push(vertexElement);
 
         if (attribute === "POSITION") {
@@ -133,6 +114,7 @@ export class GLTFMeshParser extends GLTFParser {
             }
           }
           if (elementNormalized) {
+            const scaleFactor = GLTFUtils.getNormalizedComponentScale(accessor.componentType);
             min.scale(scaleFactor);
             max.scale(scaleFactor);
           }

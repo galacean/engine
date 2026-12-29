@@ -6,6 +6,7 @@ import {
   TextureFilterMode,
   TypedArray,
   Utils,
+  VertexElement,
   VertexElementFormat
 } from "@galacean/engine-core";
 import { Color, Vector2, Vector3, Vector4 } from "@galacean/engine-math";
@@ -134,62 +135,60 @@ export class GLTFUtils {
   static getAccessorBuffer(
     context: GLTFParserContext,
     bufferViews: IBufferView[] | undefined,
-    accessor: IAccessor
+    accessor: IAccessor,
+    vertexElement?: VertexElement
   ): AssetPromise<BufferInfo> {
-    const componentType = accessor.componentType;
+    const { componentType, count, bufferView: viewIndex, byteOffset = 0 } = accessor;
     const TypedArray = GLTFUtils.getComponentType(componentType);
-    const dataElementSize = GLTFUtils.getAccessorTypeSize(accessor.type);
-    const dataElementBytes = TypedArray.BYTES_PER_ELEMENT;
-    const elementStride = dataElementSize * dataElementBytes;
-    const accessorCount = accessor.count;
+    const bytes = TypedArray.BYTES_PER_ELEMENT;
+    const size = GLTFUtils.getAccessorTypeSize(accessor.type);
+    const targetSize = vertexElement?._formatMetaInfo.size ?? size;
+    const bufferView = viewIndex !== undefined ? bufferViews![viewIndex] : undefined;
+    const byteStride = bufferView?.byteStride ?? size * bytes;
+    const stride = byteStride / bytes;
+    const expandColor = size === 3 && targetSize === 4 && vertexElement?.attribute.startsWith("COLOR_");
 
-    let promise: AssetPromise<BufferInfo>;
+    const createBuffer = (view?: Uint8Array): BufferInfo => {
+      if (viewIndex !== undefined && !view) throw new Error(`Failed to load glTF buffer view ${viewIndex}.`);
+      const source = view && context.getBufferViewSource(bufferView!, view);
+      // Only share complete bindings. Sparse replacements belong to a single accessor.
+      if (view && stride !== size && !accessor.sparse && !expandColor) {
+        const start = byteOffset - (byteOffset % byteStride);
+        const end = byteOffset + targetSize * bytes;
+        const offset =
+          end <= start + byteStride && start + count * byteStride <= view.byteLength
+            ? start
+            : Math.max(0, end - byteStride);
+        if (offset + count * byteStride <= view.byteLength) {
+          const key = viewIndex + ":" + componentType + ":" + offset + ":" + count;
+          const cached = context.accessorBufferCache[key];
+          if (cached) return cached;
+          const main = new RestoreDataAccessor(source, TypedArray, offset, count * stride);
+          const info = new BufferInfo(main.createView(view.buffer, view.byteOffset), true, byteStride);
+          info.restoreInfo = new BufferDataRestoreInfo(main);
+          context.accessorBufferCache[key] = info;
+          return info;
+        }
+      }
 
-    if (accessor.bufferView !== undefined) {
-      const bufferViewIndex = accessor.bufferView;
-      const bufferView = bufferViews![bufferViewIndex];
-      promise = context
-        .get<Uint8Array>(GLTFParserType.BufferView, accessor.bufferView)
-        .then((view) => {
-          const stride = bufferView.byteStride ?? elementStride;
-          const interleaved = stride !== elementStride;
-          let offset = accessor.byteOffset ?? 0;
-          let cacheKey: string | undefined;
-          if (interleaved) {
-            // Share a stride-aligned slice when it covers the attribute and fits the view.
-            // Otherwise end the slice at the last element, including its four-byte vertex alignment.
-            const start = offset - (offset % stride);
-            const elementEnd = offset + ((elementStride + 3) & ~3);
-            offset =
-              elementEnd <= start + stride && start + accessorCount * stride <= view.byteLength
-                ? start
-                : Math.max(0, elementEnd - stride);
-            cacheKey = bufferViewIndex + ":" + componentType + ":" + offset + ":" + accessorCount;
-            const cached = context.accessorBufferCache[cacheKey];
-            if (cached) return cached;
-          }
+      // The last source element need not include padding for the GPU format or stride.
+      const length = (count - 1) * stride + size;
+      const main = new RestoreDataAccessor(source, TypedArray, byteOffset, length);
+      if (stride !== size || targetSize !== size) {
+        main.packing = { count, size, stride, targetSize };
+        if (expandColor) {
+          main.packing.alpha = accessor.normalized ? 1 / GLTFUtils.getNormalizedComponentScale(componentType) : 1;
+        }
+      }
+      const info = new BufferInfo(main.createView(view?.buffer, view?.byteOffset), false, targetSize * bytes);
+      info.restoreInfo = new BufferDataRestoreInfo(main);
+      return info;
+    };
 
-          const count = accessorCount * (stride / dataElementBytes);
-          const source = context.getBufferViewSource(bufferView, view);
-          const main = new RestoreDataAccessor(source, TypedArray, offset, count);
-          const bufferInfo = new BufferInfo(main.createView(view.buffer, view.byteOffset), interleaved, stride);
-          bufferInfo.restoreInfo = new BufferDataRestoreInfo(main);
-          if (cacheKey) context.accessorBufferCache[cacheKey] = bufferInfo;
-          return bufferInfo;
-        })
-        .catch((e) => {
-          Logger.error("GLTFUtil getAccessorBuffer error", e);
-        });
-    } else {
-      const count = accessorCount * dataElementSize;
-      const data = new TypedArray(count);
-      const bufferInfo = new BufferInfo(data, false, elementStride);
-      bufferInfo.restoreInfo = new BufferDataRestoreInfo(
-        new RestoreDataAccessor(undefined, TypedArray, undefined, count)
-      );
-
-      promise = AssetPromise.resolve(bufferInfo);
-    }
+    const promise =
+      viewIndex === undefined
+        ? AssetPromise.resolve(createBuffer())
+        : context.get<Uint8Array>(GLTFParserType.BufferView, viewIndex).then(createBuffer);
 
     return accessor.sparse
       ? promise.then((bufferInfo) =>
