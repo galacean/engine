@@ -17,7 +17,7 @@ import {
 import { BufferDataRestoreInfo, GLTFContentRestorer } from "../../GLTFContentRestorer";
 import { GLTFParams } from "../../GLTFLoader";
 import { GLTFResource } from "../GLTFResource";
-import type { IBufferView, IGLTF } from "../GLTFSchema";
+import type { IAccessor, IBufferView, IGLTF } from "../GLTFSchema";
 import type { IEXTMeshoptCompressionSchema } from "../extensions/GLTFExtensionSchema";
 import { GLTFParser } from "./GLTFParser";
 
@@ -303,6 +303,10 @@ export class BufferInfo {
     public interleaved: boolean,
     public stride: number
   ) {}
+
+  getElementOffset(accessor: IAccessor): number {
+    return this.interleaved ? (accessor.byteOffset ?? 0) - this.restoreInfo.main.byteOffset! : 0;
+  }
 }
 
 export enum GLTFParserType {

@@ -35,7 +35,7 @@ import {
   registerGLTFExtension,
   registerGLTFParser
 } from "@galacean/engine-loader";
-import { Color, Quaternion, Vector3 } from "@galacean/engine-math";
+import { Color, Quaternion, Vector2, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { describe, beforeAll, afterAll, expect, it, vi } from "vitest";
 
@@ -655,6 +655,48 @@ describe("glTF Loader test", function () {
     };
     return URL.createObjectURL(createGLBBlob(glTF, vertices.buffer));
   }
+
+  it.each([
+    [4, 16],
+    [12, 4],
+    [8, 20]
+  ])("keeps the last interleaved position and UV at byte offsets %i and %i", async (position, uv) => {
+    // A prefix puts the last attribute across or just beyond a stride boundary.
+    const data = new Float32Array(15 + Math.min(position, uv) / 4);
+    data.set([1, 0, 0], 5 + position / 4);
+    data.set([0, 1, 1], 10 + position / 4);
+    data.set([0.5, 1], 10 + uv / 4);
+    const accessor = { bufferView: 0, componentType: 5126, count: 3 };
+    const glTF = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, targets: [{ POSITION: 0 }] }] }],
+      accessors: [
+        { ...accessor, type: "VEC3", byteOffset: position, min: [0, 0, 0], max: [1, 1, 1] },
+        { ...accessor, type: "VEC2", byteOffset: uv }
+      ],
+      bufferViews: [{ buffer: 0, byteStride: 20, byteLength: data.byteLength }],
+      buffers: [{ byteLength: data.byteLength }]
+    };
+    const url = URL.createObjectURL(createGLBBlob(glTF, data.buffer));
+    let resource: GLTFResource | undefined;
+    try {
+      resource = await engine.resourceManager.load<GLTFResource>({
+        type: AssetType.GLTF,
+        url,
+        params: { keepMeshData: true }
+      });
+      const mesh = resource.meshes![0][0];
+      expect(mesh.vertexCount).toBe(3);
+      expect(mesh.getPositions()![2]).toEqual(new Vector3(0, 1, 1));
+      expect(mesh.getUVs()![2]).toEqual(new Vector2(0.5, 1));
+      expect(mesh.blendShapes[0].frames[0].deltaPositions![2]).toEqual(new Vector3(0, 1, 1));
+    } finally {
+      resource?.destroy();
+      URL.revokeObjectURL(url);
+    }
+  });
 
   it("keeps supported interleaved attributes alongside unsupported custom and optional extension data", async () => {
     const url = createInterleavedMeshURL("EXT_test:OPACITY", ["EXT_test"]);

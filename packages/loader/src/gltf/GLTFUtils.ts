@@ -156,12 +156,17 @@ export class GLTFUtils {
           let offset = accessor.byteOffset ?? 0;
           let cacheKey: string | undefined;
           if (interleaved) {
-            // Interleaved attributes share the same range of complete vertices
-            const firstVertex = Math.floor(offset / stride);
-            cacheKey = bufferViewIndex + ":" + componentType + ":" + firstVertex + ":" + accessorCount;
+            // Share a stride-aligned slice when it covers the attribute and fits the view.
+            // Otherwise end the slice at the last element, including its four-byte vertex alignment.
+            const start = offset - (offset % stride);
+            const elementEnd = offset + ((elementStride + 3) & ~3);
+            offset =
+              elementEnd <= start + stride && start + accessorCount * stride <= view.byteLength
+                ? start
+                : Math.max(0, elementEnd - stride);
+            cacheKey = bufferViewIndex + ":" + componentType + ":" + offset + ":" + accessorCount;
             const cached = context.accessorBufferCache[cacheKey];
             if (cached) return cached;
-            offset = firstVertex * stride;
           }
 
           const count = accessorCount * (stride / dataElementBytes);

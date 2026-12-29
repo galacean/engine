@@ -77,11 +77,9 @@ export class GLTFMeshParser extends GLTFParser {
         let scaleFactor!: number;
         elementNormalized && (scaleFactor = GLTFUtils.getNormalizedComponentScale(accessor.componentType));
 
-        let elementOffset: number;
+        const elementOffset = accessorBuffer.getElementOffset(accessor);
         if (accessorBuffer.interleaved) {
-          const byteOffset = accessor.byteOffset || 0;
           const stride = accessorBuffer.stride;
-          elementOffset = byteOffset % stride;
           if (vertexBindingInfos[meshId] === undefined) {
             vertexElement = new VertexElement(attribute, elementOffset, elementFormat, bufferBindIndex);
 
@@ -99,7 +97,6 @@ export class GLTFMeshParser extends GLTFParser {
             vertexElement = new VertexElement(attribute, elementOffset, elementFormat, vertexBindingInfos[meshId]);
           }
         } else {
-          elementOffset = 0;
           vertexElement = new VertexElement(attribute, elementOffset, elementFormat, bufferBindIndex);
 
           let vertexBuffer = accessorBuffer.vertexBuffer;
@@ -183,7 +180,7 @@ export class GLTFMeshParser extends GLTFParser {
   ): AssetPromise<{ vertices: Vector3[]; restoreInfo: BlendShapeDataRestoreInfo }> {
     return GLTFUtils.getAccessorBuffer(context, glTF.bufferViews, accessor).then((bufferInfo) => {
       const buffer = bufferInfo.data;
-      const byteOffset = bufferInfo.interleaved ? (accessor.byteOffset ?? 0) % bufferInfo.stride : 0;
+      const byteOffset = bufferInfo.getElementOffset(accessor);
       const { count, normalized, componentType } = accessor;
       const vertices = GLTFUtils.bufferToVector3Array(buffer, byteOffset, count, normalized, componentType);
 
