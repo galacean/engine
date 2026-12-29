@@ -8,7 +8,7 @@ import {
   Image,
   UIMask,
   UIMaskShape,
-  UIMaskMode,
+  UIMaskInteraction,
   Text,
   UICanvas,
   UITransform
@@ -77,7 +77,7 @@ WebGLEngine.create({ canvas: "canvas" }).then((engine) => {
   const mask2 = maskEntity2.addComponent(UIMask);
   mask2.shape = UIMaskShape.Sprite;
   mask2.sprite = solidSprite;
-  mask2.mode = UIMaskMode.VisibleOutside;
+  mask2.maskInteraction = UIMaskInteraction.VisibleOutside;
 
   // Image behind mask (Outside)
   const outsideImageEntity = maskEntity2.createChild("OutsideImage");

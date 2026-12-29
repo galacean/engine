@@ -65,7 +65,7 @@ Easier operations in the [Editor](https://galacean.antgroup.com/editor/).
 
 ## UI masks
 
-Place a `UIMask` on a parent UI entity. Its `UITransform` defines the rectangle used by `UIMaskShape.Rect`. For `UIMaskShape.Sprite`, assign a `sprite` and set `alphaThreshold` to control which pixels count as inside. The default mode is `UIMaskMode.VisibleInside`. Use `VisibleOutside` to keep the area outside the shape. Rendering and picking use the same ancestors. Sprite mask rendering tests alpha, while pointer picking uses the Sprite's trimmed rectangle.
+Place a `UIMask` on a parent UI entity. Its `UITransform` defines the rectangle used by `UIMaskShape.Rect`. For `UIMaskShape.Sprite`, assign a `sprite` and set `alphaThreshold` to control which pixels count as inside. By default, `maskInteraction` is `UIMaskInteraction.VisibleInside`. Set it to `UIMaskInteraction.VisibleOutside` to keep the area outside the shape. Rendering and picking use the same ancestors. Sprite mask rendering tests alpha, while pointer picking uses the Sprite's trimmed rectangle.
 
 ### Clipping and batching
 

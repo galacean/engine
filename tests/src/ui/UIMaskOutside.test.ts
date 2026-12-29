@@ -1,5 +1,5 @@
 import { Sprite, Texture2D } from "@galacean/engine-core";
-import { CanvasRenderMode, UIMaskMode, UICanvas } from "@galacean/engine-ui";
+import { CanvasRenderMode, UIMaskInteraction, UICanvas } from "@galacean/engine-ui";
 import { describe, expect, it } from "vitest";
 import {
   addImage,
@@ -37,7 +37,7 @@ describe("UIMask VisibleOutside", () => {
       parent = b.entity;
     }
     const mask = addMask(parent, 40, 40);
-    mask.mode = UIMaskMode.VisibleOutside;
+    mask.maskInteraction = UIMaskInteraction.VisibleOutside;
     const image = addImage(f, mask.entity, 120, 120);
 
     render(f);
@@ -60,9 +60,9 @@ describe("UIMask VisibleOutside", () => {
     const f = await createFixture();
     const outer = addMask(f.ui, 80, 80);
     const cutout = addMask(outer.entity, 24, 24);
-    cutout.mode = UIMaskMode.VisibleOutside;
+    cutout.maskInteraction = UIMaskInteraction.VisibleOutside;
     const emptyOut = addMask(cutout.entity, 0, 20);
-    emptyOut.mode = UIMaskMode.VisibleOutside;
+    emptyOut.maskInteraction = UIMaskInteraction.VisibleOutside;
     const image = addImage(f, emptyOut.entity, 128, 128);
 
     // Center punched out by cutout, ring visible, outside outer clipped; emptyOut skipped.

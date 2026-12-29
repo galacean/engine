@@ -1,6 +1,6 @@
 import { Font, Material, Shader, Sprite, Texture2D, TextureFilterMode } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
+import { CanvasRenderMode, Text, UICanvas, UIMaskInteraction, UITransform } from "@galacean/engine-ui";
 import { expect, it } from "vitest";
 import { addImage, addMask, createFixture, pixel, render, setSpriteMask } from "./uiMaskFixture";
 
@@ -55,7 +55,7 @@ it.each([1, 2, 8])("clips %i Sprite masks and clears only the low bits assigned 
     }
     setSpriteMask(mask, sprite);
     mask.alphaThreshold = 0.6;
-    if (last && count === 8) mask.mode = UIMaskMode.VisibleOutside;
+    if (last && count === 8) mask.maskInteraction = UIMaskInteraction.VisibleOutside;
     parent = mask.entity;
   }
   addImage(f, parent, 120, 120);

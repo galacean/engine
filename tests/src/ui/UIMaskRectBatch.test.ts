@@ -1,6 +1,6 @@
 import { Camera, Material, RenderTarget, Texture2D, TextureFormat } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
+import { CanvasRenderMode, Text, UICanvas, UIMaskInteraction, UITransform } from "@galacean/engine-ui";
 import { expect, it, vi } from "vitest";
 import {
   addImage,
@@ -47,9 +47,9 @@ it("batches Overlay images sharing a scissor and splits draws when the rectangle
   transform.size.x = 12;
   transform.position.x = 40;
   expect(samples()).toEqual([255, 0, 0, 255, 255]);
-  right.mode = UIMaskMode.VisibleOutside;
+  right.maskInteraction = UIMaskInteraction.VisibleOutside;
   expect(samples()).toEqual([255, 0, 255, 0, 0]);
-  right.mode = UIMaskMode.VisibleInside;
+  right.maskInteraction = UIMaskInteraction.VisibleInside;
   expect(samples()).toEqual([255, 0, 0, 255, 255]);
   right.destroy();
   expect(samples()).toEqual([255, 0, 255, 255, 255]);
@@ -62,7 +62,7 @@ it.each([false, true])("batches through an empty Outside mask under a shared par
   if (stencil) setSpriteMask(parent, f.sprite);
   addImage(f, parent.entity, 64, 64, -32);
   const hole = addMask(parent.entity, 0, 16);
-  hole.mode = UIMaskMode.VisibleOutside;
+  hole.maskInteraction = UIMaskInteraction.VisibleOutside;
   hole.entity.transform.setPosition(24, 0, 0);
   const image = addImage(f, hole.entity, 64, 64, 8);
 
@@ -75,7 +75,7 @@ it.each([false, true])("batches through an empty Outside mask under a shared par
     expectClick(f, image, 88, 64, width === 0);
   }
 
-  hole.mode = UIMaskMode.VisibleInside;
+  hole.maskInteraction = UIMaskInteraction.VisibleInside;
   render(f);
   expect(pixel(f, 88, 64)[0]).toBe(0);
   expectClick(f, image, 88, 64, false);

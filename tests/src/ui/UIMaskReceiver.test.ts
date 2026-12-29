@@ -12,7 +12,7 @@ import {
   TextureFormat
 } from "@galacean/engine-core";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UIMaskShape, UITransform } from "@galacean/engine-ui";
+import { CanvasRenderMode, Text, UICanvas, UIMaskInteraction, UIMaskShape, UITransform } from "@galacean/engine-ui";
 import { describe, expect, it, vi } from "vitest";
 import {
   addImage,
@@ -113,9 +113,9 @@ describe("UIMask custom receivers and target fallbacks", () => {
       // An empty Outside mask leaves the draw unclipped. An empty Inside mask culls it.
       outer.enabled = false;
       setSpriteMask(inner, null);
-      inner.mode = UIMaskMode.VisibleOutside;
+      inner.maskInteraction = UIMaskInteraction.VisibleOutside;
       expectVisible(f, image, 10, 64, true);
-      inner.mode = UIMaskMode.VisibleInside;
+      inner.maskInteraction = UIMaskInteraction.VisibleInside;
       expectVisible(f, image, 64, 64, false);
       outer.enabled = true;
       setSpriteMask(outer, f.sprite);

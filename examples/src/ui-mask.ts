@@ -17,7 +17,7 @@ import {
   CanvasRenderMode,
   Image,
   UIMask,
-  UIMaskMode,
+  UIMaskInteraction,
   UIMaskShape,
   Text,
   UICanvas,
@@ -59,24 +59,24 @@ async function main() {
 
   const panelSize = { width: 760, height: 420 };
 
-  function createMask(mode: UIMaskMode): Entity {
-    const entity = canvasEntity.createChild(UIMaskMode[mode]);
+  function createMask(interaction: UIMaskInteraction): Entity {
+    const entity = canvasEntity.createChild(UIMaskInteraction[interaction]);
     (entity.transform as UITransform).size.set(280, 280);
     const mask = entity.addComponent(UIMask);
-    mask.mode = mode;
+    mask.maskInteraction = interaction;
     mask.shape = UIMaskShape.Sprite;
     mask.sprite = circleSprite;
     mask.alphaThreshold = 0.1;
     return entity;
   }
 
-  const outsideEntity = createMask(UIMaskMode.VisibleOutside).createChild("OutsidePanel");
+  const outsideEntity = createMask(UIMaskInteraction.VisibleOutside).createChild("OutsidePanel");
   const outsideImage = outsideEntity.addComponent(Image);
   (outsideEntity.transform as UITransform).size.set(panelSize.width, panelSize.height);
   outsideImage.sprite = solidSprite;
   outsideImage.color.set(0.2, 0.56, 0.96, 0.95);
 
-  const insideEntity = createMask(UIMaskMode.VisibleInside).createChild("InsidePanel");
+  const insideEntity = createMask(UIMaskInteraction.VisibleInside).createChild("InsidePanel");
   const insideImage = insideEntity.addComponent(Image);
   (insideEntity.transform as UITransform).size.set(panelSize.width, panelSize.height);
   insideImage.sprite = solidSprite;

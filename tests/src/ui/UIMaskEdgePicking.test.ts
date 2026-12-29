@@ -8,7 +8,7 @@ import {
   TextureCubeFace,
   TextureFormat
 } from "@galacean/engine-core";
-import { CanvasRenderMode, UIMaskMode, UITransform } from "@galacean/engine-ui";
+import { CanvasRenderMode, UIMaskInteraction, UITransform } from "@galacean/engine-ui";
 import { expect, it } from "vitest";
 import { addImage, addMask, createFixture, expectClick, pixel, render, setSpriteMask } from "./uiMaskFixture";
 
@@ -37,7 +37,7 @@ it.each([false, true])(
     const { f, camera, cover, edge, image, transform } = await createEdge();
     if (outside) {
       camera.viewport.set(0.125, 0.25, 0.5, 0.5);
-      edge.mode = UIMaskMode.VisibleOutside;
+      edge.maskInteraction = UIMaskInteraction.VisibleOutside;
       // Mirroring makes the local bottom edge the upper edge on screen.
       transform.pivot.set(0.5, 0);
       transform.setScale(1, -1, 1);

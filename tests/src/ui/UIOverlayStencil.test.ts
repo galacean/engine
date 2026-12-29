@@ -14,7 +14,7 @@ import {
 } from "@galacean/engine-core";
 import type { WebGLGraphicDevice } from "@galacean/engine-rhi-webgl";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, Text, UICanvas, UIMaskMode, UITransform } from "@galacean/engine-ui";
+import { CanvasRenderMode, Text, UICanvas, UIMaskInteraction, UITransform } from "@galacean/engine-ui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   addImage,
@@ -52,6 +52,22 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expect(gl.isEnabled(gl.SCISSOR_TEST)).toBe(false);
     expectVisible(f, image, 64, 64, true);
     expectVisible(f, image, 10, 64, false);
+  });
+
+  it("snaps Overlay bounds to the bound framebuffer when its width differs from the canvas", async () => {
+    const f = await createFixture();
+    const device = f.engine._hardwareRenderer as WebGLGraphicDevice;
+    const mask = addMask(f.ui, 6.5, 20);
+    addImage(f, mask.entity, 128, 128);
+    render(f);
+    expect(mask._renderBounds.z).toBe(67);
+
+    // Canvas edge 67.25 maps to 33.625 on a half-width target. Pixel 33 is still inside.
+    vi.spyOn(device, "getMainFrameBufferWidth").mockReturnValue(64);
+    render(f);
+    expect(mask._renderBounds.z).toBe(68);
+    expect(pixel(f, 33, 64)[0]).toBe(255);
+    expect(pixel(f, 34, 64)[0]).toBe(0);
   });
 
   it("draws directly to the screen without a layer or blit when stencil is available", async () => {
@@ -93,7 +109,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
     const row = () => [64, 94, 120].map((x) => pixel(f, x, 64)[0]);
     render(f);
     expect(row()).toEqual([255, 0, 0]);
-    last.mode = UIMaskMode.VisibleOutside;
+    last.maskInteraction = UIMaskInteraction.VisibleOutside;
     render(f);
     expect(row()).toEqual([0, 255, 0]);
     expect(blit).not.toHaveBeenCalled();
@@ -291,7 +307,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
       const { outer, inner } = addTwoSpriteMask(f, f.ui, 56);
       outer.entity.transform.setPosition(x, 0, 0);
       inner.sprite = new Sprite(f.engine, stripes);
-      if (x > 0) inner.mode = UIMaskMode.VisibleOutside;
+      if (x > 0) inner.maskInteraction = UIMaskInteraction.VisibleOutside;
       for (const offset of [-10, 10]) {
         const image = addImage(f, inner.entity, 12, 12, offset);
         image.setMaterial(image.getMaterial()!.clone());
@@ -319,7 +335,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
     expect(colors()).toEqual([0, 0]);
     inner.alphaThreshold = 0.25;
     expect(colors()).toEqual([255, 255]);
-    inner.mode = UIMaskMode.VisibleOutside;
+    inner.maskInteraction = UIMaskInteraction.VisibleOutside;
     expect(colors()).toEqual([0, 0]);
     (inner.entity.transform as UITransform).size.set(16, 16);
     expect(colors()).toEqual([255, 255]);
@@ -397,7 +413,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
       const { outer, inner } = addTwoSpriteMask(f);
       outer.entity.transform.setPosition(x, 0, 0);
       (inner.entity.transform as UITransform).size.set(12, 12);
-      if (x > 0) inner.mode = UIMaskMode.VisibleOutside;
+      if (x > 0) inner.maskInteraction = UIMaskInteraction.VisibleOutside;
       addImage(f, inner.entity, 88, 88);
       addImage(f, inner.entity, 6, 6);
     }
@@ -453,7 +469,7 @@ describe("UIOverlayPass routing and lifecycle", () => {
     const { gl } = f.engine._hardwareRenderer;
     const outside = (size: number, hole: number, x: number) => {
       const { inner } = addTwoSpriteMask(f, f.ui, size);
-      inner.mode = UIMaskMode.VisibleOutside;
+      inner.maskInteraction = UIMaskInteraction.VisibleOutside;
       (inner.entity.transform as UITransform).size.set(hole, hole);
       inner.entity.transform.setPosition(x, 0, 0);
       return addImage(f, inner.entity, 120, 120, -x);

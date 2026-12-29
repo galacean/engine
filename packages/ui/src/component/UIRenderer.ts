@@ -13,7 +13,6 @@ import {
   RendererUpdateFlags,
   RenderElement,
   RenderQueueFlags,
-  type Vector2,
   ShaderMacroCollection,
   ShaderProperty,
   ShaderTagKey,
@@ -329,66 +328,39 @@ export class UIRenderer extends Renderer implements IGraphics {
   }
 
   /** @internal */
-  _raycast(
-    ray: Ray,
-    out: UIHitResult,
-    maxDistance: number,
-    minDistance: number,
-    vp: Matrix | undefined,
-    camera: Camera | undefined,
-    overlayOrigin: Vector2 | undefined
-  ): boolean {
-    if (this._parentMask?._culledEnd) return false;
+  _raycast(ray: Ray, out: UIHitResult, camera: Camera | null, vp: Matrix | null, overlayPoint?: Vector3): boolean {
+    if (this._parentMask?._isClipEmpty) return false;
     const mask = this._mask;
-    if (
-      mask &&
-      overlayOrigin &&
-      ray.direction.x === 0 &&
-      ray.direction.y === 0 &&
-      mask._rejectsOverlayPoint(ray.origin.x - overlayOrigin.x, ray.origin.y - overlayOrigin.y)
-    )
-      return false;
+    if (mask && overlayPoint && mask._rejectsOverlayPoint(overlayPoint.x, overlayPoint.y)) return false;
     const transform = <UITransform>this._transformEntity!.transform;
     const normal = UIRenderer._tempNormal;
     const localPosition = UIRenderer._tempVec31;
-    const curDistance = intersectRayXYPlane(
-      ray,
-      transform.worldMatrix,
-      minDistance,
-      maxDistance,
-      localPosition,
-      normal,
-      vp,
-      UIRenderer._pickScreenPoint
-    );
-    if (curDistance !== null) {
-      const hitPointWorld = ray.getPoint(curDistance, UIRenderer._tempVec30);
-      const overlay = minDistance === -Infinity;
-      if (!this._hitTest(localPosition)) return false;
-      if (mask) {
-        const material = this._getEffectiveMaterial();
-        const subShader = this._getRenderSubShader(camera, material);
-        const queues = overlay ? RenderQueueFlags.Transparent : RenderQueueFlags.All;
-        if (!material || !subShader || !this._hasForwardPass(subShader, material, queues)) return false;
-        if (
-          mask._stencilChain.length &&
-          camera?.renderTarget &&
-          !TextureUtils.hasStencil(camera.renderTarget._depthFormat)
-        )
-          return false;
-        const screen = UIRenderer._pickScreenPoint;
-        const x = vp ? screen.x / screen.w : hitPointWorld.x - (overlayOrigin?.x ?? 0);
-        const y = vp ? screen.y / screen.w : hitPointWorld.y - (overlayOrigin?.y ?? 0);
-        if (!mask._contains(x, y, vp ?? null)) return false;
-      }
-      out.component = this;
-      out.distance = Math.abs(curDistance);
-      out.entity = this.entity;
-      out.normal.copyFrom(normal);
-      out.point.copyFrom(hitPointWorld);
-      return true;
+    const screen = UIRenderer._pickScreenPoint;
+    const distance = intersectRayXYPlane(ray, transform.worldMatrix, localPosition, normal, vp, screen);
+    if (distance === null || !this._hitTest(localPosition)) return false;
+
+    if (mask) {
+      const material = this._getEffectiveMaterial();
+      const subShader = this._getRenderSubShader(camera, material);
+      const queues = camera ? RenderQueueFlags.All : RenderQueueFlags.Transparent;
+      if (!material || !subShader || !this._hasForwardPass(subShader, material, queues)) return false;
+      if (
+        mask._stencilChain.length &&
+        camera?.renderTarget &&
+        !TextureUtils.hasStencil(camera.renderTarget._depthFormat)
+      )
+        return false;
+      const x = overlayPoint ? overlayPoint.x : screen.x / screen.w;
+      const y = overlayPoint ? overlayPoint.y : screen.y / screen.w;
+      if (!mask._contains(x, y, vp)) return false;
     }
-    return false;
+
+    out.component = this;
+    out.distance = Math.abs(distance);
+    out.entity = this.entity;
+    out.normal.copyFrom(normal);
+    ray.getPoint(distance, out.point);
+    return true;
   }
 
   protected _hitTest(localPosition: Vector3): boolean {

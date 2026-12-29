@@ -16,7 +16,8 @@ import {
   Vector3,
   Vector4
 } from "@galacean/engine";
-import type { MaskHandler, RenderElement, RenderStateElementMap, ShaderPass } from "@galacean/engine";
+import type { MaskHandler, RenderElement, RenderStateElementMap, ShaderPass, Texture2D } from "@galacean/engine";
+import { UIMaskShape } from "../../../enums/UIMaskShape";
 import { getScissorBounds } from "../../UIBounds";
 import type { UIMask } from "../UIMask";
 import type { UIRenderer } from "../../UIRenderer";
@@ -27,6 +28,7 @@ const spriteMacro = ShaderMacro.getByName("UI_MASK_STENCIL_SPRITE");
 const pointMacro = ShaderMacro.getByName("UI_MASK_STENCIL_POINT");
 const fragCoordToMaskSpaceProperty = ShaderProperty.getByName("renderElement_UIFragCoordToMaskSpace");
 const maskMVP = new Matrix();
+const maskUV = new Vector4();
 const stencilRect = new Vector4();
 const overlayVP = new Matrix();
 const compileMacros = new ShaderMacroCollection();
@@ -187,8 +189,9 @@ export class UIMaskHandler implements MaskHandler {
     return this._fragCoordToMaskSpace.set(sx, sy, vp.x + 0.5 * vp.z, vp.y + 0.5 * vp.w);
   }
 
-  private _setSpriteData(context: RenderContext, mask: UIMask, overlay: boolean, data: ShaderData): void {
-    const texture = mask._maskTexture!;
+  private _setSpriteData(context: RenderContext, mask: UIMask, overlay: boolean, data: ShaderData): Texture2D {
+    const sprite = mask.sprite!;
+    const texture = sprite.texture!;
     compileMacros.enable(spriteMacro);
     if (texture.filterMode === TextureFilterMode.Point && (texture.width > 1 || texture.height > 1)) {
       compileMacros.enable(pointMacro);
@@ -196,15 +199,17 @@ export class UIMaskHandler implements MaskHandler {
       data.setVector4(fragCoordToMaskSpaceProperty, this._getFragCoordToMaskSpace(context, overlay));
       data.setMatrix("renderElement_UIMaskSprite", mask._inverse);
     }
-    data.setVector4("renderElement_MaskUV", mask._maskUV!);
+    const uv = sprite._getUVs();
+    data.setVector4("renderElement_MaskUV", maskUV.set(uv[0].x, uv[0].y, uv[3].x, uv[3].y));
     data.setFloat("renderElement_MaskAlphaThreshold", mask.alphaThreshold);
+    return texture;
   }
 
   /** Set the selected bits inside the mask, or clear them across the viewport when no mask is given. */
   private _drawBits(context: RenderContext, bits: number, mask?: UIMask): void {
     const engine = this._engine;
     const data = (this._stencilUniforms ??= new ShaderData(ShaderDataGroup.RenderElement));
-    const texture = mask?._maskTexture;
+    let texture: Texture2D | undefined;
     compileMacros.clear();
     compileMacros.unionCollection(engine._macroCollection);
     if (mask) {
@@ -212,7 +217,7 @@ export class UIMaskHandler implements MaskHandler {
       const mvp = this._getMaskMVP(context, mask, overlay);
       if (!mvp) return;
       data.setMatrix("renderElement_MaskMVP", mvp);
-      if (texture) this._setSpriteData(context, mask, overlay, data);
+      if (mask.shape === UIMaskShape.Sprite) texture = this._setSpriteData(context, mask, overlay, data);
     }
 
     const pass = Engine._builtinShaders.uiMaskStencil.subShaders[0].passes[mask ? 0 : 1];

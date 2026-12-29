@@ -1,7 +1,6 @@
 import {
   CameraClearFlags,
   Entity,
-  Layer,
   Pointer,
   PointerEventData,
   PointerEventEmitter,
@@ -50,7 +49,7 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
         ray.origin.set(position.x, scene.engine.canvas.height - position.y, 0);
         ray.direction.set(0, 0, -1);
         for (let j = overlayCanvases.length - 1; j >= 0; j--) {
-          if (overlayCanvases.get(j)._raycast(ray, hitResult, Infinity, Layer.Everything)) {
+          if (overlayCanvases.get(j)._raycastOverlay(ray, hitResult)) {
             this._updateRaycast(hitResult.component, pointer);
             return;
           }
@@ -74,7 +73,7 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
         if (canvasElements?.length) {
           camera.screenPointToRay(position, ray);
 
-          const { isOrthographic, farClipPlane, cullingMask } = camera;
+          const { isOrthographic } = camera;
           const { worldPosition, worldForward } = camera.entity.transform;
           for (let k = 0, n = canvasElements.length; k < n; k++) {
             canvasElements.get(k)._updateSortDistance(isOrthographic, worldPosition, worldForward);
@@ -88,7 +87,7 @@ export class UIPointerEventEmitter extends PointerEventEmitter {
           for (let k = 0, n = canvasElements.length; k < n; k++) {
             const canvas = canvasElements.get(k);
             if (!canvas._canDispatchEvent(camera)) continue;
-            if (canvas._raycast(ray, hitResult, farClipPlane, cullingMask, camera)) {
+            if (canvas._raycastCamera(ray, hitResult, camera)) {
               this._updateRaycast(hitResult.component, pointer);
               return;
             }

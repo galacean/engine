@@ -1,4 +1,5 @@
 import {
+  type BoolUpdateFlag,
   BoundingBox,
   type Canvas,
   Component,
@@ -8,14 +9,13 @@ import {
   Matrix,
   Sprite,
   SpriteModifyFlags,
-  type Texture2D,
   Vector2,
   Vector3,
   Vector4,
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
-import { UIMaskMode } from "../../enums/UIMaskMode";
+import { UIMaskInteraction } from "../../enums/UIMaskInteraction";
 import { UIMaskShape } from "../../enums/UIMaskShape";
 import { UICanvas } from "../UICanvas";
 import { UITransform } from "../UITransform";
@@ -41,34 +41,22 @@ const local = new Vector3();
  */
 @dependentComponents(UITransform, DependentMode.AutoAdd)
 export class UIMask extends Component {
-  /** @internal */
-  _outside = false;
-  /** @internal Nearest enabled ancestor, even when its shape is empty. */
+  // Mask settings.
+  private _maskInteraction = UIMaskInteraction.VisibleInside;
+  private _shape = UIMaskShape.Rect;
+  @ignoreClone
+  private _sprite: Sprite | null = null;
+  private _alphaThreshold = 0.5;
+
+  // Hierarchy assigned by UICanvas._walk.
+  /** @internal Previous enabled mask on this entity, or the nearest mask on an ancestor. */
   @ignoreClone
   _parentMask: UIMask | null = null;
-  /** @internal Last contributing mask. Empty Outside shapes and excess stencil levels inherit the parent clip. */
+  /** @internal Exclusive end of the renderer subtree, set only on the last enabled mask on each entity. */
   @ignoreClone
-  _effectiveMask: UIMask | null = null;
-  /** @internal Exclusive end of the masked subtree in canvas render order. */
-  @ignoreClone
-  _subtreeEnd = 0;
-  /** @internal End of the outermost culled subtree, or zero when visible. */
-  @ignoreClone
-  _culledEnd = 0;
-  /** @internal Conservative bounds for culling and sorting in the current view. */
-  @ignoreClone
-  readonly _renderBounds = new Vector4();
-  /** @internal Only masks that write stencil, in bit order. */
-  @ignoreClone
-  readonly _stencilChain: UIMask[] = [];
-  /** @internal Each active Inside mask requires a set bit, each Outside mask a clear bit. */
-  @ignoreClone
-  _stencilReference = 0;
-  /** @internal Intersection of axis-aligned Inside rectangles, independent of stencil geometry. */
-  @ignoreClone
-  _scissorRect: Vector4 | null = null;
+  _depthEnd = 0;
 
-  // Cached geometry for this component. Descendants only store references to masks.
+  // Geometry of this mask in the current view, before applying the parent clip.
   /** @internal Maps the unit quad to world coordinates or to canvas pixels in Overlay mode. */
   @ignoreClone
   readonly _maskWorld = new Matrix();
@@ -78,40 +66,57 @@ export class UIMask extends Component {
   /** @internal An axis-aligned projected rectangle with constant clip-space W and no depth clipping. */
   @ignoreClone
   _isAxisAlignedRect = false;
-  /** @internal Texture used for sprite alpha clipping. */
-  @ignoreClone
-  _maskTexture: Texture2D | null = null;
-  /** @internal Packed UV endpoints for the trimmed sprite. */
-  @ignoreClone
-  _maskUV: Vector4 | null = null;
-
-  @ignoreClone
-  private readonly _basis = new Matrix();
-  @ignoreClone
-  private _nestedRect?: Vector4;
-  @ignoreClone
-  private _warnedStencilOverflow = false;
   @ignoreClone
   private _hasValidGeometry = false;
+  // Projected basis, inverted in place on first access to _inverse.
   @ignoreClone
-  private _dirtyUpdateFlag = UIMaskUpdateFlags.WorldVolumeAndUV;
+  private _basis?: Matrix;
+
+  // Clip state shared by picking and rendering, resolved from parent to child.
+  /** @internal Last contributing mask. Empty Outside shapes and excess stencil levels inherit the parent clip. */
   @ignoreClone
-  private _clipChanged = false;
+  _effectiveMask: UIMask | null = null;
+  /** @internal Whether the effective clip region is known to be empty. */
   @ignoreClone
-  private _sprite: Sprite | null = null;
-  private _shape = UIMaskShape.Rect;
-  private _alphaThreshold = 0.5;
+  _isClipEmpty = false;
+  /** @internal Intersection of axis-aligned Inside rectangles, independent of stencil geometry. */
+  @ignoreClone
+  _scissorRect: Vector4 | null = null;
+  // Storage for the intersection when this mask and its parent both contribute a rectangle.
+  @ignoreClone
+  private _nestedRect?: Vector4;
+  /** @internal Masks that write stencil, in bit order. Picking tests each shape in this chain. */
+  @ignoreClone
+  readonly _stencilChain: UIMask[] = [];
+  @ignoreClone
+  private _warnedStencilOverflow = false;
+
+  // Rendering data for culling, sorting and stencil draws.
+  /** @internal Conservative bounds including whole pixels admitted by the scissor. */
+  @ignoreClone
+  readonly _renderBounds = new Vector4();
+  /** @internal Each active Inside mask requires a set bit, each Outside mask a clear bit. */
+  @ignoreClone
+  _stencilReference = 0;
+
+  // Update state.
+  @ignoreClone
+  private _dirtyUpdateFlag = UIMaskUpdateFlags.Geometry;
+  // Set when this mask recomputes its clip so children can refresh theirs in the same traversal.
+  @ignoreClone
+  private _clipUpdated = false;
+  @ignoreClone
+  private _canvasMaskDirty?: BoolUpdateFlag;
 
   /** Which part of the mask shape is visible to descendants. */
-  get mode(): UIMaskMode {
-    return this._outside ? UIMaskMode.VisibleOutside : UIMaskMode.VisibleInside;
+  get maskInteraction(): UIMaskInteraction {
+    return this._maskInteraction;
   }
 
-  set mode(value: UIMaskMode) {
-    const outside = value === UIMaskMode.VisibleOutside;
-    if (this._outside !== outside) {
-      this._outside = outside;
-      this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
+  set maskInteraction(value: UIMaskInteraction) {
+    if (this._maskInteraction !== value) {
+      this._maskInteraction = value;
+      this._setDirty(UIMaskUpdateFlags.ClipState);
     }
   }
 
@@ -123,7 +128,7 @@ export class UIMask extends Component {
   set shape(value: UIMaskShape) {
     if (this._shape !== value) {
       this._shape = value;
-      this._dirtyUpdateFlag |= UIMaskUpdateFlags.WorldVolumeAndUV;
+      this._setDirty(UIMaskUpdateFlags.Geometry);
     }
   }
 
@@ -144,7 +149,7 @@ export class UIMask extends Component {
       value._updateFlagManager.addListener(this._onSpriteChange);
     }
     this._sprite = value;
-    if (this._shape === UIMaskShape.Sprite) this._dirtyUpdateFlag |= UIMaskUpdateFlags.WorldVolumeAndUV;
+    if (this._shape === UIMaskShape.Sprite) this._setDirty(UIMaskUpdateFlags.Geometry);
   }
 
   /** Minimum sprite alpha value considered covered when `shape` is `UIMaskShape.Sprite`. */
@@ -158,39 +163,62 @@ export class UIMask extends Component {
 
   /** @internal Point-filtered stencil sprites and picking share the inverse of the projected basis. */
   get _inverse(): Matrix {
+    // Affine Overlay masks already have their projected quad in canvas pixels.
+    const basis = (this._basis ??= setBasis(new Matrix(), this._maskWorld.elements, false));
     if (this._dirtyUpdateFlag & UIMaskUpdateFlags.Inverse) {
-      this._basis.invert();
+      basis.invert();
       this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.Inverse;
     }
-    return this._basis;
+    return basis;
+  }
+
+  /** @internal A new canvas can project the same shape into a different view. */
+  _setParentMask(parent: UIMask | null, canvasMaskDirty?: BoolUpdateFlag): void {
+    if (this._canvasMaskDirty !== canvasMaskDirty) this._dirtyUpdateFlag |= UIMaskUpdateFlags.Geometry;
+    if (this._parentMask !== parent) this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
+    this._parentMask = parent;
+    this._canvasMaskDirty = canvasMaskDirty;
+  }
+
+  private _setDirty(flag: UIMaskUpdateFlags): void {
+    this._dirtyUpdateFlag |= flag;
+    this._canvasMaskDirty?.dispatch();
   }
 
   /** @internal Resolve each mask after its parent for both rendering and picking. */
-  _resolve(view: Matrix | Vector2 | undefined, viewChanged: boolean): void {
+  _resolve(vp: Matrix | null, overlayOrigin: Vector2 | undefined, viewChanged: boolean): void {
     const parent = this._parentMask;
-    if (viewChanged) this._dirtyUpdateFlag |= UIMaskUpdateFlags.WorldVolume;
-    if (parent?._clipChanged) this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
-    if (this._dirtyUpdateFlag & UIMaskUpdateFlags.UV) this._updateUVs();
-    if (this._dirtyUpdateFlag & UIMaskUpdateFlags.WorldVolume && !parent?._culledEnd) {
-      this._hasValidGeometry = view instanceof Matrix ? this._resolveGeometry(view) : this._resolveGeometry(null, view);
-      this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.WorldVolume;
+    if (viewChanged) this._dirtyUpdateFlag |= UIMaskUpdateFlags.Geometry;
+    if (parent?._clipUpdated) this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
+    if (this._dirtyUpdateFlag & UIMaskUpdateFlags.Geometry && !parent?._isClipEmpty) {
+      this._hasValidGeometry = this._resolveGeometry(vp, overlayOrigin);
+      this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.Geometry;
       this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
     }
-    this._clipChanged = !!(this._dirtyUpdateFlag & UIMaskUpdateFlags.ClipState);
-    if (this._clipChanged) {
+    this._clipUpdated = !!(this._dirtyUpdateFlag & UIMaskUpdateFlags.ClipState);
+    if (this._clipUpdated) {
       this._updateClipState(parent);
       this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.ClipState;
+      this._dirtyUpdateFlag |= UIMaskUpdateFlags.RenderBounds;
     }
   }
 
-  /** @internal Recompute in parent-first order because a new target can reuse the same projection. */
-  _updateRenderBounds(width: number, height: number, overlay: Canvas | null, flipY: boolean): void {
+  /** @internal Picking can refresh the clip before rendering knows the viewport. */
+  _updateRenderBounds(
+    width: number,
+    height: number,
+    overlay: Canvas | null,
+    flipY: boolean,
+    viewportChanged: boolean
+  ): void {
+    if (this._isClipEmpty || (!viewportChanged && !(this._dirtyUpdateFlag & UIMaskUpdateFlags.RenderBounds))) return;
+    this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.RenderBounds;
     const bounds = this._renderBounds;
     const parent = this._parentMask;
     if (parent) bounds.copyFrom(parent._renderBounds);
     else bounds.set(-Infinity, -Infinity, Infinity, Infinity);
 
-    if (this._effectiveMask !== this || this._outside) return;
+    if (this._effectiveMask !== this || this._maskInteraction === UIMaskInteraction.VisibleOutside) return;
     if (this._isAxisAlignedRect) {
       intersectScissorBounds(bounds, this._scissorRect!, width, height, overlay, flipY);
     } else {
@@ -204,8 +232,8 @@ export class UIMask extends Component {
     return (
       this._shape === UIMaskShape.Rect &&
       this._hasValidGeometry &&
-      !(this._dirtyUpdateFlag & UIMaskUpdateFlags.WorldVolume) &&
-      this._containsPoint(x, y, null) === this._outside
+      !(this._dirtyUpdateFlag & UIMaskUpdateFlags.Geometry) &&
+      this._containsPoint(x, y, null) !== (this._maskInteraction === UIMaskInteraction.VisibleInside)
     );
   }
 
@@ -215,7 +243,7 @@ export class UIMask extends Component {
     const masks = this._stencilChain;
     for (let i = 0, n = masks.length; i < n; i++) {
       const mask = masks[i];
-      if (mask._containsPoint(x, y, vp) === mask._outside) return false;
+      if (mask._containsPoint(x, y, vp) !== (mask._maskInteraction === UIMaskInteraction.VisibleInside)) return false;
     }
     return true;
   }
@@ -226,15 +254,16 @@ export class UIMask extends Component {
     const inherited = parent?._effectiveMask ?? null;
     this._effectiveMask = null;
     this._scissorRect = null;
-    this._culledEnd = parent?._culledEnd ?? 0;
-    if (this._culledEnd) return;
+    this._isClipEmpty = parent?._isClipEmpty ?? false;
+    if (this._isClipEmpty) return;
 
+    const inside = this._maskInteraction === UIMaskInteraction.VisibleInside;
     if (!this._hasValidGeometry) {
-      if (this._outside) this._effectiveMask = inherited;
-      else this._culledEnd = this._subtreeEnd;
+      if (inside) this._isClipEmpty = true;
+      else this._effectiveMask = inherited;
       return;
     }
-    const scissor = this._isAxisAlignedRect && !this._outside;
+    const scissor = this._isAxisAlignedRect && inside;
     const chain = inherited?._stencilChain;
     if (!scissor && chain?.length === maxStencilDepth) {
       this._effectiveMask = inherited;
@@ -248,7 +277,7 @@ export class UIMask extends Component {
     const parentRect = inherited?._scissorRect ?? null;
     const rect = scissor ? this._intersectScissor(parentRect) : parentRect;
     if (rect && (rect.x >= rect.z || rect.y >= rect.w)) {
-      this._culledEnd = this._subtreeEnd;
+      this._isClipEmpty = true;
       return;
     }
 
@@ -259,7 +288,7 @@ export class UIMask extends Component {
     }
     this._stencilReference = inherited?._stencilReference ?? 0;
     if (!scissor) {
-      if (!this._outside) this._stencilReference |= 1 << masks.length;
+      if (inside) this._stencilReference |= 1 << masks.length;
       masks.push(this);
     }
   }
@@ -272,25 +301,10 @@ export class UIMask extends Component {
     return rect;
   }
 
-  private _updateUVs(): void {
-    const sprite = this._shape === UIMaskShape.Sprite ? this._sprite : null;
-    const texture = sprite?.texture ?? null;
-    if (texture !== this._maskTexture) {
-      if (!texture || !this._maskTexture) this._dirtyUpdateFlag |= UIMaskUpdateFlags.WorldVolume;
-      this._maskTexture = texture;
-      this._dirtyUpdateFlag |= UIMaskUpdateFlags.ClipState;
-    }
-    if (texture) {
-      const uv = sprite!._getUVs();
-      (this._maskUV ??= new Vector4()).set(uv[0].x, uv[0].y, uv[3].x, uv[3].y);
-    }
-    this._dirtyUpdateFlag &= ~UIMaskUpdateFlags.UV;
-  }
-
   private _resolveGeometry(vp: Matrix | null, overlayOrigin?: Vector2): boolean {
     const { size, pivot, worldMatrix } = this.entity.transform as UITransform;
     const sprite = this._shape === UIMaskShape.Sprite ? this._sprite : null;
-    if (this._shape === UIMaskShape.Sprite && !this._maskTexture) return false;
+    if (this._shape === UIMaskShape.Sprite && !sprite?.texture) return false;
 
     const positions = sprite?._getPositions();
     const left = positions?.[0].x ?? 0,
@@ -313,19 +327,11 @@ export class UIMask extends Component {
     if (!(x <= z && y <= w)) return false;
 
     const m = matrix.elements;
-    // Map (u/W, v/W, 1/W, clipZ/W) to (screenX, screenY, 1, 0).
-    // Inverting this single basis gives both the UV transform and the projected depth.
-    const basis = this._basis;
-    // prettier-ignore
-    basis.set(
-      m[0], m[1], m[3], vp ? -m[2] : 0,
-      m[4], m[5], m[7], vp ? -m[6] : 0,
-      m[12], m[13], m[15], vp ? -m[14] : 0,
-      0, 0, 0, 1
-    );
     this._dirtyUpdateFlag |= UIMaskUpdateFlags.Inverse;
+    // A plain Overlay scissor needs neither an inverse nor a second matrix.
+    if (!affine || this._basis) setBasis((this._basis ??= new Matrix()), m, !!vp);
     if (!affine) {
-      const det = Math.abs(basis.determinant());
+      const det = Math.abs(this._basis!.determinant());
       const c0 = Math.hypot(m[0], m[1], m[3]);
       const c1 = Math.hypot(m[4], m[5], m[7]);
       const c2 = Math.hypot(m[12], m[13], m[15]);
@@ -376,11 +382,10 @@ export class UIMask extends Component {
 
   override _onDisableInScene(): void {
     this.entity._updateFlagManager.removeListener(this._onTransformChanged);
-    this._parentMask = null;
+    this._setParentMask(null);
     this._stencilChain.length = 0;
     this._stencilReference = 0;
-    this._maskTexture = null;
-    this._dirtyUpdateFlag = UIMaskUpdateFlags.WorldVolumeAndUV | UIMaskUpdateFlags.ClipState;
+    this._dirtyUpdateFlag = UIMaskUpdateFlags.Geometry | UIMaskUpdateFlags.ClipState;
     this._effectiveMask = null;
     this._scissorRect = null;
     this.entity._updateUIHierarchyVersion(UICanvas._hierarchyCounter);
@@ -393,7 +398,7 @@ export class UIMask extends Component {
 
   @ignoreClone
   private readonly _onTransformChanged = () => {
-    this._dirtyUpdateFlag |= UIMaskUpdateFlags.WorldVolume;
+    this._setDirty(UIMaskUpdateFlags.Geometry);
   };
 
   @ignoreClone
@@ -402,17 +407,28 @@ export class UIMask extends Component {
     switch (flag) {
       case SpriteModifyFlags.region:
       case SpriteModifyFlags.atlasRegionOffset:
-        this._dirtyUpdateFlag |= UIMaskUpdateFlags.WorldVolumeAndUV;
+        this._setDirty(UIMaskUpdateFlags.Geometry);
         break;
       case SpriteModifyFlags.texture:
-      case SpriteModifyFlags.atlasRegion:
-        this._dirtyUpdateFlag |= UIMaskUpdateFlags.UV;
+        // Swapping two live textures only changes sampling. Losing or restoring one affects the shape.
+        if (!this._sprite?.texture || !this._hasValidGeometry) this._setDirty(UIMaskUpdateFlags.Geometry);
         break;
       case SpriteModifyFlags.destroy:
         this.sprite = null;
         break;
     }
   };
+}
+
+// Inverting this basis maps (screenX, screenY, 1, 0) to (u/W, v/W, 1/W, clipZ/W).
+function setBasis(out: Matrix, m: Float32Array, camera: boolean): Matrix {
+  // prettier-ignore
+  return out.set(
+    m[0], m[1], m[3], camera ? -m[2] : 0,
+    m[4], m[5], m[7], camera ? -m[6] : 0,
+    m[12], m[13], m[15], camera ? -m[14] : 0,
+    0, 0, 0, 1
+  );
 }
 
 function containsRect(b: Vector4, x: number, y: number, vp: Matrix | null): boolean {
@@ -422,9 +438,8 @@ function containsRect(b: Vector4, x: number, y: number, vp: Matrix | null): bool
 }
 
 const enum UIMaskUpdateFlags {
-  WorldVolume = 0x1,
-  UV = 0x2,
-  ClipState = 0x4,
-  Inverse = 0x8,
-  WorldVolumeAndUV = WorldVolume | UV
+  Geometry = 0x1,
+  ClipState = 0x2,
+  Inverse = 0x4,
+  RenderBounds = 0x8
 }

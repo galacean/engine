@@ -3,7 +3,6 @@ import { UIHitResult } from "@galacean/engine-ui/src/input/UIHitResult";
 import {
   Camera,
   Font,
-  Layer,
   Logger,
   MaskType,
   Material,
@@ -24,7 +23,7 @@ import {
   Text,
   UICanvas,
   UIMask,
-  UIMaskMode,
+  UIMaskInteraction,
   UIMaskShape,
   UITransform
 } from "@galacean/engine-ui";
@@ -93,7 +92,7 @@ describe("UIMask core", () => {
     mask.enabled = true;
     image.sprite = f.sprite;
     expect(samples()).toEqual(expected);
-    mask.mode = UIMaskMode.VisibleOutside;
+    mask.maskInteraction = UIMaskInteraction.VisibleOutside;
     expect(samples()).toEqual(expected.map((value) => 255 - value));
   });
 
@@ -175,7 +174,7 @@ describe("UIMask core", () => {
       f.root.findByName("camera")!.getComponent(Camera)!.msaaSamples = MSAASamples.None;
       const outer = addMask(f.ui, 64, 96);
       const hole = addMask(outer.entity, 16, 16);
-      hole.mode = UIMaskMode.VisibleOutside;
+      hole.maskInteraction = UIMaskInteraction.VisibleOutside;
       const inner = addMask(hole.entity, 96, 48);
       const image = addImage(f, inner.entity, 128, 128);
       const handler = f.root.scene!._maskManager.getMaskHandler(MaskType.UI) as UIMaskHandler;
@@ -361,13 +360,13 @@ describe("UIMask core", () => {
     expect(image._mask).toBe(mask);
     expect(text._mask).toBe(mask);
     expect(image._maskType).toBe(MaskType.UI);
-    expect(mask._maskTexture).toBe(sprite.texture);
+    expect(mask.maskInteraction).toBe(UIMaskInteraction.VisibleInside);
     expect(pixel(f, 74, 64)[0]).toBe(0);
 
     // Switching to a rectangle drops the mask sampler and clips the glyphs to the 40x40 scissor.
     mask.shape = UIMaskShape.Rect;
     render(f);
-    expect(mask._maskTexture).toBeNull();
+    expect(mask.sprite).toBe(sprite);
     const frame = new Uint8Array(128 * 128 * 4);
     const gl = f.engine._hardwareRenderer.gl;
     gl.readPixels(0, 0, 128, 128, gl.RGBA, gl.UNSIGNED_BYTE, frame);
@@ -387,6 +386,11 @@ describe("UIMask core", () => {
     expect(text._maskType).toBe(MaskType.None);
     expectVisible(f, image, 74, 64, true);
 
+    // A rotated Rect still uses stencil, but must ignore the retained Sprite's transparent half.
+    mask.entity.transform.setRotation(0, 0, 15);
+    expectVisible(f, image, 74, 64, true);
+    mask.entity.transform.setRotation(0, 0, 0);
+
     // Switch to empty Sprite -> degenerate Inside mask culls subtree.
     setSpriteMask(mask, null);
     render(f);
@@ -397,9 +401,9 @@ describe("UIMask core", () => {
     setSpriteMask(mask, sprite);
     render(f);
     expect(pixel(f, 74, 64)[0]).toBe(0);
-    mask.mode = UIMaskMode.VisibleOutside;
+    mask.maskInteraction = UIMaskInteraction.VisibleOutside;
     const cloned = mask.entity.clone().getComponent(UIMask)!;
-    expect(cloned.mode).toBe(UIMaskMode.VisibleOutside);
+    expect(cloned.maskInteraction).toBe(UIMaskInteraction.VisibleOutside);
     expect(cloned.sprite).toBe(sprite);
     expect(cloned._stencilChain).toHaveLength(0);
     expect(cloned._scissorRect).toBeNull();
@@ -434,7 +438,7 @@ describe("UIMask core", () => {
     }
   });
 
-  it("refreshes a nested mask when only its ancestor's sampling, size or mode changes", async () => {
+  it("refreshes a nested mask when only its ancestor's sampling, size or mask interaction changes", async () => {
     const f = await createFixture();
     const sprite = makeHalfAlphaSprite(f, 255, 153);
     sprite.texture!.filterMode = TextureFilterMode.Point;
@@ -452,17 +456,21 @@ describe("UIMask core", () => {
     sprite.atlasRegion = new Rect(0, 0, 0.5, 1);
     render(f);
     expect(pixel(f, 84, 64)[0]).toBe(255);
-    expect(positions).not.toHaveBeenCalled();
-    positions.mockRestore();
-
     sprite.atlasRegion = new Rect(0, 0, 1, 1);
     render(f);
     expect(pixel(f, 84, 64)[0]).toBe(0);
     sprite.texture = f.sprite.texture;
     expectVisible(f, image, 84, 64, true);
+    expect(positions).not.toHaveBeenCalled();
+    positions.mockRestore();
+
+    sprite.texture = null;
+    expectVisible(f, image, 84, 64, false);
+    sprite.texture = f.sprite.texture;
+    expectVisible(f, image, 84, 64, true);
     (outer.entity.transform as UITransform).size.x = 24;
     expectVisible(f, image, 84, 64, false);
-    outer.mode = UIMaskMode.VisibleOutside;
+    outer.maskInteraction = UIMaskInteraction.VisibleOutside;
     expectVisible(f, image, 84, 64, true);
   });
 
@@ -501,8 +509,33 @@ describe("UIMask core", () => {
     camera.render();
     expect(pixel(f, 88, 64)[0]).toBe(255);
     expectVisible(f, image, 88, 64, true);
+
+    // A pick can also see the new projection first. The next draw only needs to update pixel bounds.
+    const canvas = f.ui.getComponent(UICanvas)!;
+    const resolve = vi.spyOn(mask, "_resolve");
     camera.orthographicSize = 64;
+    const ray = camera.screenPointToRay(new Vector2(88, 64), new Ray());
+    expect(canvas._raycastCamera(ray, new UIHitResult(), camera)).toBe(false);
+    camera.render();
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(mask._renderBounds.z).toBeCloseTo(0.25, 6);
+    expect(pixel(f, 88, 64)[0]).toBe(0);
     expectVisible(f, image, 88, 64, false);
+  });
+
+  it("switches between camera and Overlay clipping without reusing the previous projection", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace);
+    const canvas = f.ui.getComponent(UICanvas)!;
+    canvas.camera.orthographicSize = 32;
+    const mask = addMask(f.ui, 32, 32);
+    const image = addImage(f, mask.entity, 128, 128);
+
+    // The same mask spans 64 screen pixels in this camera and 32 in Overlay.
+    expectVisible(f, image, 88, 64, true);
+    canvas.renderMode = CanvasRenderMode.ScreenSpaceOverlay;
+    expectVisible(f, image, 88, 64, false);
+    canvas.renderMode = CanvasRenderMode.WorldSpace;
+    expectVisible(f, image, 88, 64, true);
   });
 
   it.each([false, true])(
@@ -527,6 +560,32 @@ describe("UIMask core", () => {
       expectVisible(f, image, 16, 64, false);
     }
   );
+
+  it("sets the subtree end only on the last enabled mask and detaches all masks on an empty branch", async () => {
+    const f = await createFixture();
+    const parent = addMask(f.ui, 128, 128);
+    const first = addMask(parent.entity, 32, 32);
+    const last = first.entity.addComponent(UIMask);
+    const child = addImage(f, first.entity, 32, 32);
+    addImage(f, parent.entity, 16, 16, 40);
+
+    render(f);
+    expect(child._parentMask).toBe(last);
+    expect(first._depthEnd).toBe(0);
+    expect(last._depthEnd).toBe(1);
+    expect(parent._depthEnd).toBe(2);
+
+    child.enabled = false;
+    render(f);
+    expect(first._parentMask).toBeNull();
+    expect(last._parentMask).toBeNull();
+
+    last.enabled = false;
+    child.enabled = true;
+    render(f);
+    expect(child._parentMask).toBe(first);
+    expect(first._depthEnd).toBe(1);
+  });
 
   it("updates descendant clipping and picking when a nested mask changes parents", async () => {
     const f = await createFixture();
@@ -585,6 +644,40 @@ describe("UIMask core", () => {
     }
   );
 
+  it("resnaps the render bounds when the viewport changes without changing the projection", async () => {
+    const f = await createFixture(CanvasRenderMode.WorldSpace);
+    const camera = f.root.findByName("camera")!.getComponent(Camera)!;
+    const mask = addMask(f.ui, 6.5, 20);
+    addImage(f, mask.entity, 128, 128);
+    render(f);
+    expect(mask._maskBounds.z).toBeCloseTo(3.25 / 64, 6);
+    expect(mask._renderBounds.z).toBeCloseTo(3 / 64, 6);
+
+    camera.viewport.set(0, 0, 0.5, 0.5);
+    render(f);
+    expect(mask._maskBounds.z).toBeCloseTo(3.25 / 64, 6);
+    expect(mask._renderBounds.z).toBeCloseTo(4 / 64, 6);
+  });
+
+  it("picks both sides of the Overlay plane using canvas pixels on a translated canvas", async () => {
+    const f = await createFixture();
+    f.ui.transform.setPosition(96, 80, 0);
+    const mask = addMask(f.ui, 20, 20);
+    const image = addImage(f, mask.entity, 128, 128);
+    const canvas = f.ui.getComponent(UICanvas)!;
+    const ray = new Ray();
+    ray.origin.set(64, 64, 0);
+    ray.direction.set(0, 0, -1);
+    const hit = new UIHitResult();
+    for (const z of [-5, 5]) {
+      image.entity.transform.position.z = z;
+      expect(canvas._raycastOverlay(ray, hit)).toBe(true);
+      expect(hit.component).toBe(image);
+      expect(hit.distance).toBe(5);
+      expect([hit.point.x, hit.point.y, hit.point.z]).toEqual([96, 80, z]);
+    }
+  });
+
   it("refreshes an Overlay mask between raycasts in the same frame", async () => {
     const f = await createFixture();
     const parent = f.ui.createChild("parent");
@@ -598,17 +691,25 @@ describe("UIMask core", () => {
     ray.direction.set(0, 0, -1);
     const pick = (x: number) => {
       ray.origin.set(x, 64, 0);
-      canvas._raycast(ray, hit, Infinity, Layer.Everything);
+      canvas._raycastOverlay(ray, hit);
       return hit.component;
     };
 
+    const resolve = vi.spyOn(mask, "_resolve");
     expect(pick(90)).toBeNull();
+    expect(resolve).not.toHaveBeenCalled();
     parent.transform.setPosition(32, 0, 0);
     expect(pick(90)).toBe(image);
     expect(pick(64)).toBeNull();
+    render(f);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(mask._renderBounds.x).toBe(86);
+    expect(pixel(f, 90, 64)[0]).toBe(255);
+    expect(pixel(f, 64, 64)[0]).toBe(0);
+
     (mask.entity.transform as UITransform).size.x = 8;
     expect(pick(90)).toBeNull();
-    mask.mode = UIMaskMode.VisibleOutside;
+    mask.maskInteraction = UIMaskInteraction.VisibleOutside;
     expect(pick(90)).toBe(image);
     expect(pick(96)).toBeNull();
     setSpriteMask(mask, null);
@@ -654,7 +755,7 @@ describe("UIMask core", () => {
     const insideSprite = addMask(f.ui, 40, 40);
     setSpriteMask(insideSprite, f.sprite);
     const farOutside = addMask(insideSprite.entity, 40, 40);
-    farOutside.mode = UIMaskMode.VisibleOutside;
+    farOutside.maskInteraction = UIMaskInteraction.VisibleOutside;
     setSpriteMask(farOutside, f.sprite);
     farOutside.entity.transform.setPosition(0, 0, -25);
     const image = addImage(f, farOutside.entity, 60, 60);
@@ -687,9 +788,7 @@ describe("UIMask core", () => {
     (child.entity.transform as UITransform).size.set(0, 0);
     const ray = new Ray();
     camera.screenPointToRay(new Vector2(64, 64), ray);
-    expect(f.ui.getComponent(UICanvas)!._raycast(ray, new UIHitResult(), Infinity, Layer.Everything, camera)).toBe(
-      false
-    );
+    expect(f.ui.getComponent(UICanvas)!._raycastCamera(ray, new UIHitResult(), camera)).toBe(false);
     render(f);
     expect(image._parentMask).toBe(child);
     expect(image._mask).toBeNull();

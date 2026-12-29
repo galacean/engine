@@ -15,7 +15,7 @@ import type { UICanvas } from "./component/UICanvas";
 import { UIMaskHandler } from "./component/advanced/mask/UIMaskHandler";
 import { UIOverlayPass } from "./rendering/UIOverlayPass";
 export * from "./component";
-export { UIMaskMode } from "./enums/UIMaskMode";
+export { UIMaskInteraction } from "./enums/UIMaskInteraction";
 export { UIMaskShape } from "./enums/UIMaskShape";
 export { CanvasRenderMode } from "./enums/CanvasRenderMode";
 export { HorizontalAlignmentMode } from "./enums/HorizontalAlignmentMode";

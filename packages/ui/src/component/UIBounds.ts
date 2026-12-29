@@ -31,11 +31,9 @@ function intersectRayXYBasis(ray: Ray, world: Matrix, outLocal: Vector3): number
 export function intersectRayXYPlane(
   ray: Ray,
   world: Matrix,
-  minDistance: number,
-  maxDistance: number,
   outLocal: Vector3,
   outNormal: Vector3,
-  vp: Matrix | undefined,
+  vp: Matrix | null,
   outScreen: Vector4
 ): number | null {
   const t = intersectRayXYBasis(ray, world, outLocal);
@@ -43,8 +41,6 @@ export function intersectRayXYPlane(
   if (vp) {
     Vector3.transformToVec4(ray.getPoint(t, offset), vp, outScreen);
     if (!(outScreen.w > 0 && Math.abs(outScreen.z) <= outScreen.w)) return null;
-  } else if (!(t >= minDistance && t <= maxDistance)) {
-    return null;
   }
   const e = world.elements;
   const sign = normal.x * e[8] + normal.y * e[9] + normal.z * e[10] < 0 ? 1 : -1;
@@ -96,10 +92,25 @@ export function isBehindEye(box: BoundingBox, vp: Matrix): boolean {
 /** Project a box or planar quad. Depth crossings conservatively cover the viewport. */
 export function projectBox(box: BoundingBox, matrix: Matrix, clipDepth: boolean, out: Vector4): boolean {
   const { min, max } = box;
+  const planar = min.z === max.z;
+  const e = matrix.elements;
+  // Opposite corners give the full bounds when X and Y project independently and clip Z and W are constant.
+  if (planar && e[1] === 0 && e[4] === 0 && e[2] === 0 && e[6] === 0 && e[3] === 0 && e[7] === 0) {
+    const w = min.z * e[11] + e[15];
+    if (w > 0 && (!clipDepth || Math.abs(min.z * e[10] + e[14]) <= w)) {
+      const x0 = (min.x * e[0] + min.z * e[8] + e[12]) / w;
+      const y0 = (min.y * e[5] + min.z * e[9] + e[13]) / w;
+      const x1 = (max.x * e[0] + min.z * e[8] + e[12]) / w;
+      const y1 = (max.y * e[5] + min.z * e[9] + e[13]) / w;
+      out.set(Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1));
+      return true;
+    }
+  }
+
   out.set(Infinity, Infinity, -Infinity, -Infinity);
   let allOut = 7,
     anyOut = 0;
-  const count = min.z === max.z ? 4 : 8;
+  const count = planar ? 4 : 8;
   for (let i = 0; i < count; i++) {
     vertex.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1);
     Vector4.transform(vertex, matrix, vertex);

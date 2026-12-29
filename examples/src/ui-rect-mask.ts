@@ -7,7 +7,7 @@ import {
   CanvasRenderMode,
   Image,
   UIMask,
-  UIMaskMode,
+  UIMaskInteraction,
   ResolutionAdaptationMode,
   Text,
   UICanvas,
@@ -106,19 +106,26 @@ async function main(): Promise<void> {
     return text;
   }
 
-  function mask(parent: Entity, mode: UIMaskMode, width: number, height: number, x = 0): UIMask {
-    const result = parent.createChild(UIMaskMode[mode]).addComponent(UIMask);
+  function mask(parent: Entity, interaction: UIMaskInteraction, width: number, height: number, x = 0): UIMask {
+    const result = parent.createChild(UIMaskInteraction[interaction]).addComponent(UIMask);
     (result.entity.transform as UITransform).size.set(width, height);
     result.entity.transform.setPosition(x, 0, 0);
-    result.mode = mode;
+    result.maskInteraction = interaction;
     masks.push(result);
     return result;
   }
 
-  function outline(card: Entity, width: number, height: number, mode: UIMaskMode, child = false, x = 0): void {
+  function outline(
+    card: Entity,
+    width: number,
+    height: number,
+    interaction: UIMaskInteraction,
+    child = false,
+    x = 0
+  ): void {
     const color = child ? new Color(0.13, 0.85, 0.44, 1) : new Color(1, 0.24, 0.48, 1);
     const role = child ? "子" : "父 / 单层";
-    const area = mode === UIMaskMode.VisibleInside ? "保留内部" : "排除内部";
+    const area = interaction === UIMaskInteraction.VisibleInside ? "保留内部" : "排除内部";
     const caption = label(card, `${role}：${area}`, (child ? -1 : 1) * (height / 2 + 14), 18);
     caption.entity.transform.setPosition(x, caption.entity.transform.position.y, 0);
     caption.color = color;
@@ -147,16 +154,16 @@ async function main(): Promise<void> {
     const count = label(card, "Hits: 0", -120, 18);
     let contentParent: Entity;
     if (i === 0) {
-      contentParent = mask(card, UIMaskMode.VisibleOutside, 120, 80).entity;
+      contentParent = mask(card, UIMaskInteraction.VisibleOutside, 120, 80).entity;
     } else if (i === 1) {
-      const parent = mask(card, UIMaskMode.VisibleInside, 320, 150);
-      contentParent = mask(parent.entity, UIMaskMode.VisibleOutside, 120, 80, 30).entity;
+      const parent = mask(card, UIMaskInteraction.VisibleInside, 320, 150);
+      contentParent = mask(parent.entity, UIMaskInteraction.VisibleOutside, 120, 80, 30).entity;
     } else if (i === 2) {
-      const parent = mask(card, UIMaskMode.VisibleOutside, 85, 120, -70);
-      contentParent = mask(parent.entity, UIMaskMode.VisibleOutside, 85, 120, 140).entity;
+      const parent = mask(card, UIMaskInteraction.VisibleOutside, 85, 120, -70);
+      contentParent = mask(parent.entity, UIMaskInteraction.VisibleOutside, 85, 120, 140).entity;
     } else {
-      const parent = mask(card, UIMaskMode.VisibleOutside, 140, 140);
-      contentParent = mask(parent.entity, UIMaskMode.VisibleInside, 320, 90).entity;
+      const parent = mask(card, UIMaskInteraction.VisibleOutside, 140, 140);
+      contentParent = mask(parent.entity, UIMaskInteraction.VisibleInside, 320, 90).entity;
     }
     const offsetX = i === 1 ? -30 : i === 2 ? -70 : 0;
     const content = graphic(contentParent, "clickable content", 400, 180, offsetX, 0, colors[i]);
@@ -166,18 +173,18 @@ async function main(): Promise<void> {
     counter.label = count;
     counter.title = titles[i];
     counters.push(counter);
-    if (i === 0) outline(card, 120, 80, UIMaskMode.VisibleOutside);
+    if (i === 0) outline(card, 120, 80, UIMaskInteraction.VisibleOutside);
     if (i === 1) {
-      outline(card, 320, 150, UIMaskMode.VisibleInside);
-      outline(card, 120, 80, UIMaskMode.VisibleOutside, true, 30);
+      outline(card, 320, 150, UIMaskInteraction.VisibleInside);
+      outline(card, 120, 80, UIMaskInteraction.VisibleOutside, true, 30);
     }
     if (i === 2) {
-      outline(card, 85, 120, UIMaskMode.VisibleOutside, false, -70);
-      outline(card, 85, 120, UIMaskMode.VisibleOutside, true, 70);
+      outline(card, 85, 120, UIMaskInteraction.VisibleOutside, false, -70);
+      outline(card, 85, 120, UIMaskInteraction.VisibleOutside, true, 70);
     }
     if (i === 3) {
-      outline(card, 140, 140, UIMaskMode.VisibleOutside);
-      outline(card, 320, 90, UIMaskMode.VisibleInside, true);
+      outline(card, 140, 140, UIMaskInteraction.VisibleOutside);
+      outline(card, 320, 90, UIMaskInteraction.VisibleInside, true);
     }
   }
 

@@ -14,7 +14,7 @@ import {
 } from "@galacean/engine-core";
 import { Vector4 } from "@galacean/engine-math";
 import { ShaderCompiler } from "@galacean/engine-shader-compiler";
-import { CanvasRenderMode, UIMaskMode } from "@galacean/engine-ui";
+import { CanvasRenderMode, UIMaskInteraction } from "@galacean/engine-ui";
 import type { UIMaskHandler } from "@galacean/engine-ui/src/component/advanced/mask/UIMaskHandler";
 import { expect, it, vi } from "vitest";
 import { addImage, addMask, createCustomShader, createFixture, pixel, render, setSpriteMask } from "./uiMaskFixture";
@@ -36,7 +36,7 @@ it("assigns consecutive low bits to nested Inside and Outside masks and preserve
 
   const inside = setSpriteMask(addMask(f.ui, 64, 64), f.sprite);
   const hole = setSpriteMask(addMask(inside.entity, 24, 24), f.sprite);
-  hole.mode = UIMaskMode.VisibleOutside;
+  hole.maskInteraction = UIMaskInteraction.VisibleOutside;
   addImage(f, hole.entity, 120, 120);
 
   // Releasing the stencil chain must happen before installing the reader's scissor.
@@ -167,13 +167,13 @@ it.each([CanvasRenderMode.WorldSpace, CanvasRenderMode.ScreenSpaceOverlay])(
     };
 
     expect(sample()).toEqual([255, 0, 0]);
-    inner.mode = UIMaskMode.VisibleOutside;
+    inner.maskInteraction = UIMaskInteraction.VisibleOutside;
     expect(sample()).toEqual([0, 255, 0]);
-    inner.mode = UIMaskMode.VisibleInside;
+    inner.maskInteraction = UIMaskInteraction.VisibleInside;
     expect(sample()).toEqual([255, 0, 0]);
     // The receiver still has a mask, but an empty Outside mask needs neither override.
     outer.enabled = false;
-    inner.mode = UIMaskMode.VisibleOutside;
+    inner.maskInteraction = UIMaskInteraction.VisibleOutside;
     setSpriteMask(inner, null);
     expect(sample()).toEqual([255, 255, 255]);
     inner.enabled = false;
@@ -185,7 +185,7 @@ it("updates the stencil reference when an intermediate Outside mask drops out an
   const f = await createFixture(CanvasRenderMode.WorldSpace);
   const outer = addMask(f.ui, 64, 64);
   const hole = setSpriteMask(addMask(outer.entity, 24, 24), f.sprite);
-  hole.mode = UIMaskMode.VisibleOutside;
+  hole.maskInteraction = UIMaskInteraction.VisibleOutside;
   const inner = setSpriteMask(addMask(hole.entity, 96, 96), f.sprite);
   addImage(f, inner.entity, 120, 120);
   const sample = () => {
@@ -196,9 +196,9 @@ it("updates the stencil reference when an intermediate Outside mask drops out an
   expect(sample()).toEqual([0, 255, 0, 0]);
   hole.sprite = null;
   expect(sample()).toEqual([255, 255, 0, 0]);
-  outer.mode = UIMaskMode.VisibleOutside;
+  outer.maskInteraction = UIMaskInteraction.VisibleOutside;
   expect(sample()).toEqual([0, 0, 255, 0]);
-  outer.mode = UIMaskMode.VisibleInside;
+  outer.maskInteraction = UIMaskInteraction.VisibleInside;
   hole.sprite = f.sprite;
   expect(sample()).toEqual([0, 255, 0, 0]);
 });
@@ -274,7 +274,7 @@ it("reuses a popped level for an Outside sibling without leaking its previous In
   addImage(f, parent.entity, 128, 128).color.set(0, 1, 0, 1);
   const right = setSpriteMask(addMask(parent.entity, 32, 100), f.sprite);
   right.entity.transform.setPosition(24, 0, 0);
-  right.mode = UIMaskMode.VisibleOutside;
+  right.maskInteraction = UIMaskInteraction.VisibleOutside;
   addImage(f, right.entity, 128, 128).color.set(0, 0, 1, 1);
   const gl = f.engine._hardwareRenderer.gl;
   const stencilFunc = vi.spyOn(gl, "stencilFuncSeparate");
