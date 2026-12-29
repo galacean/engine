@@ -54,7 +54,11 @@ it("rejects malformed or cancelled transport requests instead of publishing a pa
   const request = { generator: "European.buildTower", parameters: { id: "tower", height: -1 }, source };
   await expect(invoke(request)).rejects.toThrow();
   await expect(invoke({ ...request, generator: "European.unknown" })).rejects.toThrow();
-  await expect(invoke({ ...request, parameters: [{ id: "tower" }] })).rejects.toThrow("Only");
+  await expect(invoke({ ...request, parameters: [] })).rejects.toThrow();
+  await expect(invoke({ ...request, parameters: [{ id: "tower" }, { id: "tower" }] })).rejects.toThrow();
+  await expect(
+    invoke({ ...request, items: [{ generator: "European.buildWall", parameters: { id: "wall", length: 4 } }] })
+  ).rejects.toThrow();
   await expect(invoke({ ...request, parameters: { id: "tower", height: Infinity } })).rejects.toThrow();
   const cancelled = new AbortController();
   cancelled.abort();

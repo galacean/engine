@@ -11,6 +11,18 @@ Script 在游戏中运行，execute 在 Worker 中运行。两者的接口不同
 
 要添加行为，先用 `editor.asset.create` 创建 `script` 资产（默认导出 `Script` 子类），再用 `editor.component.add` 挂载 Script 组件（`script: { $ref: scriptVirtualPath }`）。这两步可放在同一次 `execute` 中完成；查询目标节点和写入也可以合并执行，减少多余往返。
 
+```ts
+const { path } = await editor.asset.create({
+  path: "Scripts/CustomBehavior.ts",
+  type: "script",
+  content: `import { Script } from "@galacean/engine";
+export default class CustomBehavior extends Script {
+  onUpdate(deltaTime: number): void {}
+}`
+});
+await editor.component.add({ scene, entityId, type: "Script", script: { $ref: path } });
+```
+
 - 编辑器创建/修改/挂载脚本接口：[原生编辑 API](declare/editor/native/api.d.ts)（所有列表/查询返回 `{ items }`）。
 - 运行时 `Script` 基类声明：[Script.d.ts](declare/engine/node_modules/@galacean/engine-core/types/Script.d.ts)（`declare/engine/` 不自动内联依赖，需要 `Transform`、`Entity` 等类型时按路径按需读取，无需用 `glob` 全量扫描 `declare/`）。
 - Script 用 ESM 从 `@galacean/engine` 或其他脚本资产的相对路径导入，支持顶层 await。

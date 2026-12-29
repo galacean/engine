@@ -54,7 +54,7 @@ import {
   type VegetationCompanionAnchor
 } from "@galacean/engine-vegetation/world/VegetationCompanionPatches";
 import { planningRemovedObjectIds } from "../PlanningResources";
-import { compileAuthoredVegetation } from "../ecology/AuthoredVegetation";
+import { authoredTreeClusterMaximumFootprintMetres, compileAuthoredVegetation } from "../ecology/AuthoredVegetation";
 import {
   getSeedWorldAssetPlacementProfile,
   resolveSeedWorldAssetPlacement
@@ -211,6 +211,7 @@ export function planningEditablePlants(
       (resource.properties.category === "tree" || resource.properties.category === "shrub")
   );
   const areaBrushIds = new Set(areaBrushResources.map((resource) => resource.resourceId));
+  const areaBrushById = new Map(areaBrushResources.map((resource) => [resource.resourceId, resource]));
   const authoredSingle = compileAuthoredVegetation(singleResources, plan.parameters.width, plan.parameters.seed);
   const authoredArea =
     areaBrushIds.size === 0
@@ -236,7 +237,18 @@ export function planningEditablePlants(
   return [
     ...generated,
     ...authored.map((plant): LandscapePlantInstance => {
-      const placement = resolveSeedWorldAssetPlacement(plant.intent);
+      const brush = plant.authoringBrushId ? areaBrushById.get(plant.authoringBrushId) : undefined;
+      const clusterMaximumFootprintMetres =
+        plant.category === "tree" && brush?.resourceType === "vegetation-brush"
+          ? authoredTreeClusterMaximumFootprintMetres(
+              brush.properties.radiusMetres,
+              brush.properties.requestedPlantCount
+            )
+          : undefined;
+      const placement =
+        clusterMaximumFootprintMetres !== undefined
+          ? resolveSeedWorldAssetPlacement(plant.intent, { maximumFootprintMetres: clusterMaximumFootprintMetres })
+          : resolveSeedWorldAssetPlacement(plant.intent);
       const profile = getSeedWorldAssetPlacementProfile(plant.intent.profileKey);
       const baseHeight = profile.geometry.verticalBoundsMetres[1] * placement.scale[1];
       const useTemplateTreeHeight =
@@ -266,9 +278,14 @@ export function planningEditablePlants(
       const asset = indexedAssets.get(assetId);
       if (!asset) throw new Error(`Missing authored plant asset: ${assetId}`);
       const spans = asset.bounds.max.map((v, axis) => v - asset.bounds.min[axis]);
-      const dimensions = useTemplateTreeHeight
+      const rawDimensions = useTemplateTreeHeight
         ? [(spans[0] / spans[1]) * height, height, (spans[2] / spans[1]) * height]
         : [plant.footprintMetres[0], height, plant.footprintMetres[1]];
+      const rawHorizontalSpan = Math.max(rawDimensions[0], rawDimensions[2]);
+      const dimensions =
+        clusterMaximumFootprintMetres !== undefined && rawHorizontalSpan > clusterMaximumFootprintMetres
+          ? rawDimensions.map((value) => (value * clusterMaximumFootprintMetres) / rawHorizontalSpan)
+          : rawDimensions;
       if (![...spans, ...dimensions].every((v) => Number.isFinite(v) && v > 0))
         throw new Error(`Invalid authored plant dimensions: ${plant.id}`);
       const scale = Math.min(...dimensions.map((v, axis) => v / spans[axis]));

@@ -9,20 +9,26 @@ GLTF 资产不是 Prefab。放置模型的做法是：在节点上挂一个 Scri
 
 ## 完整流程
 
-下面两次 execute 就能放好一个外部模型（按需用 `lookup_execute_api` 查 `editor.asset.import`、`editor.asset.create`、`editor.entity.create`、`editor.component.add`，无需整本读[原生编辑 API](declare/editor/native/api.d.ts)）。不需要再读其他文档，除非任务超出这个流程。
+下面一次 execute 就能放好一个或多个外部模型（按需用 `lookup_execute_api` 查 `editor.asset.import`、`editor.asset.create`、`editor.entity.create`、`editor.component.add`，无需整本读[原生编辑 API](declare/editor/native/api.d.ts)）。`Scripts/PlaceModel.ts` 在同一会话可复用于任意 GLB 模型，先查再按需创建即可。不需要再读其他文档，除非任务超出这个流程。
 
 宿主环境已声明默认主场景路径时直接使用，无需先读 `project.json`；未知时再查 `project.json`。落点用已知坐标，相对位置按宿主的空间 Skill 解析。
 
 ```js
-// 第 1 次 execute：导入模型，创建加载脚本
+// 同一次 execute：导入模型、按需创建通用加载脚本、创建节点并挂载脚本
+const scene = "<project.json 的 scene 字段>";
 await editor.asset.import({
   source: "/oss/assets/model/prop/car-firetruck/firetruck.glb",
   path: "Models/firetruck.glb"
 });
-await editor.asset.create({
-  path: "Scripts/PlaceModel.ts",
+const { items: existingScripts } = await editor.asset.list({
   type: "script",
-  content: `import { Script, GLTFResource } from "@galacean/engine";
+  search: "Scripts/PlaceModel.ts"
+});
+if (!existingScripts.some((item) => item.path === "Scripts/PlaceModel.ts")) {
+  await editor.asset.create({
+    path: "Scripts/PlaceModel.ts",
+    type: "script",
+    content: `import { Script, GLTFResource } from "@galacean/engine";
 
 export default class PlaceModel extends Script {
   model!: GLTFResource;
@@ -33,12 +39,8 @@ export default class PlaceModel extends Script {
   }
 }
 `
-});
-```
-
-```js
-// 第 2 次 execute：创建节点并挂载脚本
-const scene = "<project.json 的 scene 字段>";
+  });
+}
 const { id } = await editor.entity.create({ scene, name: "FireTruck", position: [x, y, z] });
 await editor.component.add({
   scene,

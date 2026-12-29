@@ -486,6 +486,32 @@ describe("SeedWorldRuntimeEnginePort", () => {
       spacingMetres: 2
     }) as { points: Array<{ position: readonly [number, number, number] }> };
     expect(topDown.points[0]?.position[2]).toBeLessThan(-25);
+
+    // Unbounded nearestTo searches preserve fine requested spacing around nearestTo instead of coarsening to sizeMetres/255.
+    const largeFields = { ...createFields(), sizeMetres: 1024, origin: [-512, -512] as const };
+    largeFields.waterMask.fill(0);
+    const smallPondSurface = vi.fn((x: number, z: number) =>
+      x >= 1 && x <= 7 && z >= 1 && z <= 7
+        ? { water: true, bodyId: "small-lake", surfaceElevationMetres: 0.5 }
+        : { water: false }
+    );
+    const largePort = createPort({
+      plan: createPlan(),
+      fields: largeFields,
+      water: { querySurface: smallPondSurface, queryAuthoredSurface: smallPondSurface }
+    });
+    const shoreline = largePort.queryWorldPoints({
+      mode: "search",
+      where: { water: false },
+      nearestTo: { x: 4, z: 4 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 4,
+      spacingMetres: 0.5
+    }) as { effectiveSpacingMetres: number; points: Array<{ x: number; z: number; distanceMetres: number; water: boolean }> };
+    expect(shoreline.effectiveSpacingMetres).toBe(0.5);
+    expect(shoreline.points).toHaveLength(4);
+    expect(shoreline.points[0]?.water).toBe(false);
+    expect(shoreline.points[0]?.distanceMetres).toBeCloseTo(3.5, 5);
   });
 
   it("treats a complete published Water miss as authoritative over the planning mask in sample and search", () => {

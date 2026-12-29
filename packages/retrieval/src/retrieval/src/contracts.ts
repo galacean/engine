@@ -83,11 +83,16 @@ export const manifestSchema = z
 export type CatalogManifest = z.infer<typeof manifestSchema>;
 
 export const SEARCH_QUERY_DESCRIPTION =
-  "使用简短的资产名称或特征关键词，多个关键词用空格分隔，例如：白桦树、木 桌。先从玩家需求中提取关键词，不要传入整句指令或位置、数量、操作要求。先提交一组核心关键词并检查结果，候选不合适时再改词，不要同时提交多组近义查询。没有结果时可减少限定词或更换常见说法；仍无合适候选就说明未找到，不要为了证明不存在而遍历全库。";
+  "使用简短的资产名称或特征关键词，多个关键词用空格分隔，例如：白桦树、木 桌（资产目录含英文路径名时可附简短英文词）。先从玩家需求中提取关键词，不要传入整句指令或位置、数量、操作要求。先提交一组核心关键词并检查结果；首轮结果已有形态匹配的可用候选时直接读取说明并选用，候选不合适时再改词，不要同时提交多组近义查询或为追求字面完全一致反复重搜。没有结果时可减少限定词或更换常见说法；仍无合适候选就说明未找到，不要为了证明不存在而遍历全库。";
 export const searchInputSchema = z
   .object({
     query: z.string().trim().min(1).max(200).describe(SEARCH_QUERY_DESCRIPTION),
-    type: z.string().trim().min(1).optional().describe("按资产库的 assetType 精确过滤；不确定类型时省略，不要猜测。"),
+    type: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('按资产库的 assetType 精确过滤（查找三维场景模型或摆件时传 "model"）；不确定类型时省略。'),
     maxResults: z.number().int().min(1).max(20).default(10),
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     corpusHash: sha256Schema.optional()

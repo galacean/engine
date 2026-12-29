@@ -5,7 +5,12 @@ description: 耕种、播种、浇水、收获、管理农场道具和库存，�
 
 # 农场组件 Editor API
 
-先读[方法索引](declare/editor/farming/methods/README.md)，按下一步操作进入对应方法的输入和返回类型。需要时再读 `declare/editor/farming/FarmingSystem.d.ts` 完整声明。read 返回 `next` 表示还有后续内容，声明还没读全。
+优先用 `lookup_execute_api({ apis: ["FarmingSystem.<method>"] })`（如 `["FarmingSystem.queryPlots", "FarmingSystem.plant", "FarmingSystem.irrigate", "FarmingSystem.verify"]`）精确按需获取方法输入、返回类型与依赖声明，无需逐个连读十几个 `declare/editor/farming/methods/*.md` 文件。若需浏览全部方法目录，再读[方法索引](declare/editor/farming/methods/README.md)或 `declare/editor/farming/FarmingSystem.d.ts`。
+
+常用高频方法速查（业务方法首参均含 `farmId`，写操作可选第二参 `options?: { commandId?, expectedRevision?, expectedGroundRevision? }`，返回 `{ ok: true, value }`）：
+- 发现与目录：`system.list()` → 区域数组；`system.get({ farmId })` → 区域状态；`system.getCatalog({ farmId })` → `{ seeds, crops, storage }`；`system.queryPlots({ farmId, query? })` → `PlotView[]`（含 `plotId, groundId, cellX, cellZ, soil, crop, ground`）。
+- 地块与开垦：播种与浇水直接使用 `queryPlots` 查出的农场已有可用耕地（`!crop && ground.availability === "available"`）；仅当用户明确要求开垦或新建地块时，使用 `system.inspectCultivation({ farmId, target: { groundId, cellX, cellZ } })`、`system.hoe({ farmId, target, expectedCropInstanceId: null })` 或 `system.createPlot({ farmId, target })`。`groundId` 是宿主运行时地面网格标识（并非项目资产文件或 Scene 节点字段，无需在 VFS 中 `glob` / `grep` 搜索），可从 `getTarget`、已有 `queryPlots` 获取，或把已知 `groundId` 直接传给 `inspectCultivation` 由宿主校验可耕作性。`system.getAvailableActions({ farmId, target })` 支持传 `plotId` 或 `{ groundId, cellX, cellZ }`；删除地块用 `system.deletePlot({ farmId, plotId, cascadeCrop? })`。
+- 耕作与核验：`system.plant({ farmId, plotId, seedId })`；`system.irrigate({ farmId, plotId })`；`system.harvest({ farmId, plotId, cropInstanceId })`；`system.damageCrop({ farmId, plotId, cropInstanceId, damagePermille, source })`（健康归零时自动清理死株并恢复空耕地）；`system.verify({ farmId, commandId })`（`verified.value.receipt` 含 `committedRevision`）。
 
 | 任务 | 文档 |
 | --- | --- |
@@ -16,7 +21,7 @@ description: 耕种、播种、浇水、收获、管理农场道具和库存，�
 
 ## 组件代理
 
-`editor.component.query({type:"FarmingSystem", scene?, entityId?, id?})` 返回 `{ items }`（接口见[原生编辑 API](declare/editor/native/api.d.ts)），每个元素为真实场景组件的异步代理，身份是 scene、entityId、id、type。
+`editor.component.query({type:"FarmingSystem", scene?, entityId?, id?})` 返回 `{ items }`（按需用 `lookup_execute_api` 查 `editor.*` 签名，无需整本读[原生编辑 API](declare/editor/native/api.d.ts)），每个元素为真实场景组件的异步代理，身份是 scene、entityId、id、type。
 
 - 代理不是 Engine 实例，所有方法都要 await。组件删除后，旧代理失效。
 - farmId、plotId、cropInstanceId 是系统内的业务身份，不是 Entity 或 Component ID。
@@ -79,10 +84,10 @@ return {plotId, commandId: receipt.commandId, revision: receipt.revision,
 
 能力都在声明中：
 
-- 读取：list、get、capabilities、getDiagnostics、getCatalog、getTarget
+- 读取：list、get、capabilities、getDiagnostics、getCatalog、getTarget、getEnvironment
 - 地块：queryPlots、getPlot、inspectCultivation、getAvailableActions、createPlot、updatePlot、deletePlot、hoe
-- 种植：plant、irrigate、harvest、getFieldValues
-- 库存：getInventory、getContainers、setContainerCount、withdrawInventory
+- 种植：plant、irrigate、harvest、damageCrop、getFieldValues
+- 库存：getInventory、getContainers、setContainerCount、withdrawInventory、consumeBasket
 - 道具：queryItems、getCarry、getItemTotals、generateItems、pickupItem、placeItem、useCarriedItem、unloadBasket
 - 验证：verify
 

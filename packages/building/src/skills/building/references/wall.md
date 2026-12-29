@@ -27,9 +27,9 @@
 - **圆形轮廓**（`circle` with `phase: 0`）：`u = 0` 位于 `+X`，从 `+Y` 俯视随 `u` 增大逆时针绕行（`0.25 → -Z`，`0.5 → -X`，`0.75 → +Z`）。
 - 若要整体旋转房屋正门朝向，修改 `editor.entity.create` 的 `rotation: [0, yawDeg, 0]` 或 `rectangle.rotation`。
 
-可用的类型：`window-cottage`、`door-cottage`、`wall-lantern`、`window-gothic`、`door-gothic`、`window-arrow-slit`、转角窗 `window-cottage-corner`、半老虎窗 `dormer-cottage-half`、`dormer-gothic-half`、`dormer-arrow-slit-half`。`kind: "opening"` 是拱，`bottom` 必须为 0。
+可用的类型：`window-cottage`、`door-cottage`、`wall-lantern`、`window-gothic`、`door-gothic`、`window-arrow-slit`、转角窗 `window-cottage-corner`、半老虎窗 `dormer-cottage-half`、`dormer-gothic-half`、`dormer-arrow-slit-half`。`kind: "opening"` 是无门扇落地拱门洞，`bottom` 必须为 `0`，`type` 可省略或填 `"opening-arch"`（不要填门窗类型名）。
 
-- 洞口由预制件的占位形状算出，墙砖、腰线和抹灰都避开洞口。不要另存洞口。
+- 预制件与墙面洞口都会按传入的 `width × height` 自动缩放匹配，墙砖、腰线和抹灰自动避开洞口；不要另存洞口，也无需为迁就默认参考尺寸反改建筑宽深。
 - `frameMaterial: "wall"` 用墙的石材画窗框，只有 Gothic 窗、箭缝窗、Gothic 老虎窗，以及 Gothic 和箭缝半老虎窗支持。其他类型报错。
 - 挂件不能单独移动节点。要移动挂件，修改它的 `u` 或 `bottom`。
 

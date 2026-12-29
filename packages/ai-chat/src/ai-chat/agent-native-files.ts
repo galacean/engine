@@ -116,7 +116,7 @@ const descriptions: Record<AgentFileToolName, string> = {
   read: [
     "Read a virtual file. file_path is relative to the project root. Use host knowledge links directly, without a directory prefix.",
     "Text results include line numbers. offset defaults to 1 and uses 1-based numbering. limit defaults to 2000. Large results report the next line offset. Page boundaries keep rows intact. Long lines return a partial line and next={offset,column}; column is a 1-based UTF-16 position. Follow next unchanged to read the remainder without losing text.",
-    'Read an existing document before write/edit. Read it again if it changes. For skills/ and declare/editor/ files, pass null for offset, column and limit to read the full document and activate automatic declaration dependency inlining. Reading a declaration under declare/editor/ automatically appends unread small imported declarations in <dependency path="..."> blocks; do not re-read declarations already present in context. Read any remaining <omitted_dependencies> or declare/engine/ files on demand as needed.',
+    'Read an existing document before write/edit. Read it again if it changes. For skills/ and declare/ files, pass null for offset, column and limit to read the full document and activate automatic declaration dependency inlining. Reading a declaration under declare/editor/ automatically appends unread small imported declarations in <dependency path="..."> blocks; do not re-read declarations already present in context. Read any remaining <omitted_dependencies> or declare/engine/ files on demand as needed.',
     "Files under .ai/snapshots/ return the saved image and capture metadata. Pass null for offset, column and limit. User photos and snapshot results already include their images in context. Use read when you need to examine that image again. This returns the same image, without a new capture or more detail.",
     "Other binary files return descriptors."
   ].join("\n"),
@@ -128,7 +128,7 @@ const descriptions: Record<AgentFileToolName, string> = {
   glob: 'Find files, not directories, by glob pattern. path defaults to the project root ("."). Supports *, ?, **, character classes and {a,b}; a pattern without / matches basenames at any depth. Includes hidden files except VCS metadata. Virtual files have no mtime; results use stable path order. Returns up to 100 paths and a read locator for overflow.',
   grep: 'Search file contents with a regular expression. path defaults to the project root (".") and may name a file or directory. include is one positive glob (e.g. *.ts or *.{js,ts}), not a comma-separated list or negation. Uses RE2 syntax (no lookaround/backreferences) in this browser VFS. Returns matching lines grouped by file; use read for context. Partial searches explicitly report limits/errors; no matches in a partial search does not prove absence.',
   lookup_execute_api:
-    "Look up TypeScript declarations for execute APIs (tools.*, editor.<ns>.<method>, asset types). Slices editor.* methods, inlines unread deps, skips active ones."
+    "Look up TypeScript declarations for execute APIs (tools.*, editor.<ns>.<method>, <ComponentType>.<method>, asset types). Slices large declarations, inlines unread deps, skips active ones."
 };
 export const isNativeFileTool = (name: string): name is AgentFileToolName => Object.hasOwn(nativeFileSchemas, name);
 export const isParallelFileTool = (name: AgentFileToolName) =>
@@ -659,6 +659,20 @@ export class AgentNativeFiles {
         }
       }
     }
+    const componentExtensionsByType = new Map<string, AgentApiDeclarationModule>();
+    const emittedExtensionSymbols = new Map<string, Set<string>>();
+    for (const mods of editorExtensionsByKey.values()) {
+      for (const extMod of mods) {
+        for (const compType of extractRegisteredComponentTypes(extMod.source)) {
+          if (!componentExtensionsByType.has(compType)) {
+            componentExtensionsByType.set(compType, extMod);
+          }
+          if (!byLookupKey.has(compType)) {
+            addModuleToMap(byLookupKey, compType, extMod);
+          }
+        }
+      }
+    }
 
     const nativeApiPath = nativeApiModule ? pathById.get(nativeApiModule.id) : undefined;
     const nativeApiSource = nativeApiModule
@@ -690,6 +704,38 @@ export class AgentNativeFiles {
       return headerSize + encoder.encode(declarationBlock(path, numbered)).byteLength;
     };
 
+    const emitSlice = (
+      apiLabel: string,
+      slicePath: string,
+      sliceSource: string,
+      trackAlreadyPresent: boolean
+    ): boolean => {
+      const numbered = formatNumberedFile(sliceSource);
+      if (claimed.has(slicePath) || activeContents?.get(slicePath) === numbered) {
+        if (trackAlreadyPresent) alreadyPresent.push(apiLabel);
+        return false;
+      }
+      const blockBytes = blockSize(apiLabel, slicePath, numbered);
+      if (blockBytes > maxBytes) {
+        omitted.push({ path: slicePath.split("#")[0]!, bytes: encoder.encode(sliceSource).byteLength, reason: "size" });
+        return false;
+      }
+      if (totalBytes + blockBytes > maxBytes) {
+        if (trackAlreadyPresent) budgetOmittedApis.push(apiLabel);
+        else
+          omitted.push({
+            path: slicePath.split("#")[0]!,
+            bytes: encoder.encode(sliceSource).byteLength,
+            reason: "budget"
+          });
+        return false;
+      }
+      claimed.add(slicePath);
+      totalBytes += blockBytes;
+      emitted.push({ api: apiLabel, path: slicePath, numbered, source: sliceSource, isNativeSlice: true });
+      return true;
+    };
+
     const tryEmitModule = (apiLabel: string, mod: AgentApiDeclarationModule, trackAlreadyPresent: boolean): boolean => {
       const modPath = pathById.get(mod.id)!;
       const modSource = readDeclarationText(snapshot, modPath) ?? mod.source;
@@ -700,12 +746,12 @@ export class AgentNativeFiles {
       }
       const rawBytes = encoder.encode(modSource).byteLength;
       const blockBytes = blockSize(apiLabel, modPath, numbered);
-      if (blockBytes > maxBytes) {
-        omitted.push({ path: modPath, bytes: rawBytes, reason: "size" });
-        return false;
-      }
-      if (totalBytes + blockBytes > maxBytes) {
-        omitted.push({ path: modPath, bytes: rawBytes, reason: "budget" });
+      if (blockBytes > maxBytes || totalBytes + blockBytes > maxBytes) {
+        const summarySlice = extractComponentExtensionSlice(modSource, modPath);
+        if (summarySlice) {
+          return emitSlice(apiLabel, summarySlice.slicePath, summarySlice.source, trackAlreadyPresent);
+        }
+        omitted.push({ path: modPath, bytes: rawBytes, reason: blockBytes > maxBytes ? "size" : "budget" });
         return false;
       }
       claimed.add(modPath);
@@ -771,6 +817,59 @@ export class AgentNativeFiles {
           tryEmitModule(apiName, extMod, false);
         }
         continue;
+      }
+
+      const compMethodMatch = apiName.match(/^([A-Z][A-Za-z0-9_]*)\.([a-zA-Z_][A-Za-z0-9_]*)$/);
+      if (compMethodMatch) {
+        const [, rawCompType, compMethod] = compMethodMatch;
+        const normalizedCompType = rawCompType!.replace(/Editor$/, "");
+        const extMod = componentExtensionsByType.get(rawCompType!) ?? componentExtensionsByType.get(normalizedCompType);
+        if (extMod) {
+          const modPath = pathById.get(extMod.id)!;
+          const modSource = readDeclarationText(snapshot, modPath) ?? extMod.source;
+          if (claimed.has(modPath) || activeContents?.has(modPath)) {
+            alreadyPresent.push(apiName);
+            continue;
+          }
+          const targetSlicePath = `${modPath}#${normalizedCompType}.${compMethod}`;
+          if (claimed.has(targetSlicePath) || activeContents?.has(targetSlicePath)) {
+            alreadyPresent.push(apiName);
+            continue;
+          }
+          let sharedSymbols = emittedExtensionSymbols.get(modPath);
+          if (!sharedSymbols) {
+            sharedSymbols = new Set<string>();
+            emittedExtensionSymbols.set(modPath, sharedSymbols);
+          }
+          const headerKey = `__header__:${normalizedCompType}`;
+          if (!sharedSymbols.has(headerKey) && activeContents) {
+            const slicePrefix = `${modPath}#`;
+            const summaryKey = `${modPath}#summary`;
+            for (const [activeKey, activeBody] of activeContents.entries()) {
+              if (
+                activeKey.startsWith(slicePrefix) &&
+                activeKey !== summaryKey &&
+                componentExtensionSliceCarriesHeader(modSource, normalizedCompType, activeBody)
+              ) {
+                sharedSymbols.add(headerKey);
+                break;
+              }
+            }
+          }
+          const methodSlice = extractComponentExtensionSlice(
+            modSource,
+            modPath,
+            compMethod,
+            normalizedCompType,
+            sharedSymbols,
+            (slicePath, candidateSource) =>
+              totalBytes + blockSize(apiName, slicePath, formatNumberedFile(candidateSource)) <= maxBytes
+          );
+          if (methodSlice) {
+            emitSlice(apiName, methodSlice.slicePath, methodSlice.source, true);
+            continue;
+          }
+        }
       }
 
       const mods = byLookupKey.get(apiName);
@@ -1011,14 +1110,310 @@ function extractBraceBlock(source: string, openBraceIndex: number): string | nul
 
 function extractNamedTypeBlock(source: string, kind: "interface" | "type", name: string): string | null {
   if (kind === "type") {
-    const match = source.match(new RegExp(`^[ \\t]*type\\s+${name}\\b[^;]*;`, "m"));
+    const match = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?type\\s+${name}\\b[^;]*;`, "m"));
     return match ? match[0].trim() : null;
   }
-  const match = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?interface\\s+(${name}(?:<[^>]+>)?)\\s*\\{`, "m"));
+  const match = source.match(
+    new RegExp(`^[ \\t]*(?:export\\s+)?interface\\s+(${name}(?:<[^>]+>)?(?:\\s+extends\\s+[^{]+)?)\\s*\\{`, "m")
+  );
   if (!match || match.index === undefined) return null;
   const openIdx = source.indexOf("{", match.index);
   const body = extractBraceBlock(source, openIdx);
-  return body ? `interface ${match[1]} ${body}` : null;
+  return body ? `interface ${match[1]!.trim()} ${body}` : null;
+}
+
+function extractRegisteredComponentTypes(source: string): string[] {
+  const types = new Set<string>();
+  for (const regMatch of source.matchAll(/\binterface\s+RegisteredComponentEditors\s*\{/g)) {
+    if (regMatch.index === undefined) continue;
+    const brace = extractBraceBlock(source, source.indexOf("{", regMatch.index));
+    if (!brace) continue;
+    for (const keyMatch of brace
+      .slice(1, -1)
+      .matchAll(/^[ \t]*(?:readonly\s+)?(?:"([A-Z][A-Za-z0-9_]*)"|([A-Z][A-Za-z0-9_]*))\s*:/gm)) {
+      const name = keyMatch[1] ?? keyMatch[2];
+      if (name) types.add(name);
+    }
+  }
+  if (types.size === 0) {
+    for (const m of source.matchAll(/\bfunction\s+query\s*\([^)]*\btype\s*:\s*"([A-Z][A-Za-z0-9_]*)"/g)) {
+      types.add(m[1]!);
+    }
+  }
+  return [...types];
+}
+
+function extractPropertyDeclaration(blockBody: string, propName: string): string | null {
+  const lines = blockBody.split("\n");
+  const propRe = new RegExp(`^(?:readonly\\s+)?(?:"${propName}"|${propName})\\??\\s*:`);
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i]!.trim();
+    if (!propRe.test(trimmed)) continue;
+    let docStart = i;
+    if (i > 0 && lines[i - 1]!.trim().endsWith("*/")) {
+      let k = i - 1;
+      while (k >= 0) {
+        if (lines[k]!.trim().startsWith("/**")) {
+          docStart = k;
+          break;
+        }
+        k--;
+      }
+    }
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    let j = i;
+    while (j < lines.length) {
+      const line = lines[j]!;
+      for (const ch of line) {
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+        else if (ch === "(") parenDepth++;
+        else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+        else if (ch === "[") bracketDepth++;
+        else if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1);
+      }
+      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && line.trim().endsWith(";")) break;
+      j++;
+    }
+    return lines.slice(docStart, j + 1).join("\n");
+  }
+  return null;
+}
+
+function extractTopLevelDeclaration(source: string, symbolName: string): string | null {
+  const iface = extractNamedTypeBlock(source, "interface", symbolName);
+  if (iface) return `export ${iface}`;
+  const enumMatch = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?enum\\s+${symbolName}\\s*\\{`, "m"));
+  if (enumMatch && enumMatch.index !== undefined) {
+    const openIdx = source.indexOf("{", enumMatch.index);
+    const body = extractBraceBlock(source, openIdx);
+    if (body) return `export enum ${symbolName} ${body}`;
+  }
+  const stmtMatch = source.match(
+    new RegExp(`^[ \\t]*(?:export\\s+)?(?:(?:declare\\s+)?const|type)\\s+${symbolName}\\b`, "m")
+  );
+  if (stmtMatch && stmtMatch.index !== undefined) {
+    const lines = source.slice(stmtMatch.index).split("\n");
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    const out: string[] = [];
+    for (const line of lines) {
+      out.push(line);
+      for (const ch of line) {
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
+        else if (ch === "(") parenDepth++;
+        else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+        else if (ch === "[") bracketDepth++;
+        else if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1);
+      }
+      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && line.trim().endsWith(";")) break;
+    }
+    return out.join("\n").trim();
+  }
+  return null;
+}
+
+function resolveComponentProxyEditorName(source: string, compType: string, prefix: string): string {
+  for (const regMatch of source.matchAll(/\binterface\s+RegisteredComponentEditors\s*\{/g)) {
+    if (regMatch.index === undefined) continue;
+    const brace = extractBraceBlock(source, source.indexOf("{", regMatch.index));
+    if (!brace) continue;
+    const mapped = brace
+      .slice(1, -1)
+      .match(new RegExp(`^[ \\t]*(?:readonly\\s+)?(?:"${compType}"|${compType})\\s*:\\s*([A-Z][A-Za-z0-9_]*)`, "m"));
+    if (mapped?.[1]) return mapped[1];
+  }
+  const queryMapped = source.match(
+    new RegExp(
+      `\\bfunction\\s+query\\s*\\([^)]*\\btype\\s*:\\s*"${compType}"[^)]*\\)\\s*:\\s*Promise<\\s*\\{\\s*items\\s*:\\s*([A-Z][A-Za-z0-9_]*)\\[\\]`
+    )
+  );
+  if (queryMapped?.[1]) return queryMapped[1];
+  if (extractTopLevelDeclaration(source, `${compType}Editor`)) return `${compType}Editor`;
+  return `${prefix}SystemEditor`;
+}
+
+function collectEditorDeclarations(source: string, proxyNames: readonly string[], prefix: string): string[] {
+  const helperDecls: string[] = [];
+  const proxyDecls: string[] = [];
+  const seenHelpers = new Set<string>();
+  const seenProxies = new Set<string>();
+  for (const proxyName of proxyNames) {
+    if (!proxyName || seenProxies.has(proxyName)) continue;
+    seenProxies.add(proxyName);
+    const decl = extractTopLevelDeclaration(source, proxyName);
+    if (!decl) continue;
+    proxyDecls.push(decl);
+    for (const helperMatch of decl.matchAll(new RegExp(`\\b(${prefix}[A-Za-z0-9_]*Method)\\b`, "g"))) {
+      const helperName = helperMatch[1]!;
+      if (seenHelpers.has(helperName)) continue;
+      seenHelpers.add(helperName);
+      const helperDecl = extractTopLevelDeclaration(source, helperName);
+      if (helperDecl) helperDecls.push(helperDecl);
+    }
+  }
+  return [...helperDecls, ...proxyDecls];
+}
+
+function componentExtensionSliceCarriesHeader(
+  source: string,
+  componentLabel: string,
+  activeSliceBody: string
+): boolean {
+  const commandsHeader = source.match(/^[ \t]*(?:export\s+)?interface\s+([A-Z][A-Za-z0-9_]*)Commands\s*\{/m);
+  const prefix = commandsHeader?.[1];
+  if (!prefix) return false;
+  const compType = componentLabel || extractRegisteredComponentTypes(source)[0] || `${prefix}System`;
+  const proxyName = resolveComponentProxyEditorName(source, compType, prefix);
+  const editorType = extractTopLevelDeclaration(source, proxyName) ?? "";
+  const resultType = extractTopLevelDeclaration(source, `${prefix}Result`) ?? "";
+  const editorFirstLine = editorType.split("\n")[0]?.trim();
+  const resultFirstLine = resultType.split("\n")[0]?.trim().split("|")[0]?.trim();
+  if (editorFirstLine && !activeSliceBody.includes(editorFirstLine)) return false;
+  if (resultFirstLine && !activeSliceBody.includes(resultFirstLine)) return false;
+  return Boolean(editorFirstLine || resultFirstLine);
+}
+
+function extractComponentExtensionSlice(
+  source: string,
+  modPath: string,
+  method?: string,
+  componentLabel?: string,
+  sharedEmittedSymbols?: Set<string>,
+  fitsBudget?: (slicePath: string, candidateSource: string) => boolean
+): { slicePath: string; source: string } | null {
+  const commandsHeader = source.match(/^[ \t]*(?:export\s+)?interface\s+([A-Z][A-Za-z0-9_]*)Commands\s*\{/m);
+  if (!commandsHeader || commandsHeader.index === undefined) return null;
+  const prefix = commandsHeader[1]!;
+  const commandsBrace = extractBraceBlock(source, source.indexOf("{", commandsHeader.index));
+  if (!commandsBrace) return null;
+
+  const registeredTypes = extractRegisteredComponentTypes(source);
+  const compType = componentLabel ?? registeredTypes[0] ?? `${prefix}System`;
+  const globalMatch = source.match(/declare\s+global\s*\{/);
+  const globalBlock =
+    globalMatch && globalMatch.index !== undefined
+      ? `declare global ${extractBraceBlock(source, source.indexOf("{", globalMatch.index)) ?? "{}"}`
+      : "";
+  const writeOptionsType = extractTopLevelDeclaration(source, `${prefix}WriteOptions`) ?? "";
+
+  if (!method) {
+    const summaryTypes = registeredTypes.length > 0 ? registeredTypes : [compType];
+    const proxyNames = summaryTypes.map((typeName) => resolveComponentProxyEditorName(source, typeName, prefix));
+    const summaryEditors = collectEditorDeclarations(source, proxyNames, prefix).join("\n\n");
+    const apiHints = summaryTypes.map((typeName) => `"${typeName}.<method>"`).join(", ");
+    const parts = [
+      `// Summary slice of ${modPath}. Query specific method input/output & domain types via lookup_execute_api({ apis: [${apiHints}] }).`,
+      summaryEditors,
+      globalBlock,
+      writeOptionsType,
+      `export interface ${prefix}Commands ${commandsBrace}`
+    ].filter(Boolean);
+    return { slicePath: `${modPath}#summary`, source: parts.join("\n\n") };
+  }
+
+  const proxyName = resolveComponentProxyEditorName(source, compType, prefix);
+  const editorDecls = collectEditorDeclarations(source, [proxyName], prefix);
+  const editorType = editorDecls.join("\n\n");
+  if (
+    editorType.startsWith("export interface ") &&
+    !editorType.includes(`keyof ${prefix}Commands`) &&
+    !new RegExp(`\\b${method}\\s*\\(`).test(editorType)
+  ) {
+    return null;
+  }
+
+  const slicePath = `${modPath}#${compType}.${method}`;
+  let commandKey = method;
+  let cmdProp = extractPropertyDeclaration(commandsBrace.slice(1, -1), commandKey);
+  if (!cmdProp && method === "read" && /K\s+extends\s+"get"\s*\?\s*"read"\s*:\s*K/.test(editorType)) {
+    commandKey = "get";
+    cmdProp = extractPropertyDeclaration(commandsBrace.slice(1, -1), commandKey);
+  }
+  if (!cmdProp) return null;
+  const outputsHeader = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?interface\\s+${prefix}Outputs\\s*\\{`, "m"));
+  const outputsBrace =
+    outputsHeader && outputsHeader.index !== undefined
+      ? extractBraceBlock(source, source.indexOf("{", outputsHeader.index))
+      : null;
+  const outProp = outputsBrace ? extractPropertyDeclaration(outputsBrace.slice(1, -1), commandKey) : null;
+  const rawResultType = extractTopLevelDeclaration(source, `${prefix}Result`) ?? "";
+  const narrowsOkTrue = new RegExp(`Extract<\\s*${prefix}Result<[^>]+>\\s*,\\s*\\{[^}]*\\bok\\s*:\\s*true\\b`).test(
+    editorType
+  );
+  const okFalseSplitIdx = narrowsOkTrue ? rawResultType.search(/\|\s*\{\s*(?:readonly\s+)?ok\s*:\s*false\b/) : -1;
+  const resultType = okFalseSplitIdx > 0 ? `${rawResultType.slice(0, okFalseSplitIdx).trimEnd()};` : rawResultType;
+  const mutationType = extractTopLevelDeclaration(source, `${prefix}Mutation`) ?? "";
+
+  const headerKey = `__header__:${compType}`;
+  const headerInstalled = sharedEmittedSymbols?.has(headerKey) ?? false;
+  const blocks: string[] = [
+    `// Exact slice: ${compType}.${method}`,
+    ...(!headerInstalled ? [editorType, mutationType, writeOptionsType, resultType] : []),
+    `export interface ${prefix}Commands {\n${cmdProp}\n}`,
+    ...(outProp ? [`export interface ${prefix}Outputs {\n${outProp}\n}`] : [])
+  ].filter(Boolean);
+
+  const baseSource = blocks.join("\n\n");
+  if (fitsBudget && !fitsBudget(slicePath, baseSource)) {
+    return { slicePath, source: baseSource };
+  }
+  sharedEmittedSymbols?.add(headerKey);
+
+  const visited = new Set<string>([
+    proxyName,
+    `${compType}Editor`,
+    `${prefix}SystemEditor`,
+    `${prefix}EditorMethod`,
+    `${prefix}Mutation`,
+    `${prefix}WriteOptions`,
+    `${prefix}Result`,
+    `${prefix}Commands`,
+    `${prefix}Outputs`,
+    "Promise",
+    "Record",
+    "Readonly",
+    "ReadonlyArray",
+    "Array",
+    "Partial",
+    "Pick",
+    "Omit",
+    "Extract",
+    "Exclude"
+  ]);
+  const queue: string[] = [];
+  const enqueueRefs = (text: string) => {
+    for (const m of text.matchAll(/\b([A-Z][A-Za-z0-9_]*)\b/g)) {
+      const sym = m[1]!;
+      if (!visited.has(sym)) {
+        visited.add(sym);
+        queue.push(sym);
+      }
+    }
+  };
+  enqueueRefs(cmdProp);
+  if (outProp) enqueueRefs(outProp);
+  if (!headerInstalled) {
+    if (writeOptionsType) enqueueRefs(writeOptionsType);
+    if (resultType) enqueueRefs(resultType);
+  }
+
+  while (queue.length > 0) {
+    const sym = queue.shift()!;
+    if (sharedEmittedSymbols?.has(sym)) continue;
+    const decl = extractTopLevelDeclaration(source, sym);
+    if (!decl) continue;
+    const candidateSource = [...blocks, decl].join("\n\n");
+    if (fitsBudget && !fitsBudget(slicePath, candidateSource)) continue;
+    blocks.push(decl);
+    sharedEmittedSymbols?.add(sym);
+    enqueueRefs(decl);
+  }
+  return { slicePath, source: blocks.join("\n\n") };
 }
 
 function extractMethodDeclarations(blockBody: string, method: string): string[] {

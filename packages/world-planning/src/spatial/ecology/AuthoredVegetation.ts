@@ -19,6 +19,23 @@ export function authoredVegetationRank(text: string): number {
   return hash >>> 0;
 }
 
+/**
+ * Shared horizontal crown-diameter cap for counted authored tree clusters so
+ * layout clearance and downstream 3D template projection share one physical bound.
+ */
+export function authoredTreeClusterMaximumFootprintMetres(
+  radiusMetres: number,
+  requestedPlantCount: number | undefined
+): number | undefined {
+  if (requestedPlantCount === undefined) return undefined;
+  const profile = getSeedWorldAssetPlacementProfile("tree");
+  const fieldScale = profile.roleScale.field;
+  if (!fieldScale) return undefined;
+  const minimumFootprintDiameterMetres =
+    Math.max(profile.geometry.footprintMetres[0], profile.geometry.footprintMetres[1]) * fieldScale.minimum * 0.82;
+  return Math.max(minimumFootprintDiameterMetres, (1.2 * radiusMetres) / Math.sqrt(requestedPlantCount));
+}
+
 /** Shared deterministic realization for draft queries, receipts and the renderer. */
 export function compileAuthoredVegetation(
   resources: readonly PlanningResource[],
@@ -53,6 +70,10 @@ export function compileAuthoredVegetation(
           ])
         : undefined;
     const profile = getSeedWorldAssetPlacementProfile(value.category);
+    const clusterMaximumFootprintMetres =
+      value.category === "tree" && !single
+        ? authoredTreeClusterMaximumFootprintMetres(value.radiusMetres, value.requestedPlantCount)
+        : undefined;
     const nominalArea = profile.geometry.footprintMetres[0] * profile.geometry.footprintMetres[1];
     const count =
       value.requestedPlantCount ??
@@ -84,7 +105,12 @@ export function compileAuthoredVegetation(
     let realized = 0;
     for (let slot = 0; slot < (positions?.length ?? count) && realized < count; slot++) {
       const ordinal = realized;
-      const rank = authoredVegetationRank(`${value.seed ?? seed}:${resource.resourceId}:${ordinal}`);
+      const retry = slot - realized;
+      const rank = authoredVegetationRank(
+        retry === 0
+          ? `${value.seed ?? seed}:${resource.resourceId}:${ordinal}`
+          : `${value.seed ?? seed}:${resource.resourceId}:${ordinal}:retry:${retry}`
+      );
       const angle =
         ordinal * Math.PI * (3 - Math.sqrt(5)) +
         (authoredVegetationRank(`${value.seed ?? seed}:${resource.resourceId}`) / 0x100000000) * Math.PI * 2;
@@ -101,7 +127,10 @@ export function compileAuthoredVegetation(
         sizeRank: rank / 0x100000000,
         shapeVariationKey: rank
       };
-      const placement = resolveSeedWorldAssetPlacement(intent);
+      const placement =
+        clusterMaximumFootprintMetres !== undefined
+          ? resolveSeedWorldAssetPlacement(intent, { maximumFootprintMetres: clusterMaximumFootprintMetres })
+          : resolveSeedWorldAssetPlacement(intent);
       const species =
         value.category === "tree"
           ? SEED_WORLD_TREE_SPECIES_PROFILES[rank % SEED_WORLD_TREE_SPECIES_PROFILES.length]

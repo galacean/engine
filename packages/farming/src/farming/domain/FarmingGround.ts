@@ -133,6 +133,12 @@ export function isGroundTarget(value: unknown): value is GroundTarget {
 export function plotIdForTarget(target: GroundTarget): string {
   return `${target.groundId}/x${target.cellX}z${target.cellZ}`;
 }
+export function parsePlotIdTarget(plotId: string): GroundTarget | null {
+  const match = /^([a-z0-9][a-z0-9/_-]*)\/x(-?\d+)z(-?\d+)(?:-(?:[2-9]|[1-9]\d+))?$/i.exec(plotId);
+  if (!match) return null;
+  const target = { groundId: match[1]!, cellX: Number(match[2]) || 0, cellZ: Number(match[3]) || 0 };
+  return isGroundTarget(target) ? target : null;
+}
 export function sameGroundCell(a: GroundTarget, b: GroundTarget): boolean {
   return a.groundId === b.groundId && a.cellX === b.cellX && a.cellZ === b.cellZ;
 }

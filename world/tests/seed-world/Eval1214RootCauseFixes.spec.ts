@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Loader, type Texture2D } from "@galacean/engine";
 import { createAgentProjectFiles, projectDeclarationModules } from "@galacean/engine-ai-chat/ai-chat/agent-project-files";
+import { nativeFileDefinitions } from "@galacean/engine-ai-chat/ai-chat/agent-native-files";
 import { AgentLoop } from "@galacean/engine-ai-chat/ai-chat/agent-loop";
 import { AGENT_PROTOCOL } from "@galacean/engine-ai-chat/ai-chat/agent-protocol";
 import { MODEL_REQUEST_STATUS } from "@galacean/engine-ai-chat/ai-chat/model-recovery";
@@ -34,7 +35,16 @@ import { planningSurfacePublicationGate } from "@galacean/engine-world-planning/
 import { RuntimeProjectEdit } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit";
 import { RUNTIME_PROJECT_SAVE_VERSION } from "@galacean/engine-project/runtime-editor/project/runtime-project";
 import { RuntimeSceneEdit } from "@galacean/engine-runtime-editor/runtime-editor/scene/runtime-scene-edit";
+import { runtimeSceneApi } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-scene-api";
+import { nativeToolSchemas } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-native-tools";
 import { nativeAssetFormats } from "@galacean/engine-runtime-editor/project/runtime-native-formats";
+import {
+  authoredTreeClusterMaximumFootprintMetres,
+  compileAuthoredVegetation
+} from "@galacean/engine-world-planning/spatial/ecology/AuthoredVegetation";
+import { planningEditablePlants } from "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation";
+import { NATURAL_VEGETATION_PALETTES } from "@galacean/engine-world-planning/runtime/NaturalVegetationLayers";
+import type { PlanningResource } from "@galacean/engine-world-planning/spatial/PlanningResources";
 import { writePlanningProjectSource } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningProjectSource";
 import { initializePlanningWater, preparePlanningWaterSource } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningWaterInitialization";
 import { WATER_COMPONENT } from "../../demos/seed-world/src/planning/spatial/PlanningWaterSource";
@@ -885,7 +895,16 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
         water: { bodyCount: 0, hostRevision: 1 },
         objects: []
       }),
-      readAuthoringSnapshot: () => ({ revision: 1, resources: [] }),
+      readAuthoringSnapshot: () => ({
+        revision: 1,
+        resources: [
+          { resourceType: "terrain-feature", resourceId: "hill-1", contentHash: "h1", properties: {} },
+          { resourceType: "terrain-patch", resourceId: "patch-1", contentHash: "h2", properties: {} },
+          { resourceType: "object-removal", resourceId: "tree-removed-1", contentHash: "h3", properties: {} },
+          { resourceType: "water-body", resourceId: "lake-1", contentHash: "h4", properties: {} },
+          { resourceType: "vegetation-brush", resourceId: "tree-1", contentHash: "h5", properties: {} }
+        ]
+      }),
       resolveSpatialTarget: ({ anchor }: { anchor: { x: number; z: number } }) => ({
         geometry: "point" as const,
         position: [anchor.x, 12.5, anchor.z] as const,
@@ -913,7 +932,8 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
       })
     } as unknown as ConstructorParameters<typeof SeedWorldAgentApplication>[1]);
 
-    const thumbnail = app.getWorldThumbnail() as { scene: { decorationsNote: string } };
+    const thumbnail = app.getWorldThumbnail() as { scene: { decorationsNote: string; authoredFeatureCount: number } };
+    expect(thumbnail.scene.authoredFeatureCount).toBe(1);
     expect(thumbnail.scene.decorationsNote).toContain("模板静态摆件不进入项目文件、规划配置或结构化查询且不可编辑");
     expect(thumbnail.scene.decorationsNote).toContain("snapshot");
 
@@ -979,12 +999,400 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
       app.digLake(
         {
           target: {
-            anchor: { kind: "position", x: 512, y: 12.5, z: 492 },
+            anchor: {
+              kind: "position",
+              x: 512,
+              y: 12.5,
+              z: 492
+            },
             relation: { kind: "around", radiusMetres: 15 }
           }
         },
         new AbortController().signal
       )
     ).rejects.toThrow(/不支持圆形区域关系 around/);
+  });
+
+  it("V7 RC-1, RC-6, RC-7 & RC-9: realizes compact tree clusters without crown overlap, fixes single-tree bounds & interior bounds-nearest, returns terrain.patch (x,z), and unifies null contracts", async () => {
+    // 1. RC-1: Compact authored tree clusters adapt crown cap to area budget without overlapping, while impossible density still throws
+    for (let seed = 1; seed <= 50; seed++) {
+      for (const spec of [
+        { id: "compact-6-4", radiusMetres: 6, count: 4 },
+        { id: "compact-8-4", radiusMetres: 8, count: 4 },
+        { id: "compact-10-6", radiusMetres: 10, count: 6 },
+        { id: "compact-12-10", radiusMetres: 12, count: 10 },
+        { id: "compact-15-15", radiusMetres: 15, count: 15 }
+      ]) {
+        const resources: PlanningResource[] = [
+          {
+            resourceType: "vegetation-brush",
+            resourceId: spec.id,
+            properties: {
+              category: "tree",
+              plantKind: "tree",
+              distributionKind: "cluster",
+              x: 512,
+              z: 512,
+              radiusMetres: spec.radiusMetres,
+              densityScale: 1,
+              requestedPlantCount: spec.count,
+              seed
+            }
+          }
+        ];
+        const instances = compileAuthoredVegetation(resources, 1024, seed);
+        expect(instances).toHaveLength(spec.count);
+        for (let i = 0; i < instances.length; i++) {
+          for (let j = i + 1; j < instances.length; j++) {
+            const a = instances[i]!;
+            const b = instances[j]!;
+            const dx = (a.normalizedPosition.x - b.normalizedPosition.x) * 1024;
+            const dz = (a.normalizedPosition.y - b.normalizedPosition.y) * 1024;
+            const rA = Math.max(a.footprintMetres[0], a.footprintMetres[1]) * 0.5;
+            const rB = Math.max(b.footprintMetres[0], b.footprintMetres[1]) * 0.5;
+            expect(Math.hypot(dx, dz)).toBeGreaterThanOrEqual(rA + rB - 1e-6);
+          }
+        }
+      }
+    }
+    expect(() =>
+      compileAuthoredVegetation(
+        [
+          {
+            resourceType: "vegetation-brush",
+            resourceId: "impossible-10",
+            properties: {
+              category: "tree",
+              plantKind: "tree",
+              distributionKind: "cluster",
+              x: 512,
+              z: 512,
+              radiusMetres: 1.5,
+              densityScale: 1,
+              requestedPlantCount: 10,
+              seed: 42
+            }
+          }
+        ],
+        1024,
+        42
+      )
+    ).toThrow(/VEGETATION_CAPACITY_EXCEEDED/);
+
+    // RC-1b: Template worlds with treeHeightMinM..treeHeightMaxM (e.g. oil-paint 18..26m) enforce the same
+    // counted-cluster crown cap in planningEditablePlants so rendered 3D crowns never blow up to 24m inside an 8m brush.
+    const paletteAssets = [...NATURAL_VEGETATION_PALETTES.trees, ...NATURAL_VEGETATION_PALETTES.shrubs].map((id) => ({
+      id,
+      bounds: { min: [-1.8, 0, -1.8] as [number, number, number], max: [1.8, 4, 1.8] as [number, number, number] },
+      height: 4,
+      radius: 1.8,
+      footprintArea: 12.96
+    }));
+    const oilPlan = {
+      parameters: { width: 1024, depth: 1024, seed: 42, worldTemplate: { id: "oil-paint" as const } },
+      landscapes: [],
+      authoredResources: [
+        {
+          resourceType: "vegetation-brush" as const,
+          resourceId: "oil-compact-8",
+          properties: {
+            category: "tree" as const,
+            plantKind: "tree" as const,
+            distributionKind: "cluster" as const,
+            x: 512,
+            z: 512,
+            radiusMetres: 8,
+            densityScale: 1,
+            requestedPlantCount: 8,
+            seed: 42
+          }
+        }
+      ]
+    } as Parameters<typeof planningEditablePlants>[0];
+    const oilEditable = planningEditablePlants(oilPlan, { sample: () => 0 }, paletteAssets).filter(
+      (plant) => plant.clusterId === "oil-compact-8"
+    );
+    const expectedOilClusterCap = authoredTreeClusterMaximumFootprintMetres(8, 8)!;
+    expect(oilEditable).toHaveLength(8);
+    for (const plant of oilEditable) {
+      expect(3.6 * plant.scale).toBeLessThanOrEqual(expectedOilClusterCap + 1e-6);
+    }
+
+    const vegetationCreateDts = fs.readFileSync(
+      path.join(repoRoot, "world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.create.d.ts"),
+      "utf8"
+    );
+    expect(vegetationCreateDts).not.toContain("radiusMetres >= 20");
+
+    // 2. RC-6 & RC-7: Single tree realized bounds + bounds-nearest (outside & inside AABB) + terrain.patch resolvedEffect.{x,z}
+    let revision = 1;
+    let viewerPos: [number, number, number] = [0, 2, 12];
+    const resources: Array<{
+      resourceType: string;
+      resourceId: string;
+      contentHash: string;
+      properties: Record<string, unknown>;
+    }> = [];
+    const worldObjects: Array<{
+      objectId: string;
+      objectKind: "tree";
+      position: readonly [number, number, number];
+      footprintMetres: readonly [number, number];
+      scale: readonly [number, number, number];
+      yawRadians: number;
+      source: { kind: "authoring"; sourceId: string };
+      properties: Record<string, unknown>;
+    }> = [];
+
+    const mockEngine = {
+      readWorldState: () => ({
+        world: { id: "seed-world-v7", rootSeed: 42, sizeMetres: 1024 },
+        camera: { mode: "roam", position: viewerPos, forward: [0, 0, -1], yawDegrees: 0, pitchDegrees: 0 },
+        lighting: {
+          timeHours: 12,
+          phase: "day",
+          playing: false,
+          iblPhase: "ready",
+          iblProgress: 1,
+          iblPublishedRevision: 1,
+          iblBakingEnabled: true
+        },
+        environment: {
+          season: "spring",
+          seasonTransitionProgress: 1,
+          precipitation: "none",
+          rainIntensity: 0,
+          snowIntensity: 0,
+          cloudCoverage: 0.2,
+          fogIntensity: 0.05,
+          windSpeed: 2,
+          windIntensity: 0.1,
+          windDirectionDegrees: 0,
+          lightningFrequency: 0,
+          lightningIntensity: 0
+        },
+        plan: { summitCount: 0, riverReachCount: 0, roadCount: 0, poiCount: 0 },
+        population: { residentAcceptedCounts: { trees: 0 } },
+        decorations: {},
+        water: { bodyCount: 0, hostRevision: 1 },
+        objects: []
+      }),
+      readAuthoringSnapshot: () => ({ revision, resources }),
+      queryWorldObjects: () => ({ objects: worldObjects, totalMatched: worldObjects.length }),
+      queryWorldRegions: () => ({ features: [] }),
+      readTerrainPatchConstraints: () => ({ heightSampleSpacingMetres: 2, minimumRadiusMetres: 5.656854249492381 }),
+      resolveSpatialTarget: ({ anchor }: { anchor: { x: number; z: number } }) => ({
+        geometry: "point" as const,
+        position: [anchor.x, 0, anchor.z] as const,
+        worldRevision: revision
+      }),
+      queryWorldPoints: ({ positions }: { positions: { x: number; z: number }[] }) => ({
+        samples: positions.map(() => ({
+          insideWorld: true,
+          height: 0,
+          slope: 0,
+          moisture: 0.4,
+          water: false,
+          riverDistanceMetres: 100,
+          roadDistanceMetres: 100
+        }))
+      }),
+      mutateWorldResource: async (mutation: {
+        action: string;
+        resourceType: string;
+        value?: Record<string, unknown>;
+      }) => {
+        revision += 1;
+        const resourceId = `${mutation.resourceType}-${revision}`;
+        const resource = {
+          resourceType: mutation.resourceType,
+          resourceId,
+          contentHash: `hash-${revision}`,
+          properties: { ...(mutation.value ?? {}) }
+        };
+        if (mutation.action === "create" && mutation.value) {
+          resources.push(resource);
+          if (mutation.resourceType === "vegetation-brush" && mutation.value.distributionKind === "single") {
+            worldObjects.push({
+              objectId: resourceId,
+              objectKind: "tree",
+              position: [Number(mutation.value.x), 0, Number(mutation.value.z)],
+              footprintMetres: [4.2, 4.2],
+              scale: [1, 1, 1],
+              yawRadians: 0,
+              source: { kind: "authoring", sourceId: resourceId },
+              properties: {}
+            });
+          }
+        }
+        return {
+          transactionId: `tx-${revision}`,
+          results: [
+            {
+              action: mutation.action,
+              resourceType: mutation.resourceType,
+              resourceId,
+              resource,
+              ...(mutation.resourceType === "vegetation-brush"
+                ? { realizedPlantCount: mutation.value?.distributionKind === "single" ? 1 : 4 }
+                : {})
+            }
+          ],
+          authoring: { activeRevision: revision }
+        };
+      }
+    } as unknown as SeedWorldEnginePort;
+
+    const signal = new AbortController().signal;
+    const app = new SeedWorldAgentApplication(mockEngine);
+
+    // RC-7: terrain.patch resolvedEffect includes resolved (x, z)
+    const patchRes = await app.applyTerrainPatch(
+      {
+        operation: "raise",
+        target: { anchor: { kind: "viewer" }, relation: { kind: "front", distanceMetres: 8 } },
+        amount: { heightDeltaMetres: 2 }
+      },
+      signal
+    );
+    expect(patchRes.resolvedEffect).toMatchObject({
+      operation: "raise",
+      x: 0,
+      z: 4,
+      heightDeltaMetres: 2
+    });
+
+    // RC-6a: Single tree at (0, 6) with viewer at (0, 12) uses half-diameter default radius (8.55m, not 17.1m)
+    // before realization / in preview, and uses realized 4.2m footprint (z in [3.9, 8.1]) once materialized.
+    const previewSingleTree = await app.createVegetation(
+      {
+        plant: "tree",
+        target: { anchor: { kind: "viewer" }, relation: { kind: "front", distanceMetres: 6 } },
+        distribution: { kind: "single" },
+        executionMode: "preview"
+      },
+      signal
+    );
+    expect(Number(previewSingleTree.resolvedEffect?.radiusMetres)).toBeCloseTo(8.55, 5);
+    expect(previewSingleTree.affectedBounds?.minimum[0]).toBeCloseTo(-8.55, 5);
+    expect(previewSingleTree.affectedBounds?.maximum[0]).toBeCloseTo(8.55, 5);
+
+    const singleTree = await app.createVegetation(
+      {
+        plant: "tree",
+        target: { anchor: { kind: "viewer" }, relation: { kind: "front", distanceMetres: 6 } },
+        distribution: { kind: "single" }
+      },
+      signal
+    );
+    expect(Number(singleTree.resolvedEffect?.radiusMetres)).toBeCloseTo(8.55, 5);
+    const treeNearest = app.resolveSpatialTarget({
+      anchor: { kind: "world-ref", ref: singleTree.assetRef! },
+      relation: { kind: "at" },
+      origin: "bounds-nearest"
+    });
+    expect(treeNearest.anchor).toMatchObject({ kind: "position", x: 0, z: 8.1 });
+
+    // RC-6b: When viewer stands strictly inside, at center, or on the boundary of a 20m-radius AABB [-20..20] x [-20..20],
+    // bounds-nearest projects onto the perimeter for `at` AND offsets OUTWARD for `near` (continuous with outside!).
+    const largeForest = await app.createVegetation(
+      {
+        plant: "shrub",
+        target: { anchor: { kind: "position", x: 0, z: 0 }, relation: { kind: "at" } },
+        distribution: { kind: "area", radiusMetres: 20 }
+      },
+      signal
+    );
+    const interiorNearest = app.resolveSpatialTarget({
+      anchor: { kind: "world-ref", ref: largeForest.assetRef! },
+      relation: { kind: "at" },
+      origin: "bounds-nearest"
+    });
+    expect(interiorNearest.anchor).toMatchObject({ kind: "position", x: 0, z: 20 });
+    const interiorNearOffset = app.resolveSpatialTarget({
+      anchor: { kind: "world-ref", ref: largeForest.assetRef! },
+      relation: { kind: "near", preferredDistanceMetres: 5 },
+      origin: "bounds-nearest"
+    });
+    expect(interiorNearOffset.anchor).toMatchObject({ kind: "position", x: 0, z: 25 });
+
+    viewerPos = [0, 2, 0];
+    const centerNearest = app.resolveSpatialTarget({
+      anchor: { kind: "world-ref", ref: largeForest.assetRef! },
+      relation: { kind: "at" },
+      origin: "bounds-nearest"
+    });
+    expect(centerNearest.anchor).toMatchObject({ kind: "position", x: 0, z: -20 });
+    const centerNearOffset = app.resolveSpatialTarget({
+      anchor: { kind: "world-ref", ref: largeForest.assetRef! },
+      relation: { kind: "near", preferredDistanceMetres: 5 },
+      origin: "bounds-nearest"
+    });
+    expect(centerNearOffset.anchor).toMatchObject({ kind: "position", x: 0, z: -25 });
+
+    viewerPos = [5, 2, 20];
+    const boundaryNearOffset = app.resolveSpatialTarget({
+      anchor: { kind: "world-ref", ref: largeForest.assetRef! },
+      relation: { kind: "near", preferredDistanceMetres: 5 },
+      origin: "bounds-nearest"
+    });
+    expect(boundaryNearOffset.anchor).toMatchObject({ kind: "position", x: 5, z: 25 });
+
+    viewerPos = [5, 2, 20.001];
+    const outsideNearOffset = app.resolveSpatialTarget({
+      anchor: { kind: "world-ref", ref: largeForest.assetRef! },
+      relation: { kind: "near", preferredDistanceMetres: 5 },
+      origin: "bounds-nearest"
+    });
+    expect(outsideNearOffset.anchor).toMatchObject({ kind: "position", x: 5, z: 25 });
+
+    // 3. RC-9: read tool description covers declare/, and entity.create / entity.list / history.query accept null
+    const readToolDef = nativeFileDefinitions().find((tool) => tool.function.name === "read");
+    expect(readToolDef?.function.description).toContain(
+      "For skills/ and declare/ files, pass null for offset, column and limit"
+    );
+    expect(nativeToolSchemas["history.query"].safeParse({ cursor: null }).success).toBe(true);
+    expect(runtimeSceneApi["entity.list"].input.safeParse({ scene: "Main.scene", cursor: null }).success).toBe(true);
+    expect(
+      runtimeSceneApi["entity.create"].input.safeParse({
+        scene: "Main.scene",
+        name: "RootNode",
+        parentEntityId: null
+      }).success
+    ).toBe(true);
+
+    const project = new RuntimeProjectEdit(
+      {
+        version: RUNTIME_PROJECT_SAVE_VERSION,
+        project: {
+          scene: "Main.scene",
+          files: [{ virtualPath: "Main.scene", path: "Main.scene", type: "Scene" }]
+        },
+        contents: {
+          "Main.scene": JSON.stringify({
+            asset: { version: "2.0" },
+            scene: { rootEntities: [] },
+            entities: [],
+            components: []
+          })
+        }
+      },
+      nativeAssetFormats(() => ({}))
+    );
+    const sceneContext = { scene: (scenePath: string) => new RuntimeSceneEdit(project, scenePath) };
+    const createdRoot = await runtimeSceneApi["entity.create"].invoke(sceneContext, {
+      scene: "Main.scene",
+      name: "RootNode",
+      parentEntityId: null
+    });
+    const listedRoots = await runtimeSceneApi["entity.list"].invoke(sceneContext, {
+      scene: "Main.scene",
+      parentEntityId: null,
+      cursor: null
+    });
+    expect(listedRoots).toMatchObject({
+      total: 1,
+      items: [{ id: (createdRoot as { id: string }).id, name: "RootNode", parentEntityId: null }]
+    });
   });
 });

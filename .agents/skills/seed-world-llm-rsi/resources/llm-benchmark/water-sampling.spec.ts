@@ -224,6 +224,16 @@ it("restores vegetation resources and collision objects together on undo and red
     expect(await run("create-tree", "vegetation.create", {
       plant: "tree", distribution: { kind: "single" }, target
     })).toMatchObject({ status: "applied" });
+    const createdTreeRef = fixture.application
+      .selectWorld({ domains: ["vegetation"], kinds: ["tree"], sources: ["authored"], limit: 1 })
+      .items[0]!.ref;
+    expect(
+      await run("recolor-authored-tree", "vegetation.update", {
+        ref: createdTreeRef,
+        patch: { colorOverride: { foliageColorRgb: [240, 190, 40] } }
+      })
+    ).toMatchObject({ status: "applied" });
+    await run("undo-recolor-authored-tree", "history.undo", { transactionIds: ["recolor-authored-tree"] });
     expect(readResources()).toHaveLength(originalResources.length + 1);
     expect(fixture.state.getObjects()).toHaveLength(originalObjects.length + 1);
     expect(resolvePlacement).toThrow(/冲突/);
@@ -237,6 +247,32 @@ it("restores vegetation resources and collision objects together on undo and red
     expect(readResources()).toHaveLength(originalResources.length + 1);
     expect(fixture.state.getObjects()).toHaveLength(originalObjects.length + 1);
     expect(resolvePlacement).toThrow(/冲突/);
+
+    // 2. Over-dense tree cluster inside tiny radius fails with VEGETATION_CAPACITY_EXCEEDED without mutating resources
+    await expect(
+      run("impossible-tree-cluster", "vegetation.create", {
+        plant: "tree",
+        distribution: { kind: "area", radiusMetres: 3, count: 5 },
+        target: { anchor: { kind: "position", x: -40, z: -40 }, relation: { kind: "at" } }
+      })
+    ).rejects.toThrow(/VEGETATION_CAPACITY_EXCEEDED/);
+    expect(readResources()).toHaveLength(originalResources.length + 1);
+
+    // 3. water.digLake polygon shoreline is sampled accurately by water.sample and spatial.check
+    const dugLake = (await run("dig-pond", "water.digLake", {
+      target: { anchor: { kind: "position", x: -30, z: 30 }, relation: { kind: "at" } },
+      lengthMetres: 16,
+      widthMetres: 14,
+      depthMetres: 2
+    })) as { center: { x: number; z: number } };
+    const sampleTool = fixture.configuration.tools.find((t) => t.name === "water.sample")!;
+    const spatialCheckTool = fixture.configuration.tools.find((t) => t.name === "spatial.check")!;
+    expect(
+      await sampleTool.execute(sampleTool.parseInput({ positions: [dugLake.center] }), { signal })
+    ).toMatchObject({ items: [{ water: true }] });
+    expect(
+      await spatialCheckTool.execute(spatialCheckTool.parseInput({ positions: [dugLake.center] }), { signal })
+    ).toMatchObject({ items: [{ surface: { water: true } }] });
   } finally {
     await fixture.dispose();
   }

@@ -726,3 +726,235 @@ it("re-inlines evicted declaration dependencies even when the primary declaratio
     }
   });
 });
+
+it("slices oversized component extension declarations for editor.component.query and <ComponentType>.<method>", async () => {
+  const padding = Array.from({ length: 450 }, (_, i) => `export type ExtraFarmingType${i} = "${"x".repeat(60)}";`).join("\n");
+  const deadErrorPadding = Array.from({ length: 120 }, (_, i) => `  | { readonly kind: "err-${i}"; readonly detail: "${"e".repeat(45)}" }`).join("\n");
+  const farmingDecl = [
+    "export type FarmingSystemEditor = { readonly type: \"FarmingSystem\" } & { readonly [K in keyof FarmingCommands]: (input: FarmingCommands[K]) => Promise<Extract<FarmingResult<FarmingOutputs[K]>, { readonly ok: true }>> };",
+    "declare global { namespace editor { namespace component { interface RegisteredComponentEditors { \"FarmingSystem\": FarmingSystemEditor; } } } }",
+    "export declare const FARM_ITEM_TYPES: readonly [\"hoe\", \"basket\"];",
+    "export type FarmingMutation = \"plant\" | \"hoe\" | \"irrigate\";",
+    "export type FarmingWriteOptions = { readonly commandId?: string };",
+    `export type DeadErrorUnion =\n${deadErrorPadding};`,
+    "export type FarmingResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: DeadErrorUnion };",
+    "export interface GroundTarget { readonly groundId: string; readonly cellX: number; readonly cellZ: number; }",
+    "export interface PlotState extends GroundTarget { readonly plotId: string; }",
+    "export interface PlotView extends PlotState { readonly moistureUnits: number; readonly allowedTools: typeof FARM_ITEM_TYPES; }",
+    "export interface PlantReceipt { readonly revision: number; }",
+    "export interface FarmingCommands {",
+    "  /** Query plots. */",
+    "  queryPlots: { readonly farmId: string };",
+    "  /** Sow seeds on an existing plot. */",
+    "  plant: { readonly farmId: string; readonly plotId: string; readonly seedId: string };",
+    "  /** Irrigate plot. */",
+    "  irrigate: { readonly farmId: string; readonly plotId: string };",
+    "  /** Verify command receipt. */",
+    "  verify: { readonly farmId: string; readonly commandId: string };",
+    "  /** Cultivate ground cell. */",
+    "  hoe: { readonly farmId: string; readonly target: GroundTarget; readonly expectedCropInstanceId: string | null };",
+    "}",
+    "export interface FarmingOutputs {",
+    "  queryPlots: readonly PlotView[];",
+    "  plant: { readonly receipt: PlantReceipt };",
+    "  irrigate: { readonly receipt: PlantReceipt };",
+    "  verify: { readonly committedRevision: number | null };",
+    "  hoe: { readonly plotId: string };",
+    "}",
+    padding
+  ].join("\n\n");
+  const nativeSource =
+    "declare global { namespace editor { namespace component { function query(input: { type?: string }): Promise<{ items: unknown[] }>; } } }";
+  const modules = [
+    { id: "declare/native/api.d.ts", source: nativeSource, imports: [] },
+    { id: "farming/FarmingSystem.d.ts", source: farmingDecl, imports: [] }
+  ];
+  const entries = [{ name: "editor.component.query", description: "Query FarmingSystem", moduleId: "farming/FarmingSystem.d.ts" }];
+  const files = createAgentProjectFiles({ entries, modules }, []);
+  const claimed = new Set<string>();
+  const api = new AgentNativeFiles(
+    () => files,
+    () => ({ scriptApi: { catalog: "API", entries, modules }, toolNames: [] }),
+    new Map(),
+    () => "unused",
+    undefined,
+    () => claimed
+  );
+  const signal = new AbortController().signal;
+
+  // 1) editor.component.query + editor.component emits #summary once without leaking FarmingSystem.d.ts into <omitted_dependencies>.
+  const queryLookup = await api.execute(
+    "lookup_execute_api",
+    { apis: ["editor.component", "editor.component.query"] },
+    "l-query",
+    signal
+  );
+  expect(queryLookup.content).toContain("declare/editor/farming/FarmingSystem.d.ts#summary");
+  expect(queryLookup.content).toContain("export interface FarmingCommands");
+  expect(queryLookup.content).not.toContain("<omitted_dependencies>");
+  expect(queryLookup.content).not.toContain("ExtraFarmingType400");
+
+  // 2) 4+ method batch preserves `interface ... extends ...`, `export declare const`, skips dead ok:false union, and fits in 1 call.
+  claimed.clear();
+  const methodLookup = await api.execute(
+    "lookup_execute_api",
+    { apis: ["FarmingSystem.queryPlots", "FarmingSystem.plant", "FarmingSystem.irrigate", "FarmingSystem.verify", "FarmingSystem.hoe"] },
+    "l-methods",
+    signal
+  );
+  expect(methodLookup.content).toContain("declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.queryPlots");
+  expect(methodLookup.content).toContain("declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.verify");
+  expect(methodLookup.content).toContain("declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.hoe");
+  expect(methodLookup.content).toContain("export interface PlotView extends PlotState");
+  expect(methodLookup.content).toContain("export interface PlotState extends GroundTarget");
+  expect(methodLookup.content).toContain("export interface GroundTarget");
+  expect(methodLookup.content).toContain("export interface PlantReceipt");
+  expect(methodLookup.content).toContain("export declare const FARM_ITEM_TYPES");
+  expect(methodLookup.content).not.toContain("DeadErrorUnion");
+  expect(methodLookup.content).not.toContain("Omitted due to response budget");
+  expect(methodLookup.content).not.toContain("ExtraFarmingType0");
+
+  // 3) Cross-round deduplication skips a non-first method slice already present in activeContents even when queried first in round 2.
+  const plantBlockMatch = methodLookup.content.match(
+    /<dependency path="declare\/editor\/farming\/FarmingSystem\.d\.ts#FarmingSystem\.plant">\n([\s\S]*?)\n<\/dependency>/
+  );
+  expect(plantBlockMatch).not.toBeNull();
+  const activeRound2 = new Map<string, string>([
+    ["declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.plant", plantBlockMatch![1]!]
+  ]);
+  const apiRound2 = new AgentNativeFiles(
+    () => files,
+    () => ({ scriptApi: { catalog: "API", entries, modules }, toolNames: [] }),
+    new Map(),
+    () => "unused",
+    undefined,
+    () => new Set(),
+    () => activeRound2
+  );
+  const round2Res = await apiRound2.execute(
+    "lookup_execute_api",
+    { apis: ["FarmingSystem.plant", "FarmingSystem.hoe"] },
+    "l-round2",
+    signal
+  );
+  expect(round2Res.content).toContain("Already present in context (reuse existing copy): FarmingSystem.plant");
+  expect(round2Res.content).not.toContain("FarmingSystem.d.ts#FarmingSystem.plant");
+  expect(round2Res.content).toContain("FarmingSystem.d.ts#FarmingSystem.hoe");
+
+  // 4) Having only #summary in activeContents does NOT suppress FarmingResult / FarmingMutation on the first method lookup.
+  const activeSummaryOnly = new Map<string, string>([["declare/editor/farming/FarmingSystem.d.ts#summary", "1: // summary"]]);
+  const apiAfterSummary = new AgentNativeFiles(
+    () => files,
+    () => ({ scriptApi: { catalog: "API", entries, modules }, toolNames: [] }),
+    new Map(),
+    () => "unused",
+    undefined,
+    () => new Set(),
+    () => activeSummaryOnly
+  );
+  const afterSummaryRes = await apiAfterSummary.execute("lookup_execute_api", { apis: ["FarmingSystem.hoe"] }, "l-after-sum", signal);
+  expect(afterSummaryRes.content).toContain("export type FarmingResult<T>");
+  expect(afterSummaryRes.content).toContain("export type FarmingMutation");
+
+  // 5) Cross-round header retention vs compaction eviction:
+  //    - While header-carrying #FarmingSystem.queryPlots stays in activeContents, later lookups omit duplicate __header__.
+  //    - When #FarmingSystem.queryPlots is compacted/evicted leaving only headless #FarmingSystem.plant (as in activeRound2),
+  //      subsequent lookups re-emit FarmingSystemEditor / FarmingResult / FarmingMutation.
+  expect(plantBlockMatch![1]).not.toContain("FarmingSystemEditor");
+  expect(round2Res.content).toContain("export type FarmingSystemEditor");
+  expect(round2Res.content).toContain("export type FarmingResult<T>");
+  expect(round2Res.content).toContain("export type FarmingMutation");
+
+  const queryPlotsBlockMatch = methodLookup.content.match(
+    /<dependency path="declare\/editor\/farming\/FarmingSystem\.d\.ts#FarmingSystem\.queryPlots">\n([\s\S]*?)\n<\/dependency>/
+  );
+  expect(queryPlotsBlockMatch).not.toBeNull();
+  const activeWithHeader = new Map<string, string>([
+    ["declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.queryPlots", queryPlotsBlockMatch![1]!]
+  ]);
+  const apiWhileHeaderActive = new AgentNativeFiles(
+    () => files,
+    () => ({ scriptApi: { catalog: "API", entries, modules }, toolNames: [] }),
+    new Map(),
+    () => "unused",
+    undefined,
+    () => new Set(),
+    () => activeWithHeader
+  );
+  const suppressedHeaderRes = await apiWhileHeaderActive.execute(
+    "lookup_execute_api",
+    { apis: ["FarmingSystem.verify"] },
+    "l-header-still-active",
+    signal
+  );
+  expect(suppressedHeaderRes.content).toContain("FarmingSystem.d.ts#FarmingSystem.verify");
+  expect(suppressedHeaderRes.content).not.toContain("export type FarmingSystemEditor");
+
+  // 6) Multi-proxy component declarations (FARMING_API_DECLARATION: FarmingSystem + FarmingAreaComponent)
+  //    emit both proxies + FarmingEditorMethod in #summary, resolve FarmingAreaComponent.plant & .read->get,
+  //    and reject FarmingSystem.plant when FarmingSystemEditor only exposes getDiagnostics.
+  const dualProxyDecl = [
+    `export interface FarmingCommands {`,
+    `  getDiagnostics: { readonly farmId?: string };`,
+    `  get: { readonly farmId: string };`,
+    `  plant: { readonly seedId: string; readonly plotId: string; readonly farmId: string };`,
+    `}`,
+    `export type FarmingMutation = "plant";`,
+    `export type FarmingWriteOptions = { commandId?: string };`,
+    `export interface FarmingAreaInfo { readonly farmId: string; readonly name: string; }`,
+    `export interface PlantReceipt { readonly ok: boolean; }`,
+    `export interface FarmingOutputs {`,
+    `  getDiagnostics: { ok: boolean };`,
+    `  get: FarmingAreaInfo;`,
+    `  plant: PlantReceipt;`,
+    `}`,
+    `export type FarmingResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };`,
+    `export type FarmingEditorMethod<K extends keyof FarmingCommands> =`,
+    `  K extends FarmingMutation`,
+    `    ? (input: Omit<FarmingCommands[K], "farmId">, options?: FarmingWriteOptions) => Promise<Extract<FarmingResult<FarmingOutputs[K]>, { readonly ok: true }>>`,
+    `    : (input: Omit<FarmingCommands[K], "farmId">) => Promise<Extract<FarmingResult<FarmingOutputs[K]>, { readonly ok: true }>>;`,
+    `export type FarmingAreaEditor = { readonly farmId: string } & {`,
+    `  readonly [K in keyof FarmingCommands as K extends "get" ? "read" : K]: FarmingEditorMethod<K>`,
+    `};`,
+    `export interface FarmingSystemEditor {`,
+    `  readonly systemId: string;`,
+    `  getDiagnostics(input?: FarmingCommands["getDiagnostics"]): Promise<Extract<FarmingResult<FarmingOutputs["getDiagnostics"]>, { readonly ok: true }>>;`,
+    `}`,
+    `declare global { namespace editor { namespace component {`,
+    `  function query(input: { type: "FarmingSystem" }): Promise<{ items: FarmingSystemEditor[] }>;`,
+    `  function query(input: { type: "FarmingAreaComponent"; farmId?: string }): Promise<{ items: FarmingAreaEditor[] }>;`,
+    `} } }`,
+    Array.from({ length: 450 }, (_, i) => `export interface DualExtraType${i} { readonly f${i}: string; }`).join("\n")
+  ].join("\n\n");
+  const dualModules = [
+    modules[0]!,
+    { id: "farming/FarmingArea.d.ts", source: dualProxyDecl, imports: [] }
+  ];
+  const dualEntries = [
+    { name: "editor.component.query", description: "Query Farming", moduleId: "farming/FarmingArea.d.ts" }
+  ];
+  const dualFiles = createAgentProjectFiles({ entries: dualEntries, modules: dualModules }, []);
+  const dualApi = new AgentNativeFiles(
+    () => dualFiles,
+    () => ({ scriptApi: { catalog: "API", entries: dualEntries, modules: dualModules }, toolNames: [] }),
+    new Map(),
+    () => "unused"
+  );
+  const dualSummary = await dualApi.execute("lookup_execute_api", { apis: ["editor.component.query"] }, "l-dual-sum", signal);
+  expect(dualSummary.content).toContain("export type FarmingEditorMethod");
+  expect(dualSummary.content).toContain("export type FarmingAreaEditor");
+  expect(dualSummary.content).toContain("export interface FarmingSystemEditor");
+
+  const dualMethods = await dualApi.execute(
+    "lookup_execute_api",
+    { apis: ["FarmingAreaComponent.plant", "FarmingAreaComponent.read", "FarmingSystem.plant"] },
+    "l-dual-methods",
+    signal
+  );
+  expect(dualMethods.content).toContain("FarmingArea.d.ts#FarmingAreaComponent.plant");
+  expect(dualMethods.content).toContain("FarmingArea.d.ts#FarmingAreaComponent.read");
+  expect(dualMethods.content).toContain("export type FarmingAreaEditor");
+  expect(dualMethods.content).toContain('Omit<FarmingCommands[K], "farmId">');
+  expect(dualMethods.content).toContain("export interface FarmingAreaInfo");
+  expect(dualMethods.content).toContain("Not found in execute API declarations: FarmingSystem.plant");
+});

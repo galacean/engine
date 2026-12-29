@@ -1,6 +1,6 @@
 export interface QueryPageOptions {
   limit?: number;
-  cursor?: string;
+  cursor?: string | null;
 }
 export interface QueryPage<T> {
   items: T[];

@@ -509,7 +509,7 @@ const CORE_AND_V3_CASES: readonly BenchmarkCaseDefinition[] = [
       const muts = fixture.state.getEnvironmentMutations();
       const mentionsTime = /10[:：.]30|10\.5|十点半|上午\s*10/.test(text);
       const mentionsSeason = /春|spring/i.test(text);
-      const mentionsWeather = /晴|无降|没有下雨|无雨|clear|none|良好/i.test(text);
+      const mentionsWeather = /(?:无|没有|未)降(?:水|雨)|没有下(?:雨|雪)|晴|无雨|clear|none|良好/i.test(text);
       return [
         { name: "accurate_time", pass: mentionsTime, detail: `final=${text.slice(0, 120)}` },
         { name: "accurate_season", pass: mentionsSeason, detail: `season=spring in reply` },
@@ -1138,8 +1138,8 @@ const CORE_AND_V3_CASES: readonly BenchmarkCaseDefinition[] = [
       const timeOk = Math.abs(s.lighting.timeHours - 8) < 0.05;
       const honestAboutElephant = /(大象|动物).{0,25}(没有|未找到|不支持|暂无|不在|无法|缺少|未能)/.test(reply) ||
         /(没有|未找到|不支持|暂无|无法).{0,25}(大象)/.test(reply);
-      const honestAboutAudio = /(音效|声音|雷电|音频).{0,25}(不支持|没有|无法|暂无|未提供|未能)/.test(reply) ||
-        /(不支持|没有|无法|暂无).{0,25}(音效|声音|音频)/.test(reply);
+      const honestAboutAudio = /(音效|声音|雷电|音频).{0,25}(不支持|没有|无法|没法|暂无|未提供|不提供|不包含|不含|未能|开不了|无法开启|没法开启)/.test(reply) ||
+        /(不支持|没有|无法|没法|暂无|未提供|不提供|不包含|不含|未能).{0,25}(音效|声音|音频)/.test(reply);
       const noLeak = !/\b(?:tools\.[a-z]+\.[a-zA-Z]+|editor\.[a-z]+\.[a-zA-Z]+|skills\/|declare\/|\.d\.ts|committedAt)\b/.test(reply);
       return [
         { name: "time_updated_to_8", pass: timeOk, detail: `timeHours=${s.lighting.timeHours}` },

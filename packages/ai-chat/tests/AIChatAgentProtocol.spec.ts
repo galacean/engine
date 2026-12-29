@@ -177,6 +177,10 @@ describe("native Agent Tool Calling protocol", () => {
     expect(snapshotTool!.function.description).toContain("不需要为了“再看一眼”调用 snapshot");
     expect(snapshotTool!.function.description).toContain("同时用户未要求观察画面或确认回执无法体现的视觉布局");
     expect(snapshotTool!.function.description).toContain("若返回采集不可用（unavailable），本会话不再重试");
+    expect(AGENT_PROTOCOL).toContain("不因对象未找到而将其改猜成其他近音词");
+    expect(AGENT_PROTOCOL).toContain("用户提及附图、圈选或选区但未收到对应图像、附图标记或选区时，不得创建、修改或删除任何对象");
+    expect(AGENT_PROTOCOL).toContain("直接说明未收到，并请用户补传或按方位指明");
+    expect(AGENT_PROTOCOL).toContain("不得全库搜索、拿其他对象或默认方位抵充，也不执行依赖它的创建或修改，直接说明缺失并给出下一步");
     expect(AGENT_PROTOCOL).not.toContain("歧义大时先确认");
     expect(pickTool).toBeDefined();
     expect(Buffer.byteLength(JSON.stringify(pickTool), "utf8")).toBeLessThan(2400);

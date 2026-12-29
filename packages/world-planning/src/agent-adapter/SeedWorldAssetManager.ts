@@ -145,6 +145,10 @@ export class SeedWorldAssetManager {
   }
 
   boundsForAuthoringResource(resource: Readonly<SeedWorldAuthoringResource>): SeedWorldBounds | undefined {
+    if (isSingleWoodyVegetationBrush(resource)) {
+      const member = authoredVegetationMembers(this._engine).get(resource.resourceId)?.find(isPublicObject);
+      if (member) return objectBounds(member);
+    }
     const position = resourcePosition(resource, this._engine);
     return resourceBounds(resource, position);
   }
@@ -190,15 +194,17 @@ export class SeedWorldAssetManager {
     return this._engine.readAuthoringSnapshot().resources.flatMap((resource) => {
       const ref = authoredResourceRef(resource, revision);
       if (!ref || !requestedDomains.has(ref.domain)) return [];
-      const position = resourcePosition(resource, this._engine);
-      const bounds = resourceBounds(resource, position);
+      const members = realizedVegetationMembers.get(resource.resourceId);
+      const singleMember = isSingleWoodyVegetationBrush(resource) ? members?.find(isPublicObject) : undefined;
+      const position = singleMember?.position ?? resourcePosition(resource, this._engine);
+      const bounds = singleMember ? objectBounds(singleMember) : resourceBounds(resource, position);
       return [
         Object.freeze({
           ref,
           ...(position ? { position } : {}),
           ...(bounds ? { bounds } : {}),
-          areaSquareMetres: resourceArea(resource),
-          properties: authoredResourceProperties(resource, ref.kind, realizedVegetationMembers.get(resource.resourceId))
+          areaSquareMetres: singleMember && bounds ? boundsArea(bounds) : resourceArea(resource),
+          properties: authoredResourceProperties(resource, ref.kind, members)
         })
       ];
     });
@@ -616,6 +622,14 @@ function authoredResourceProperties(
     );
   }
   throw new Error(`Authoring resource '${resource.resourceId}' is not a public WorldAsset`);
+}
+
+function isSingleWoodyVegetationBrush(resource: Readonly<SeedWorldAuthoringResource>): boolean {
+  return (
+    resource.resourceType === "vegetation-brush" &&
+    resource.properties.distributionKind === "single" &&
+    (resource.properties.plantKind === "tree" || resource.properties.plantKind === "shrub")
+  );
 }
 
 function authoredVegetationMembers(engine: SeedWorldEnginePort): Map<string, readonly SeedWorldObject[]> {

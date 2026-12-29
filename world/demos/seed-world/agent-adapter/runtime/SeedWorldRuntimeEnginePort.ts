@@ -1458,21 +1458,71 @@ function searchWorldPoints(
     originZ = seedWorldOriginZ(fields);
   const bounds = seedWorldPointSpatialBounds(originX, originZ, fields.sizeMetres, input.spatial);
   const spanMetres = Math.max(0, bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
-  const effectiveSpacingMetres = Math.max(input.spacingMetres, spanMetres / 255);
-  const startX =
-    originX + Math.max(0, Math.ceil((bounds.minX - originX) / effectiveSpacingMetres - 1e-9)) * effectiveSpacingMetres;
-  const startZ =
-    originZ + Math.max(0, Math.ceil((bounds.minZ - originZ) / effectiveSpacingMetres - 1e-9)) * effectiveSpacingMetres;
-  const endX = Math.min(originX + fields.sizeMetres, bounds.maxX + 1e-9);
-  const endZ = Math.min(originZ + fields.sizeMetres, bounds.maxZ + 1e-9);
-  const points: SearchablePoint[] = [];
-  for (let z = startZ; z <= endZ; z += effectiveSpacingMetres) {
-    for (let x = startX; x <= endX; x += effectiveSpacingMetres) {
-      if (input.spatial && !matchesSeedWorldPointSpatialFilter(x, z, input.spatial)) continue;
-      const point = sampleSearchablePoint(plan, fields, water, x, z, input.nearestTo);
-      if (point && matchesPointFilter(point, input.where)) points.push(point);
+  const coarseSpacingMetres = Math.max(input.spacingMetres, spanMetres / 255);
+  const scanGrid = (
+    windowBounds: Readonly<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+    spacing: number
+  ): SearchablePoint[] => {
+    const startX =
+      originX + Math.max(0, Math.ceil((windowBounds.minX - originX) / spacing - 1e-9)) * spacing;
+    const startZ =
+      originZ + Math.max(0, Math.ceil((windowBounds.minZ - originZ) / spacing - 1e-9)) * spacing;
+    const endX = Math.min(originX + fields.sizeMetres, windowBounds.maxX + 1e-9);
+    const endZ = Math.min(originZ + fields.sizeMetres, windowBounds.maxZ + 1e-9);
+    const matched: SearchablePoint[] = [];
+    for (let z = startZ; z <= endZ; z += spacing) {
+      for (let x = startX; x <= endX; x += spacing) {
+        if (input.spatial && !matchesSeedWorldPointSpatialFilter(x, z, input.spatial)) continue;
+        const point = sampleSearchablePoint(plan, fields, water, x, z, input.nearestTo);
+        if (point && matchesPointFilter(point, input.where)) matched.push(point);
+      }
+    }
+    return matched;
+  };
+
+  let localDiskPoints: SearchablePoint[] | undefined;
+  let localRadius = 0;
+  if (
+    input.nearestTo &&
+    input.orderBy[0]?.field === "distance" &&
+    input.orderBy[0]?.direction === "asc" &&
+    coarseSpacingMetres > input.spacingMetres + 1e-9
+  ) {
+    localRadius = 127.5 * input.spacingMetres;
+    const candidateWindow = {
+      minX: Math.max(bounds.minX, input.nearestTo.x - localRadius),
+      maxX: Math.min(bounds.maxX, input.nearestTo.x + localRadius),
+      minZ: Math.max(bounds.minZ, input.nearestTo.z - localRadius),
+      maxZ: Math.min(bounds.maxZ, input.nearestTo.z + localRadius)
+    };
+    if (candidateWindow.minX <= candidateWindow.maxX && candidateWindow.minZ <= candidateWindow.maxZ) {
+      const localPoints = scanGrid(candidateWindow, input.spacingMetres).filter(
+        (point) => (point.distanceMetres ?? Number.POSITIVE_INFINITY) <= localRadius
+      );
+      localPoints.sort((left, right) => comparePoints(left, right, input.orderBy));
+      if (localPoints.length >= input.limit) {
+        return Object.freeze({
+          mode: "search",
+          strategy: "bounded-semantic-grid",
+          requestedSpacingMetres: input.spacingMetres,
+          effectiveSpacingMetres: input.spacingMetres,
+          matchedPointCount: localPoints.length,
+          points: Object.freeze(localPoints.slice(0, input.limit))
+        });
+      }
+      localDiskPoints = localPoints;
     }
   }
+
+  const coarsePoints = scanGrid(bounds, coarseSpacingMetres).filter((point) => {
+    if (!localDiskPoints || !input.nearestTo) return true;
+    if ((point.distanceMetres ?? Number.POSITIVE_INFINITY) <= localRadius) return false;
+    return localDiskPoints.every(
+      (existing) => Math.hypot(existing.x - point.x, existing.z - point.z) >= input.spacingMetres - 1e-6
+    );
+  });
+  const points = [...(localDiskPoints ?? []), ...coarsePoints];
+  const effectiveSpacingMetres = coarseSpacingMetres;
   points.sort((left, right) => comparePoints(left, right, input.orderBy));
   return Object.freeze({
     mode: "search",

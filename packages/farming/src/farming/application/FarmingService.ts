@@ -34,6 +34,7 @@ import {
   groundState,
   inspectGround,
   isGroundTarget,
+  parsePlotIdTarget,
   plotAtTarget,
   GROUND_REASON_MESSAGES,
   type FarmingGroundProvider,
@@ -588,6 +589,7 @@ export class FarmingService {
   getAvailableActions(target: string | GroundTarget): readonly ActionAvailability[] {
     const snapshot = this.getSnapshot(),
       view = this.groundProvider.capture();
+    const parsedTarget = typeof target === "string" ? parsePlotIdTarget(target) : target;
     const plot =
       typeof target === "string"
         ? snapshot.plots.find((p) => p.plotId === target)
@@ -601,7 +603,8 @@ export class FarmingService {
       };
       return getActionAvailability(refreshed, this.definitions, inspection.plotId);
     }
-    const inspection = typeof target === "string" ? null : this.inspectCultivation(target);
+    const occupiedAtTarget = parsedTarget ? Boolean(plotAtTarget(snapshot.plots, parsedTarget)) : false;
+    const inspection = parsedTarget && !occupiedAtTarget ? this.inspectCultivation(parsedTarget) : null;
     return this.getActionDefinitions().map(({ id }) => ({
       action: id,
       enabled: id === "hoe" && Boolean(inspection?.canCultivate),

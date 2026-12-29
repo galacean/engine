@@ -287,17 +287,17 @@ it("applies telemetry-adaptive session compaction budgets and steps up only on a
   expect(request.mock.calls[1][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 64_000,
-    targetTokens: 24_000
+    triggerTokens: 88_000,
+    targetTokens: 40_000
   });
   expect(request.mock.calls[2][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 88_000,
-    targetTokens: 24_000
+    triggerTokens: 112_000,
+    targetTokens: 40_000
   });
 
-  // 64K window: adaptive budget and post-compaction step-up clamp strictly to floor(64_000 * 0.8) = 51_200.
+  // 64K window: adaptive budget and post-compaction step-up clamp strictly to floor(64_000 * 0.8) = 51_200 and floor(64_000 * 0.5) = 32_000.
   request.mockReset();
   request.mockResolvedValueOnce({ ...tool("a"), telemetry: { inputLimitTokens: 64_000 } });
   request.mockResolvedValueOnce({
@@ -313,13 +313,13 @@ it("applies telemetry-adaptive session compaction budgets and steps up only on a
     version: 2,
     protectedPrefixLength: 3,
     triggerTokens: 51_200,
-    targetTokens: 24_000
+    targetTokens: 32_000
   });
   expect(request.mock.calls[2][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
     triggerTokens: 51_200,
-    targetTokens: 24_000
+    targetTokens: 32_000
   });
 });
 
@@ -593,7 +593,7 @@ it("unblocks head-pinned pseudo-compaction (cutIndex<=1, <10% savings) without s
       replacement: { prefixLength: 3, cutIndex: 1, summary: "summary-1-reworded" }
     }
   });
-  // Round 3 should have offloaded the seen image AND kept triggerTokens at 88_000 (not stepped up to 112_000).
+  // Round 3 should have offloaded the seen image AND kept triggerTokens at 112_000 (not stepped up to 136_000).
   request.mockResolvedValueOnce({
     ...tool("c"),
     telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 24_000 } },
@@ -601,7 +601,7 @@ it("unblocks head-pinned pseudo-compaction (cutIndex<=1, <10% savings) without s
       version: 2,
       status: "compacted",
       strategy: "summary",
-      beforeTokens: 89_000,
+      beforeTokens: 113_000,
       afterTokens: 24_000,
       durationMs: 3,
       replacement: { prefixLength: 3, cutIndex: 6, summary: "summary-2" }
@@ -617,23 +617,23 @@ it("unblocks head-pinned pseudo-compaction (cutIndex<=1, <10% savings) without s
   });
   await session.run("inspect and edit");
 
-  // Round 2 still kept the image while tokens were 28k (< 90% of 88k).
+  // Round 2 still kept the image while tokens were 30k (< 90% of 112k).
   expect(messages(2).some((m) => m.role === "user" && m.image)).toBe(true);
-  // After pseudo-compaction in Round 2, Round 3 offloads the pinning image and keeps 88k trigger (not 112k).
+  // After pseudo-compaction in Round 2, Round 3 offloads the pinning image and keeps 112k trigger (not 136k).
   expect(messages(3).some((m) => m.role === "user" && m.image)).toBe(false);
   expect(messages(3).some((m) => m.role === "user" && m.content.includes("Image offloaded from this request"))).toBe(true);
   expect(request.mock.calls[3][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 88_000,
-    targetTokens: 24_000
+    triggerTokens: 112_000,
+    targetTokens: 40_000
   });
-  // After real compaction in Round 3, Round 4 steps up to 112_000 and replaces the history with summary-2.
+  // After real compaction in Round 3, Round 4 steps up to 136_000 and replaces the history with summary-2.
   expect(request.mock.calls[4][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 112_000,
-    targetTokens: 24_000
+    triggerTokens: 136_000,
+    targetTokens: 40_000
   });
   expect(messages(4)[3]).toEqual({ role: "user", content: "summary-2" });
 });
@@ -655,10 +655,10 @@ it("proactively offloads a head-pinned seen image once observed input tokens app
       replacement: { prefixLength: 3, cutIndex: 3, summary: "summary-1" }
     }
   });
-  // Round 2 reports usage reaching 82_000 (>= 90% of 88_000 trigger).
+  // Round 2 reports usage reaching 102_000 (>= 90% of 112_000 trigger).
   request.mockResolvedValueOnce({
     ...tool("b"),
-    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 82_000 } }
+    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 102_000 } }
   });
   request.mockResolvedValueOnce(final());
 
@@ -694,8 +694,8 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
         scope: "prepared-request",
         modelName: "test",
         method: "asap-utf8-v1",
-        inputTokens: 60_000,
-        requestTokens: 55_904,
+        inputTokens: 80_000,
+        requestTokens: 75_904,
         imageTokens: 4_096,
         messageCount: 9,
         imageCount: 1,
@@ -703,7 +703,7 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
       }
     }
   });
-  // Round 3 now sees asst(b) after user(image), AND lastInputTokens = max(60_000, 42_000) = 60_000 >= 0.9 * 64_000 = 57_600 ->
+  // Round 3 now sees asst(b) after user(image), AND lastInputTokens = max(80_000, 42_000) = 80_000 >= 0.9 * 88_000 = 79_200 ->
   // proactively offloads the mid-transcript seen image at index 5 BEFORE sending!
   request.mockResolvedValueOnce(final());
 
@@ -717,7 +717,7 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
 
   // Round 2 kept the freshly arrived unseen image.
   expect(messages(2).some((m) => m.role === "user" && m.image)).toBe(true);
-  // Round 3 proactively offloaded the now-seen mid-transcript image based on inputEstimate (60k) even though usage was 42k.
+  // Round 3 proactively offloaded the now-seen mid-transcript image based on inputEstimate (80k) even though usage was 42k.
   expect(messages(3).some((m) => m.role === "user" && m.image)).toBe(false);
   expect(messages(3).some((m) => m.role === "user" && m.content.includes("Image offloaded from this request"))).toBe(true);
 
@@ -733,8 +733,8 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
       version: 2,
       status: "compacted",
       strategy: "summary",
-      beforeTokens: 66_247,
-      afterTokens: 63_791,
+      beforeTokens: 89_247,
+      afterTokens: 86_791,
       durationMs: 4,
       replacement: { prefixLength: 3, cutIndex: 5, summary: "low-yield-summary" }
     }
@@ -749,13 +749,13 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
   });
   await session2.run("mid-transcript reactive low-yield");
 
-  // After 3.7% low-yield compaction (cutIndex=5), round 4 offloaded the seen image AND kept trigger at 64_000 (not 88_000).
+  // After <10% low-yield compaction (cutIndex=5), round 4 offloaded the seen image AND kept trigger at 88_000 (not 112_000).
   expect(messages(4).some((m) => m.role === "user" && m.image)).toBe(false);
   expect(request.mock.calls[4][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 64_000,
-    targetTokens: 24_000
+    triggerTokens: 88_000,
+    targetTokens: 40_000
   });
 });
 

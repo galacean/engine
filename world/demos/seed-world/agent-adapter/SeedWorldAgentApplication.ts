@@ -1551,7 +1551,7 @@ export class SeedWorldAgentApplication {
         riverReachCount: state.plan.riverReachCount,
         roadCount: state.plan.roadCount,
         poiCount: state.plan.poiCount,
-        authoredFeatureCount: authoring.resources.length,
+        authoredFeatureCount: authoring.resources.filter((resource) => resource.resourceType === "terrain-feature").length,
         residentVegetation: {
           scope: "currently-resident-instances",
           description: "当前驻留的植被实例数量；不是整个世界的总数，0 不代表项目中不存在该植被。",
@@ -2334,7 +2334,13 @@ export class SeedWorldAgentApplication {
       input,
       effect,
       signal,
-      { operation: input.operation, heightDeltaMetres, radiusMetres: placement.radiusMetres }
+      {
+        operation: input.operation,
+        x: placement.x,
+        z: placement.z,
+        heightDeltaMetres,
+        radiusMetres: placement.radiusMetres
+      }
     );
   }
 
@@ -3108,9 +3114,12 @@ export class SeedWorldAgentApplication {
         const viewer = this._viewerCamera().position;
         const dx = viewer[0] - x;
         const dz = viewer[2] - z;
-        const length = Math.hypot(dx, dz) || 1;
-        x += (dx / length) * target.relation.preferredDistanceMetres;
-        z += (dz / length) * target.relation.preferredDistanceMetres;
+        const length = Math.hypot(dx, dz);
+        const [ux, uz] =
+          anchor.outwardDirection ??
+          (length > 1e-6 ? ([dx / length, dz / length] as const) : ([-horizontal[0], -horizontal[1]] as const));
+        x += ux * target.relation.preferredDistanceMetres;
+        z += uz * target.relation.preferredDistanceMetres;
         break;
       }
       case "around":
@@ -3151,6 +3160,7 @@ export class SeedWorldAgentApplication {
   ): Readonly<{
     position: readonly [number, number, number];
     forward: readonly [number, number, number];
+    outwardDirection?: readonly [number, number];
   }> {
     if (anchor.kind === "viewer") {
       const viewer = this._viewerCamera();
@@ -3177,9 +3187,11 @@ export class SeedWorldAgentApplication {
     const item = this._resolveRefItem(ref);
     if (!item) throw missingAnchorRefError(ref);
     if (!item.position) throw new Error(`WorldRef '${ref.id}' 没有可用空间位置`);
+    const resolvedOrigin = resolveSelectionItemAnchor(item, origin, this._viewerCamera().position);
     return Object.freeze({
-      position: resolveSelectionItemOrigin(item, origin, this._viewerCamera().position),
-      forward: featureForward(item)
+      position: resolvedOrigin.position,
+      forward: featureForward(item),
+      ...(resolvedOrigin.outwardDirection ? { outwardDirection: resolvedOrigin.outwardDirection } : {})
     });
   }
 
@@ -3947,25 +3959,84 @@ function featureForward(item: Readonly<SeedWorldSelectionItem>): readonly [numbe
   return Object.freeze([0, 0, -1] as const);
 }
 
-function resolveSelectionItemOrigin(
+function resolveSelectionItemAnchor(
   item: Readonly<SeedWorldSelectionItem>,
   origin: NonNullable<SeedWorldKernelSpatialTarget["origin"]>,
   viewerPosition: readonly [number, number, number]
-): readonly [number, number, number] {
-  if (!item.bounds || origin === "feet" || origin === "surface" || origin === "eyes") return item.position!;
+): Readonly<{
+  position: readonly [number, number, number];
+  outwardDirection?: readonly [number, number];
+}> {
+  if (!item.bounds || origin === "feet" || origin === "surface" || origin === "eyes") {
+    return Object.freeze({ position: item.position! });
+  }
   const { minimum, maximum } = item.bounds;
   if (origin === "bounds-nearest") {
-    return Object.freeze([
-      clamp(viewerPosition[0], minimum[0], maximum[0]),
-      clamp(viewerPosition[1], minimum[1], maximum[1]),
-      clamp(viewerPosition[2], minimum[2], maximum[2])
-    ] as const);
+    const centerX = (minimum[0] + maximum[0]) * 0.5;
+    const centerZ = (minimum[2] + maximum[2]) * 0.5;
+    const halfX = (maximum[0] - minimum[0]) * 0.5;
+    const halfZ = (maximum[2] - minimum[2]) * 0.5;
+    const hasHorizontalExtent = halfX > 1e-6 || halfZ > 1e-6;
+    const viewerStrictlyInsideHorizontalBounds =
+      hasHorizontalExtent &&
+      viewerPosition[0] > minimum[0] &&
+      viewerPosition[0] < maximum[0] &&
+      viewerPosition[2] > minimum[2] &&
+      viewerPosition[2] < maximum[2];
+    if (viewerStrictlyInsideHorizontalBounds) {
+      const dx = viewerPosition[0] - centerX;
+      const dz = viewerPosition[2] - centerZ;
+      const radialLength = Math.hypot(dx, dz);
+      const [ux, uz] =
+        radialLength > 1e-6 ? ([dx / radialLength, dz / radialLength] as const) : normalizeHorizontal(featureForward(item));
+      const tx = Math.abs(ux) > 1e-9 ? halfX / Math.abs(ux) : Number.POSITIVE_INFINITY;
+      const tz = Math.abs(uz) > 1e-9 ? halfZ / Math.abs(uz) : Number.POSITIVE_INFINITY;
+      const t = Math.min(tx, tz);
+      return Object.freeze({
+        position: Object.freeze([
+          clamp(centerX + ux * t, minimum[0], maximum[0]),
+          clamp(viewerPosition[1], minimum[1], maximum[1]),
+          clamp(centerZ + uz * t, minimum[2], maximum[2])
+        ] as const),
+        outwardDirection: Object.freeze([ux, uz] as const)
+      });
+    }
+    const clampedX = clamp(viewerPosition[0], minimum[0], maximum[0]);
+    const clampedY = clamp(viewerPosition[1], minimum[1], maximum[1]);
+    const clampedZ = clamp(viewerPosition[2], minimum[2], maximum[2]);
+    const outsideDistance = Math.hypot(viewerPosition[0] - clampedX, viewerPosition[2] - clampedZ);
+    if (hasHorizontalExtent && outsideDistance <= 1e-6) {
+      let nx = 0;
+      let nz = 0;
+      if (halfX > 1e-6) {
+        if (viewerPosition[0] <= minimum[0] + 1e-6) nx -= 1;
+        if (viewerPosition[0] >= maximum[0] - 1e-6) nx += 1;
+      }
+      if (halfZ > 1e-6) {
+        if (viewerPosition[2] <= minimum[2] + 1e-6) nz -= 1;
+        if (viewerPosition[2] >= maximum[2] - 1e-6) nz += 1;
+      }
+      const normalLength = Math.hypot(nx, nz);
+      const outwardDirection =
+        normalLength > 1e-6
+          ? Object.freeze([nx / normalLength, nz / normalLength] as const)
+          : Object.freeze(normalizeHorizontal(featureForward(item)));
+      return Object.freeze({
+        position: Object.freeze([clampedX, clampedY, clampedZ] as const),
+        outwardDirection
+      });
+    }
+    return Object.freeze({
+      position: Object.freeze([clampedX, clampedY, clampedZ] as const)
+    });
   }
-  return Object.freeze([
-    (minimum[0] + maximum[0]) * 0.5,
-    (minimum[1] + maximum[1]) * 0.5,
-    (minimum[2] + maximum[2]) * 0.5
-  ] as const);
+  return Object.freeze({
+    position: Object.freeze([
+      (minimum[0] + maximum[0]) * 0.5,
+      (minimum[1] + maximum[1]) * 0.5,
+      (minimum[2] + maximum[2]) * 0.5
+    ] as const)
+  });
 }
 
 function deleteMutation(resource: Readonly<SeedWorldAuthoringResource>): SeedWorldResourceMutation {
@@ -4097,8 +4168,9 @@ function vegetationDefaultRadius(
         const profile = getSeedWorldAssetPlacementProfile(plant);
         const fieldScale = profile.roleScale.field;
         if (!fieldScale) throw new Error(`Vegetation placement profile '${plant}' has no field scale range`);
-        // Resource bounds describe the edited plant; single placement does not search this radius.
-        return Math.max(...profile.geometry.footprintMetres) * fieldScale.maximum;
+        // Resource bounds describe the edited plant radius (half of footprint diameter);
+        // single placement does not search this radius.
+        return Math.max(...profile.geometry.footprintMetres) * fieldScale.maximum * 0.5;
       }
       case "grass":
       case "flower":

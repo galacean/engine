@@ -2,7 +2,7 @@
 
 ## 生成器参数
 
-`Building.European.buildHouses({id,seed,height,rectangle|circle,roof,wall,wallStructure,roofStyle,foundation,plaster,floors,attachments})` 返回草稿 `{groups, parts, connections}`。`height` 是墙高，单位是米。rectangle 和 circle 使用米和弧度。`wallStructure: "timber"` 生成木墙。`foundation: {height, mode: "solid"|"pillars", plaster?}` 生成台基。`plaster: {wear, color, colorRgb?}` 给墙抹灰，颜色见[配色表](#常用外观配色编号)。`floors: {interval}` 加腰线。
+`Building.European.buildHouses({id,seed,height,rectangle|circle,roof,wall,wallColor,woodColor,wallStructure,roofStyle,foundation,plaster,floors,attachments})` 返回草稿 `{groups, parts, connections}`。`height` 是墙高，单位是米。rectangle 和 circle 使用米和弧度。默认（`wallStructure: "masonry"` 或省略）生成砖石砌体墙（由 `wallColor` 控制砖石色，门窗/老虎窗等木质挂件由 `woodColor` 控制木材色）；`wallStructure: "timber"` 生成整面水平木板墙（无砖石砌体）。`foundation: {height, mode: "solid"|"pillars", plaster?}` 生成台基。`plaster: {wear, color, colorRgb?}` 给墙抹灰，颜色见[配色表](#常用外观配色编号)。`floors: {interval}` 加腰线。
 
 `roof` 必须是对象。下面的字段都可选，前四个是 0..1 的控制量，不是米，也不是角度。超出范围时，报错 `Roof control must be in [0,1]`。
 
@@ -13,16 +13,18 @@
 | `eave` | 0..1 | 0.3 |
 | `profile` | 0..1 | 0 |
 | `tip` | 两个数的数组。只用于圆形房屋，移动屋顶尖端；矩形坡屋顶必须是 [0, 0] | [0, 0] |
-| `ridge_direction`、`flat_rim` | 开关 | 0 |
+| `ridge_direction` | `0` 或 `1`：矩形坡屋顶屋脊走向（`0` 沿局部 X 轴即 `size[0]`，`1` 沿局部 Z 轴即 `size[1]`） | 0 |
+| `flat_rim` | `0` 或 `1`：平沿屋檐开关 | 0 |
 | `color` | 整数 0..12 | 2 |
 
-不传 roof 时使用默认值。不要传其他字段，否则会报 `Unsupported roof field`。
+不传 roof 时使用默认值。不要传其他字段，否则会报 `Unsupported roof field`。`roof.height <= 0.1` 为平屋顶（带女儿墙/城垛）；`> 0.1` 时坡顶屋脊相对墙顶 `height` 抬升约 `min(cap, 0.4 + 11.6 * roof.height)` 米（跨度 `>= 7.35m` 时 `cap = 12`，小跨度 `cap` 约 `8..12`；例如 `0.35` 约抬升 `4.5m`，`0.5` 约抬升 `6.2m`）。
 
 完整参数见 [European 声明](declare/engine/node_modules/@galacean/seed-world-systems/packages/building/src/building/application/European.d.ts)。屋顶、台基和楼层参数见 [ProfileParameters 声明](declare/engine/node_modules/@galacean/seed-world-systems/packages/building/src/building/runtime/ProfileParameters.d.ts)。
 
 - `buildTower` 使用相同的墙和屋顶能力，默认圆形，墙体较高。
-- `buildWall` 和 `buildFence` 生成独立墙条和栅栏。
+- `buildWall` 和 `buildFence` 生成独立墙条和栅栏（单段传单个参数对象，多段围墙或多边围合才在 `parameters` 中传数组）；细长实心方柱或门柱可直接用短 `buildWall`（小 `length × depth`）表达。
 - `buildSteps({id,width,rise,run,count})` 生成台阶。
+- 需要将不同种类结构（如高塔+石墙、主屋+院墙+角楼+门廊）保存为**单个组合 Prefab** 时，直接调用一次 `tools.building.generate({ items: [{ generator: "European.buildTower", parameters: {...} }, { generator: "European.buildWall", parameters: [...] }], source })`，工具内部直接合并进同一 `frame` 输出完整 Prefab JSON，无需分轮试跑打印或手写 JSON 合并逻辑。
 
 构件字段有 id、group、type、`geometry:{generator,params}`、`algorithm:{type,params}`、unit。组存 id、seed 和共享值 `shared`。连接是 `{kind:"attach", id, guest, hosts:[{part}]}` 或 `{kind:"join", id, parts:[a,b]}`，可带 `rule` 和 `params`。自定义草稿直接写同样的结构，见[结构](structure.md)。
 
@@ -30,7 +32,7 @@
 
 `tools.building.generate` 内部调用上述生成器和 `buildingDraftSource`，返回 Prefab JSON。
 
-在 Seed World 中，使用内置建筑资产库 `Building/Units/building-kit.prefab`。下面以「在我面前建一座小房子」为例，在一次 execute 内选地并创建房子。对于未指定门窗或其他构件的普通小房子，直接使用示例的屋身与屋顶参数，省略 `attachments`。明确要求加门窗时，按[墙](skills/building/references/wall.md)确定安装位置和尺寸。
+在 Seed World 中，使用内置建筑资产库 `Building/Units/building-kit.prefab`。下面以「在我面前建一座小房子」为例，在一次 execute 内选地并创建房子。所有新建房屋（含独立小屋或复合院落内的主屋/配房）仅添加用户明确提及的门窗等挂件：未提及门窗时一律省略 `attachments`，直接使用屋身与屋顶参数；明确要求加门窗时，按[墙](skills/building/references/wall.md)确定安装位置和尺寸。
 
 ```js
 const scene = "<project.json 的 scene 字段>";

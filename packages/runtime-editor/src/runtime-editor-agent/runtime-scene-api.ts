@@ -35,10 +35,11 @@ export const runtimeSceneApi = {
         name: z.string().optional(),
         parentEntityId: id.nullable().optional(),
         limit: z.number().int().min(1).max(100).optional(),
-        cursor: z.string().max(256).optional()
+        cursor: z.string().max(256).nullable().optional()
       })
       .strict(),
-    execute: (context, { scene, ...options }) => context.scene(scene).page(options)
+    execute: (context, { scene, cursor, ...options }) =>
+      context.scene(scene).page({ ...options, cursor: cursor ?? undefined })
   }),
   "entity.read": method({
     description:
@@ -52,10 +53,13 @@ export const runtimeSceneApi = {
   }),
   "entity.create": method({
     description:
-      "Creates a node or linked Prefab instance in the draft. prefab is the template virtual path; parentEntityId may select an editable Prefab member. Transforms are local coordinates; rotation is in degrees. Await does not activate the Engine.",
+      "Creates a node or linked Prefab instance in the draft. prefab is the template virtual path; parentEntityId:null or omitted selects the Scene root, or pass an entity/editable Prefab member ID. Transforms are local coordinates; rotation is in degrees. Await does not activate the Engine.",
     effect: "edit",
-    input: entityPatch.extend({ scene: id, name: id, parentEntityId: id.optional(), prefab: id.optional() }).strict(),
-    execute: (context, { scene, ...input }) => context.scene(scene).create(input)
+    input: entityPatch
+      .extend({ scene: id, name: id, parentEntityId: id.nullable().optional(), prefab: id.optional() })
+      .strict(),
+    execute: (context, { scene, parentEntityId, ...input }) =>
+      context.scene(scene).create({ ...input, parentEntityId: parentEntityId ?? undefined })
   }),
   "entity.update": method({
     description:

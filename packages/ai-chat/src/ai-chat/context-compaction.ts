@@ -345,10 +345,10 @@ export class AgentContextTranscript {
     }
     const minTotalChars =
       typeof options?.triggerTokens === "number" && Number.isFinite(options.triggerTokens) && options.triggerTokens > 0
-        ? Math.max(80_000, Math.round(options.triggerTokens * 1.8))
-        : 80_000;
+        ? Math.max(48_000, Math.round(options.triggerTokens * 1.2))
+        : 48_000;
     const protectRecentTurns = options?.protectRecentTurns ?? 1;
-    this.compactCompletedTurnReads(minTotalChars, 4_000, protectRecentTurns);
+    this.compactCompletedTurnReads(minTotalChars, 2_500, protectRecentTurns);
   }
 
   /**
@@ -356,7 +356,7 @@ export class AgentContextTranscript {
    * already-completed turns once active context grows large, keeping tool-call
    * pairing intact and avoiding premature mid-task LLM summary compaction.
    */
-  compactCompletedTurnReads(minTotalChars = 80_000, minMessageChars = 4_000, protectRecentTurns = 0): number {
+  compactCompletedTurnReads(minTotalChars = 48_000, minMessageChars = 4_000, protectRecentTurns = 0): number {
     let totalChars = 0;
     for (const message of this.#active) {
       if (typeof message.content === "string") totalChars += message.content.length;

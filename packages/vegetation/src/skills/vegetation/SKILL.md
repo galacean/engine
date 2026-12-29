@@ -16,7 +16,7 @@ description: 创建、查询、移动、删除或调整树木、灌木、草地�
 - 绿洲的红树、枯木和沙漠灌木，以及低多边形山谷的橡树、松树，都有独立引用。枯木的可见部位用 `barkColorRgb`。岛上粉彩花和山谷路边白花的每一丛都是 `flower-field`，`distribution` 为 `clump`。按花簇引用可只改这一丛花瓣。
 - 给世界坐标内的一小片花、树或灌木改色，用 `vegetation.recolorArea`，指定 `areaId`、圆形或多边形、`targetKinds` 和向内羽化的米数。可用 `assetIds` 限定物种。复用同一 `areaId` 调色或清除。低草草地当前只支持共享配色。
 - 修改共享树形时，先用 `vegetation.inspect` 读取 `treeRecipeId`，再通过 `vegetation.update` 的 `treeShape` 修改共享效果槽 1–7。配方树当前仅公开共享配色。
-- 整个物种或生态层改色，用 `vegetation.materials.inspect` / `vegetation.materials.apply` 按部位、生态层或 `filter.assetIds` 设置共享材质的线性 RGB。
+- 整个物种或生态层改色，用 `vegetation.materials.inspect` / `vegetation.materials.apply` 按部位、生态层或 `filter.assetIds` 设置共享材质的线性 RGB（先看 `inspect` 返回的实际槽位：灌木等生态层同时含 `leaves` 与 `foliage` 两个叶片材质槽时，整体改叶色将两者一并纳入 `parts`；sRGB `c ∈ [0,1]` 转线性可用 `c ** 2.2` 直接计算）。
 - 修改区域植被或生态配置：用 `vegetation.config.get` / `vegetation.config.update` / `vegetation.config.reset`（组件包括 `landscape`、`landscapePopulation`、`landscapeInfluence`、`flowers`、`flowerInfluence`、`grassAppearance`、`surfacePalette`、`plantMaterial`）。
 
 ## 选择引用
