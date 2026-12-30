@@ -35,7 +35,7 @@ export class UIBatchSorter {
    * @param cameraContext - Omit for Overlay, whose bounds are already in canvas pixels
    */
   static sort(elements: RenderElement[], cameraContext?: Engine["_renderContext"]): void {
-    if (!this._needsSort(elements)) return;
+    if (elements.length < 2) return;
     if (cameraContext) this._prepareCameraBounds(elements, cameraContext);
 
     const count = elements.length;
@@ -147,22 +147,6 @@ export class UIBatchSorter {
       grid[dirtyCells[k]][dirtyCells[k + 1]].length = 0;
     }
     dirtyCells.length = 0;
-  }
-
-  private static _needsSort(elements: RenderElement[]): boolean {
-    if (elements.length < 2) return false;
-    const first = elements[0];
-    const firstMask = (first.component as UIRenderer)._mask;
-    for (let i = 1, n = elements.length; i < n; i++) {
-      const element = elements[i];
-      if (
-        element.material !== first.material ||
-        element.texture !== first.texture ||
-        (element.component as UIRenderer)._mask !== firstMask
-      )
-        return true;
-    }
-    return false;
   }
 
   private static _prepareCameraBounds(elements: RenderElement[], context: Engine["_renderContext"]): void {
