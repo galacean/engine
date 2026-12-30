@@ -160,11 +160,11 @@ export class GLTFUtils {
       if (view && stride !== size && !accessor.sparse && !expandColor) {
         const start = byteOffset - (byteOffset % byteStride);
         const end = byteOffset + targetSize * bytes;
-        const offset =
-          end <= start + byteStride && start + count * byteStride <= view.byteLength
-            ? start
-            : Math.max(0, end - byteStride);
-        if (offset + count * byteStride <= view.byteLength) {
+        // If the last stride lacks padding, shift the whole record to the same 4-byte aligned start.
+        const maxOffset = view.byteLength - count * byteStride;
+        const alignedStart = Math.min(start, Math.floor(maxOffset / 4) * 4);
+        const offset = Math.max(0, alignedStart, end - byteStride);
+        if (offset <= maxOffset) {
           const key = viewIndex + ":" + componentType + ":" + offset + ":" + count;
           const cached = context.accessorBufferCache[key];
           if (cached) return cached;

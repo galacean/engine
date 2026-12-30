@@ -707,6 +707,27 @@ describe("glTF Loader test", function () {
     });
   });
 
+  it("shares one binding for interleaved attributes when the final stride is short", async () => {
+    // One leading record, then three vertices. The last UV ends at byte 92, with only two padding bytes.
+    const data = new Float32Array(24);
+    data[12] = 1;
+    data.set([0, 1, 0, 0.5, 1], 18);
+    const accessor = { bufferView: 0, componentType: 5126, count: 3 };
+    const geometry = {
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 } }] }],
+      accessors: [
+        { ...accessor, type: "VEC3", byteOffset: 24, min: [0, 0, 0], max: [1, 1, 0] },
+        { ...accessor, type: "VEC2", byteOffset: 36 }
+      ],
+      bufferViews: [{ buffer: 0, byteStride: 24, byteLength: 94 }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh) => {
+      expect(mesh.vertexBufferBindings).toHaveLength(1);
+      expect(mesh.getPositions()![2]).toEqual(new Vector3(0, 1, 0));
+      expect(mesh.getUVs()![2]).toEqual(new Vector2(0.5, 1));
+    });
+  });
+
   it("shares repacked positions when the last vertex has no stride padding", async () => {
     const data = new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
     const primitive = { attributes: { POSITION: 0 } };
