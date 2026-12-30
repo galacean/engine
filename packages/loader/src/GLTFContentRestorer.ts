@@ -164,10 +164,11 @@ export class BufferDataRestoreInfo {
 
   applySparse(data: TypedArray, indices: TypedArray, values: TypedArray): TypedArray {
     // A backed accessor may share its bufferView with other accessors
-    const result = this.main.source ? data.slice() : data;
+    const result = this.main.source && !this.main.packing ? data.slice() : data;
     const size = values.length / indices.length;
+    const stride = this.main.packing?.targetSize ?? size;
     for (let i = 0; i < indices.length; i++) {
-      const offset = indices[i] * size;
+      const offset = indices[i] * stride;
       for (let j = 0; j < size; j++) {
         result[offset + j] = values[i * size + j];
       }
@@ -180,6 +181,9 @@ export class BufferDataRestoreInfo {
  * @internal
  */
 export class RestoreDataAccessor {
+  // Component counts, shared by initial loading and device restoration.
+  packing?: { count: number; size: number; stride: number; targetSize: number; alpha?: number };
+
   constructor(
     public source: IBufferView | IEXTMeshoptCompressionSchema | undefined,
     public TypedArray:
@@ -198,13 +202,27 @@ export class RestoreDataAccessor {
     if (meshopt?.mode !== undefined) views.add(meshopt);
   }
 
-  createView(buffer: ArrayBufferLike, viewOffset = 0): TypedArray {
-    return new this.TypedArray(buffer, viewOffset + (this.byteOffset ?? 0), this.length);
+  createView(buffer?: ArrayBufferLike, viewOffset = 0): TypedArray {
+    const { TypedArray, packing, length } = this;
+    const source = buffer && new TypedArray(buffer, viewOffset + (this.byteOffset ?? 0), length);
+    if (!packing) return source ?? new TypedArray(length);
+
+    const { count, size, stride, targetSize, alpha } = packing;
+    const result = new TypedArray(count * targetSize);
+    if (!source && alpha === undefined) return result;
+    for (let i = 0; i < count; i++) {
+      const dst = i * targetSize;
+      if (source) {
+        for (let j = 0; j < size; j++) result[dst + j] = source[i * stride + j];
+      }
+      if (alpha !== undefined) result[dst + 3] = alpha;
+    }
+    return result;
   }
 
   read(buffers: ArrayBuffer[], decoded: Map<IBufferView, Uint8Array>): TypedArray {
     const { source } = this;
-    if (!source) return new this.TypedArray(this.length);
+    if (!source) return this.createView();
     const view = decoded.get(source);
     return view
       ? this.createView(view.buffer, view.byteOffset)

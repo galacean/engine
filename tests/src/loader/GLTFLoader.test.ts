@@ -35,7 +35,7 @@ import {
   registerGLTFExtension,
   registerGLTFParser
 } from "@galacean/engine-loader";
-import { Color, Quaternion, Vector3 } from "@galacean/engine-math";
+import { Color, Quaternion, Vector2, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { describe, beforeAll, afterAll, expect, it, vi } from "vitest";
 
@@ -631,6 +631,217 @@ afterAll(() => {
 });
 
 describe("glTF Loader test", function () {
+  function createInterleavedMeshURL(attribute: string, extensionsUsed?: string[], extensionsRequired?: string[]) {
+    const stride = 3 + 9 + 1 + 1; // POSITION, _MATRIX, _ID and a padded byte attribute
+    const vertices = new Float32Array(3 * stride);
+    vertices[stride] = vertices[2 * stride + 1] = 1;
+    const accessor = { bufferView: 0, componentType: 5126, count: 3 };
+    const glTF = {
+      asset: { version: "2.0" },
+      extensionsUsed,
+      extensionsRequired,
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, _MATRIX: 1, _ID: 2, [attribute]: 3 } }] }],
+      accessors: [
+        { ...accessor, type: "VEC3", min: [0, 0, 0], max: [1, 1, 0] },
+        { ...accessor, type: "MAT3", byteOffset: 12 },
+        { ...accessor, type: "SCALAR", byteOffset: 48 },
+        { ...accessor, type: "SCALAR", byteOffset: 52, componentType: 5121, normalized: true }
+      ],
+      bufferViews: [{ buffer: 0, byteStride: stride * 4, byteLength: vertices.byteLength }],
+      buffers: [{ byteLength: vertices.byteLength }]
+    };
+    return URL.createObjectURL(createGLBBlob(glTF, vertices.buffer));
+  }
+
+  async function checkTriangle(data: ArrayBuffer, geometry: object, check: (...meshes: ModelMesh[]) => void) {
+    const glTF = {
+      asset: { version: "2.0" },
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      buffers: [{ byteLength: data.byteLength }],
+      ...geometry
+    };
+    const url = URL.createObjectURL(createGLBBlob(glTF, data));
+    let resource: GLTFResource | undefined;
+    try {
+      resource = await engine.resourceManager.load<GLTFResource>({
+        type: AssetType.GLTF,
+        url,
+        params: { keepMeshData: true }
+      });
+      const meshes = resource.meshes![0];
+      expect(meshes[0].vertexCount).toBe(3);
+      check(...meshes);
+    } finally {
+      resource?.destroy();
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  it.each([
+    [4, 16],
+    [12, 4],
+    [8, 20]
+  ])("keeps the last interleaved position and UV at byte offsets %i and %i", async (position, uv) => {
+    // A prefix puts the last attribute across or just beyond a stride boundary.
+    const data = new Float32Array(15 + Math.min(position, uv) / 4);
+    data.set([1, 0, 0], 5 + position / 4);
+    data.set([0, 1, 1], 10 + position / 4);
+    data.set([0.5, 1], 10 + uv / 4);
+    const accessor = { bufferView: 0, componentType: 5126, count: 3 };
+    const geometry = {
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 }, targets: [{ POSITION: 0 }] }] }],
+      accessors: [
+        { ...accessor, type: "VEC3", byteOffset: position, min: [0, 0, 0], max: [1, 1, 1] },
+        { ...accessor, type: "VEC2", byteOffset: uv }
+      ],
+      bufferViews: [{ buffer: 0, byteStride: 20, byteLength: data.byteLength }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh) => {
+      expect(mesh.getPositions()![2]).toEqual(new Vector3(0, 1, 1));
+      expect(mesh.getUVs()![2]).toEqual(new Vector2(0.5, 1));
+      expect(mesh.blendShapes[0].frames[0].deltaPositions![2]).toEqual(new Vector3(0, 1, 1));
+    });
+  });
+
+  it("shares one binding for interleaved attributes when the final stride is short", async () => {
+    // One leading record, then three vertices. The last UV ends at byte 92, with only two padding bytes.
+    const data = new Float32Array(24);
+    data[12] = 1;
+    data.set([0, 1, 0, 0.5, 1], 18);
+    const accessor = { bufferView: 0, componentType: 5126, count: 3 };
+    const geometry = {
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0: 1 } }] }],
+      accessors: [
+        { ...accessor, type: "VEC3", byteOffset: 24, min: [0, 0, 0], max: [1, 1, 0] },
+        { ...accessor, type: "VEC2", byteOffset: 36 }
+      ],
+      bufferViews: [{ buffer: 0, byteStride: 24, byteLength: 94 }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh) => {
+      expect(mesh.vertexBufferBindings).toHaveLength(1);
+      expect(mesh.getPositions()![2]).toEqual(new Vector3(0, 1, 0));
+      expect(mesh.getUVs()![2]).toEqual(new Vector2(0.5, 1));
+    });
+  });
+
+  it("shares repacked positions when the last vertex has no stride padding", async () => {
+    const data = new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
+    const primitive = { attributes: { POSITION: 0 } };
+    const geometry = {
+      meshes: [{ primitives: [primitive, primitive] }],
+      accessors: [{ bufferView: 0, componentType: 5126, type: "VEC3", count: 3, min: [0, 0, 0], max: [1, 1, 0] }],
+      bufferViews: [{ buffer: 0, byteStride: 16, byteLength: data.byteLength }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh, other) => {
+      expect(mesh.getPositions()![2]).toEqual(new Vector3(0, 1, 0));
+      expect(mesh.vertexBufferBindings[0]!.buffer.instanceId).toBe(other.vertexBufferBindings[0]!.buffer.instanceId);
+    });
+  });
+
+  it("keeps RGB16 opaque without reading the GLB padding as alpha", async () => {
+    const data = new Float32Array(16);
+    data[6] = data[12] = 1;
+    new Uint16Array(data.buffer, 56, 3).set([0, 0, 65535]);
+    const attributes = { POSITION: 0, COLOR_0: 1, _RAW: 1 };
+    const geometry = {
+      meshes: [{ primitives: [{ attributes }, { attributes }] }],
+      accessors: [
+        { bufferView: 0, byteOffset: 4, componentType: 5126, type: "VEC3", count: 3, min: [0, 0, 0], max: [1, 1, 0] },
+        { bufferView: 0, byteOffset: 16, componentType: 5123, type: "VEC3", count: 3, normalized: true }
+      ],
+      bufferViews: [{ buffer: 0, byteStride: 20, byteLength: 62 }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh, other) => {
+      const bufferId = (m: ModelMesh, name: string) =>
+        m.vertexBufferBindings[m.vertexElements.find((e) => e.attribute === name)!.bindingIndex]!.buffer.instanceId;
+      expect(mesh.getColors()).toEqual([new Color(0, 0, 0, 1), new Color(0, 0, 0, 1), new Color(0, 0, 1, 1)]);
+      expect(bufferId(mesh, "COLOR_0")).not.toBe(bufferId(mesh, "_RAW"));
+      expect(bufferId(mesh, "COLOR_0")).toBe(bufferId(other, "COLOR_0"));
+    });
+  });
+
+  it("applies sparse positions at the accessor offset and stride", async () => {
+    const data = new Float32Array(22);
+    data[8] = 1;
+    new Uint8Array(data.buffer, 60, 2).set([0, 2]);
+    data.set([0, 0, 1, 0, 1, 0], 16);
+    const primitive = { attributes: { POSITION: 0 } };
+    const geometry = {
+      meshes: [{ primitives: [primitive, primitive] }],
+      accessors: [
+        {
+          bufferView: 0,
+          byteOffset: 16,
+          componentType: 5126,
+          type: "VEC3",
+          count: 3,
+          min: [0, 0, 0],
+          max: [1, 1, 1],
+          sparse: { count: 2, indices: { bufferView: 1, componentType: 5121 }, values: { bufferView: 2 } }
+        }
+      ],
+      bufferViews: [
+        { buffer: 0, byteStride: 16, byteLength: 60 },
+        { buffer: 0, byteOffset: 60, byteLength: 2 },
+        { buffer: 0, byteOffset: 64, byteLength: 24 }
+      ]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh, other) => {
+      expect(mesh.vertexBufferBindings[0]!.buffer.instanceId).toBe(other.vertexBufferBindings[0]!.buffer.instanceId);
+      expect(mesh.getPositions()).toEqual([new Vector3(0, 0, 1), new Vector3(1, 0, 0), new Vector3(0, 1, 0)]);
+    });
+  });
+
+  it("packs quantized positions without a base view for all morph vertices", async () => {
+    const data = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    const geometry = {
+      extensionsUsed: ["KHR_mesh_quantization"],
+      extensionsRequired: ["KHR_mesh_quantization"],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 1 }] }] }],
+      accessors: [
+        { componentType: 5123, type: "VEC3", count: 3, min: [0, 0, 0], max: [0, 0, 0] },
+        { bufferView: 0, componentType: 5126, type: "VEC3", count: 3, min: [0, 0, 0], max: [1, 1, 0] }
+      ],
+      bufferViews: [{ buffer: 0, byteLength: data.byteLength }]
+    };
+    await checkTriangle(data.buffer, geometry, (mesh) => {
+      expect(mesh.blendShapes[0].frames[0].deltaPositions![2]).toEqual(new Vector3(0, 1, 0));
+    });
+  });
+
+  it("keeps supported interleaved attributes alongside unsupported custom and optional extension data", async () => {
+    const url = createInterleavedMeshURL("EXT_test:OPACITY", ["EXT_test"]);
+    let resource: GLTFResource | undefined;
+    try {
+      resource = await engine.resourceManager.load<GLTFResource>({ type: AssetType.GLTF, url });
+      const mesh = resource.meshes![0][0];
+      expect(mesh.vertexCount).toBe(3);
+      expect(mesh.vertexElements.map((element) => element.attribute).sort()).toEqual(["POSITION", "_ID"]);
+    } finally {
+      resource?.destroy();
+      URL.revokeObjectURL(url);
+    }
+  });
+
+  it.each([
+    { attribute: "NORMAL" },
+    { attribute: "EXT_undeclared:OPACITY" },
+    { attribute: "EXT_required:OPACITY", used: ["EXT_required"], required: ["EXT_required"] },
+    { attribute: "Custom_Material:OPACITY", used: ["Custom_Material"] }
+  ])("rejects unsupported vertex formats for $attribute", async ({ attribute, used, required }) => {
+    const url = createInterleavedMeshURL(attribute, used, required);
+    try {
+      const loading = engine.resourceManager.load({ type: AssetType.GLTF, url });
+      await expect(loading).rejects.toThrow(`Unsupported glTF vertex format for ${attribute}.`);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  });
+
   it("resolves external buffers in logical space before virtual mapping", async () => {
     const resourceManager = engine.resourceManager;
     const glTFVirtualPath = "Assets/Models/Hero.gltf";

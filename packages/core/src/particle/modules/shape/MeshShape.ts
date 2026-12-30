@@ -108,13 +108,14 @@ export class MeshShape extends BaseShape implements ICloneHook<MeshShape> {
     vertexElement: VertexElement,
     reusePositionBuffer: boolean,
     outVertexElementInfo: Vector4
-  ): TypedArray | null {
+  ): TypedArray {
     const vertexBufferBinding = mesh.vertexBufferBindings[vertexElement.bindingIndex];
     const formatMetaInfo = vertexElement._formatMetaInfo;
 
-    let typedBuffer: TypedArray | null;
+    // Attributes can share the same bytes but use different component types.
+    let data: ArrayBufferLike;
     if (reusePositionBuffer) {
-      typedBuffer = this._positionBuffer;
+      data = this._positionBuffer!.buffer;
     } else {
       const buffer = vertexBufferBinding?.buffer;
       if (!buffer) {
@@ -122,19 +123,18 @@ export class MeshShape extends BaseShape implements ICloneHook<MeshShape> {
       }
 
       if (buffer.readable) {
-        // If buffer is readable, we can get the data directly
-        typedBuffer = mesh._getVertexTypedArray(buffer.data!.buffer, formatMetaInfo.type)!;
+        data = buffer.data!.buffer;
       } else {
-        // Must read from GPU
-        const unit8Buffer = new Uint8Array(buffer.byteLength);
-        typedBuffer = mesh._getVertexTypedArray(unit8Buffer.buffer, formatMetaInfo.type)!;
-        buffer.getData(typedBuffer);
+        const bytes = new Uint8Array(buffer.byteLength);
+        buffer.getData(bytes);
+        data = bytes.buffer;
       }
     }
 
+    const typedBuffer = mesh._getVertexTypedArray(data, formatMetaInfo.type)!;
     outVertexElementInfo.set(
-      vertexElement.offset / typedBuffer!.BYTES_PER_ELEMENT,
-      vertexBufferBinding!.stride / typedBuffer!.BYTES_PER_ELEMENT,
+      vertexElement.offset / typedBuffer.BYTES_PER_ELEMENT,
+      vertexBufferBinding!.stride / typedBuffer.BYTES_PER_ELEMENT || formatMetaInfo.size,
       formatMetaInfo.normalized ? 1 : 0,
       formatMetaInfo.normalizedScaleFactor
     );

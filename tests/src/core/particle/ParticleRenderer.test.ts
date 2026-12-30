@@ -1,8 +1,12 @@
 import {
   BoxShape,
+  Buffer,
+  BufferBindFlag,
+  BufferUsage,
   Camera,
   Engine,
   Layer,
+  MeshShape,
   ModelMesh,
   ParticleMaterial,
   ParticleRenderer,
@@ -12,8 +16,12 @@ import {
   PrimitiveMesh,
   Scene,
   Script,
-  ShaderMacro
+  ShaderMacro,
+  VertexAttribute,
+  VertexElement,
+  VertexElementFormat
 } from "@galacean/engine-core";
+import { Rand, Vector3 } from "@galacean/engine-math";
 import { WebGLEngine } from "@galacean/engine";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -315,6 +323,38 @@ describe("ParticleRenderer", () => {
     expect(() => {
       renderer.renderMode = ParticleRenderMode.VerticalBillboard;
     }).to.throw("Not implemented");
+  });
+
+  it.each([0, 16])("samples the selected mesh position and normal with stride %i", (stride) => {
+    const mesh = new ModelMesh(engine);
+    const shape = new MeshShape();
+    // Packed: N0 N1 P0 P1. Interleaved: N0 P0 N1 P1. Normals use four bytes, positions twelve.
+    const data = new Float32Array(8);
+    const bytes = new Uint8Array(data.buffer);
+    bytes[0] = 255;
+    bytes[stride ? 17 : 5] = 255;
+    data.set([1, 2, 3], stride ? 1 : 2);
+    data.set([4, 5, 6], 5);
+    const buffer = new Buffer(engine, BufferBindFlag.VertexBuffer, data, BufferUsage.Static, stride === 0);
+    try {
+      mesh.setVertexElements([
+        new VertexElement(VertexAttribute.Normal, 0, VertexElementFormat.NormalizedUByte4, 0),
+        new VertexElement(VertexAttribute.Position, stride ? 4 : 8, VertexElementFormat.Vector3, 0)
+      ]);
+      mesh.setVertexBufferBinding(buffer, stride);
+      shape.mesh = mesh;
+      const position = new Vector3();
+      const direction = new Vector3();
+      const rand = new Rand(0, 0);
+      rand.random = () => 0.75;
+      shape._generatePositionAndDirection(rand, 0, position, direction);
+      expect(position).toEqual(new Vector3(4, 5, 6));
+      expect(direction).toEqual(new Vector3(0, 1, 0));
+    } finally {
+      shape.mesh = null;
+      mesh.destroy();
+      buffer.destroy();
+    }
   });
 
   it("releases mesh geometry bindings when the mesh is removed", () => {

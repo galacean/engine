@@ -45,57 +45,55 @@ export class GLTFMeshParser extends GLTFParser {
 
     const promises = new Array<AssetPromise<void>>();
     for (const attribute in attributes) {
-      const accessor = accessors![attributes[attribute]];
-      const promise = GLTFUtils.getAccessorBuffer(context, gltf.bufferViews, accessor).then((accessorBuffer) => {
+      const index = attributes[attribute];
+      const accessor = accessors![index];
+      const dataElementSize = GLTFUtils.getAccessorTypeSize(accessor.type);
+      const elementNormalized = accessor.normalized;
+      const elementFormat = GLTFUtils.getElementFormat(accessor.componentType, dataElementSize, elementNormalized);
+      if (elementFormat === undefined) {
+        if (attribute.startsWith("_")) continue;
+
+        // An unknown optional extension can supply <extension>:<attribute> alongside the fallback geometry.
+        const extension = /^([^:]+):[^:]+$/.exec(attribute)?.[1];
+        if (
+          extension &&
+          gltf.extensionsUsed?.includes(extension) &&
+          !gltf.extensionsRequired?.includes(extension) &&
+          !GLTFParser.hasExtensionParser(extension)
+        ) {
+          continue;
+        }
+        throw new Error(`Unsupported glTF vertex format for ${attribute}.`);
+      }
+
+      const vertexElement = new VertexElement(attribute, 0, elementFormat, 0);
+      const buffer = GLTFUtils.getAccessorBuffer(context, gltf.bufferViews, accessor, {
+        index,
+        element: vertexElement
+      });
+      const promise = buffer.then((accessorBuffer) => {
         if (context._aborted) throw "canceled";
-        const dataElementSize = GLTFUtils.getAccessorTypeSize(accessor.type);
         const accessorCount = accessor.count;
         const vertices = accessorBuffer.data;
 
-        let vertexElement: VertexElement;
         const meshId = mesh.instanceId;
         const vertexBindingInfos = accessorBuffer.vertexBindingInfos;
-        const elementNormalized = accessor.normalized;
-        const elementFormat = GLTFUtils.getElementFormat(accessor.componentType, dataElementSize, elementNormalized)!;
 
-        let scaleFactor!: number;
-        elementNormalized && (scaleFactor = GLTFUtils.getNormalizedComponentScale(accessor.componentType));
-
-        let elementOffset: number;
-        if (accessorBuffer.interleaved) {
-          const byteOffset = accessor.byteOffset || 0;
-          const stride = accessorBuffer.stride;
-          elementOffset = byteOffset % stride;
-          if (vertexBindingInfos[meshId] === undefined) {
-            vertexElement = new VertexElement(attribute, elementOffset, elementFormat, bufferBindIndex);
-
-            let vertexBuffer = accessorBuffer.vertexBuffer;
-            if (!vertexBuffer) {
-              vertexBuffer = context._trackResource(
-                new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, keepMeshData)
-              );
-              accessorBuffer.vertexBuffer = vertexBuffer;
-              meshRestoreInfo.vertexBuffers.push(new BufferRestoreInfo(vertexBuffer, accessorBuffer.restoreInfo));
-            }
-            mesh.setVertexBufferBinding(vertexBuffer, stride, bufferBindIndex);
-            vertexBindingInfos[meshId] = bufferBindIndex++;
-          } else {
-            vertexElement = new VertexElement(attribute, elementOffset, elementFormat, vertexBindingInfos[meshId]);
-          }
-        } else {
-          elementOffset = 0;
-          vertexElement = new VertexElement(attribute, elementOffset, elementFormat, bufferBindIndex);
-
+        const elementOffset = accessorBuffer.getElementOffset(accessor);
+        if (vertexBindingInfos[meshId] === undefined) {
           let vertexBuffer = accessorBuffer.vertexBuffer;
           if (!vertexBuffer) {
             vertexBuffer = context._trackResource(
               new Buffer(engine, BufferBindFlag.VertexBuffer, vertices, BufferUsage.Static, keepMeshData)
             );
+            accessorBuffer.vertexBuffer = vertexBuffer;
             meshRestoreInfo.vertexBuffers.push(new BufferRestoreInfo(vertexBuffer, accessorBuffer.restoreInfo));
           }
           mesh.setVertexBufferBinding(vertexBuffer, accessorBuffer.stride, bufferBindIndex);
           vertexBindingInfos[meshId] = bufferBindIndex++;
         }
+        vertexElement.offset = elementOffset;
+        vertexElement.bindingIndex = vertexBindingInfos[meshId];
         vertexElements.push(vertexElement);
 
         if (attribute === "POSITION") {
@@ -120,6 +118,7 @@ export class GLTFMeshParser extends GLTFParser {
             }
           }
           if (elementNormalized) {
+            const scaleFactor = GLTFUtils.getNormalizedComponentScale(accessor.componentType);
             min.scale(scaleFactor);
             max.scale(scaleFactor);
           }
@@ -167,7 +166,7 @@ export class GLTFMeshParser extends GLTFParser {
   ): AssetPromise<{ vertices: Vector3[]; restoreInfo: BlendShapeDataRestoreInfo }> {
     return GLTFUtils.getAccessorBuffer(context, glTF.bufferViews, accessor).then((bufferInfo) => {
       const buffer = bufferInfo.data;
-      const byteOffset = bufferInfo.interleaved ? (accessor.byteOffset ?? 0) % bufferInfo.stride : 0;
+      const byteOffset = bufferInfo.getElementOffset(accessor);
       const { count, normalized, componentType } = accessor;
       const vertices = GLTFUtils.bufferToVector3Array(buffer, byteOffset, count, normalized, componentType);
 
