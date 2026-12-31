@@ -13,6 +13,8 @@ import { ISpriteRenderer } from "../assembler/ISpriteRenderer";
 import { SimpleSpriteAssembler } from "../assembler/SimpleSpriteAssembler";
 import { SpriteModifyFlags } from "../enums/SpriteModifyFlags";
 import { Sprite } from "./Sprite";
+import { MaskType } from "../../RenderPipeline/enums/MaskType";
+import type { SpriteMaskHandler } from "./SpriteMaskHandler";
 
 /**
  * A component for masking Sprites.
@@ -32,9 +34,6 @@ export class SpriteMask extends Renderer implements ISpriteRenderer {
   /** @internal */
   @ignoreClone
   _subChunk: SubPrimitiveChunk;
-  /** @internal */
-  @ignoreClone
-  _maskIndex: number = -1;
 
   @ignoreClone
   private _sprite: Sprite | null = null;
@@ -212,7 +211,7 @@ export class SpriteMask extends Renderer implements ISpriteRenderer {
    */
   override _onEnableInScene(): void {
     super._onEnableInScene();
-    this.scene!._maskManager.addSpriteMask(this);
+    (this.scene!._maskManager.getMaskHandler(MaskType.Sprite) as SpriteMaskHandler).masks.add(this);
   }
 
   /**
@@ -220,7 +219,7 @@ export class SpriteMask extends Renderer implements ISpriteRenderer {
    */
   override _onDisableInScene(): void {
     super._onDisableInScene();
-    this.scene!._maskManager.removeSpriteMask(this);
+    (this.scene!._maskManager.getMaskHandler(MaskType.Sprite) as SpriteMaskHandler).masks.delete(this);
   }
 
   /**

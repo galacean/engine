@@ -6,7 +6,7 @@ import { Engine } from "./Engine";
 import { Layer } from "./Layer";
 import { Scene } from "./Scene";
 import { Script } from "./Script";
-import { Transform } from "./Transform";
+import { Transform, TransformModifyFlags } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
 import { ReferResource } from "./asset/ReferResource";
 import { EngineObject } from "./base";
@@ -825,6 +825,9 @@ export class Entity extends EngineObject {
       children[i].transform._parentChange();
     }
     previous.destroy();
+
+    // The replacement starts dirty, so copying the pose may not notify this entity's listeners.
+    this._updateFlagManager.dispatch(TransformModifyFlags.WorldMatrix);
   }
 
   //--------------------------------------------------------------deprecated----------------------------------------------------------------

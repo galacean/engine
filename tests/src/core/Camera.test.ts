@@ -124,6 +124,27 @@ describe("camera test", function () {
     expect(camera["_replacementFailureStrategy"]).to.eq(null);
   });
 
+  it("selects the first matching replacement subshader and honors the fallback strategy", () => {
+    const pass = new ShaderPass("Default", [], [], ShaderLanguage.GLSLES300);
+    const original = new SubShader("Original", [pass], { layer: 1 });
+    const other = new SubShader("Other", [pass], { layer: 0 });
+    const first = new SubShader("First", [pass], { layer: 1 });
+    const last = new SubShader("Last", [pass], { layer: 1 });
+    const replacement = Shader.create("Test/ReplacementTags", [other, first, last]);
+    try {
+      camera.setReplacementShader(replacement);
+      expect(camera._getRenderSubShader(original)).toBe(other);
+      camera.setReplacementShader(replacement, "layer");
+      expect(camera._getRenderSubShader(original)).toBe(first);
+      original.deleteTag("layer");
+      expect(camera._getRenderSubShader(original)).toBe(original);
+      camera.setReplacementShader(replacement, "layer", ReplacementFailureStrategy.DoNotRender);
+      expect(camera._getRenderSubShader(original)).toBeNull();
+    } finally {
+      camera.resetReplacementShader();
+    }
+  });
+
   it("static void function", () => {
     // Test that restore the automatic calculation of the aspect ratio.
     camera.resetAspectRatio();
@@ -223,7 +244,7 @@ describe("camera test", function () {
       const { opaqueQueue, transparentQueue } = main._renderPipeline._cullingResults;
       const opaque = vi.spyOn(opaqueQueue, "render").mock;
       const transparent = vi.spyOn(transparentQueue, "render").mock;
-      const clearMask = vi.spyOn(main.scene!._maskManager, "clearMask").mock;
+      const exitMask = vi.spyOn(main.scene!._maskManager, "exitMask").mock;
       const post = vi.spyOn(main.scene!.postProcessManager, "_render").mock;
       const bind = vi.spyOn(main.shaderData, "setTexture").mock;
       const free = vi.spyOn(engine._renderTargetPool, "freeRenderTarget").mock;
@@ -242,7 +263,7 @@ describe("camera test", function () {
       expect(releaseOrder(blur)).toBeLessThan(opaqueOrder);
       expect(bind.invocationCallOrder[writes[0]]).toBeLessThan(opaqueOrder);
       expect(bind.invocationCallOrder[writes[1]]).toBeGreaterThan(transparent.invocationCallOrder[0]);
-      expect(bind.invocationCallOrder[writes[1]]).toBeGreaterThan(clearMask.invocationCallOrder.at(-1)!);
+      expect(bind.invocationCallOrder[writes[1]]).toBeGreaterThan(exitMask.invocationCallOrder.at(-1)!);
       expect(releaseOrder(output)).toBeGreaterThan(bind.invocationCallOrder[writes[1]]);
       expect(releaseOrder(output)).toBeLessThan(post.invocationCallOrder[0]);
     });

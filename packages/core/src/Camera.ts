@@ -7,6 +7,7 @@ import { Layer } from "./Layer";
 import { BasicRenderPipeline } from "./RenderPipeline/BasicRenderPipeline";
 import { Transform } from "./Transform";
 import { UpdateFlagManager } from "./UpdateFlagManager";
+import { Utils } from "./Utils";
 import { VirtualCamera } from "./VirtualCamera";
 import { ignoreClone } from "./clone/CloneDecorators";
 import { AntiAliasing } from "./enums/AntiAliasing";
@@ -22,6 +23,7 @@ import { ShaderData } from "./shader/ShaderData";
 import { ShaderMacroCollection } from "./shader/ShaderMacroCollection";
 import { ShaderProperty } from "./shader/ShaderProperty";
 import { ShaderTagKey } from "./shader/ShaderTagKey";
+import type { SubShader } from "./shader/SubShader";
 import { ShaderDataGroup } from "./shader/enums/ShaderDataGroup";
 import { TextureFormat, TextureUtils } from "./texture";
 import { RenderTarget } from "./texture/RenderTarget";
@@ -641,9 +643,6 @@ export class Camera extends Component {
     context.camera = this;
     context.enableAO = enableAO;
     context.virtualCamera = virtualCamera;
-    context.replacementShader = this._replacementShader;
-    context.replacementTag = this._replacementSubShaderTag;
-    context.replacementFailureStrategy = this._replacementFailureStrategy;
 
     // compute cull frustum.
     if (this.enableFrustumCulling && this._frustumChangeFlag.flag) {
@@ -677,8 +676,9 @@ export class Camera extends Component {
    * @param failureStrategy - Replacement failure strategy, @defaultValue `ReplacementFailureStrategy.KeepOriginalShader`
    *
    * @remarks
-   * If replacementTagName is not specified, the first sub shader will be replaced.
-   * If replacementTagName is specified, the replacement shader will find the first sub shader which has the same tag value get by replacementTagKey. If failed to find the sub shader, the strategy will be determined by failureStrategy.
+   * Without a tag, the camera uses the first replacement subshader.
+   * With a tag, it uses the first subshader whose tag value matches the original.
+   * If no subshader matches, the camera applies the specified failure strategy.
    */
   setReplacementShader(shader: Shader, replacementTagName?: string, failureStrategy?: ReplacementFailureStrategy);
 
@@ -689,8 +689,9 @@ export class Camera extends Component {
    * @param failureStrategy - Replacement failure strategy, @defaultValue `ReplacementFailureStrategy.KeepOriginalShader`
    *
    * @remarks
-   * If replacementTag is not specified, the first sub shader will be replaced.
-   * If replacementTag is specified, the replacement shader will find the first sub shader which has the same tag value get by replacementTagKey. If failed to find the sub shader, the strategy will be determined by failureStrategy.
+   * Without a tag, the camera uses the first replacement subshader.
+   * With a tag, it uses the first subshader whose tag value matches the original.
+   * If no subshader matches, the camera applies the specified failure strategy.
    */
   setReplacementShader(shader: Shader, replacementTag?: ShaderTagKey, failureStrategy?: ReplacementFailureStrategy);
 
@@ -703,6 +704,22 @@ export class Camera extends Component {
     this._replacementSubShaderTag =
       typeof replacementTag === "string" ? ShaderTagKey.getByName(replacementTag) : replacementTag;
     this._replacementFailureStrategy = failureStrategy;
+  }
+
+  /** @internal Selects the subshader for this camera, or null when the draw should be skipped. */
+  _getRenderSubShader(original: SubShader): SubShader | null {
+    const replacement = this._replacementShader;
+    if (!replacement) return original;
+    const subShaders = replacement.subShaders;
+    const tag = this._replacementSubShaderTag;
+    if (!tag) return subShaders[0];
+
+    const value = original.getTagValue(tag);
+    for (let i = 0, n = subShaders.length; i < n; i++) {
+      const candidate = subShaders[i];
+      if (candidate.getTagValue(tag) === value) return candidate;
+    }
+    return this._replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader ? original : null;
   }
 
   /**
@@ -869,7 +886,13 @@ export class Camera extends Component {
 
   private _adjustPixelViewport(width: number, height: number): void {
     const viewport = this._viewport;
-    this._pixelViewport.set(viewport.x * width, viewport.y * height, viewport.z * width, viewport.w * height);
+    // Passes allocate their targets from these dimensions before the device binds the viewport.
+    this._pixelViewport.set(
+      viewport.x * width,
+      viewport.y * height,
+      Utils._snapViewportPixel(viewport.z * width, width),
+      Utils._snapViewportPixel(viewport.w * height, height)
+    );
     !this._customAspectRatio && this._dispatchModify(CameraModifyFlags.AspectRatio);
   }
 

@@ -2,11 +2,11 @@ import { Vector2 } from "@galacean/engine-math";
 import { Background } from "../Background";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
+import { Utils } from "../Utils";
 import { BackgroundMode } from "../enums/BackgroundMode";
 import { BackgroundTextureFillMode } from "../enums/BackgroundTextureFillMode";
 import { CameraClearFlags } from "../enums/CameraClearFlags";
 import { DepthTextureMode } from "../enums/DepthTextureMode";
-import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { ScalableAmbientObscurancePass } from "../lighting/ambientOcclusion/ScalableAmbientObscurancePass";
 import { FinalPass } from "../postProcess";
 import { RenderBufferLoadAction, RenderBufferStoreAction } from "../renderingHardwareInterface";
@@ -27,6 +27,7 @@ import {
 import { Blitter } from "./Blitter";
 import { CullingResults } from "./CullingResults";
 import { DepthOnlyPass } from "./DepthOnlyPass";
+import { prepareMaterialStencil } from "./MaskManager";
 import { OpaqueTexturePass } from "./OpaqueTexturePass";
 import { PipelineUtils } from "./PipelineUtils";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
@@ -116,6 +117,7 @@ export class BasicRenderPipeline {
     const { engine, renderTarget } = camera;
     const scene = camera.scene!;
     const independentCanvasEnabled = camera._isIndependentCanvasEnabled();
+    const forwardFlipY = independentCanvasEnabled || (!!renderTarget && cubeFace === undefined);
     const rhi = engine._hardwareRenderer;
     const cullingResults = this._cullingResults;
     const sunlight = scene._lightManager._sunlight;
@@ -133,8 +135,11 @@ export class BasicRenderPipeline {
     context.mipLevel = mipLevel ?? 0;
     if (renderTarget && mipLevel) {
       const { viewport } = camera;
-      context.viewportWidth = Math.max(1, Math.floor((renderTarget.width >> mipLevel) * viewport.z));
-      context.viewportHeight = Math.max(1, Math.floor((renderTarget.height >> mipLevel) * viewport.w));
+      const width = renderTarget.width >> mipLevel;
+      const height = renderTarget.height >> mipLevel;
+      // Match Camera.pixelViewport and the device before truncating normalized mip dimensions.
+      context.viewportWidth = Math.max(1, Math.floor(Utils._snapViewportPixel(width * viewport.z, width)));
+      context.viewportHeight = Math.max(1, Math.floor(Utils._snapViewportPixel(height * viewport.w, height)));
     } else {
       context.viewportWidth = camera.pixelViewport.width;
       context.viewportHeight = camera.pixelViewport.height;
@@ -155,16 +160,19 @@ export class BasicRenderPipeline {
 
     cullingResults.reset();
 
-    // Depth use camera's view and projection matrix
-    this._cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.viewProjectionMatrix);
-    context.applyVirtualCamera(camera._virtualCamera, depthPassEnabled);
+    // UI culling and sorting must use the same projection as the Forward draws.
+    cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.viewProjectionMatrix);
+    context.applyVirtualCamera(camera._virtualCamera, forwardFlipY);
     this._prepareRender(context);
+    const uiNeedsStencil = this._prepareUIRender?.(context);
 
     const batcherManager = engine._batcherManager;
     cullingResults.sortBatch(batcherManager);
     batcherManager.uploadBuffer();
 
     if (depthPassEnabled) {
+      // DepthOnly always renders to a 2D texture, even when Forward targets a cube face.
+      if (!context.flipProjection) context.applyVirtualCamera(camera._virtualCamera, true);
       depthOnlyPass.onRender(context, cullingResults);
     } else {
       camera.shaderData.setTexture(Camera._cameraDepthTextureProperty, engine._basicResources.whiteTexture2D);
@@ -178,14 +186,13 @@ export class BasicRenderPipeline {
       let depthFormat: TextureFormat | null;
       if (camera.renderTarget) {
         depthFormat = camera.renderTarget._depthFormat;
-      } else if (rhi._options.depth && rhi._options.stencil) {
-        depthFormat = TextureFormat.Depth24Stencil8;
-      } else if (rhi._options.depth) {
-        depthFormat = TextureFormat.Depth24;
-      } else if (rhi._options.stencil) {
-        depthFormat = TextureFormat.Stencil;
       } else {
-        depthFormat = null;
+        const needsStencil = rhi._options.stencil || uiNeedsStencil;
+        if (rhi._options.depth) {
+          depthFormat = needsStencil ? TextureFormat.Depth24Stencil8 : TextureFormat.Depth24;
+        } else {
+          depthFormat = needsStencil ? TextureFormat.Stencil : null;
+        }
       }
       this._internalColorTarget = pool.allocateRenderTarget(
         context.viewportWidth,
@@ -216,7 +223,11 @@ export class BasicRenderPipeline {
 
     this._saoPass?.onRender(context, willRenderAO ? depthOnlyPass.renderTarget : null);
 
-    this._drawRenderPass(context, camera, finalClearFlags);
+    if (context.flipProjection !== forwardFlipY) {
+      cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.ProjectionMatrix);
+      context.applyVirtualCamera(camera._virtualCamera, forwardFlipY);
+    }
+    this._drawRenderPass(context, finalClearFlags);
 
     // Return the per-frame leases so the next camera with matching shape can reuse them
     this._releaseFrameTargets();
@@ -233,7 +244,8 @@ export class BasicRenderPipeline {
     }
   }
 
-  private _drawRenderPass(context: RenderContext, camera: Camera, finalClearFlags: CameraClearFlags) {
+  private _drawRenderPass(context: RenderContext, finalClearFlags: CameraClearFlags) {
+    const camera = this._camera;
     const cullingResults = this._cullingResults;
     const { opaqueQueue, alphaTestQueue, transparentQueue } = cullingResults;
 
@@ -247,14 +259,7 @@ export class BasicRenderPipeline {
     const colorViewport = internalColorTarget ? PipelineUtils.defaultViewport : camera.viewport;
     const cubeFace = internalColorTarget ? undefined : context.cubeFace;
     const mipLevel = internalColorTarget ? 0 : context.mipLevel;
-    const needFlipProjection = !!colorTarget && cubeFace === undefined;
     const keepColorFlag = !!internalColorTarget && !(finalClearFlags & CameraClearFlags.Color);
-
-    if (context.flipProjection !== needFlipProjection) {
-      // Just add projection matrix update type is enough
-      cullingResults.setRenderUpdateFlagTrue(ContextRendererUpdateFlag.ProjectionMatrix);
-      context.applyVirtualCamera(camera._virtualCamera, needFlipProjection);
-    }
 
     if (keepColorFlag) {
       if (this._shouldCopyBackgroundColor) {
@@ -293,10 +298,7 @@ export class BasicRenderPipeline {
     }
 
     const maskManager = scene._maskManager;
-    if (finalClearFlags & CameraClearFlags.Stencil) {
-      maskManager.hasStencilWritten = false;
-    }
-
+    context.canClearStencil = context.hasStencil && !!(clearFlags & CameraClearFlags.Stencil);
     opaqueQueue.render(context, PipelineStage.Forward);
     alphaTestQueue.render(context, PipelineStage.Forward);
     if (finalClearFlags & CameraClearFlags.Color) {
@@ -309,6 +311,7 @@ export class BasicRenderPipeline {
 
     // Copy opaque texture
     if (camera.opaqueTextureEnabled) {
+      maskManager.exitMask(context);
       // Resolve MSAA color (and depthTexture if present) while keeping MSAA buffers intact for transparent pass
       rhi.finishRenderTarget(
         colorTarget,
@@ -316,10 +319,9 @@ export class BasicRenderPipeline {
         RenderBufferStoreAction.StoreAndResolve
       );
 
+      const flipProjection = context.flipProjection;
       this._opaqueTexturePass.onRender(context, <Texture2D>colorTarget!.getColorTexture(0));
-
-      // Should revert to original render target
-      context.flipProjection = needFlipProjection;
+      context.flipProjection = flipProjection;
       context.setRenderTarget(colorTarget, colorViewport, mipLevel, cubeFace);
     } else {
       camera.shaderData.setTexture(Camera._cameraOpaqueTextureProperty, null);
@@ -327,8 +329,8 @@ export class BasicRenderPipeline {
     }
 
     transparentQueue.render(context, PipelineStage.Forward);
-    // Revert stencil buffer generated by mask
-    maskManager.clearMask(context, PipelineStage.Forward);
+    maskManager.exitMask(context);
+    context.canClearStencil = false;
     this._saoPass?.release(camera);
 
     // Resolve internal MSAA color and discard transient depth/stencil before post-processing or final blit
@@ -394,37 +396,12 @@ export class BasicRenderPipeline {
    * @param renderElement - Render element
    */
   pushRenderElement(context: RenderContext, renderElement: RenderElement): void {
-    const { material } = renderElement;
-    const materialSubShader = material.shader.subShaders[0];
-    const replacementShader = context.replacementShader;
-    if (replacementShader) {
-      const replacementSubShaders = replacementShader.subShaders;
-      const { replacementTag } = context;
-      if (replacementTag) {
-        let replacementSuccess = false;
-        for (let j = 0, m = replacementSubShaders.length; j < m; j++) {
-          const subShader = replacementSubShaders[j];
-          if (subShader.getTagValue(replacementTag) === materialSubShader.getTagValue(replacementTag)) {
-            this._pushRenderElementByType(renderElement, subShader);
-            replacementSuccess = true;
-          }
-        }
-
-        if (
-          !replacementSuccess &&
-          context.replacementFailureStrategy === ReplacementFailureStrategy.KeepOriginalShader
-        ) {
-          this._pushRenderElementByType(renderElement, materialSubShader);
-        }
-      } else {
-        this._pushRenderElementByType(renderElement, replacementSubShaders[0]);
-      }
-    } else {
-      this._pushRenderElementByType(renderElement, materialSubShader);
-    }
+    const subShader = context.camera._getRenderSubShader(renderElement.material.shader.subShaders[0]);
+    if (subShader) this._pushRenderElementByType(renderElement, subShader);
   }
 
-  private _pushRenderElementByType(renderElement: RenderElement, subShader: SubShader): void {
+  /** @internal Submit an element with its selected SubShader. */
+  _pushRenderElementByType(renderElement: RenderElement, subShader: SubShader): void {
     const shaderPasses = subShader.passes;
     const cullingResults = this._cullingResults;
     renderElement.subShader = subShader;
@@ -442,9 +419,7 @@ export class BasicRenderPipeline {
         continue;
       }
 
-      // First queue keeps the original element; subsequent queues each get an isolated
-      // clone so per-queue batch state (`_isBatched`, `instancedRenderers`) doesn't
-      // leak across queues for multi-pass materials (e.g. Opaque + Transparent)
+      // Only the first queue can reuse the element. Each queue batches instances independently.
       let elementForQueue: RenderElement;
       if (pushedQueueFlags === RenderQueueFlags.None) {
         elementForQueue = renderElement;
@@ -483,6 +458,7 @@ export class BasicRenderPipeline {
     }
 
     const pass = material.shader.subShaders[0].passes[0];
+    prepareMaterialStencil(engine._renderContext, pass, material.shaderData);
     const compileMacros = Shader._compileMacros;
     ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
     const program = pass._getShaderProgram(engine, compileMacros);
@@ -497,10 +473,13 @@ export class BasicRenderPipeline {
     rhi.drawPrimitive(mesh._primitive, mesh.subMesh, program);
   }
 
+  /** @internal The UI package submits canvas elements and reports whether Forward needs stencil. */
+  declare _prepareUIRender?: (context: RenderContext) => boolean;
+
   private _prepareRender(context: RenderContext): void {
     const camera = context.camera;
     const { engine, enableFrustumCulling, cullingMask, _frustum: frustum } = camera;
-    const { _renderers: renderers, _canvases: canvases } = camera.scene!._componentsManager;
+    const renderers = camera.scene!._componentsManager._renderers;
 
     const rendererElements = renderers._elements;
     for (let i = renderers.length - 1; i >= 0; --i) {
@@ -518,23 +497,6 @@ export class BasicRenderPipeline {
       }
       renderer._prepareRender(context);
       renderer._renderFrameCount = engine.time.frameCount;
-    }
-
-    const canvasesElements = canvases._elements;
-    for (let i = canvases.length - 1; i >= 0; i--) {
-      const canvas = canvasesElements[i];
-      // Filter by camera culling mask
-      if (!(cullingMask & canvas.entity.layer)) {
-        continue;
-      }
-      if (!canvas._canRender(camera)) {
-        continue;
-      }
-      canvas._prepareRender(context);
-      const canvasElements = canvas._batchedRenderElements;
-      for (let j = 0, m = canvasElements.length; j < m; j++) {
-        this.pushRenderElement(context, canvasElements[j]);
-      }
     }
   }
 }

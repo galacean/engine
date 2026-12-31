@@ -5,7 +5,7 @@ export { ColorWriteMask } from "./enums/ColorWriteMask";
 export { CompareFunction } from "./enums/CompareFunction";
 export { CullMode } from "./enums/CullMode";
 export { RenderQueueType } from "./enums/RenderQueueType";
-export { RenderStateElementKey } from "./enums/RenderStateElementKey";
+export { RenderStateElementKey, type RenderStateElementMap } from "./enums/RenderStateElementKey";
 export { ShaderDataGroup } from "./enums/ShaderDataGroup";
 export { ShaderLanguage } from "./enums/ShaderLanguage";
 export { ShaderPreprocessorDirective } from "./enums/ShaderPreprocessorDirective";

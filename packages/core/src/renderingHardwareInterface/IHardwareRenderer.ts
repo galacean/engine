@@ -25,6 +25,10 @@ export interface IHardwareRenderer {
   readonly maxUniformBlockSize: number;
   /** Whether this device can execute rendering commands. */
   readonly supportsRendering: boolean;
+  /** Live pixel viewport (x, y, width, height) after binding a target. Copy values before changing the viewport. */
+  readonly currentViewport: Readonly<Pick<Vector4, "x" | "y" | "z" | "w">>;
+  /** @internal Attachments available on the main framebuffer, if known. */
+  readonly _mainFrameBufferAttachments?: { readonly depth?: boolean; readonly stencil?: boolean } | null;
   readonly capability: {
     readonly maxTextureSize: number;
     readonly maxAntiAliasing: number;

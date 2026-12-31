@@ -67,6 +67,11 @@ export class RenderTarget extends GraphicsResource {
     return this._colorTextures.length;
   }
 
+  /** @internal A depth renderbuffer participates in testing even when there is no depth texture. */
+  get _hasDepth(): boolean {
+    return this._depthFormat != null && this._depthFormat !== TextureFormat.Stencil;
+  }
+
   /**
    * Depth texture.
    */

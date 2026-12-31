@@ -1,4 +1,5 @@
 import {
+  MaskType,
   RendererUpdateFlags,
   Sprite,
   SpriteDrawMode,
@@ -1395,6 +1396,7 @@ describe("SpriteRenderer", async () => {
 
     spriteRenderer.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;
     expect(spriteRenderer.maskInteraction).to.eq(SpriteMaskInteraction.VisibleInsideMask);
+    expect(spriteRenderer._maskType).to.eq(MaskType.Sprite);
     const insideMaterial = spriteRenderer.getMaterial();
 
     spriteRenderer.maskInteraction = SpriteMaskInteraction.VisibleOutsideMask;
@@ -1403,6 +1405,7 @@ describe("SpriteRenderer", async () => {
 
     spriteRenderer.maskInteraction = SpriteMaskInteraction.None;
     expect(spriteRenderer.maskInteraction).to.eq(SpriteMaskInteraction.None);
+    expect(spriteRenderer._maskType).to.eq(MaskType.None);
     expect(spriteRenderer.getMaterial()).to.eq(noneMaterial);
 
     spriteRenderer.maskInteraction = SpriteMaskInteraction.VisibleInsideMask;

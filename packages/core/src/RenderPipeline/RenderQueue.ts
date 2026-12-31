@@ -1,14 +1,16 @@
-import { SpriteMaskInteraction } from "../2d/enums/SpriteMaskInteraction";
-import { BasicResources, RenderStateElementMap } from "../BasicResources";
+import type { Vector4 } from "@galacean/engine-math";
 import { Utils } from "../Utils";
-import { RenderQueueType, Shader } from "../shader";
+import { RenderQueueType } from "../shader";
 import { ConstantBufferBindingPoint } from "../shader/enums/ConstantBufferBindingPoint";
 import { ShaderMacroCollection } from "../shader/ShaderMacroCollection";
+import { type MaskOverrides, prepareMaterialStencil } from "./MaskManager";
+import { MaskType } from "./enums/MaskType";
+import { PipelineStage } from "./enums/PipelineStage";
 import { BatcherManager } from "./BatcherManager";
 import { InstanceBuffer } from "./InstanceBuffer";
 import { ContextRendererUpdateFlag, RenderContext } from "./RenderContext";
-import { RenderElement } from "./RenderElement";
-import { RenderQueueMaskType } from "./enums/RenderQueueMaskType";
+import type { RenderElement } from "./RenderElement";
+import type { RenderStateElementMap } from "../shader/enums/RenderStateElementKey";
 
 /**
  * @internal
@@ -31,6 +33,8 @@ export class RenderQueue {
   readonly elements = new Array<RenderElement>();
   readonly batchedElements = new Array<RenderElement>();
   rendererUpdateFlag = ContextRendererUpdateFlag.None;
+  private readonly _compileMacros = new ShaderMacroCollection();
+  private readonly _overrides: MaskOverrides = {};
 
   constructor(public renderQueueType: RenderQueueType) {}
 
@@ -47,10 +51,11 @@ export class RenderQueue {
     batcherManager.batch(this.elements, this.batchedElements);
   }
 
+  /** A mask geometry draw supplies its own transient states and bypasses receiver dispatch. */
   render(
     context: RenderContext,
     pipelineStageTagValue: string,
-    maskType: RenderQueueMaskType = RenderQueueMaskType.No
+    queueCustomRenderStates?: Readonly<RenderStateElementMap>
   ): void {
     const batchedElements = this.batchedElements;
     const length = batchedElements.length;
@@ -60,12 +65,12 @@ export class RenderQueue {
 
     const { engine, instanceId: cameraId, shaderData: cameraData } = context.camera;
     const scene = context.camera.scene!;
-    const { instanceId: sceneId, shaderData: sceneData, _maskManager: maskManager } = scene;
+    const { instanceId: sceneId, shaderData: sceneData } = scene;
+    const maskManager = pipelineStageTagValue === PipelineStage.Forward ? scene._maskManager : null;
     const renderCount = engine._renderCount;
     const rhi = engine._hardwareRenderer;
     const pipelineStageKey = RenderContext.pipelineStageKey;
     const renderQueueType = this.renderQueueType;
-    const needMaskType = maskType !== RenderQueueMaskType.No;
 
     for (let i = 0; i < length; i++) {
       const curElement = batchedElements[i];
@@ -82,33 +87,15 @@ export class RenderQueue {
         }
       }
 
-      // Resolve mask render states
-      const maskInteraction = component._maskInteraction;
-      const needMaskInteraction = maskInteraction !== SpriteMaskInteraction.None;
-      let customStates: RenderStateElementMap | null = null;
-
-      if (needMaskType) {
-        customStates = BasicResources.getMaskTypeRenderStates(maskType);
-      } else {
-        if (needMaskInteraction) {
-          maskManager.drawMask(context, pipelineStageTagValue, component._maskLayer);
-          customStates = BasicResources.getMaskInteractionRenderStates(maskInteraction);
-        } else {
-          maskManager.isReadStencil(material) && maskManager.clearMask(context, pipelineStageTagValue);
-        }
-        maskManager.isStencilWritten(material) && (maskManager.hasStencilWritten = true);
-      }
-
       const { shaderData: renderElementShaderData } = curElement;
       const shaderPasses = curElement.subShader.passes;
       const { shaderData: rendererData, instanceId: rendererId } = component;
       const { shaderData: materialData, instanceId: materialId } = material;
 
-      // Build compile macros
-      const compileMacros = Shader._compileMacros;
+      // Build compile macros once per element using this queue's own scratch collection so nested mask draws cannot clobber it.
+      const compileMacros = this._compileMacros;
       ShaderMacroCollection.unionCollection(component._globalShaderMacro, materialData._macroCollection, compileMacros);
       ShaderMacroCollection.unionCollection(compileMacros, engine._macroCollection, compileMacros);
-
       if (isInstanced) {
         compileMacros.enable(InstanceBuffer.gpuInstanceMacro);
       }
@@ -120,11 +107,23 @@ export class RenderQueue {
         }
 
         const renderState = shaderPass._renderState;
-        if (!needMaskType) {
+        if (!queueCustomRenderStates) {
           const passQueueType = renderState._getRenderQueueByShaderData(shaderPass._renderStateDataMap, materialData);
           if (passQueueType !== renderQueueType) {
             continue;
           }
+        }
+
+        let customRenderStates = queueCustomRenderStates;
+        let scissor: Readonly<Vector4> | undefined;
+        if (maskManager) {
+          if (!customRenderStates && component._maskType !== MaskType.None) {
+            const overrides = this._overrides;
+            if (!maskManager.drawMask(context, curElement, shaderPass, overrides)) continue;
+            scissor = overrides.scissor;
+            customRenderStates = overrides.customRenderStates;
+          }
+          prepareMaterialStencil(context, shaderPass, materialData, customRenderStates);
         }
 
         const program = shaderPass._getShaderProgram(engine, compileMacros);
@@ -200,11 +199,13 @@ export class RenderQueue {
           component._isFrontFaceInvert(),
           shaderPass._renderStateDataMap,
           material.shaderData,
-          customStates,
+          customRenderStates,
           renderElementShaderData
         );
 
-        // Draw
+        // Keep the same clip across all instance batches for this element.
+        if (scissor) rhi.scissor(scissor.x, scissor.y, scissor.z, scissor.w);
+
         const layout = program._instanceLayout;
         if (isInstanced && layout) {
           const { primitive, subPrimitive, instancedRenderers } = curElement;
@@ -223,6 +224,11 @@ export class RenderQueue {
           primitive.instanceCount = 0;
         } else {
           rhi.drawPrimitive(curElement.primitive, curElement.subPrimitive, program);
+        }
+
+        if (scissor) {
+          const viewport = rhi.currentViewport;
+          rhi.scissor(viewport.x, viewport.y, viewport.z, viewport.w);
         }
       }
     }

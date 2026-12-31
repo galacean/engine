@@ -382,6 +382,7 @@ describe("Blitter and WebGL render target load/store", () => {
     camera.opaqueTextureEnabled = true;
     camera.clearFlags = CameraClearFlags.Color;
     camera.renderTarget = target;
+    expect(camera.pixelViewport.width).toBe(8.5);
     camera.scene!.background.solidColor.set(0, 1, 0, 1);
 
     camera.render();
@@ -531,6 +532,48 @@ describe("Blitter and WebGL render target load/store", () => {
     expect(readPixel(color, 27, 8)).toEqual(red);
     expect(gl.getError()).toBe(gl.NO_ERROR);
   });
+
+  it.each(["screen", "linear render target"] as const)(
+    "preserves individual background pixels in a partial %s viewport",
+    (output) => {
+      const size = 100;
+      engine.canvas.setResolution(size, size);
+      const color = output === "screen" ? null : createColorTexture(engine, size);
+      const target = color ? new RenderTarget(engine, size, size, color, TextureFormat.Depth24Stencil8) : null;
+      const camera = createCamera(engine);
+      camera.renderTarget = target;
+      camera.enableHDR = !!target;
+      camera.msaaSamples = MSAASamples.None;
+      camera.clearFlags = CameraClearFlags.DepthStencil;
+      // 29 / 100 * 100 is just below 29. The copy and final viewport must agree in both axes.
+      camera.viewport.set(29 / size, 29 / size, 29 / size, 29 / size);
+
+      rhi.activeRenderTarget(target, fullViewport, !!target);
+      rhi.clearRenderTarget(engine, CameraClearFlags.Color, new Color(0, 0, 0, 1));
+      const marker = new Color(1, 0, 0, 1);
+      for (const x of [28, 43, 57]) {
+        rhi.scissor(x, 50, 1, 1);
+        rhi.clearRenderTarget(engine, CameraClearFlags.Color, marker);
+      }
+      rhi.scissor(0, 0, size, size);
+
+      const copyBackground = vi.spyOn(gl, target ? "blitFramebuffer" : "copyTexSubImage2D");
+      camera.render();
+
+      const pixel = new Uint8Array(4);
+      const readRed = (x: number): number => {
+        if (color) {
+          color.getPixelBuffer(x, 50, 1, 1, pixel);
+        } else {
+          gl.readPixels(x, 50, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        }
+        return pixel[0];
+      };
+      expect(copyBackground).toHaveBeenCalledOnce();
+      expect([28, 29, 43, 44, 57, 58].map(readRed)).toEqual([255, 0, 255, 0, 255, 0]);
+      expect(gl.getError()).toBe(gl.NO_ERROR);
+    }
+  );
 
   it("keeps the resolved MSAA background when a camera clears only depth and stencil", () => {
     const color = createColorTexture(engine);

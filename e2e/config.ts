@@ -604,6 +604,26 @@ export const E2E_CONFIG = {
       diffPercentage: 0.0129
     }
   },
+  UI: {
+    batchOrder: {
+      category: "UI",
+      caseFileName: "ui-batch-order",
+      threshold: 0,
+      diffPercentage: 0
+    },
+    UIMaskSprite: {
+      category: "UI",
+      caseFileName: "ui-mask",
+      threshold: 0,
+      diffPercentage: 0
+    },
+    UIMaskRectangle: {
+      category: "UI",
+      caseFileName: "ui-rectMask",
+      threshold: 0,
+      diffPercentage: 0.02
+    }
+  },
   Trail: {
     basic: {
       category: "Trail",
@@ -637,14 +657,6 @@ export const E2E_CONFIG = {
       caseFileName: "canvas-transparency",
       threshold: 0,
       diffPercentage: 0.044
-    }
-  },
-  UI: {
-    batchOrder: {
-      category: "UI",
-      caseFileName: "ui-batch-order",
-      threshold: 0,
-      diffPercentage: 0
     }
   }
 };

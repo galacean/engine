@@ -2,11 +2,11 @@ import { Matrix, Vector4 } from "@galacean/engine-math";
 import { Camera } from "../Camera";
 import { Engine } from "../Engine";
 import { VirtualCamera } from "../VirtualCamera";
-import { ReplacementFailureStrategy } from "../enums/ReplacementFailureStrategy";
 import { RenderBufferLoadAction } from "../renderingHardwareInterface";
-import { Shader, ShaderProperty } from "../shader";
+import { ShaderProperty } from "../shader";
 import { ShaderTagKey } from "../shader/ShaderTagKey";
 import { RenderTarget, TextureCubeFace } from "../texture";
+import { TextureUtils } from "../texture/TextureUtils";
 
 /**
  * @internal
@@ -34,14 +34,25 @@ export class RenderContext {
   viewportWidth: number;
   viewportHeight: number;
 
-  replacementShader: Shader | null;
-  replacementTag: ShaderTagKey | null | undefined;
-  replacementFailureStrategy: ReplacementFailureStrategy | null;
+  /** Current pass target. Null denotes the main framebuffer, including external XR framebuffers. */
+  renderTarget: RenderTarget | null = null;
+  /** The current view cleared stencil and no material has written it since. */
+  canClearStencil = false;
 
   flipProjection: boolean | null = false;
   viewMatrix: Matrix;
   projectionMatrix: Matrix;
   viewProjectionMatrix: Matrix;
+
+  get hasStencil(): boolean {
+    return this.renderTarget
+      ? TextureUtils.hasStencil(this.renderTarget._depthFormat)
+      : !!this.camera?.engine._hardwareRenderer._mainFrameBufferAttachments?.stencil;
+  }
+
+  get hasDepth(): boolean {
+    return this.renderTarget?._hasDepth ?? !!this.camera?.engine._hardwareRenderer._mainFrameBufferAttachments?.depth;
+  }
 
   applyVirtualCamera(virtualCamera: VirtualCamera, flipProjection: boolean | null): void {
     this.virtualCamera = virtualCamera;
@@ -74,13 +85,14 @@ export class RenderContext {
   setRenderTarget(
     destination: RenderTarget | null,
     viewport: Vector4,
-    mipLevel?: number,
+    mipLevel = 0,
     faceIndex?: TextureCubeFace,
     colorLoadAction?: RenderBufferLoadAction
   ) {
     const engine = this.camera.engine;
     const rhi = engine._hardwareRenderer;
     rhi.activeRenderTarget(destination, viewport, this.flipProjection, mipLevel, faceIndex, colorLoadAction);
+    this.renderTarget = destination;
 
     if (destination) {
       engine._macroCollection.disable(Engine._outputSRGBCorrectMacro);
@@ -91,6 +103,7 @@ export class RenderContext {
 
   garbageCollection(): void {
     this.camera = null!;
+    this.renderTarget = null;
   }
 }
 
