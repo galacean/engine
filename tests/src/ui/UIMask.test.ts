@@ -48,7 +48,7 @@ function makeHalfAlphaSprite(f: Fixture, alphaLeft = 255, alphaRight = 0): Sprit
 }
 
 describe("UIMask core", () => {
-  it("keeps point-filtered alpha texel boundaries in place with or without a covering ancestor", async () => {
+  it("matches Image at point-filtered texel boundaries with or without a covering ancestor", async () => {
     const f = await createFixture(CanvasRenderMode.WorldSpace, { existingStencil: true, existingDepth: true });
     f.root.findByName("camera")!.getComponent(Camera)!.msaaSamples = MSAASamples.None;
     const texture = new Texture2D(f.engine, 4, 1);
@@ -59,17 +59,40 @@ describe("UIMask core", () => {
     const pattern = new Sprite(f.engine, texture);
     const cover = setSpriteMask(addMask(f.ui, 2000, 2000), f.sprite);
     const mask = setSpriteMask(addMask(cover.entity, 82, 82), pattern);
-    addImage(f, mask.entity, 2400, 2400);
+    const image = addImage(f, mask.entity, 82, 82);
     mask.entity.transform.setPosition(0.001, 0.001, 0);
-    const samples = (nested: boolean) => {
-      cover.enabled = nested;
+    const samples = () => {
       render(f);
-      // Cross both alpha transitions at pixel centers, with opaque and transparent controls between them.
       return [40, 43, 60, 84, 90].map((i) => pixel(f, i, 64)[0]);
     };
-    const single = samples(false);
-    expect(single).toEqual([0, 0, 255, 0, 255]);
-    expect(samples(true)).toEqual(single);
+
+    cover.enabled = mask.enabled = false;
+    image.sprite = pattern;
+    const expected = samples();
+    // Use Image as the reference at the two texel boundaries (x = 43 and 84).
+    expect(expected[0]).toBe(0);
+    expect(expected[2]).toBe(255);
+    mask.enabled = true;
+    image.sprite = f.sprite;
+    expect(samples()).toEqual(expected);
+    cover.enabled = true;
+    expect(samples()).toEqual(expected);
+  });
+
+  it("samples the lower mip level when a Sprite mask is drawn at half size", async () => {
+    const f = await createFixture();
+    const texture = new Texture2D(f.engine, 16, 16);
+    // Transparent at full resolution, opaque at half resolution.
+    texture.setPixelBuffer(new Uint8Array(16 * 16 * 4));
+    texture.setPixelBuffer(new Uint8Array(8 * 8 * 4).fill(255), 1);
+    const mask = setSpriteMask(addMask(f.ui, 16, 16), new Sprite(f.engine, texture));
+    addImage(f, mask.entity, 16, 16);
+    render(f);
+    expect(pixel(f, 64, 64)[0]).toBe(0);
+
+    (mask.entity.transform as UITransform).size.set(8, 8);
+    render(f);
+    expect(pixel(f, 64, 64)[0]).toBe(255);
   });
 
   it("samples the same fractional Sprite region as Image for Inside and Outside masks", async () => {
@@ -416,6 +439,61 @@ describe("UIMask core", () => {
     expect(image._maskType).toBe(MaskType.None);
   });
 
+  it("reuses stencil data and refreshes Sprite sampling after a Rect interval", async () => {
+    const f = await createFixture();
+    const sprite = makeHalfAlphaSprite(f);
+    const mask = setSpriteMask(addMask(f.ui, 48, 48), sprite);
+    addImage(f, mask.entity, 64, 64);
+    render(f);
+    const data = mask._getOrCreateShaderData();
+    const mvp = data.getMatrix(UIMask._mvpProperty);
+    const uv = data.getVector4("renderElement_MaskUV");
+
+    mask.shape = UIMaskShape.Rect;
+    expect(data.getTexture("renderElement_MaskTexture")).toBeNull();
+    sprite.texture = makeHalfAlphaSprite(f, 0, 128).texture;
+    sprite.texture!.filterMode = TextureFilterMode.Point;
+    sprite.region.set(0.5, 0, 0.5, 1);
+    mask.alphaThreshold = 0.75;
+
+    mask.shape = UIMaskShape.Sprite;
+    render(f);
+    expect(mask._getOrCreateShaderData()).toBe(data);
+    expect(data.getMatrix(UIMask._mvpProperty)).toBe(mvp);
+    expect(data.getVector4("renderElement_MaskUV")).toBe(uv);
+    expect(pixel(f, 52, 64)[0]).toBe(0);
+    mask.alphaThreshold = 0.25;
+    render(f);
+    expect(data.getMatrix(UIMask._mvpProperty)).toBe(mvp);
+    expect(pixel(f, 52, 64)[0]).toBe(255);
+  });
+
+  it("keeps Sprite UVs and alpha thresholds independent after cloning a rendered mask", async () => {
+    const f = await createFixture();
+    const sprite = makeHalfAlphaSprite(f, 255, 128);
+    sprite.texture!.filterMode = TextureFilterMode.Point;
+    const mask = setSpriteMask(addMask(f.ui, 48, 48), sprite);
+    mask.entity.transform.setPosition(-32, 0, 0);
+    mask.alphaThreshold = 0.75;
+    addImage(f, mask.entity, 48, 48);
+    render(f);
+
+    const clone = mask.entity.clone().getComponent(UIMask)!;
+    clone.entity.parent = f.ui;
+    clone.entity.transform.setPosition(32, 0, 0);
+    clone.sprite = sprite.clone();
+    render(f);
+    clone.sprite.region.set(0.5, 0, 0.5, 1);
+    render(f);
+    expect(pixel(f, 20, 64)[0]).toBe(255);
+    expect(pixel(f, 84, 64)[0]).toBe(0);
+
+    clone.alphaThreshold = 0.25;
+    render(f);
+    expect(pixel(f, 44, 64)[0]).toBe(0);
+    expect(pixel(f, 84, 64)[0]).toBe(255);
+  });
+
   it("writes a shared rotated stencil mask once across texture changes", async () => {
     const f = await createFixture();
     const mask = addMask(f.ui, 80, 80);
@@ -449,10 +527,12 @@ describe("UIMask core", () => {
     expect(pixel(f, 84, 64)[0]).toBe(255);
 
     const positions = vi.spyOn(sprite, "_getPositions");
+    const uvs = vi.spyOn(sprite, "_getUVs");
     render(f);
     outer.alphaThreshold = 0.8;
     render(f);
     expect(pixel(f, 84, 64)[0]).toBe(0);
+    expect(uvs).not.toHaveBeenCalled();
     sprite.atlasRegion = new Rect(0, 0, 0.5, 1);
     render(f);
     expect(pixel(f, 84, 64)[0]).toBe(255);
@@ -461,6 +541,8 @@ describe("UIMask core", () => {
     expect(pixel(f, 84, 64)[0]).toBe(0);
     sprite.texture = f.sprite.texture;
     expectVisible(f, image, 84, 64, true);
+    expect(uvs).toHaveBeenCalledTimes(2);
+    uvs.mockRestore();
     expect(positions).not.toHaveBeenCalled();
     positions.mockRestore();
 

@@ -1,5 +1,4 @@
-import { BoundingBox, type Engine, RenderElement, Utils, Vector4, VertexMergeBatcher } from "@galacean/engine";
-import { preservesWorldXYOverlap, projectBox } from "./UIBounds";
+import { type RenderElement, Utils, type Vector4 } from "@galacean/engine";
 import type { UIRenderer } from "./UIRenderer";
 
 /**
@@ -22,7 +21,6 @@ export class UIBatchSorter {
   // Spatial-hash is fastest when cell size ≈ typical element size (one element per cell).
   // UI elements typically span ~10% of the canvas → 10×10 grid.
   private static readonly _gridDim = 10;
-  private static readonly _worldBounds = new BoundingBox();
 
   private static readonly _entries = new Array<SortEntry>();
   private static readonly _grid: GridCell[][] = [];
@@ -31,12 +29,10 @@ export class UIBatchSorter {
 
   /**
    * Reorders `elements` in place for optimal batching.
-   * @param elements - Elements in hierarchy order
-   * @param cameraContext - Omit for Overlay, whose bounds are already in canvas pixels
+   * @param elements - Elements in hierarchy order with sort bounds in a common coordinate space
    */
-  static sort(elements: RenderElement[], cameraContext?: Engine["_renderContext"]): void {
+  static sort(elements: RenderElement[]): void {
     if (elements.length < 2) return;
-    if (cameraContext) this._prepareCameraBounds(elements, cameraContext);
 
     const count = elements.length;
     const gridDim = this._gridDim;
@@ -111,7 +107,7 @@ export class UIBatchSorter {
             const other = cell[j];
             const otherDepth = other.depth;
             if (otherDepth < maxDepth || (otherDepth === maxDepth && maxDepthIncompatible)) continue;
-            if (!UIBatchSorter._rectOverlap(bounds, other.bounds)) continue;
+            if (!UIBatchSorter._rectOverlap(bounds, other.bounds!)) continue;
             const otherIncompatible =
               other.materialId !== materialId || other.textureId !== textureId || other.clipId !== clipId;
             if (otherDepth > maxDepth) {
@@ -139,54 +135,14 @@ export class UIBatchSorter {
     Utils._quickSort(entries, 0, count, UIBatchSorter._compareEntries);
     for (let i = 0; i < count; i++) {
       const entry = entries[i];
-      elements[i] = entry.element;
-      entry.element = null!;
-      entry.bounds = null!;
+      elements[i] = entry.element!;
+      entry.element = null;
+      entry.bounds = null;
     }
     for (let k = 0, n = dirtyCells.length; k < n; k += 2) {
       grid[dirtyCells[k]][dirtyCells[k + 1]].length = 0;
     }
     dirtyCells.length = 0;
-  }
-
-  private static _prepareCameraBounds(elements: RenderElement[], context: Engine["_renderContext"]): void {
-    const { enableFrustumCulling } = context.camera;
-    const vp = context.virtualCamera.viewProjectionMatrix;
-    // Masks and shaders that can move vertices require screen-space overlap tests for the entire canvas.
-    let useWorldXY = enableFrustumCulling && preservesWorldXYOverlap(vp);
-    if (useWorldXY) {
-      for (let i = 0, n = elements.length; i < n; i++) {
-        const element = elements[i];
-        if ((element.component as UIRenderer)._parentMask || VertexMergeBatcher.disablesBatching(element.subShader)) {
-          useWorldXY = false;
-          break;
-        }
-      }
-    }
-
-    for (let i = 0, n = elements.length; i < n; i++) {
-      const element = elements[i];
-      const renderer = element.component as UIRenderer;
-      // Masked bounds were clipped during collection. Text can emit multiple elements for one renderer.
-      if (renderer._parentMask || (i > 0 && renderer === elements[i - 1].component)) continue;
-
-      const bounds = renderer._sortBounds;
-      if (!useWorldXY && VertexMergeBatcher.disablesBatching(element.subShader)) {
-        bounds.set(-1, -1, 1, 1);
-        continue;
-      }
-
-      const box = renderer._getRenderBounds(this._worldBounds);
-      if (!box) continue;
-      if (useWorldXY) {
-        bounds.set(box.min.x, box.min.y, box.max.x, box.max.y);
-      } else {
-        projectBox(box, vp, true, bounds);
-        if (!enableFrustumCulling) {
-          bounds.set(Math.max(-1, bounds.x), Math.max(-1, bounds.y), Math.min(1, bounds.z), Math.min(1, bounds.w));
-        }
-      }
-    }
   }
 
   private static _rectOverlap(a: Vector4, b: Vector4): boolean {
@@ -209,11 +165,11 @@ type GridCell = SortEntry[];
 // Material, texture, clip ID and bounds are flattened to avoid
 // multi-hop property access in the hot inner loop and the sort comparator.
 class SortEntry {
-  element: RenderElement;
+  element: RenderElement | null = null;
   hierarchyIndex = 0;
   depth = 0;
   materialId = 0;
   textureId = 0;
   clipId = 0;
-  bounds: Vector4;
+  bounds: Vector4 | null = null;
 }

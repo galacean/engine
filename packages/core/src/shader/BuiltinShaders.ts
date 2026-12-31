@@ -16,7 +16,7 @@ export interface BuiltinShaders {
   readonly spriteMask: Shader;
   readonly text: Shader;
   readonly trail: Shader;
-  readonly uiMaskStencil: Shader;
+  readonly uiMask: Shader;
   readonly ui: Shader;
   readonly spine: Shader;
   readonly particle: Shader;

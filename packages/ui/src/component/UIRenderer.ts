@@ -1,35 +1,35 @@
+import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } from "@galacean/engine";
 import {
-  VertexMergeBatcher,
   Color,
   DependentMode,
-  PipelineStage,
-  TextureUtils,
   Entity,
   EntityModifyFlags,
   MaskType,
   Matrix,
+  PipelineStage,
   Ray,
-  Renderer,
-  RendererUpdateFlags,
   RenderElement,
   RenderQueueFlags,
+  Renderer,
+  RendererUpdateFlags,
   ShaderMacroCollection,
   ShaderProperty,
   ShaderTagKey,
+  TextureUtils,
   Vector3,
   Vector4,
+  VertexMergeBatcher,
   dependentComponents,
   ignoreClone
 } from "@galacean/engine";
-import type { BoundingBox, Camera, Material, PrimitiveChunkManager, SubShader } from "@galacean/engine";
 import { Utils } from "../Utils";
-import { intersectRayXYPlane } from "./UIBounds";
-import type { UIMask } from "./advanced/UIMask";
 import { UIHitResult } from "../input/UIHitResult";
 import { IGraphics } from "../interface/IGraphics";
+import { intersectRayXYPlane } from "./UIBounds";
 import { EntityUIModifyFlags, UICanvas } from "./UICanvas";
 import { GroupModifyFlags, UIGroup } from "./UIGroup";
 import { UITransform } from "./UITransform";
+import type { UIMask } from "./advanced/UIMask";
 
 @dependentComponents(UITransform, DependentMode.AutoAdd)
 export class UIRenderer extends Renderer implements IGraphics {
@@ -58,7 +58,7 @@ export class UIRenderer extends Renderer implements IGraphics {
    */
   raycastPadding: Vector4 = new Vector4(0, 0, 0, 0);
   /** @internal */
-  _rootCanvas: UICanvas | null;
+  _rootCanvas: UICanvas | null = null;
   /** @internal */
   @ignoreClone
   _indexInRootCanvas: number = -1;
@@ -69,7 +69,7 @@ export class UIRenderer extends Renderer implements IGraphics {
   @ignoreClone
   _rootCanvasListeningEntities: Entity[] = [];
   /** @internal */
-  _group: UIGroup | null;
+  _group: UIGroup | null = null;
   /** @internal */
   @ignoreClone
   _indexInGroup: number = -1;
@@ -141,14 +141,14 @@ export class UIRenderer extends Renderer implements IGraphics {
   /**
    * @internal
    */
-  override _batch(preElement, curElement): void {
+  override _batch(preElement: RenderElement, curElement: RenderElement): void {
     VertexMergeBatcher.batch(preElement, curElement);
   }
 
   /**
    * @internal
    */
-  override _updateTransformShaderData(context, onlyMVP: boolean): void {
+  override _updateTransformShaderData(context: any, onlyMVP: boolean): void {
     // @ts-ignore
     this._updateWorldSpaceTransformShaderData(context, onlyMVP);
   }
@@ -156,7 +156,7 @@ export class UIRenderer extends Renderer implements IGraphics {
   /**
    * @internal
    */
-  override _prepareRender(context, canvas = this._getRootCanvas()!): void {
+  override _prepareRender(context: any, canvas = this._getRootCanvas()!): void {
     // A renderer can contribute to multiple camera views in the same frame.
     if (this._renderFrameCount !== this.engine.time.frameCount) {
       this._update(context);
@@ -294,7 +294,7 @@ export class UIRenderer extends Renderer implements IGraphics {
     return this.engine._batcherManager.primitiveChunkManagerUI;
   }
 
-  protected override _render(context, elements?: RenderElement[], referenceResolutionPerUnit?: number): void {
+  protected override _render(context: any, elements?: RenderElement[], referenceResolutionPerUnit?: number): void {
     super._render(context);
   }
 
@@ -335,9 +335,15 @@ export class UIRenderer extends Renderer implements IGraphics {
     const transform = <UITransform>this._transformEntity!.transform;
     const normal = UIRenderer._tempNormal;
     const localPosition = UIRenderer._tempVec31;
-    const screen = UIRenderer._pickScreenPoint;
-    const distance = intersectRayXYPlane(ray, transform.worldMatrix, localPosition, normal, vp, screen);
+    const distance = intersectRayXYPlane(ray, transform.worldMatrix, localPosition, normal);
     if (distance === null || !this._hitTest(localPosition)) return false;
+
+    const point = ray.getPoint(distance, UIRenderer._tempVec30);
+    const screen = UIRenderer._pickScreenPoint;
+    if (vp) {
+      Vector3.transformToVec4(point, vp, screen);
+      if (!(screen.w > 0 && Math.abs(screen.z) <= screen.w)) return false;
+    }
 
     if (mask) {
       const material = this._getEffectiveMaterial();
@@ -359,7 +365,7 @@ export class UIRenderer extends Renderer implements IGraphics {
     out.distance = Math.abs(distance);
     out.entity = this.entity;
     out.normal.copyFrom(normal);
-    ray.getPoint(distance, out.point);
+    out.point.copyFrom(point);
     return true;
   }
 

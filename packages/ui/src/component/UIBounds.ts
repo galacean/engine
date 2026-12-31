@@ -8,7 +8,7 @@ const normal = new Vector3();
 const offset = new Vector3();
 
 /** Intersect using only the world XY basis so a flattened Z scale still supports picking. */
-function intersectRayXYBasis(ray: Ray, world: Matrix, outLocal: Vector3): number | null {
+export function intersectRayXYPlane(ray: Ray, world: Matrix, outLocal: Vector3, outNormal: Vector3): number | null {
   const e = world.elements;
   axisX.set(e[0], e[1], e[2]);
   axisY.set(e[4], e[5], e[6]);
@@ -25,26 +25,9 @@ function intersectRayXYBasis(ray: Ray, world: Matrix, outLocal: Vector3): number
   const dy = Vector3.dot(axisY, offset);
   const xy = Vector3.dot(axisX, axisY);
   outLocal.set((axisY.lengthSquared() * dx - xy * dy) / det, (axisX.lengthSquared() * dy - xy * dx) / det, 0);
-  return t;
-}
 
-export function intersectRayXYPlane(
-  ray: Ray,
-  world: Matrix,
-  outLocal: Vector3,
-  outNormal: Vector3,
-  vp: Matrix | null,
-  outScreen: Vector4
-): number | null {
-  const t = intersectRayXYBasis(ray, world, outLocal);
-  if (t === null) return null;
-  if (vp) {
-    Vector3.transformToVec4(ray.getPoint(t, offset), vp, outScreen);
-    if (!(outScreen.w > 0 && Math.abs(outScreen.z) <= outScreen.w)) return null;
-  }
-  const e = world.elements;
   const sign = normal.x * e[8] + normal.y * e[9] + normal.z * e[10] < 0 ? 1 : -1;
-  Vector3.scale(normal, sign / normal.length(), outNormal);
+  Vector3.scale(normal, sign / Math.sqrt(det), outNormal);
   return t;
 }
 
@@ -139,7 +122,7 @@ export function cameraMaskEdgeTolerance(coordinate: number): number {
   return (1 + Math.abs(coordinate)) * 4.7683716e-7;
 }
 
-/** First pixel center on or beyond an NDC edge. Shared by Scissor and single-sample Stencil. */
+/** First pixel center on or beyond an NDC edge, shared by Inside and Outside rectangles. */
 function pixelEdge(edge: number, pixels: number): number {
   if (edge <= -1 || pixels === 0) return 0;
   if (edge >= 1) return pixels;

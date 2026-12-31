@@ -73,7 +73,7 @@ The renderer intersects all `VisibleInside` rectangles aligned with the viewport
 
 Sprite masks, `VisibleOutside` masks and other rectangles use stencil alongside the scissor. Each stencil mask uses one bit starting at the least significant bit. The renderer uses the first eight stencil masks from the root Canvas down and ignores deeper stencil masks. Scissor rectangles use no bits and still apply at any depth. Keep custom stencil values out of the bits used by UI masks. The separate 2D SpriteMask uses a full-byte overlap counter.
 
-Pointer hits use the continuous position on the projected mask. Scissors snap to pixel centers. Stencil geometry uses the GPU's rasterization rules, so hits very close to an edge can differ from the visible samples.
+In every Canvas mode, axis-aligned rectangles use the same whole-pixel boundaries for `VisibleInside` and `VisibleOutside`, even with MSAA. Other stencil shapes use the GPU's rasterization rules. Pointer hits use the continuous position on the projected mask, so hits very close to an edge can differ from the visible samples.
 
 ### Targets and custom shaders
 

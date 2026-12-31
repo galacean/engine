@@ -7,6 +7,10 @@ import {
   Logger,
   MathUtil,
   Matrix,
+  ShaderData,
+  ShaderDataGroup,
+  ShaderMacro,
+  ShaderProperty,
   Sprite,
   SpriteModifyFlags,
   Vector2,
@@ -41,6 +45,13 @@ const local = new Vector3();
  */
 @dependentComponents(UITransform, DependentMode.AutoAdd)
 export class UIMask extends Component {
+  /** @internal */
+  static readonly _mvpProperty = ShaderProperty.getByName("renderElement_MaskMVP");
+  private static readonly _spriteMacro = ShaderMacro.getByName("UI_MASK_SPRITE");
+  private static readonly _textureProperty = ShaderProperty.getByName("renderElement_MaskTexture");
+  private static readonly _uvProperty = ShaderProperty.getByName("renderElement_MaskUV");
+  private static readonly _alphaThresholdProperty = ShaderProperty.getByName("renderElement_MaskAlphaThreshold");
+
   // Mask settings.
   private _maskInteraction = UIMaskInteraction.VisibleInside;
   private _shape = UIMaskShape.Rect;
@@ -92,6 +103,8 @@ export class UIMask extends Component {
   private _warnedStencilOverflow = false;
 
   // Rendering data for culling, sorting and stencil draws.
+  @ignoreClone
+  private _shaderData?: ShaderData;
   /** @internal Conservative bounds including whole pixels admitted by the scissor. */
   @ignoreClone
   readonly _renderBounds = new Vector4();
@@ -128,6 +141,7 @@ export class UIMask extends Component {
   set shape(value: UIMaskShape) {
     if (this._shape !== value) {
       this._shape = value;
+      if (this._shaderData) this._updateShapeShaderData(this._shaderData);
       this._setDirty(UIMaskUpdateFlags.Geometry);
     }
   }
@@ -149,7 +163,11 @@ export class UIMask extends Component {
       value._updateFlagManager.addListener(this._onSpriteChange);
     }
     this._sprite = value;
-    if (this._shape === UIMaskShape.Sprite) this._setDirty(UIMaskUpdateFlags.Geometry);
+    if (this._shape === UIMaskShape.Sprite) {
+      this._shaderData?.setTexture(UIMask._textureProperty, value?.texture ?? null);
+      this._updateUVs();
+      this._setDirty(UIMaskUpdateFlags.Geometry);
+    }
   }
 
   /** Minimum sprite alpha value considered covered when `shape` is `UIMaskShape.Sprite`. */
@@ -158,11 +176,44 @@ export class UIMask extends Component {
   }
 
   set alphaThreshold(value: number) {
-    this._alphaThreshold = Number.isNaN(value) ? 0.5 : MathUtil.clamp(value, 0, 1);
+    value = Number.isNaN(value) ? 0.5 : MathUtil.clamp(value, 0, 1);
+    if (this._alphaThreshold !== value) {
+      this._alphaThreshold = value;
+      if (this._shape === UIMaskShape.Sprite) this._shaderData?.setFloat(UIMask._alphaThresholdProperty, value);
+    }
   }
 
-  /** @internal Point-filtered stencil sprites and picking share the inverse of the projected basis. */
-  get _inverse(): Matrix {
+  /** @internal Only masks drawn into the stencil buffer need shader data. */
+  _getOrCreateShaderData(): ShaderData {
+    let shaderData = this._shaderData;
+    if (!shaderData) {
+      shaderData = this._shaderData = new ShaderData(ShaderDataGroup.RenderElement);
+      shaderData.setMatrix(UIMask._mvpProperty, new Matrix());
+      this._updateShapeShaderData(shaderData);
+    }
+    return shaderData;
+  }
+
+  private _updateShapeShaderData(data: ShaderData): void {
+    if (this._shape === UIMaskShape.Sprite) {
+      data.enableMacro(UIMask._spriteMacro);
+      data.setTexture(UIMask._textureProperty, this._sprite?.texture ?? null);
+      data.setFloat(UIMask._alphaThresholdProperty, this._alphaThreshold);
+      if (!data.getVector4(UIMask._uvProperty)) data.setVector4(UIMask._uvProperty, new Vector4());
+      this._updateUVs();
+    } else {
+      data.disableMacro(UIMask._spriteMacro);
+      data.setTexture(UIMask._textureProperty, null);
+    }
+  }
+
+  private _updateUVs(): void {
+    if (!this._shaderData || !this._sprite) return;
+    const uv = this._sprite._getUVs();
+    this._shaderData.getVector4(UIMask._uvProperty).set(uv[0].x, uv[0].y, uv[3].x, uv[3].y);
+  }
+
+  private get _inverse(): Matrix {
     // Affine Overlay masks already have their projected quad in canvas pixels.
     const basis = (this._basis ??= setBasis(new Matrix(), this._maskWorld.elements, false));
     if (this._dirtyUpdateFlag & UIMaskUpdateFlags.Inverse) {
@@ -407,9 +458,14 @@ export class UIMask extends Component {
     switch (flag) {
       case SpriteModifyFlags.region:
       case SpriteModifyFlags.atlasRegionOffset:
+        this._updateUVs();
         this._setDirty(UIMaskUpdateFlags.Geometry);
         break;
+      case SpriteModifyFlags.atlasRegion:
+        this._updateUVs();
+        break;
       case SpriteModifyFlags.texture:
+        this._shaderData?.setTexture(UIMask._textureProperty, this._sprite!.texture);
         // Swapping two live textures only changes sampling. Losing or restoring one affects the shape.
         if (!this._sprite?.texture || !this._hasValidGeometry) this._setDirty(UIMaskUpdateFlags.Geometry);
         break;

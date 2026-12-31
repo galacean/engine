@@ -54,11 +54,6 @@ export class RenderContext {
     return this.renderTarget?._hasDepth ?? !!this.camera?.engine._hardwareRenderer._mainFrameBufferAttachments?.depth;
   }
 
-  get singleSampleTarget(): boolean {
-    const { renderTarget: target, camera } = this;
-    return !!target && Math.min(target.antiAliasing, camera.engine._hardwareRenderer.capability.maxAntiAliasing) <= 1;
-  }
-
   applyVirtualCamera(virtualCamera: VirtualCamera, flipProjection: boolean | null): void {
     this.virtualCamera = virtualCamera;
     this.flipProjection = flipProjection;

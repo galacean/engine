@@ -382,7 +382,7 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
     } else {
       this._collectCamera(context);
     }
-    UIBatchSorter.sort(renderElements, overlay ? undefined : context);
+    UIBatchSorter.sort(renderElements);
 
     const batchedRenderElements = this._batchedRenderElements;
     batchedRenderElements.length = 0;
@@ -554,6 +554,48 @@ export class UICanvas extends Component implements IElement, ICloneHook<UICanvas
       }
       renderer._prepareRender(context, this);
       renderer._renderFrameCount = frameCount;
+    }
+
+    if (this._renderElements.length > 1) this._prepareCameraSortBounds(context, worldXY);
+  }
+
+  private _prepareCameraSortBounds(context: RenderContext, useWorldXY: boolean): void {
+    const elements = this._renderElements;
+    // A single masked or vertex-displaced draw requires the entire canvas to sort in NDC.
+    if (useWorldXY) {
+      for (let i = 0, n = elements.length; i < n; i++) {
+        const element = elements[i];
+        if ((element.component as UIRenderer)._parentMask || VertexMergeBatcher.disablesBatching(element.subShader)) {
+          useWorldXY = false;
+          break;
+        }
+      }
+    }
+
+    const vp = context.virtualCamera.viewProjectionMatrix;
+    const { enableFrustumCulling } = context.camera;
+    for (let i = 0, n = elements.length; i < n; i++) {
+      const element = elements[i];
+      const renderer = element.component as UIRenderer;
+      // Masked bounds were clipped during collection. Text can emit multiple elements for one renderer.
+      if (renderer._parentMask || (i > 0 && renderer === elements[i - 1].component)) continue;
+
+      const bounds = renderer._sortBounds;
+      if (!useWorldXY && VertexMergeBatcher.disablesBatching(element.subShader)) {
+        bounds.set(-1, -1, 1, 1);
+        continue;
+      }
+
+      const box = renderer._getRenderBounds(UICanvas._renderBounds);
+      if (!box) continue;
+      if (useWorldXY) {
+        bounds.set(box.min.x, box.min.y, box.max.x, box.max.y);
+      } else {
+        projectBox(box, vp, true, bounds);
+        if (!enableFrustumCulling) {
+          bounds.set(Math.max(-1, bounds.x), Math.max(-1, bounds.y), Math.min(1, bounds.z), Math.min(1, bounds.w));
+        }
+      }
     }
   }
 

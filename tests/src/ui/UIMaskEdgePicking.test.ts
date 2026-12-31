@@ -61,6 +61,34 @@ it.each([false, true])(
   }
 );
 
+it.each([
+  [CanvasRenderMode.ScreenSpaceOverlay, false],
+  [CanvasRenderMode.ScreenSpaceOverlay, true],
+  [CanvasRenderMode.ScreenSpaceCamera, false],
+  [CanvasRenderMode.WorldSpace, false]
+])(
+  "keeps Inside and Outside edges complementary with MSAA (mode=%i, screen stencil=%s)",
+  async (mode, existingStencil) => {
+    const f = await createFixture(mode, { antialias: mode === CanvasRenderMode.ScreenSpaceOverlay, existingStencil });
+    const camera = f.root.findByName("camera")!.getComponent(Camera)!;
+    camera.msaaSamples = MSAASamples.FourX;
+    const mask = addMask(f.ui, 40, 40);
+    addImage(f, mask.entity, 120, 120);
+
+    // Move the left edge across the center of pixel 64.
+    for (const offset of [-0.25, 0, 0.0015, 0.25]) {
+      mask.entity.transform.position.x = 20.5 + offset;
+      mask.maskInteraction = UIMaskInteraction.VisibleInside;
+      render(f);
+      const inside = pixel(f, 64, 64)[0];
+      mask.maskInteraction = UIMaskInteraction.VisibleOutside;
+      render(f);
+      const outside = pixel(f, 64, 64)[0];
+      expect([inside, outside], `offset=${offset}`).toEqual(offset <= 0 ? [255, 0] : [0, 255]);
+    }
+  }
+);
+
 it("keeps the center pixel on the inclusive edge of an offset viewport in both mask paths", async () => {
   const { f, camera, cover, transform } = await createEdge();
   const color = new Texture2D(f.engine, 128, 128, TextureFormat.R8G8B8A8_UNorm, false, false);

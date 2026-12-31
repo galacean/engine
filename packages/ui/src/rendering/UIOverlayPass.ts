@@ -145,7 +145,7 @@ export class UIOverlayPass {
   private _compositeLayer(scene: Scene, target: RenderTarget): void {
     const engine = this._engine;
     if (!this._compositeMaterial) {
-      this._compositeMaterial = new Material(engine, Engine._builtinShaders.uiMaskStencil);
+      this._compositeMaterial = new Material(engine, Engine._builtinShaders.uiMask);
       this._compositeMaterial.isGCIgnored = true;
     }
     engine._hardwareRenderer.finishRenderTarget(target, RenderBufferStoreAction.Store, RenderBufferStoreAction.Discard);
