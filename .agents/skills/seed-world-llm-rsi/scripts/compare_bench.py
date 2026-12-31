@@ -14,15 +14,26 @@ def load_json(path: str) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def case_tokens(case: dict[str, Any]) -> int | None:
+    usage = case.get("usageSummary", {})
+    # Legacy summaries substituted 0 for missing telemetry.
+    total = usage.get("totalTokens")
+    if total == 0 and "reportedRequests" not in usage:
+        return None
+    return total
+
+
 def agg_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
     n = len(cases)
     passed = sum(1 for c in cases if c.get("taskCompleted"))
-    first_hit = sum(1 for c in cases if c.get("skillRouting", {}).get("firstSkillHit"))
+    routed = [c for c in cases if c.get("skillRouting", {}).get("expectedSkills")]
+    first_hit = sum(1 for c in routed if c["skillRouting"]["firstSkillHit"])
     turns = sum(int(c.get("llmTurns", 0)) for c in cases)
     opt = sum(int(c.get("optimalSteps", 0)) for c in cases)
     avg_ov = sum(float(c.get("overheadRatio", 0.0)) for c in cases) / n if n else 0.0
     dur_s = sum(float(c.get("totalDurationMs", 0.0)) for c in cases) / 1000.0
-    tokens = sum(int(c.get("usageSummary", {}).get("totalTokens", 0)) for c in cases)
+    totals = [case_tokens(c) for c in cases]
+    tokens = None if None in totals else sum(totals)
     grep_glob = sum(
         int(c.get("outerToolCallsByName", {}).get("grep", 0))
         + int(c.get("outerToolCallsByName", {}).get("glob", 0))
@@ -34,12 +45,17 @@ def agg_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
     rt_errs = sum(int(c.get("scriptQuality", {}).get("runtimeErrorCount", 0)) for c in cases)
     hygiene_v = sum(len(c.get("compliance", {}).get("replyHygieneViolations", [])) for c in cases)
     scope_v = sum(len(c.get("compliance", {}).get("scopeViolations", [])) for c in cases)
-    par_ratios = [float(c.get("compliance", {}).get("parallelReadRatio", 0.0)) for c in cases if "compliance" in c]
-    avg_par = sum(par_ratios) / len(par_ratios) if par_ratios else 0.0
+    # The legacy reader did not recognize provider-native tool calls.
+    ratios = [c.get("compliance", {}).get("parallelReadRatio") for c in cases
+              if c.get("declareCompliance", {}).get("totalReadCalls")]
+    avg_par = None
+    if ratios and None not in ratios and all(c.get("metricsVersion", 1) >= 2 for c in cases):
+        avg_par = sum(ratios) / len(ratios)
     return {
         "n": n,
         "passed": passed,
         "first_hit": first_hit,
+        "routed": len(routed),
         "turns": turns,
         "opt": opt,
         "avg_ov": avg_ov,
@@ -56,14 +72,18 @@ def agg_cases(cases: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def pct_delta(before: float, after: float) -> str:
+def pct_delta(before: float | None, after: float | None) -> str:
+    if before is None or after is None:
+        return "—"
     if before == 0:
         return "0%" if after == 0 else f"+{after:g}"
     delta = (after - before) / before * 100.0
     return f"{delta:+.1f}%"
 
 
-def fmt_tokens(tok: int) -> str:
+def fmt_tokens(tok: int | None) -> str:
+    if tok is None:
+        return "未知"
     if tok >= 1_000_000:
         return f"{tok / 1_000_000:.2f}M"
     if tok >= 1_000:
@@ -144,19 +164,22 @@ def main() -> int:
     print("| 核心指标 | Before | After | 变化幅度 |")
     print("| --- | --- | --- | --- |")
     print(f"| 任务通过率 | {b_agg['passed']}/{b_agg['n']} | {a_agg['passed']}/{a_agg['n']} | {a_agg['passed'] - b_agg['passed']:+d} |")
-    print(f"| 一级 Skill 首跳命中 | {b_agg['first_hit']}/{b_agg['n']} | {a_agg['first_hit']}/{a_agg['n']} | {a_agg['first_hit'] - b_agg['first_hit']:+d} |")
+    print(f"| 一级 Skill 首跳命中 | {b_agg['first_hit']}/{b_agg['routed']} | {a_agg['first_hit']}/{a_agg['routed']} | {a_agg['first_hit'] - b_agg['first_hit']:+d} |")
     print(f"| 总 LLM 轮次 | {b_agg['turns']} | {a_agg['turns']} | {pct_delta(b_agg['turns'], a_agg['turns'])} |")
     print(f"| 平均步数膨胀比 (`overheadRatio`) | {b_agg['avg_ov']:.2f}x | {a_agg['avg_ov']:.2f}x | {pct_delta(b_agg['avg_ov'], a_agg['avg_ov'])} |")
     print(f"| 总耗时（串行） | {b_agg['dur_s']:.1f}s | {a_agg['dur_s']:.1f}s | {pct_delta(b_agg['dur_s'], a_agg['dur_s'])} |")
     print(f"| 总 Token 消耗 | {fmt_tokens(b_agg['tokens'])} | {fmt_tokens(a_agg['tokens'])} | {pct_delta(b_agg['tokens'], a_agg['tokens'])} |")
     print(f"| `grep/glob` 探索次数 | {b_agg['grep_glob']} | {a_agg['grep_glob']} | {pct_delta(b_agg['grep_glob'], a_agg['grep_glob'])} |")
-    print(f"| `.d.ts` 显式 `limit` 截断次数 | {b_agg['explicit_limit']} | {a_agg['explicit_limit']} | {pct_delta(b_agg['explicit_limit'], a_agg['explicit_limit'])} |")
+    print(f"| `.d.ts` 显式 `limit` 次数 | {b_agg['explicit_limit']} | {a_agg['explicit_limit']} | {pct_delta(b_agg['explicit_limit'], a_agg['explicit_limit'])} |")
     print(f"| 重复读同一文件次数 | {b_agg['dup_reads']} | {a_agg['dup_reads']} | {pct_delta(b_agg['dup_reads'], a_agg['dup_reads'])} |")
     print(f"| TS 类型检查返工次数 | {b_agg['repairs']} | {a_agg['repairs']} | {pct_delta(b_agg['repairs'], a_agg['repairs'])} |")
     print(f"| 脚本运行期报错次数 | {b_agg['rt_errs']} | {a_agg['rt_errs']} | {pct_delta(b_agg['rt_errs'], a_agg['rt_errs'])} |")
     print(f"| 回复合规违规次数 | {b_agg['hygiene_v']} | {a_agg['hygiene_v']} | {a_agg['hygiene_v'] - b_agg['hygiene_v']:+d} |")
     print(f"| 范围越界/误伤次数 | {b_agg['scope_v']} | {a_agg['scope_v']} | {a_agg['scope_v'] - b_agg['scope_v']:+d} |")
-    print(f"| 平均并行读取占比 | {b_agg['avg_par']:.2f} | {a_agg['avg_par']:.2f} | {a_agg['avg_par'] - b_agg['avg_par']:+.2f} |")
+    bp, ap = b_agg["avg_par"], a_agg["avg_par"]
+    before = "—" if bp is None else f"{bp:.2%}"
+    after = "—" if ap is None else f"{ap:.2%}"
+    print(f"| 逐题平均同批读取占比 | {before} | {after} | {pct_delta(bp, ap)} |")
     print()
 
     print("### Per-Case Breakdown")
@@ -168,8 +191,8 @@ def main() -> int:
         ac = a_map[cid]
         bt = int(bc["llmTurns"])
         at = int(ac["llmTurns"])
-        btok = int(bc["usageSummary"]["totalTokens"])
-        atok = int(ac["usageSummary"]["totalTokens"])
+        btok = case_tokens(bc)
+        atok = case_tokens(ac)
         bstr = f"{'PASS' if bc['taskCompleted'] else 'FAIL'} / {bt}/{bc['optimalSteps']} ({bc['overheadRatio']:.2f}x) / {fmt_tokens(btok)}"
         astr = f"{'PASS' if ac['taskCompleted'] else 'FAIL'} / {at}/{ac['optimalSteps']} ({ac['overheadRatio']:.2f}x) / {fmt_tokens(atok)}"
         print(f"| `{cid}` | {bstr} | {astr} | {pct_delta(bt, at)} | {pct_delta(btok, atok)} |")

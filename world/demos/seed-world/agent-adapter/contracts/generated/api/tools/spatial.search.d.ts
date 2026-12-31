@@ -56,7 +56,7 @@ declare global {
         requestedCountSatisfied: boolean;
         /** 本次有限采样是否找到候选；no_match 不证明连续空间处处无解。 */
         status: "matched" | "no_match";
-        /** 实际搜索网格间距；不是指定坐标检查。 */
+        /** 实际搜索使用的最粗网格步长（米）。混合搜索中，即使粗网格未命中也计入，返回点之间的距离可以小于该值。 */
         effectiveSpacingMetres?: number;
         matchedCount: number;
         items: Array<{

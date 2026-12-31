@@ -1,5 +1,5 @@
 import { PLANNING_PROJECT_TYPE, PLANNING_PROJECT_PATH } from "../src/planning/spatial/runtime/PlanningProjectStorage.ts";
-import type { AgentEditTransaction } from "@galacean/engine-ai-chat/ai-chat/agent-types";
+import type { AgentEditTransaction, AgentTool } from "@galacean/engine-ai-chat/ai-chat/agent-types";
 import type { RuntimeNativeEditor } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-native-editor";
 import {
   isDefaultSeedWorldEditorDocument,
@@ -8,58 +8,64 @@ import {
   type StagedProjectEditVerification
 } from "./SeedWorldAgentApplication.ts";
 
-import { SEED_WORLD_EDITOR_PATH } from "../SeedWorldProjectFormats.ts";
+import { SEED_WORLD_EDITOR_PATH, SEED_WORLD_EDITOR_TYPE } from "../SeedWorldProjectFormats.ts";
+import { createSeedWorldTools } from "./SeedWorldToolCatalog.ts";
 import { planningSourceDocument, mergePlanningAuthoring, writePlanningProjectSource } from "../src/planning/spatial/runtime/PlanningProjectSource.ts";
 import { initializePlanningWater } from "../src/planning/spatial/runtime/PlanningWaterInitialization.ts";
 /** Commit authoring once, then order world and Scene activation within the shared runtime boundary. */
 export function beginSeedWorldProjectEdit(
-  application: Pick<SeedWorldAgentApplication, "beginEdit" | "stageProjectEdit">,
+  application: SeedWorldAgentApplication,
   editor: Pick<RuntimeNativeEditor, "beginEdit">,
   executionId: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  catalog = createSeedWorldTools(application)
 ): AgentEditTransaction & Required<Pick<AgentEditTransaction, "activate">> &
   Pick<ReturnType<SeedWorldAgentApplication["beginEdit"]>, "runPlanning"> {
-  let editorAssetExists = false;
-  let existingEditorContent: string | undefined;
   let contributedEditorContent: string | undefined;
-  let hasPreparedPlanningEdit = false;
   let stagedVerification: StagedProjectEditVerification | undefined;
 
+  // Native reads, history and repairs must work even if the accepted editor
+  // document cannot be decoded. Materialize the world only on its first use.
+  signal.throwIfAborted();
+  let worldEdit: ReturnType<SeedWorldAgentApplication["beginEdit"]> | undefined;
+  let open = true;
+  const requireWorld = () => {
+    signal.throwIfAborted();
+    if (!open) throw new Error("Editor draft no longer accepts changes");
+    return (worldEdit ??= application.beginEdit(executionId, signal));
+  };
+  const tools = catalog.map<AgentTool>((descriptor) => ({
+    ...descriptor,
+    execute: (input, context) => {
+      const tool = requireWorld().tools.find((item) => item.name === descriptor.name);
+      if (!tool) throw new Error(`World tool '${descriptor.name}' is unavailable in this draft`);
+      return tool.execute(input, context);
+    }
+  }));
   const native = editor.beginEdit(executionId, signal, () => {
-    if (!world.hasChanges()) return [];
-    const preparedDocument = world.getPreparedDocument();
-    if (hasPreparedPlanningEdit && !editorAssetExists && isDefaultSeedWorldEditorDocument(preparedDocument)) {
-      contributedEditorContent = undefined;
-      return [];
-    }
-    const content = JSON.stringify(preparedDocument);
-    contributedEditorContent = content;
-    if (hasPreparedPlanningEdit && editorAssetExists && existingEditorContent === content) {
-      return [];
-    }
+    if (contributedEditorContent === undefined) return [];
     return [
       {
         file: {
           virtualPath: SEED_WORLD_EDITOR_PATH,
           path: "runtime-world:editor",
-          type: "SeedWorldEditor"
+          type: SEED_WORLD_EDITOR_TYPE
         },
-        content
+        content: contributedEditorContent
       }
     ];
   });
-  const world = application.beginEdit(executionId, signal);
-  const abort = () => world.discard();
+  const abort = () => worldEdit?.discard();
   signal.addEventListener("abort", abort, { once: true });
   let tail: Promise<unknown> = Promise.resolve();
   let suppliedProjection = false;
   return {
     documents: native.documents,
-    runPlanning: operation => world.runPlanning(operation),
+    runPlanning: async operation => requireWorld().runPlanning(operation),
 
-    hasChanges: () => world.hasChanges() || native.hasChanges(),
-    completeRead: () => world.completeRead?.(),
-    tools: [...world.tools, ...native.tools].map((tool) => ({
+    hasChanges: () => worldEdit?.hasChanges() || native.hasChanges(),
+    completeRead: () => worldEdit?.completeRead?.(),
+    tools: [...tools, ...native.tools].map((tool) => ({
       ...tool,
       execute: (input, context) => {
         const result = tail.then(() => tool.execute(input, context));
@@ -69,13 +75,14 @@ export function beginSeedWorldProjectEdit(
     })),
     prepare: async (prepareSignal) => {
       await tail;
-      await world.prepare(prepareSignal);
+      open = false;
+      const world = worldEdit;
+      await world?.prepare(prepareSignal);
       stagedVerification = undefined;
       contributedEditorContent = undefined;
-      const planning = world.getPreparedPlanningDocument();
+      const planning = world?.getPreparedPlanningDocument();
       const hasPreparedPlanning = planning !== undefined;
-      hasPreparedPlanningEdit = hasPreparedPlanning;
-      if (world.hasChanges()) {
+      if (world?.hasChanges()) {
         let expectedSceneContent: string | Uint8Array | undefined;
         let expectedPlanningContent: string | Uint8Array | undefined;
         let expectedWaterDoc: string | undefined;
@@ -85,9 +92,22 @@ export function beginSeedWorldProjectEdit(
         await native.run(
           ({ draft, edited }) => {
             const peeked = draft.peek();
-            editorAssetExists = peeked.project.files.some((file) => file.virtualPath === SEED_WORLD_EDITOR_PATH);
             const rawEditor = peeked.contents[SEED_WORLD_EDITOR_PATH];
-            existingEditorContent = typeof rawEditor === "string" ? rawEditor : undefined;
+            const unloaded =
+              rawEditor === undefined && peeked.project.files.some((file) => file.virtualPath === SEED_WORLD_EDITOR_PATH);
+            if (world.hasEditorChanges()) {
+              // The native draft is materialized lazily. Its revision check only
+              // covers subsequent writes, so verify our own base here.
+              if (unloaded || rawEditor !== world.beforeEditorContent) {
+                throw new Error(`Stale ${SEED_WORLD_EDITOR_PATH} draft; prepare the edit again`);
+              }
+              contributedEditorContent = JSON.stringify(world.getPreparedDocument());
+            } else if (world.beforeEditorContent === undefined && rawEditor === undefined && !unloaded) {
+              // A planning-only edit can seed an absent document from initial
+              // authoring, but must leave native writes to this file intact.
+              const document = world.getPreparedDocument();
+              if (!isDefaultSeedWorldEditorDocument(document)) contributedEditorContent = JSON.stringify(document);
+            }
             if (planning) {
               const current = planningSourceDocument(draft.preview());
               if (current) {
@@ -123,7 +143,7 @@ export function beginSeedWorldProjectEdit(
         );
         await native.prepare(prepareSignal);
         stagedVerification = {
-          editorContent: contributedEditorContent ?? existingEditorContent,
+          editorContent: contributedEditorContent ?? world.beforeEditorContent,
           hasPreparedPlanning,
           planningMatchesPrepared,
           sceneContent: expectedSceneContent,
@@ -142,27 +162,29 @@ export function beginSeedWorldProjectEdit(
       // world projection must survive until activation or terminal cleanup.
       signal.removeEventListener("abort", abort);
       try { return await native.commit(); }
-      catch (error) { world.discard(); throw error; }
+      catch (error) { worldEdit?.discard(); throw error; }
     },
     activate: async (activationSignal) => {
       activationSignal.throwIfAborted();
       const release =
-        world.hasChanges() && !suppliedProjection
-          ? application.stageProjectEdit(world, stagedVerification)
+        worldEdit?.hasChanges() && !suppliedProjection
+          ? application.stageProjectEdit(worldEdit, stagedVerification)
           : () => {};
       suppliedProjection = true;
-      if (!world.hasChanges()) world.discard();
+      if (worldEdit && !worldEdit.hasChanges()) worldEdit.discard();
       try { await native.activate(activationSignal); }
       finally { release(); }
     },
     discard: () => {
+      open = false;
       signal.removeEventListener("abort", abort);
-      world.discard();
+      worldEdit?.discard();
       native.discard();
     },
     complete: async () => {
+      open = false;
       signal.removeEventListener("abort", abort);
-      try { await world.discard(); }
+      try { await worldEdit?.discard(); }
       finally { await native.complete?.(); }
     }
   };

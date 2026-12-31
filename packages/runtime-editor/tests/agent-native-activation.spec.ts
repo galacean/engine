@@ -63,10 +63,39 @@ it.each(["file", "execute"] as const)("%s returns a committed receipt before a s
       ]});
       expect(f.project.projectPackage.documents?.["note.md"]).toBe("saved");
       expect(f.project.publicationRevision).toBe(1);
+      // The caller has stopped waiting, but the host callback is still blocked.
+      await vi.advanceTimersByTimeAsync(250);
+      expect(f.project.persistenceStatus).toMatchObject({state: "saved", commitSeq: 1, savedSeq: 1});
     } finally {
       f.gate.resolve(); await task; await vi.advanceTimersByTimeAsync(0); f.close();
       vi.restoreAllMocks(); vi.useRealTimers();
     }
+  }
+});
+
+it("saves later commits while cancelled activations are still serialized", async () => {
+  vi.useFakeTimers();
+  const f = await fixture(), first = new AbortController(), queued = new AbortController();
+  const task = f.start("file", first.signal);
+  try {
+    await f.entered.promise;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.project.persistenceStatus.state).toBe("pending");
+    const update = vi.fn(async () => {});
+    const next = f.project.activateRuntime(update, queued.signal).catch(error => error);
+    first.abort();
+    expect((await task).receipt?.status).toBe("committed");
+    await f.project.update(pack => ({...pack, documents: {...pack.documents, "later.md": "more"}}));
+    await vi.advanceTimersByTimeAsync(250);
+    expect(f.project.persistenceStatus).toMatchObject({state: "saved", commitSeq: 2, savedSeq: 2});
+    queued.abort();
+    f.gate.resolve();
+    expect(await next).toBe(queued.signal.reason);
+    expect(update).not.toHaveBeenCalled();
+  } finally {
+    f.gate.resolve();
+    await task;
+    f.close();
   }
 });
 

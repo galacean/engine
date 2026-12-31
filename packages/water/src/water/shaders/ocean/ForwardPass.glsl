@@ -588,11 +588,11 @@
           environmentValidity
         );
 #ifdef MATERIAL_OCEAN_FOAM
-        float resolvedFoamWeight = waterSurfaceResolveRawFoamWeightV2(
-          max(surfaceFoam, intersection),
-          0.0,
-          0.0,
-          material_OceanFoamIntensity
+        // Surface coverage already includes the authored amount, opacity and distance fade.
+        // Only the raw shoreline signal still needs the intensity ramp.
+        float resolvedFoamWeight = max(
+          surfaceFoam,
+          waterSurfaceResolveRawFoamWeightV2(intersection, 0.0, 0.0, material_OceanFoamIntensity)
         );
 #else
         float resolvedFoamWeight = 0.0;

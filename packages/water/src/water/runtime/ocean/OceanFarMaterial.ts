@@ -212,7 +212,10 @@ export function createOceanFarMaterial(
 
     reflection: config.reflection
   });
-  bindOceanRenderContractUniforms(material, contract, { enableSurfaceFeatureMacros: false });
+  bindOceanRenderContractUniforms(material, contract, {
+    enableSurfaceFeatureMacros: false,
+    surfaceFoam: tuning.surfaceFoam
+  });
   applyWaterSurfaceReflectionBinding(material.shaderData, opticsBindingState, "high", config.reflection);
   return state;
 }

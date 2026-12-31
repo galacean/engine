@@ -289,3 +289,26 @@ it("defers autosave timers during foreground activation while keeping explicit f
 
   persistence.dispose();
 });
+
+it("counts only unpaused dirty time toward maxWait across overlapping activation leases", async () => {
+  vi.useFakeTimers();
+  const save = vi.fn(async () => {});
+  const persistence = new RuntimeProjectPersistence(save, { debounceMs: 100, maxWaitMs: 300 });
+
+  for (let i = 0; i < 4; i++) {
+    const releaseFirst = persistence.defer();
+    await vi.advanceTimersByTimeAsync(100);
+    const releaseSecond = persistence.defer();
+    persistence.committed();
+    releaseFirst();
+    await vi.advanceTimersByTimeAsync(400);
+    releaseSecond();
+    await vi.advanceTimersByTimeAsync(i === 3 ? 74 : 75);
+    expect(save).not.toHaveBeenCalled();
+  }
+
+  await vi.advanceTimersByTimeAsync(1);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(persistence.status).toMatchObject({ state: "saved", savedSeq: 4 });
+  persistence.dispose();
+});

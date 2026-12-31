@@ -192,9 +192,9 @@ export class AgentLoop {
     );
   }
 
-  #refreshConfiguration(): boolean {
+  #refreshConfiguration(): void {
     const next = this.#getConfiguration?.();
-    if (!next || (next.definition === this.#definition && next.tools === this.#configuredTools)) return false;
+    if (!next || (next.definition === this.#definition && next.tools === this.#configuredTools)) return;
     const registry = new ToolRegistry(next.tools);
     const tools = registry.select(next.definition.toolNames);
     validateScriptApiCoverage(next.definition, tools);
@@ -202,7 +202,6 @@ export class AgentLoop {
     this.#configuredTools = next.tools;
     this.#toolRegistry = registry;
     this.#tools = tools;
-    return true;
   }
 
   get running(): boolean {
@@ -216,6 +215,8 @@ export class AgentLoop {
 
   /** Spawns and warms the reusable TypeScript checker Worker ahead of the first `execute` tool call. */
   prewarm(): void {
+    // An active run owns configuration refresh so it can publish tool changes at the next model step.
+    if (this.running) return;
     this.#refreshConfiguration();
     this.#scriptChecker.prewarm?.(this.#definition.scriptApi.modules);
   }
@@ -351,7 +352,6 @@ export class AgentLoop {
           read: (path) => (path === ".ai/execute.js" ? executeSource : undefined)
         }
       ]);
-    let modelTools = buildAgentToolDefinitions(this.#definition);
     let fileOutputOrdinal = 0;
     const fileTools = new AgentNativeFiles(
       () => makeProjectFiles(),
@@ -360,7 +360,8 @@ export class AgentLoop {
       (content) => outputFiles.save(`${taskId}:files:${++fileOutputOrdinal}`, content),
       undefined,
       () => batchClaimedDeclarations,
-      () => activeReadContentsBeforeBatch
+      () => activeReadContentsBeforeBatch,
+      this.#scriptChecker
     );
     let consecutiveScriptFailures = 0;
     let toolFailureRounds = 0;
@@ -436,7 +437,9 @@ export class AgentLoop {
     try {
       if (!control?.continuation)
         visualReferences.push(...appendAttachments(options.attachments, control?.initialInputId));
-      modelTools = buildAgentToolDefinitions(this.#definition);
+      // Execution may refresh the registry before the model sees the new capabilities.
+      let modelRegistry = this.#toolRegistry;
+      let modelTools = buildAgentToolDefinitions(this.#definition);
       for (let stepNumber = control?.continuation?.nextStep ?? 1; ; stepNumber += 1) {
         throwIfAborted(controller.signal);
         const additions = (await control?.takeInputs()) ?? [];
@@ -457,7 +460,9 @@ export class AgentLoop {
         }
         roundsSinceUserInput += 1;
         throwIfAborted(controller.signal);
-        if (this.#refreshConfiguration()) {
+        this.#refreshConfiguration();
+        if (modelRegistry !== this.#toolRegistry) {
+          modelRegistry = this.#toolRegistry;
           postCommitReadOnlyRounds = 0;
           taskStaticReadPaths.clear();
           repeatedStaticReadRounds = 0;
@@ -839,7 +844,6 @@ export class AgentLoop {
           if (decisionResult.decision.type !== "execute") throw new Error("Unsupported legacy tool decision");
           this.#refreshConfiguration();
           const projectFiles = makeProjectFiles();
-          modelTools = buildAgentToolDefinitions(this.#definition);
           const availableTools = this.#tools;
           const availableRegistry = new ToolRegistry(availableTools);
           const script = decisionResult.decision;

@@ -233,6 +233,112 @@ describe("SeedWorldRuntimeEnginePort", () => {
     await expect(result).resolves.toMatchObject({ state: { lighting: { timeHours: 0 } } });
   });
 
+  function timedWeather() {
+    const weatherSystem = new WeatherSystem();
+    let seconds = 0;
+    return {
+      weatherSystem,
+      getSnapshot: () => ({
+        wind: { baseSpeedMps: 1, baseDirection: [0, 0, -1] },
+        transitionProgress: weatherSystem.getTransitionProgress()
+      }),
+      setTransitionDuration: (value: number) => { seconds = value; },
+      setWind: (value: typeof weatherSystem.state.wind) => weatherSystem.setWind(value, seconds),
+      setLightning: (value: typeof weatherSystem.state.lightning) => weatherSystem.setLightning(value, seconds)
+    };
+  }
+
+  it("keeps weather-only durations independent and applies a repeated wind edit in a later batch", async ({ onTestFinished }) => {
+    let nextFrame!: FrameRequestCallback;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { nextFrame = callback; return 1; });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const environment = timedWeather();
+    const weather = environment.weatherSystem;
+    const prepare = vi.fn(async () => {});
+    const port = createPort({ environment, lighting: {} }, { prepareEnvironmentTransition: prepare });
+    vi.spyOn(port, "readWorldState").mockImplementation(state);
+    const edit = port.beginEdit("weather-only");
+    const signal = new AbortController().signal;
+    await edit.port.updateEnvironment({ wind: { gustiness: 0.5 }, transitionDuration: 1, waitForIbl: false }, signal);
+    await edit.port.updateEnvironment({ lightning: { frequency: 0.5 }, transitionDuration: 9, waitForIbl: false }, signal);
+    await edit.port.updateEnvironment({ wind: { gustiness: 1 }, transitionDuration: 0, waitForIbl: false }, signal);
+    edit.seal();
+    const pending = edit.activate(signal);
+    await Promise.resolve();
+    weather.update(1);
+    expect(weather.state.wind.gustStrength).toBeCloseTo(0.3);
+    expect(weather.getTransitionProgress("lightning")).toBeCloseTo(1 / 9);
+    expect(prepare).toHaveBeenCalledOnce();
+    weather.update(8);
+    nextFrame(performance.now());
+    await pending;
+    expect(weather.state.lightning.frequency).toBeCloseTo(0.5);
+    expect(weather.state.wind.gustStrength).toBeCloseTo(0.6);
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { clock: 0, wind: 9, clockFirst: false, wait: false },
+    { clock: 0, wind: 9, clockFirst: true, wait: true },
+    { clock: 9, wind: 0, clockFirst: false, wait: true },
+    { clock: 9, wind: 0, clockFirst: true, wait: false },
+    { clock: 1, wind: 9, clockFirst: true, wait: true },
+    { clock: 1, wind: 9, clockFirst: false, wait: false },
+    { clock: 9, wind: 1, clockFirst: true, wait: false },
+    { clock: 9, wind: 1, clockFirst: false, wait: true }
+  ])("activates $clock s clock and $wind s wind in one batch (clock first $clockFirst)", async ({ clock, wind, clockFirst, wait }) => {
+    const environment = timedWeather();
+    const weather = environment.weatherSystem;
+    const system = new DayNightSystem();
+    const time = new TerrainTimeTransition(hours => system.setTimeHours(hours));
+    const lighting = {
+      system,
+      getSnapshot: () => ({ iblBakingEnabled: true, iblBake: { publishedRevision: 1 } }),
+      transitionTime: (target: number, duration: number, signal: AbortSignal, from?: number) =>
+        time.start(system.state.timeHours, target, duration, signal, from)
+    };
+    const prepare = vi.fn(async () => {});
+    const port = createPort({ environment, lighting }, { prepareEnvironmentTransition: prepare });
+    vi.spyOn(port, "readWorldState").mockImplementation(state);
+    const publish = vi.spyOn(port as any, "_waitForIbl");
+    const edit = port.beginEdit("mixed-environment");
+    const signal = new AbortController().signal;
+    const changeTime = { timeHours: 20, fromTimeHours: 14, transitionDuration: clock, waitForIbl: false };
+    const changeWind = { wind: { gustiness: 0.5 }, transitionDuration: wind, waitForIbl: wait };
+    for (const input of clockFirst ? [changeTime, changeWind] : [changeWind, changeTime]) {
+      await edit.port.updateEnvironment(input, signal);
+    }
+    edit.seal();
+    const initialGust = weather.state.wind.gustStrength;
+    const pending = edit.activate(signal);
+    await Promise.resolve(); // Finish the asynchronous warmup before advancing either clock.
+    const sample = () => [system.state.timeHours, weather.state.wind.gustStrength] as const;
+    const first = sample();
+    time.update(1);
+    weather.update(1);
+    const afterOne = sample();
+    time.update(3.5);
+    weather.update(3.5);
+    const middle = sample();
+    time.update(4.5);
+    weather.update(4.5);
+    await pending;
+    expect(first[0]).toBeCloseTo(clock ? 14 : 20);
+    if (clock === 1) expect(afterOne[0]).toBeCloseTo(20);
+    if (wind === 1) expect(afterOne[1]).toBeCloseTo(0.3);
+    expect(middle[0]).toBeCloseTo(clock === 9 ? 17 : 20);
+    expect(first[1]).toBeCloseTo(wind ? initialGust : 0.3);
+    expect(middle[1]).toBeCloseTo(wind === 9 ? (initialGust + 0.3) / 2 : 0.3);
+    expect(system.state.timeHours).toBeCloseTo(20);
+    expect(weather.state.wind.gustStrength).toBeCloseTo(0.3);
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      timeHours: expect.closeTo(20), weatherChannels: expect.objectContaining({ wind: expect.anything() })
+    }), signal);
+    expect(publish).toHaveBeenCalledTimes(wait ? 1 : 0);
+  });
+
   it("cancels the running clock when the API request is aborted", async () => {
     let hours = 6;
     const transition = new TerrainTimeTransition((value) => { hours = value; });
@@ -732,7 +838,7 @@ describe("SeedWorldRuntimeEnginePort", () => {
     expect(environment.setWeatherState.mock.invocationCallOrder[0]).toBeLessThan(
       environment.setWind.mock.invocationCallOrder[0]!
     );
-    expect(lighting.transitionTime).toHaveBeenCalledWith(20, 2, expect.any(AbortSignal), undefined);
+    expect(lighting.transitionTime).toHaveBeenCalledWith(20, 2, expect.any(AbortSignal), undefined, 2);
     expect(environment.setWind).toHaveBeenCalledWith({
       forceMultiplier: 1.6,
       directionOffsetDegrees: 30,

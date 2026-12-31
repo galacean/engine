@@ -70,7 +70,11 @@ import type { SeedWorldHydrologyArtifactV1 } from "@galacean/engine-world-planni
 import { SEED_WORLD_PRIMARY_OCEAN_SCENE_BODY_ID_V1 } from "@galacean/engine-world-planning/runtime/hydrology-v1/SeedWorldWaterRuntimeBridgeV1";
 import { SeedWorldLandCover, type SeedWorldPoint } from "@galacean/engine-world-planning/world/SeedWorldPlanner";
 import type { SeedWorldRuntimePlan as SeedWorldPlan } from "@galacean/engine-world-planning/world/SeedWorldRuntimePlan";
-import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../SeedWorldEngineDraft.ts";
+import {
+  createSeedWorldEngineDraft,
+  projectSeedWorldTeleport,
+  type SeedWorldEnvironmentActivation
+} from "../SeedWorldEngineDraft.ts";
 
 const IBL_WAIT_TIMEOUT_MILLISECONDS = 70_000;
 const ENVIRONMENT_TRANSITION_GRACE_MILLISECONDS = 5_000;
@@ -989,7 +993,10 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
     return projected;
   }
 
-  async updateEnvironment(input: Readonly<SeedWorldEnvironmentUpdateInput>, signal: AbortSignal): Promise<unknown> {
+  async updateEnvironment(
+    { stages, ...input }: Readonly<SeedWorldEnvironmentActivation>,
+    signal: AbortSignal
+  ): Promise<unknown> {
     const context = this._requireContext();
     const { environment, lighting } = context;
     throwIfAborted(signal);
@@ -1011,8 +1018,14 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
       throwIfAborted(signal);
     }
     environment.activatePreparedPrecipitation?.();
-    environment.setTransitionDuration(input.transitionDuration);
-    applyEnvironmentChannels(environment, input);
+    // Install instant values first. Each setter captures its duration, and the longest
+    // stage leaves the batch duration in effect for subsequent environment selections.
+    let clockDuration = input.transitionDuration;
+    for (const stage of stages ?? [input]) {
+      environment.setTransitionDuration(stage.transitionDuration);
+      applyEnvironmentChannels(environment, stage);
+      if (stage.timeHours !== undefined) clockDuration = stage.transitionDuration;
+    }
     if (skyColorRgb !== undefined) lighting.setSkyColor(skyColorRgb);
 
     const transitionController = new AbortController();
@@ -1026,9 +1039,10 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
         // timeout while the visible environment is deliberately held at A.
         await lighting.transitionTime(
           input.timeHours,
-          input.transitionDuration,
+          clockDuration,
           transitionController.signal,
-          input.fromTimeHours
+          input.fromTimeHours,
+          input.transitionDuration
         );
       }
       if (input.weatherPreset !== undefined) {

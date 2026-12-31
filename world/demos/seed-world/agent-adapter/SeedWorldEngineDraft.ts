@@ -10,6 +10,40 @@ import { toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values";
 const ENVIRONMENT_MERGE_OPTION_KEYS = new Set(["transitionDuration", "waitForIbl", "fromTimeHours"]);
 const ENVIRONMENT_MERGE_GROUP_KEYS = new Set(["weatherChannels", "atmosphere"]);
 
+// The combined target is used for one warmup and IBL barrier. Only activation needs the individual durations.
+export interface SeedWorldEnvironmentActivation extends SeedWorldEnvironmentUpdateInput {
+  readonly stages?: readonly SeedWorldEnvironmentUpdateInput[];
+}
+
+function environmentStage(change: SeedWorldEnvironmentChange): SeedWorldEnvironmentUpdateInput {
+  const input = environmentChangeInput(change);
+  // Setting or clearing the sky tint is immediate. Its weather duration only applies to other channels.
+  const skyOnly =
+    input.atmosphere?.skyColorRgb !== undefined &&
+    Object.keys(input.atmosphere).length === 1 &&
+    Object.keys(input).every(key => key === "atmosphere" || ENVIRONMENT_MERGE_OPTION_KEYS.has(key));
+  return skyOnly ? { ...input, transitionDuration: 0 } : input;
+}
+
+function mergeEnvironmentInputs(
+  left: SeedWorldEnvironmentUpdateInput,
+  right: SeedWorldEnvironmentUpdateInput
+): SeedWorldEnvironmentUpdateInput {
+  return {
+    ...left,
+    ...right,
+    ...(left.weatherChannels || right.weatherChannels
+      ? { weatherChannels: { ...left.weatherChannels, ...right.weatherChannels } }
+      : {}),
+    ...(left.atmosphere || right.atmosphere
+      ? { atmosphere: { ...left.atmosphere, ...right.atmosphere } }
+      : {}),
+    ...(left.fromTimeHours !== undefined ? { fromTimeHours: left.fromTimeHours } : {}),
+    transitionDuration: Math.max(left.transitionDuration, right.transitionDuration),
+    waitForIbl: left.waitForIbl || right.waitForIbl
+  };
+}
+
 function hasDefinedSubkeyOverlap(
   left: Record<string, unknown> | undefined,
   right: Record<string, unknown> | undefined
@@ -178,42 +212,19 @@ export function createSeedWorldEngineDraft(
         try {
           const change = changes[i]!;
           if (change.kind === "environment") {
-            let merged = environmentChangeInput(change);
+            let merged = environmentStage(change);
+            const stages = [merged];
             while (i + 1 < changes.length && changes[i + 1]!.kind === "environment") {
-              const next = environmentChangeInput(changes[i + 1] as SeedWorldEnvironmentChange);
+              const next = environmentStage(changes[i + 1] as SeedWorldEnvironmentChange);
               if (!areOrthogonalEnvironmentInputs(merged, next)) break;
               i++;
-              const instantReset = next.transitionDuration === 0 && next.waitForIbl === false;
-              const prevFrom = merged.fromTimeHours;
-              const nextDuration = instantReset
-                ? 0
-                : next.transitionDuration !== undefined && merged.transitionDuration !== undefined
-                  ? Math.max(merged.transitionDuration, next.transitionDuration)
-                  : (next.transitionDuration ?? merged.transitionDuration);
-              const nextWaitForIbl = instantReset
-                ? false
-                : next.waitForIbl !== undefined || merged.waitForIbl !== undefined
-                  ? Boolean(merged.waitForIbl || next.waitForIbl)
-                  : undefined;
-              merged = {
-                ...merged,
-                ...next,
-                ...(merged.weatherChannels || next.weatherChannels
-                  ? { weatherChannels: { ...merged.weatherChannels, ...next.weatherChannels } }
-                  : {}),
-                ...(merged.atmosphere || next.atmosphere
-                  ? { atmosphere: { ...merged.atmosphere, ...next.atmosphere } }
-                  : {}),
-                ...(prevFrom !== undefined
-                  ? { fromTimeHours: prevFrom }
-                  : next.fromTimeHours !== undefined
-                    ? { fromTimeHours: next.fromTimeHours }
-                    : {}),
-                ...(nextDuration !== undefined ? { transitionDuration: nextDuration } : {}),
-                ...(nextWaitForIbl !== undefined ? { waitForIbl: nextWaitForIbl } : {})
-              };
+              stages.push(next);
+              merged = mergeEnvironmentInputs(merged, next);
             }
-            await base.updateEnvironment(merged, signal);
+            const activation: SeedWorldEnvironmentActivation = stages.some(stage => stage.transitionDuration !== merged.transitionDuration)
+              ? { ...merged, stages: stages.sort((a, b) => a.transitionDuration - b.transitionDuration) }
+              : merged;
+            await base.updateEnvironment(activation, signal);
             continue;
           }
           const command = change.forward;

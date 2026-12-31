@@ -368,20 +368,12 @@ export function isUnmodifiedStockLakeMaterialLook(
 export function isUnmodifiedStockLakeMaterialFile(file: WaterMaterialFile): boolean {
   if (!file.shaderData || Object.keys(file.shaderData).length === 0) return true;
   try {
-    const customSlots = (
-      [
-        "material_Water_appearance_appearance_detailLayers_0_texture",
-        "material_Water_appearance_appearance_detailLayers_1_texture"
-      ] as const
-    ).map((slot) => {
-      const val = file.shaderData[slot]?.value as { $ref?: string; url?: string; refId?: string } | null | undefined;
-      if (!val) return false;
-      const ref = val.$ref ?? val.url ?? val.refId ?? "";
-      return (
-        ref !== "" && ref !== STOCK_LAKE_NORMAL_TEXTURE_PATH && !ref.endsWith(`/${STOCK_LAKE_NORMAL_TEXTURE_NAME}`)
-      );
-    });
-    return isUnmodifiedStockLakeMaterialLook(resolveWaterMaterialFileLook(file), customSlots);
+    const look = resolveWaterMaterialFileLook(file);
+    // The file decoder preserves the full project path, including for imports with the stock filename.
+    const customSlots = look.appearance.appearance.detailLayers.map(
+      ({ textureAssetId }) => textureAssetId !== undefined && textureAssetId !== STOCK_LAKE_NORMAL_TEXTURE_PATH
+    );
+    return isUnmodifiedStockLakeMaterialLook(look, customSlots);
   } catch {
     return false;
   }

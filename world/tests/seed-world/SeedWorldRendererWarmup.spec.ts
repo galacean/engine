@@ -2686,6 +2686,33 @@ describe("renderer warmup scope", () => {
     }
   });
 
+  it.each([0, 4])("aborts a pending shader poll without another frame or timer tick (interval %i)", async (interval) => {
+    const controller = new AbortController();
+    const poll = vi.fn(() => false);
+    const pass = { _getShaderProgram: () => ({ _pollReady: poll }) };
+    const find = vi.spyOn(Shader, "find").mockReturnValue({ subShaders: [{ passes: [pass] }] } as any);
+    const cancelFrame = vi.fn();
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", () => 12);
+    vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+    try {
+      const warmup = warmupSeedWorldShaderVariants(
+        { _hardwareRenderer: { gl: { getExtension: () => ({}) } } } as any,
+        [{ shader: "Pending", si: 0, pi: 0, macros: [] }],
+        { signal: controller.signal, pollIntervalMilliseconds: interval, frameBudgetMilliseconds: Infinity }
+      );
+      expect(poll).toHaveBeenCalledTimes(1);
+      controller.abort();
+      if (interval === 0) expect(cancelFrame).toHaveBeenCalledWith(12);
+      else expect(vi.getTimerCount()).toBe(0);
+      await expect(warmup).rejects.toBe(controller.signal.reason);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+      find.mockRestore();
+    }
+  });
+
   it("filters already-settled program-map entries and fast-paths pure cache hits without burning cooldown frames", async () => {
     const settledProgram = {
       isValid: true,

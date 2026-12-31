@@ -241,7 +241,7 @@ export const spatialSearchOutputSchema = z.strictObject({
   coverage: z.literal("finite-grid").describe("items 是本次完整有限网格中的排序候选；不是连续地表的精确极值或互相独立山峰。"),
   requestedCountSatisfied: z.boolean().describe("已找到请求数量的候选；若用户未另加约束，无需继续更密的全图扫描。"),
   status: z.enum(["matched", "no_match"]).describe("本次有限采样是否找到候选；no_match 不证明连续空间处处无解。"),
-  effectiveSpacingMetres: z.number().positive().optional().describe("实际搜索网格间距；不是指定坐标检查。"),
+  effectiveSpacingMetres: z.number().positive().optional().describe("实际搜索使用的最粗网格步长（米）。混合搜索中，即使粗网格未命中也计入，返回点之间的距离可以小于该值。"),
   matchedCount: z.number().int().nonnegative(),
   items: z.array(locationCandidateSchema)
 });
@@ -262,6 +262,7 @@ export const spatialCheckContract = defineSeedWorldApiContract({
   })
 });
 
+const placementSchema = spatialTargetSchema.shape.placement.unwrap();
 const resolvedSpatialTargetSchema = z.strictObject({
   anchor: z
     .strictObject({
@@ -277,9 +278,9 @@ const resolvedSpatialTargetSchema = z.strictObject({
     z.strictObject({ kind: z.literal("at") }),
     z.strictObject({ kind: z.literal("around"), radiusMetres: z.number().positive() })
   ]),
-  placement: z.strictObject({
+  placement: placementSchema.extend({
     snapTo: z.literal("none"),
-    collision: z.enum(["avoid", "allow"])
+    collision: placementSchema.shape.collision.unwrap()
   })
 });
 

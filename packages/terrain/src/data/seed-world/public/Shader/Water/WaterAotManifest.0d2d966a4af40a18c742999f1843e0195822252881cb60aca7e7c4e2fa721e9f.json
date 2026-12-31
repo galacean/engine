@@ -81,10 +81,10 @@
       "variantKey": "ocean:sharedClosure=water-surface-material-v1%3A429f59f95557570c;surface=detailed",
       "sourcePath": "source/Shader/Water/OceanNearDetailed.shader",
       "virtualPath": "Shader/Water/ocean-near-detailed.shaderc",
-      "path": "public/Shader/Water/ocean-near-detailed.ce1fff392b4d5886a29eb867c106560b4a41346eab621343ee8932d8192bde38.shaderc",
-      "cacheKey": "ce1fff392b4d5886a29eb867c106560b4a41346eab621343ee8932d8192bde38",
-      "materializedSourceSha256": "113860a9b11f2c285b57c45286841553d92378396083bcd3fd4a295eae81580d",
-      "artifactSha256": "ce1fff392b4d5886a29eb867c106560b4a41346eab621343ee8932d8192bde38",
+      "path": "public/Shader/Water/ocean-near-detailed.27fdf1d0f85fcf84f87bec178f219a89c3631cdcebb0987cbffaafc335f6ae1f.shaderc",
+      "cacheKey": "27fdf1d0f85fcf84f87bec178f219a89c3631cdcebb0987cbffaafc335f6ae1f",
+      "materializedSourceSha256": "6db9ccffb3c8747a27807c061b49bd0b757508e832934f7041327042c26f36e5",
+      "artifactSha256": "27fdf1d0f85fcf84f87bec178f219a89c3631cdcebb0987cbffaafc335f6ae1f",
       "artifactBytes": 95212,
       "passTopology": [
         [
@@ -119,7 +119,7 @@
         "operation": "water-aot-gles300-v1",
         "source": "packages/water/src/world/SeedWorldWaterShaderAotProfiles.ts",
         "compilerPackage": "@galacean/engine-shader-compiler/src/ShaderPrecompiler.ts",
-        "inputArtifactSha256": "ce1fff392b4d5886a29eb867c106560b4a41346eab621343ee8932d8192bde38"
+        "inputArtifactSha256": "27fdf1d0f85fcf84f87bec178f219a89c3631cdcebb0987cbffaafc335f6ae1f"
       }
     },
     {

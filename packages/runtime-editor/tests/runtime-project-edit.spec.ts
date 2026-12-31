@@ -5,6 +5,7 @@ import {
   peekRuntimeProjectRawContents
 } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit.ts";
 import type { RuntimeProjectPackage } from "@galacean/engine-project/runtime-editor/project/runtime-project.ts";
+import { RuntimePreparationViews } from "../src/runtime-editor/runtime-preparation-context";
 import { nativeToolSchemas, executeNativeProjectTool } from "../src/runtime-editor-agent/runtime-native-tools";
 
 const formats = new Map([["Scene", { validate: (value: unknown) => { JSON.parse(value as string); },
@@ -109,6 +110,34 @@ it("isolates mutable bytes, metadata and documents across source, preview and fi
   expect(result.contents["mesh.bin"]).toEqual(new Uint8Array([2,3]));
   expect(result.project.files[2].params).toEqual({nested:{value:1}});
   expect(result.documents).toEqual({"notes.md":"before"});
+});
+
+it("keeps lazy previews and preparation views consistent across dependency refresh and export", () => {
+  const pack = source();
+  pack.project.files[1].params = { nested: { value: 1 } };
+  const draft = new RuntimeProjectEdit(pack, formats);
+  const views = new RuntimePreparationViews(pack);
+  draft.update("main.scene", '{"refs":[]}');
+  const preview = draft.preview();
+  const before = views.current(draft).after;
+
+  draft.refreshDependencies();
+  expect(before.fileMap().get("main.scene")!.dependencies).toBeUndefined();
+  expect(views.current(draft).after.fileMap().get("main.scene")!.dependencies).toEqual([]);
+
+  const afterRefresh = draft.preview();
+  const exported = draft.finish();
+  exported.project.files[0].dependencies!.push("red.mat");
+  exported.project.files[1].virtualPath = "renamed.mat";
+  (exported.project.files[1].params!.nested as { value: number }).value = 99;
+
+  // First read of either file list happens after the export was mutated.
+  expect(preview.project.files[0].dependencies).toBeUndefined();
+  expect(afterRefresh.project.files[0].dependencies).toEqual([]);
+  for (const old of [preview, afterRefresh]) {
+    expect(old.project.files[1]).toEqual(pack.project.files[1]);
+    expect(old.contents[old.project.files[1].virtualPath]).toBe("{}");
+  }
 });
 
 it("shares untouched binary buffers across repeated preview() calls with structuredClone-safe copy-on-write", () => {

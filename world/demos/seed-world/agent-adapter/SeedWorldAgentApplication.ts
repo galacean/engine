@@ -73,7 +73,7 @@ import { planningPickAssets } from "@galacean/engine-world-planning/spatial/runt
 import { getSeedWorldAssetPlacementProfile } from "@galacean/engine-world-planning/world/SeedWorldAssetPlacementProfile";
 import { resolveSeedWorldHillAtom } from "@galacean/engine-world-planning/world/SeedWorldHillAtom";
 import type { SeedWorldViewSnapshots } from "@galacean/engine-world-planning/world/SeedWorldViewSnapshot";
-import { SEED_WORLD_EDITOR_PATH, validateSeedWorldEditorDocument } from "../SeedWorldProjectFormats.ts";
+import { SEED_WORLD_EDITOR_PATH, registerSeedWorldEditorValidator, validateSeedWorldEditorDocument } from "../SeedWorldProjectFormats.ts";
 import {
   planningSourceDocument,
   planningVegetationReferences
@@ -108,6 +108,11 @@ type AuthoringMemory = {
   tags: EditorMemory["tags"];
   namedSelections: [string, { id: string; selection: SelectionRecord }][];
 };
+
+interface ProjectEditorSnapshot {
+  readonly content: string | undefined;
+  readonly document: ReturnType<SeedWorldAgentApplication["getEditorDocument"]>;
+}
 
 type MutationReceipt = Readonly<{
   transactionId?: string;
@@ -249,6 +254,11 @@ export function sameSeedWorldComparableJson(left: unknown, right: unknown): bool
     if (!sameSeedWorldComparableJson(lVal, rVal)) return false;
   }
   return leftCount === rightCount;
+}
+
+/** Terrain fields store the fraction of a right angle. Spatial tools use degrees. */
+function slopeDegrees(slope: number): number {
+  return slope * 90;
 }
 
 function isPlanningOrWaterType(type: unknown): boolean {
@@ -575,11 +585,14 @@ function inspectScenePlanningSlice(
   const entitySummaries: unknown[] = [];
   for (const ent of entities) {
     if (typeof ent?.id !== "string" || !watchedEntityIds.has(ent.id)) continue;
+    // The same set of local transforms can compose to a different world pose after reparenting.
+    const parentId = parentById.get(ent.id);
     if (subtreeIds.has(ent.id) || planningInstanceEntityIds.has(ent.id)) {
-      entitySummaries.push(ent);
+      entitySummaries.push([parentId, ent]);
     } else {
       entitySummaries.push({
         id: ent.id,
+        parentId,
         name: ent.name,
         position: ent.position,
         rotation: ent.rotation,
@@ -655,6 +668,7 @@ export class SeedWorldAgentApplication {
   private _taskViewer: (Readonly<SeedWorldLiveState["camera"]> & { readonly capturedAt: string; readonly inputId?: string }) | undefined;
   private _readPublishedViewer = (): Readonly<SeedWorldLiveState["camera"]> => this._requireState().camera;
   private readonly _assets: SeedWorldAssetManager;
+  private _readProjectEditor?: () => ProjectEditorSnapshot;
   private _editorSettings: SeedWorldEditorSettings = {};
   private _editorRevision = 0;
   private _editorProjectionDirty = false;
@@ -700,9 +714,10 @@ export class SeedWorldAgentApplication {
       restored._restoreEditorMemory(memory);
       const validatedMemory = restored._captureEditorMemory();
       const settings = structuredClone(document.settings);
-      // The page may own an explicit startup view while restoring the rest of the editor.
-      if (options.restoreCamera === false) delete settings.camera;
-      await edit.restoreSettings(settings, signal);
+      // A page-owned startup view changes only the projection, not the saved camera.
+      const projection = { ...settings };
+      if (options.restoreCamera === false) delete projection.camera;
+      await edit.restoreSettings(projection, signal);
       await edit.prepare(signal);
       signal.throwIfAborted();
       edit.seal();
@@ -745,18 +760,18 @@ export class SeedWorldAgentApplication {
 
   /** World configuration is an asset consumer, regardless of which UI authored it. */
   connectProject(project: RuntimeProjectSession): () => void {
+    // A host can attach to an existing native session without openSeedWorldProject.
+    // This session-level invariant survives disconnection.
+    registerSeedWorldEditorValidator(project);
     const defaults = this._engine.readEditorDefaults?.() ?? {};
     const initialEditor = this.getEditorDocument();
-    let cachedInitialPlanning:
-      | import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument
-      | undefined;
-    let hasCachedInitialPlanning = false;
-    const getInitialPlanning = () => {
-      if (!hasCachedInitialPlanning) {
-        cachedInitialPlanning = this.planning?.document();
-        hasCachedInitialPlanning = true;
-      }
-      return cachedInitialPlanning;
+    // A package with no planning source cannot restore the original live document on undo.
+    // Keep the first transaction's detached snapshot, including edits loaded directly from assets.
+    let initialPlanning: ReturnType<SeedWorldPlanningService["document"]> | undefined;
+    const beginPlanningProjection = () => {
+      const edit = this.planning?.beginEdit();
+      initialPlanning ??= edit?.before;
+      return edit;
     };
     const resourceChanges = new RuntimeAssetChanges(project.projectPackage);
     const unobserve = project.observeAssetReads((file, content) => resourceChanges.recordRead(file, content));
@@ -821,14 +836,19 @@ export class SeedWorldAgentApplication {
     let acceptedPlanningFingerprint: string | undefined = this.planning
       ? inspectPackPlanning(initialPack).fingerprint
       : undefined;
-    const initialEditorContent = initialPack.contents[SEED_WORLD_EDITOR_PATH];
-    let hasAcceptedEditorBaseline =
-      initialEditorContent === undefined && isDefaultSeedWorldEditorDocument(initialEditor);
-    let acceptedEditorContent: string | Uint8Array | undefined = hasAcceptedEditorBaseline
-      ? undefined
-      : undefined;
-    let acceptedEditorDocument: ReturnType<SeedWorldAgentApplication["getEditorDocument"]> | undefined =
-      hasAcceptedEditorBaseline ? initialEditor : undefined;
+    // Publication can finish even if activation never starts. Both the next draft
+    // and native activation read the same accepted asset, keyed by its exact bytes.
+    let snapshot: ProjectEditorSnapshot = { content: undefined, document: initialEditor };
+    const readEditor = (): ProjectEditorSnapshot => {
+      const content = project.projectPackage.contents[SEED_WORLD_EDITOR_PATH];
+      if (content === snapshot.content) return snapshot;
+      if (content !== undefined && typeof content !== "string") throw new Error("Expected world editor JSON text");
+      const document = content === undefined ? initialEditor : JSON.parse(content);
+      validateSeedWorldEditorDocument(document);
+      snapshot = { content, document };
+      return snapshot;
+    };
+    this._readProjectEditor = readEditor;
     let pending: {
       activate(signal: AbortSignal): Promise<void>;
       discard(): void;
@@ -870,34 +890,22 @@ export class SeedWorldAgentApplication {
           !!this.planning?.invalidateAssets(references);
         const prepared = this._preparedAssetEdit;
         this._preparedAssetEdit = undefined;
+        let packPlanning: typeof initialPlanning;
+        const getPackPlanning = () => {
+          if (packPlanning) return packPlanning;
+          packPlanning =
+            planningSourceDocument(pack) ??
+            (typeof planningContent === "string" ? JSON.parse(planningContent) : initialPlanning ?? this.planning?.document());
+          return packPlanning;
+        };
         if (prepared) {
-          if (!hasCachedInitialPlanning && prepared.edit.beforePlanningDocument !== undefined) {
-            cachedInitialPlanning = prepared.edit.beforePlanningDocument;
-            hasCachedInitialPlanning = true;
-          }
+          initialPlanning ??= prepared.edit.beforePlanningDocument;
           const v = prepared.verification;
           const editorVerifiedO1 = v !== undefined && editorContent === v.editorContent;
+          const editor = editorVerifiedO1 ? prepared.editor : readEditor().document;
           const editorMatches =
-            editorVerifiedO1 ||
-            sameSeedWorldComparableJson(
-              prepared.editor,
-              typeof editorContent === "string" ? JSON.parse(editorContent) : initialEditor
-            );
+            prepared.editor.revision === editor.revision && sameSeedWorldComparableJson(prepared.editor, editor);
           if (editorMatches) {
-            let packPlanningLoaded = false;
-            let packPlanning:
-              | import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument
-              | undefined;
-            const getPackPlanning = () => {
-              if (!packPlanningLoaded) {
-                packPlanning =
-                  planningSourceDocument(pack) ??
-                  (typeof planningContent === "string" ? JSON.parse(planningContent) : getInitialPlanning());
-                packPlanningLoaded = true;
-              }
-              return packPlanning;
-            };
-
             let planningMatches = false;
             if (!resourcesChanged && !this._planningProjectionDirty) {
               if (prepared.planning !== undefined) {
@@ -945,8 +953,7 @@ export class SeedWorldAgentApplication {
             // and unnamed session selections while syncing native/Prefab planning changes from `pack`.
             prepared.edit.discardPlanning();
             const candidatePlanning = this.planning ? getPackPlanning() : undefined;
-            const packPlanningEdit =
-              this.planning && (candidatePlanning || resourcesChanged) ? this.planning.beginEdit() : undefined;
+            const packPlanningEdit = candidatePlanning || resourcesChanged ? beginPlanningProjection() : undefined;
             if (resourcesChanged) packPlanningEdit?.invalidateResources();
             let committed = false;
             pending = {
@@ -996,19 +1003,11 @@ export class SeedWorldAgentApplication {
         }
 
         const currentEditorDoc = this.getEditorDocument();
-        const editorFastUnchanged =
-          !this._editorProjectionDirty &&
-          hasAcceptedEditorBaseline &&
-          editorContent === acceptedEditorContent &&
-          sameSeedWorldComparableJson(acceptedEditorDocument, currentEditorDoc);
-        const editor = editorFastUnchanged
-          ? currentEditorDoc
-          : typeof editorContent === "string"
-            ? JSON.parse(editorContent)
-            : initialEditor;
+        const editor = readEditor().document;
         const editorChanged =
-          !editorFastUnchanged &&
-          (this._editorProjectionDirty || !sameSeedWorldComparableJson(editor, currentEditorDoc));
+          this._editorProjectionDirty ||
+          editor.revision !== currentEditorDoc.revision ||
+          !sameSeedWorldComparableJson(editor, currentEditorDoc);
 
         const planningFastUnchanged =
           !resourcesChanged &&
@@ -1016,34 +1015,22 @@ export class SeedWorldAgentApplication {
           (!this.planning ||
             (acceptedPlanningFingerprint !== undefined && slice?.fingerprint === acceptedPlanningFingerprint));
 
-        let planning:
-          | import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument
-          | undefined;
-        let planningChanged = false;
-        if (!planningFastUnchanged) {
-          planning =
-            planningSourceDocument(pack) ??
-            (typeof planningContent === "string" ? JSON.parse(planningContent) : getInitialPlanning());
-          planningChanged = Boolean(
-            planning &&
-              (resourcesChanged ||
-                this._planningProjectionDirty ||
-                !sameSeedWorldComparableJson(planning, this.planning?.document()))
-          );
-        }
+        const planning = planningFastUnchanged ? undefined : getPackPlanning();
+        const planningChanged =
+          planning &&
+          (resourcesChanged ||
+            this._planningProjectionDirty ||
+            !sameSeedWorldComparableJson(planning, this.planning?.document()));
 
         if (!editorChanged && !planningChanged) {
           // Record verified baseline so subsequent non-planning native edits short-circuit in O(1).
           acceptedPlanningFingerprint = slice?.fingerprint;
-          hasAcceptedEditorBaseline = true;
-          acceptedEditorContent = editorContent;
-          acceptedEditorDocument = currentEditorDoc;
           return;
         }
         const engineEdit = editorChanged
           ? this._engine.beginEdit?.("project-assets", effective(this._editorSettings))
           : undefined;
-        const planningEdit = planningChanged ? this.planning?.beginEdit() : undefined;
+        const planningEdit = planningChanged ? beginPlanningProjection() : undefined;
         if (resourcesChanged) planningEdit?.invalidateResources();
         let committed = false;
         pending = {
@@ -1075,8 +1062,6 @@ export class SeedWorldAgentApplication {
         };
         if (editorChanged) {
           if (!engineEdit) throw new Error("World asset consumer cannot apply editor settings");
-          if (editor.format !== "seed-world-editor" || editor.version !== 2 || !editor.memory || !editor.settings)
-            throw new Error("Invalid world editor document");
           await engineEdit.restoreSettings(effective(editor.settings), signal, this._editorProjectionDirty);
           await engineEdit.prepare(signal);
         }
@@ -1092,14 +1077,7 @@ export class SeedWorldAgentApplication {
         this._planningProjectionDirty ||= Boolean(planningEdit);
         this._editorProjectionDirty ||= Boolean(engineEdit);
         if (editorChanged) {
-          const currentMemory = this._captureEditorMemory(),
-            restored = restoreAuthoringMemory(editor.memory);
-          this._restoreEditorMemory({
-            ...currentMemory,
-            tags: restored.tags,
-            namedSelections: restored.namedSelections,
-            selections: [...new Map([...currentMemory.selections, ...restored.selections])]
-          });
+          this._restoreEditorMemory(restoreAuthoringMemory(editor.memory, this._captureEditorMemory()));
           this._editorSettings = structuredClone(editor.settings);
           this._editorRevision = editor.revision;
         }
@@ -1114,11 +1092,6 @@ export class SeedWorldAgentApplication {
             currentPending?.nextPlanningFingerprint ??
             (this.planning ? inspectPackPlanning(project.projectPackage).fingerprint : undefined);
         }
-        if (!this._editorProjectionDirty) {
-          hasAcceptedEditorBaseline = true;
-          acceptedEditorContent = project.projectPackage.contents[SEED_WORLD_EDITOR_PATH];
-          acceptedEditorDocument = this.getEditorDocument();
-        }
       },
       finish: () => {
         pending?.discard();
@@ -1127,6 +1100,7 @@ export class SeedWorldAgentApplication {
       after: async () => {}
     });
     return () => {
+      if (this._readProjectEditor === readEditor) this._readProjectEditor = undefined;
       unregister();
       unobserve();
       pending?.discard();
@@ -1137,6 +1111,8 @@ export class SeedWorldAgentApplication {
     executionId: string,
     signal: AbortSignal
   ): AgentEditTransaction & {
+    readonly beforeEditorContent: string | undefined;
+    hasEditorChanges(): boolean;
     getPreparedDocument(): ReturnType<SeedWorldAgentApplication["getEditorDocument"]>;
     getPreparedPlanningDocument():
       | import("@galacean/engine-world-planning/spatial/PlanningDocument").PlanningDocument
@@ -1156,8 +1132,13 @@ export class SeedWorldAgentApplication {
     const unavailable = (): never => {
       throw new Error("NOT_SUPPORTED: This Engine port cannot prepare that editor operation");
     };
+    // Keep the committed authoring base fixed for this entire transaction. The
+    // live engine may still show the previous view after a cancelled activation.
+    const base = this._readProjectEditor?.();
+    const baseRevision = base?.document.revision ?? this._editorRevision;
+    const baseSettings = base?.document.settings ?? this._editorSettings;
     const engineEdit =
-      this._engine.beginEdit?.(executionId, this._editorSettings) ??
+      this._engine.beginEdit?.(executionId, baseSettings) ??
       createSeedWorldEngineDraft(
         this._engine,
         {
@@ -1166,7 +1147,8 @@ export class SeedWorldAgentApplication {
           restoreCamera: unavailable,
           validateMount: unavailable
         },
-        executionId
+        executionId,
+        baseSettings
       );
     let planningEdit = this.planning?.beginEdit();
     let planningDiscarded = false;
@@ -1199,8 +1181,9 @@ export class SeedWorldAgentApplication {
       this.animals,
       this.parameterReceipts
     );
-    const initialMemory = this._captureEditorMemory();
-    const initialState = JSON.stringify({ memory: authoringMemory(initialMemory), settings: this._editorSettings });
+    const session = this._captureEditorMemory();
+    const initialMemory = base ? restoreAuthoringMemory(base.document.memory, session) : session;
+    const initialState = JSON.stringify({ memory: authoringMemory(initialMemory), settings: baseSettings });
     draft._restoreEditorMemory(initialMemory);
     draft._issueSelectionId = this._issueSelectionId;
     draft._taskViewer = this._taskViewer;
@@ -1221,7 +1204,7 @@ export class SeedWorldAgentApplication {
       );
     const hasChanges = () =>
       phase === "open" ? Boolean(planningEdit?.hasEdits() || hasEditorChanges()) : draftChanged;
-    let publication: { memory: EditorMemory; settings: SeedWorldEditorSettings } | undefined;
+    let publication: { memory: EditorMemory; settings: SeedWorldEditorSettings; revision: number } | undefined;
     const check = () => {
       if (phase !== "open") throw new Error("Editor draft no longer accepts changes");
     };
@@ -1242,6 +1225,8 @@ export class SeedWorldAgentApplication {
     }));
     return {
       tools,
+      beforeEditorContent: base?.content,
+      hasEditorChanges: () => phase === "open" ? hasEditorChanges() : editorDocumentChanged,
       beforePlanningDocument: planningEdit?.before,
       runPlanning: async (operation) => {
         await toolTail;
@@ -1274,7 +1259,7 @@ export class SeedWorldAgentApplication {
         const settings = engineEdit.settings;
         editorDocumentChanged = hasEditorChanges();
         draftChanged = Boolean(planningEdit?.hasEdits() || editorDocumentChanged);
-        publication = { memory, settings };
+        publication = { memory, settings, revision: baseRevision + Number(editorDocumentChanged) };
         phase = "prepared";
       },
       getPreparedPlanningDocument: () => {
@@ -1297,7 +1282,7 @@ export class SeedWorldAgentApplication {
         return structuredClone({
           format: "seed-world-editor",
           version: 2,
-          revision: this._editorRevision + Number(editorDocumentChanged),
+          revision: publication.revision,
           settings: publication.settings,
           memory: authoringMemory(publication.memory)
         });
@@ -1310,7 +1295,7 @@ export class SeedWorldAgentApplication {
         this._restoreEditorMemory(memory);
         this._editorSettings = settings;
         if (draftChanged) this._lastTransactionId = executionId;
-        if (editorDocumentChanged) this._editorRevision++;
+        this._editorRevision = publication.revision;
         phase = "committed";
         return { transactionId: executionId, revision: this._editorRevision };
       },
@@ -1761,7 +1746,7 @@ export class SeedWorldAgentApplication {
           return { position, matches: false, failedConstraints: ["outside_world"], surface: null };
         const surface = {
           elevationMetres: sample.water ? (sample.waterSurfaceElevationMetres ?? sample.height!) : sample.height!,
-          slopeDegrees: sample.slope! * 90,
+          slopeDegrees: slopeDegrees(sample.slope!),
           moisture: sample.moisture!,
           water: sample.water!,
           riverDistanceMetres: sample.riverDistanceMetres!,
@@ -1883,7 +1868,7 @@ export class SeedWorldAgentApplication {
           computedAtRevision: revision,
           surface: Object.freeze({
             elevationMetres: point.elevation,
-            slopeDegrees: point.slope * 90,
+            slopeDegrees: slopeDegrees(point.slope),
             moisture: point.moisture,
             water: point.water,
             riverDistanceMetres: point.riverDistanceMetres,
@@ -1916,7 +1901,8 @@ export class SeedWorldAgentApplication {
         resolved.geometry === "area"
           ? Object.freeze({ kind: "around", radiusMetres: resolved.radiusMetres! })
           : Object.freeze({ kind: "at" }),
-      placement: Object.freeze({ snapTo: "none", collision: target.placement?.collision ?? "allow" })
+      // Height is resolved, but a downstream tool may shift the site and must recheck its constraints.
+      placement: Object.freeze({ ...target.placement, snapTo: "none", collision: target.placement?.collision ?? "allow" })
     });
   }
 
@@ -2084,6 +2070,13 @@ export class SeedWorldAgentApplication {
           x: clampCoord(point.x + shiftX),
           z: clampCoord(point.z + shiftZ)
         }));
+        if (input.target?.placement) {
+          // The site's anchor is the chord midpoint, independent of the selected bend.
+          const first = centerline[0]!;
+          const last = centerline[centerline.length - 1]!;
+          const error = this._placementError((first.x + last.x) / 2, (first.z + last.z) / 2, input.target.placement);
+          if (error) throw error;
+        }
       }
     }
     if (!centerline) {
@@ -2236,6 +2229,7 @@ export class SeedWorldAgentApplication {
             x: position[0] + fx * along - fz * across,
             z: position[2] + fz * along + fx * across
           }));
+      let placementError: Error | undefined;
       fallback: for (const scale of [1, 0.75]) {
         const radius = Math.max(length, width) * 0.5 * scale * 1.1 + margin;
         const centerMargin = Math.min(size * 0.45, radius);
@@ -2251,10 +2245,16 @@ export class SeedWorldAgentApplication {
           if (!planner.fitsPlan(outline, bankWidthM, { allowFootprintOverlap: true }) || !isDry(outline)) continue;
           const referenceLevel = planner.referenceLevel(outline);
           if (!Number.isFinite(referenceLevel) || referenceLevel <= 0.1) continue;
+          // A nearby site may relax footprint overlap, but must satisfy the requested placement.
+          if (input.target?.placement) {
+            placementError = this._placementError(center.x, center.z, input.target.placement);
+            if (placementError) continue;
+          }
           chosen = { center, outline, referenceLevel, scale };
           break fallback;
         }
       }
+      if (!chosen && placementError) throw placementError;
     }
     if (!chosen) {
       throw new AgentToolExecutionError({
@@ -3138,7 +3138,8 @@ export class SeedWorldAgentApplication {
       });
       y = resolved.position[1];
     }
-    this._validatePlacement(x, z, placement);
+    const error = this._placementError(x, z, placement);
+    if (error) throw error;
     return Object.freeze({
       geometry: radiusMetres === undefined ? "point" : "area",
       position: Object.freeze([x, y, z] as const),
@@ -3195,11 +3196,12 @@ export class SeedWorldAgentApplication {
     });
   }
 
-  private _validatePlacement(
+  /** Return a rejected candidate to the placement search. Engine and sampling errors propagate. */
+  private _placementError(
     x: number,
     z: number,
     placement: NonNullable<SeedWorldKernelSpatialTarget["placement"]>
-  ): void {
+  ): Error | undefined {
     if (placement.collision === "avoid") {
       const collision = this._engine.queryWorldObjects({
         kinds: ["tree", "shrub", "rock", "small-rock", "mushroom"],
@@ -3212,7 +3214,7 @@ export class SeedWorldAgentApplication {
         limit: 1
       }).objects[0];
       if (collision) {
-        throw new AgentToolExecutionError({
+        return new AgentToolExecutionError({
           code: "TOOL_EXECUTION_FAILED",
           message:
             `目标位置与现有世界对象冲突：(${x.toFixed(1)}, ${z.toFixed(1)}) 距离现有 ${collision.objectKind} ` +
@@ -3229,10 +3231,14 @@ export class SeedWorldAgentApplication {
     }) as { samples?: readonly Readonly<{ water?: boolean; slope?: number }>[] };
     const point = sample.samples?.[0];
     if (!point) throw new Error("无法检查目标位置的地表条件");
-    if (placement.requireWater && !point.water) throw new Error("目标位置不在水域内");
-    if (placement.avoidWater && point.water) throw new Error("目标位置位于水域内，但 placement 要求避开水域");
-    if (placement.maxSlope !== undefined && (point.slope ?? 0) > placement.maxSlope) {
-      throw new Error(`目标坡度 ${(point.slope ?? 0).toFixed(1)} 超过 ${placement.maxSlope}`);
+    if (placement.requireWater && !point.water) return new Error("目标位置不在水域内");
+    if (placement.avoidWater && point.water) return new Error("目标位置位于水域内，但 placement 要求避开水域");
+    if (placement.maxSlope !== undefined) {
+      if (point.slope === undefined || !Number.isFinite(point.slope)) throw new Error("无法检查目标位置的地表坡度");
+      const degrees = slopeDegrees(point.slope);
+      if (degrees > placement.maxSlope) {
+        return new Error(`目标坡度 ${degrees.toFixed(1)}° 超过 ${placement.maxSlope}°`);
+      }
     }
   }
 
@@ -4302,14 +4308,16 @@ function authoringMemory(memory: EditorMemory): AuthoringMemory {
   };
 }
 
-function restoreAuthoringMemory(memory: AuthoringMemory): EditorMemory {
+function restoreAuthoringMemory(memory: AuthoringMemory, session?: EditorMemory): EditorMemory {
+  const selections = new Map(session?.selections);
+  for (const [, value] of memory.namedSelections) selections.set(value.id, value.selection);
   return {
-    semanticSerial: memory.semanticSerial,
-    selectionSerial: 0,
+    semanticSerial: Math.max(session?.semanticSerial ?? 0, memory.semanticSerial),
+    selectionSerial: session?.selectionSerial ?? 0,
     tags: memory.tags,
     namedSelections: memory.namedSelections.map(([name, value]) => [name, value.id]),
-    selections: memory.namedSelections.map(([, value]) => [value.id, value.selection]),
-    lastCreatedRefs: [],
-    lastSelectedRefs: []
+    selections: [...selections],
+    lastCreatedRefs: session?.lastCreatedRefs ?? [],
+    lastSelectedRefs: session?.lastSelectedRefs ?? []
   };
 }

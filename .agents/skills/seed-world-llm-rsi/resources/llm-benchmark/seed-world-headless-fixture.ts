@@ -104,6 +104,7 @@ import {
   seedWorldPointSpatialBounds,
   type SeedWorldAuthoringResource,
   type SeedWorldEnginePort,
+  type SeedWorldEnvironmentUpdateInput,
   type SeedWorldLiveState,
   type SeedWorldObject,
   type SeedWorldPointOrderField,
@@ -116,7 +117,14 @@ import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../../../d
 import { createSeedWorldWaterAgentKnowledge } from "../../../demos/seed-world/agent-adapter/SeedWorldKnowledge.ts";
 import * as planningResources from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningResources.ts";
 import type { SeedWorldPlanningService } from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningService.ts";
-import type { SeedWorldAnimalService } from "../../../demos/seed-world/agent-adapter/ports/SeedWorldAnimalService.ts";
+import type {
+  SeedWorldAnimalCommand,
+  SeedWorldAnimalDeleteReceipt,
+  SeedWorldAnimalService,
+  SeedWorldAnimalSpawn,
+  SeedWorldAnimalSpawnReceipt,
+  SeedWorldAnimalUpdateReceipt
+} from "../../../demos/seed-world/agent-adapter/ports/SeedWorldAnimalService.ts";
 import type { SeedWorldParameterAuthoring } from "../../../demos/seed-world/agent-adapter/tools/parameter-tools.ts";
 import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatAgentRuntime.ts";
 import { seedWorldProjectFormats } from "../../../demos/seed-world/SeedWorldProjectFormats.ts";
@@ -478,14 +486,15 @@ export interface HeadlessSeedWorldFixture {
   readonly farmingArea: FarmingAreaComponent;
   readonly state: {
     getLiveState(): SeedWorldLiveState;
+    getPlanningDocument(): { plan: IslandPlan; authoredResources: (SeedWorldAuthoringResource | VegetationColorResource)[] };
     getResources(): readonly SeedWorldAuthoringResource[];
     getObjects(): readonly SeedWorldObject[];
     getRemovedIds(): readonly string[];
     getEnvironmentMutations(): readonly Record<string, unknown>[];
     getRiversCreated(): readonly PlanningWaterCreation[];
     getParameterState(): { activationDistance: number; versionToken: string; applyCalls: unknown[]; plantMaterialOverrides: Record<string, number> };
-    getAnimalSpawns(): readonly Record<string, unknown>[];
-    getAnimalCommands(): readonly Record<string, unknown>[];
+    getAnimalSpawns(): readonly SeedWorldAnimalSpawn[];
+    getAnimalCommands(): readonly SeedWorldAnimalCommand[];
     getAnimalReceipts(): readonly Record<string, unknown>[];
     getTeleports(): readonly Record<string, unknown>[];
     getAgentConfiguration(): AgentConfiguration;
@@ -758,7 +767,6 @@ export async function createHeadlessSeedWorldFixture(options: {
       submittedCounts: { tree: clearsNativeWoodyVegetation ? 0 : 3, shrub: 0, flower: 0, grass: 0 }
     },
     decorations: { rocks: isTemplateEval ? 0 : 1, mushrooms: 0, lotus: 0 },
-    water: { ready: true, visible: true, bodyCount: hasInitialLake ? 1 : 0, chunkCount: hasInitialLake ? 4 : 0, hostRevision: 1 },
     lighting: {
       timeHours: 10.5,
       phase: "day",
@@ -786,28 +794,9 @@ export async function createHeadlessSeedWorldFixture(options: {
     }
   };
 
-  const resources: SeedWorldAuthoringResource[] = isAuthoredTemplate
-    ? []
-    : [
-        {
-          resourceType: "water-body",
-          resourceId: "authored-lake-1",
-          contentHash: hash64(3),
-          properties: {
-            kind: "lake",
-            x: 4,
-            z: 4,
-            radiusMetres: 4,
-            depthMetres: 2,
-            shorelineIrregularity: 0.2,
-            canonicalWaterLevelMetres: 0.5,
-            minimumWaterLevelMetres: -1.5,
-            maximumWaterLevelMetres: 1.5,
-            waterLevelMetres: 0.5,
-            seed: 1
-          }
-        }
-      ];
+  // The native lake is a scene component. Only planning edits belong in authored resources.
+  const resources: SeedWorldAuthoringResource[] = [];
+  let waterRevision = 1;
   const vegetationColors: VegetationColorResource[] = [];
 
   const createDefaultTreeShape = () => ({
@@ -880,8 +869,7 @@ export async function createHeadlessSeedWorldFixture(options: {
   const lakeCenter = { x: 4, z: 4 };
   const waterSurfaceElevation = 0.5;
   const teleports: Record<string, unknown>[] = [];
-  const animalSpawns: Record<string, unknown>[] = [];
-  const animalCommands: Record<string, unknown>[] = [];
+  const animalCommands: SeedWorldAnimalCommand[] = [];
   const animalReceipts: Record<string, unknown>[] = [];
   let activationDistance = 256;
   let paramVersionToken = "v1";
@@ -913,9 +901,52 @@ export async function createHeadlessSeedWorldFixture(options: {
     });
   }
 
-  const applyEnvironmentPatch = (input: Record<string, unknown>) => {
-    environmentMutations.push(structuredClone(input));
-    const environment = { ...liveState.environment };
+  // The editor restores only keys present in the target settings. Defaults and edits use
+  // the same channel values, including both members of an atomic precipitation update.
+  const environmentTargets = (
+    { lighting, environment: next }: SeedWorldLiveState,
+    edit?: { input: SeedWorldEnvironmentUpdateInput; previous: SeedWorldLiveState["environment"] }
+  ): SeedWorldEnvironmentUpdateInput => {
+    const { input, previous } = edit ?? {};
+    // Presets can change multiple channels. Record the resolved values so an undo
+    // can restore one channel without replaying the preset over other edits.
+    const precipitation = input?.precipitation ||
+      previous?.rainIntensity !== next.rainIntensity || previous?.snowIntensity !== next.snowIntensity;
+    const lightning = input?.lightning ||
+      previous?.lightningFrequency !== next.lightningFrequency || previous?.lightningIntensity !== next.lightningIntensity;
+    const atmosphere = {
+      ...input?.atmosphere,
+      ...(!edit && { skyColorRgb: next.skyColorRgb ?? null }),
+      ...(previous?.cloudCoverage !== next.cloudCoverage && { cloudiness: next.cloudCoverage }),
+      ...(previous?.fogIntensity !== next.fogIntensity && { fogIntensity: next.fogIntensity })
+    };
+    return {
+      transitionDuration: input?.transitionDuration ?? 0,
+      waitForIbl: input?.waitForIbl ?? false,
+      ...(input?.fromTimeHours !== undefined && { fromTimeHours: input.fromTimeHours }),
+      ...((!edit || input?.timeHours !== undefined) && { timeHours: lighting.timeHours }),
+      ...((!edit || input?.season !== undefined) && { season: next.season }),
+      ...(Object.keys(atmosphere).length > 0 && { atmosphere }),
+      ...((!edit || input?.wind) && {
+        wind: {
+          speedMetresPerSecond: next.windSpeed,
+          directionDegrees: next.windDirectionDegrees,
+          gustiness: next.windGustiness,
+          turbulence: next.windTurbulence
+        }
+      }),
+      ...(precipitation && {
+        precipitation: { rainIntensity: next.rainIntensity, snowIntensity: next.snowIntensity }
+      }),
+      ...(lightning && {
+        lightning: { frequency: next.lightningFrequency, intensity: next.lightningIntensity }
+      })
+    };
+  };
+
+  // Opening an edit also projects retained settings. Only activation writes to the live world.
+  const projectEnvironment = (current: SeedWorldLiveState, input: Record<string, unknown>): SeedWorldLiveState => {
+    const environment = { ...current.environment };
     if (typeof input.season === "string") environment.season = input.season as typeof environment.season;
     const preset = input.weatherPreset as string | undefined;
     if (preset === "clear") {
@@ -953,7 +984,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       });
     }
     let explicitPrecipKind = false;
-    let touchedPrecipChannels = false;
+    let touchedPrecipChannels = preset !== undefined;
     if (typeof input.precipitation === "string") {
       environment.precipitation = input.precipitation as typeof environment.precipitation;
       explicitPrecipKind = true;
@@ -1059,7 +1090,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       if (typeof wind.gustiness === "number") environment.windGustiness = wind.gustiness;
       if (typeof wind.turbulence === "number") environment.windTurbulence = wind.turbulence;
     }
-    const timeHours = typeof input.timeHours === "number" ? input.timeHours : liveState.lighting.timeHours;
+    const timeHours = typeof input.timeHours === "number" ? input.timeHours : current.lighting.timeHours;
     const phase =
       timeHours >= 5 && timeHours < 7
         ? "dawn"
@@ -1068,9 +1099,9 @@ export async function createHeadlessSeedWorldFixture(options: {
           : timeHours >= 17 && timeHours < 19.5
             ? "dusk"
             : "night";
-    liveState = {
-      ...liveState,
-      lighting: { ...liveState.lighting, timeHours, phase },
+    return {
+      ...current,
+      lighting: { ...current.lighting, timeHours, phase },
       environment
     };
   };
@@ -1384,11 +1415,7 @@ export async function createHeadlessSeedWorldFixture(options: {
     readEditorDefaults: () => ({
       waterColors: [],
       camera: structuredClone(liveState.camera),
-      environment: {
-        timeHours: liveState.lighting.timeHours,
-        transitionDuration: 0,
-        waitForIbl: false
-      }
+      environment: environmentTargets(liveState)
     }),
     readAuthoringSnapshot: () => ({
       activeRevision: revision,
@@ -1582,13 +1609,12 @@ export async function createHeadlessSeedWorldFixture(options: {
     queryWorldRegions: (kind) => {
       // The synthetic (30, -35) plateau exists only in the default fixture ground; authored templates use flat base ground.
       if (kind === "summit") return { features: isAuthoredTemplate ? [] : [{ id: "summit-1", position: [30, 12, -35], elevation: 12 }] };
-      if (kind === "plateau") return { features: isAuthoredTemplate ? [] : [{ id: "plateau-1", position: [30, 12, -35], elevation: 12 }] };
       if (kind === "river") {
         return {
           features: riversCreated
             .filter((item) => item.kind === "river")
             .map((item) => {
-              const first = item.parameters.points[0] ?? { x: 0, z: 0 };
+              const first = item.parameters.points?.[0] ?? { x: 0, z: 0 };
               return { id: item.id, position: [first.x, 0, first.z] };
             })
         };
@@ -1623,8 +1649,8 @@ export async function createHeadlessSeedWorldFixture(options: {
           ? [target.anchor.x, target.anchor.z]
           : target.anchor.kind === "viewer"
             ? [
-                liveState.camera.position[0] + liveState.camera.forward[0] * (target.relation.kind === "inFront" ? target.relation.distanceMetres : 0),
-                liveState.camera.position[2] + liveState.camera.forward[2] * (target.relation.kind === "inFront" ? target.relation.distanceMetres : 0)
+                liveState.camera.position[0] + liveState.camera.forward[0] * (target.relation.kind === "in-front-of" ? target.relation.distanceMetres : 0),
+                liveState.camera.position[2] + liveState.camera.forward[2] * (target.relation.kind === "in-front-of" ? target.relation.distanceMetres : 0)
               ]
             : [0, 0];
       const [x, z] = anchorPos;
@@ -1648,7 +1674,9 @@ export async function createHeadlessSeedWorldFixture(options: {
       return projected;
     },
     updateEnvironment: async (input) => {
-      applyEnvironmentPatch(input as Record<string, unknown>);
+      const patch = structuredClone({ ...input });
+      liveState = projectEnvironment(liveState, patch);
+      environmentMutations.push(patch);
       return { requested: { ...input }, state: structuredClone(liveState) };
     },
     mutateWorldResource: (mutation) => mutateResources([mutation]),
@@ -1661,11 +1689,11 @@ export async function createHeadlessSeedWorldFixture(options: {
       port,
       {
         environment: (current, input) => {
-          applyEnvironmentPatch(input as Record<string, unknown>);
+          const state = projectEnvironment(current, { ...input });
           return {
-            state: structuredClone(liveState),
-            forward: input,
-            previous: { timeHours: current.lighting.timeHours, transitionDuration: 0, waitForIbl: false }
+            state,
+            forward: environmentTargets(state, { input, previous: current.environment }),
+            previous: environmentTargets(current)
           };
         },
         teleport: (input, camera, ground) =>
@@ -1769,9 +1797,9 @@ export async function createHeadlessSeedWorldFixture(options: {
         plan: {
           ...liveState.plan,
           riverReachCount: riversCreated.filter((item) => item.kind === "river").length
-        },
-        water: { ...liveState.water, bodyCount: liveState.water.bodyCount + 1, hostRevision: liveState.water.hostRevision + 1 }
+        }
       };
+      waterRevision++;
       return { status: "accepted", id: input.id };
     },
     beginEdit() {
@@ -1783,6 +1811,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       const snapshotRivers = structuredClone(riversCreated);
       const snapshotRevision = revision;
       const snapshotLiveState = structuredClone(liveState);
+      const snapshotWaterRevision = waterRevision;
       let edited = false;
       const sessionObj: Record<string, unknown> = {
         get result() {
@@ -1798,11 +1827,11 @@ export async function createHeadlessSeedWorldFixture(options: {
         load: async (doc?: Record<string, unknown>) => {
           if (doc) {
             if (Array.isArray(doc.authoredResources)) {
-              const authored = structuredClone(doc.authoredResources) as Array<Record<string, unknown>>;
+              const authored: typeof planningDocState.authoredResources = structuredClone(doc.authoredResources);
               vegetationColors.splice(
                 0,
                 vegetationColors.length,
-                ...(authored.filter((item) => item.resourceType === "vegetation-color") as VegetationColorResource[])
+                ...authored.filter((item) => item.resourceType === "vegetation-color")
               );
               for (const resource of resources) {
                 if (resource.resourceType === "vegetation-brush") removeRealizedVegetation(resource.resourceId);
@@ -1810,7 +1839,7 @@ export async function createHeadlessSeedWorldFixture(options: {
               resources.splice(
                 0,
                 resources.length,
-                ...(authored.filter((item) => item.resourceType !== "vegetation-color") as SeedWorldAuthoringResource[])
+                ...authored.filter((item) => item.resourceType !== "vegetation-color")
               );
               for (const resource of resources) {
                 if (resource.resourceType !== "vegetation-brush") continue;
@@ -1826,6 +1855,7 @@ export async function createHeadlessSeedWorldFixture(options: {
                 ? (doc.plan as { waters: unknown[] }).waters
                 : undefined;
             if (loadedRivers) {
+              if (JSON.stringify(loadedRivers) !== JSON.stringify(riversCreated)) waterRevision++;
               riversCreated.splice(
                 0,
                 riversCreated.length,
@@ -1887,6 +1917,7 @@ export async function createHeadlessSeedWorldFixture(options: {
           riversCreated.splice(0, riversCreated.length, ...snapshotRivers);
           revision = snapshotRevision;
           liveState = snapshotLiveState;
+          waterRevision = snapshotWaterRevision;
           planningDocState = snapshotDoc;
         }
       };
@@ -2053,6 +2084,13 @@ export async function createHeadlessSeedWorldFixture(options: {
     return catalogPool.find((entry) => entry.typeId === typeId);
   };
 
+  // Command receipts belong to this world, independent of script retries and editor undo.
+  const animalSpawns = new Map<string, { input: SeedWorldAnimalSpawn; receipt: SeedWorldAnimalSpawnReceipt }>();
+  const spawnKey = (input: SeedWorldAnimalSpawn) => JSON.stringify([
+    input.typeId, input.appearanceId ?? null, input.position?.x ?? null, input.position?.z ?? null
+  ]);
+  const animalDeletes = new Map<string, SeedWorldAnimalDeleteReceipt>();
+  const animalUpdates = new Map<string, { key: string; receipt: SeedWorldAnimalUpdateReceipt }>();
   const animalService: SeedWorldAnimalService = {
     catalog: (query) => {
       if (options.templateId) {
@@ -2082,18 +2120,24 @@ export async function createHeadlessSeedWorldFixture(options: {
       };
     },
     spawn: async (input) => {
+      const previous = animalSpawns.get(input.requestId);
+      if (previous) {
+        return spawnKey(previous.input) === spawnKey(input)
+          ? { ...previous.receipt }
+          : { requestId: input.requestId, status: "rejected", reason: "request_id_conflict" };
+      }
+      // PlanningAnimalRuntime also records terminal catalog rejections for spawn.
+      const record = (receipt: SeedWorldAnimalSpawnReceipt) => {
+        animalSpawns.set(input.requestId, { input: structuredClone(input), receipt });
+        return { ...receipt };
+      };
       const matchedEntry = lookupFixtureAnimalEntry(input.typeId);
       if (
         !matchedEntry ||
         (input.appearanceId !== undefined && !matchedEntry.appearances.some((a) => a.id === input.appearanceId))
       ) {
-        return {
-          requestId: input.requestId,
-          status: "rejected",
-          reason: "unknown_type_or_appearance"
-        };
+        return record({ requestId: input.requestId, status: "rejected", reason: "unknown_type_or_appearance" });
       }
-      animalSpawns.push(structuredClone(input));
       const speciesId = matchedEntry.speciesId;
       const label = matchedEntry.label;
       const defaultAppearance = matchedEntry.appearances[0]?.id ?? "default";
@@ -2112,23 +2156,36 @@ export async function createHeadlessSeedWorldFixture(options: {
         position: pos,
         appearanceId
       });
-      return {
-        requestId: input.requestId,
-        status: "accepted",
-        id,
-        typeId: input.typeId,
-        appearanceId
-      };
+      return record({ requestId: input.requestId, status: "accepted", id, typeId: input.typeId, appearanceId });
     },
-    deleteAnimal: async (input) => {
-      const idx = spawnedAnimalsList.findIndex((a) => a.id === input.id);
-      if (idx < 0) return { id: input.id, requestId: input.requestId, status: "rejected", reason: "Animal not found" };
+    deleteAnimal: async ({ id, requestId }) => {
+      const previous = animalDeletes.get(requestId);
+      if (previous) {
+        return previous.id === id
+          ? { ...previous }
+          : { id, requestId, status: "rejected", reason: "request_id_conflict" };
+      }
+      const idx = spawnedAnimalsList.findIndex((a) => a.id === id);
+      if (idx < 0) return { id, requestId, status: "rejected", reason: "not_found" };
       spawnedAnimalsList.splice(idx, 1);
-      return { id: input.id, requestId: input.requestId, status: "accepted" };
+      const receipt: SeedWorldAnimalDeleteReceipt = { id, requestId, status: "accepted" };
+      animalDeletes.set(requestId, receipt);
+      return { ...receipt };
     },
     updateAnimal: async (input) => {
+      // Match PlanningAnimalRuntime.updateAndSave regardless of JS object property order.
+      const key = JSON.stringify([
+        input.id, input.appearanceId ?? null, input.scale ?? null,
+        input.position?.x ?? null, input.position?.z ?? null, input.heading ?? null
+      ]);
+      const previous = animalUpdates.get(input.requestId);
+      if (previous) {
+        return previous.key === key
+          ? structuredClone(previous.receipt)
+          : { id: input.id, requestId: input.requestId, status: "rejected", reason: "request_id_conflict" };
+      }
       const found = spawnedAnimalsList.find((a) => a.id === input.id);
-      if (!found) return { id: input.id, requestId: input.requestId, status: "rejected", reason: "Animal not found" };
+      if (!found) return { id: input.id, requestId: input.requestId, status: "rejected", reason: "not_found" };
       if (typeof input.appearanceId === "string") {
         const matchedEntry = lookupFixtureAnimalEntry(found.typeId);
         if (matchedEntry && !matchedEntry.appearances.some((a) => a.id === input.appearanceId)) {
@@ -2144,15 +2201,17 @@ export async function createHeadlessSeedWorldFixture(options: {
       if (input.position) found.position = [input.position.x, effectiveHeightAt(input.position.x, input.position.z), input.position.z];
       if (typeof input.scale === "number") found.scale = input.scale;
       if (typeof input.heading === "number") found.heading = input.heading;
-      return {
+      const receipt: SeedWorldAnimalUpdateReceipt = {
         id: input.id,
         requestId: input.requestId,
         status: "accepted",
         typeId: found.typeId,
         appearanceId: found.appearanceId,
         ...(found.scale !== undefined ? { scale: found.scale } : {}),
-        position: found.position
+        position: [...found.position]
       };
+      animalUpdates.set(input.requestId, { key, receipt });
+      return structuredClone(receipt);
     },
     query: (input) => {
       const filtered = spawnedAnimalsList.filter((a) => !input.typeId || a.typeId === input.typeId);
@@ -2267,7 +2326,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       .map((f) => ({ ...f, dependencies: f.dependencies ?? [] })),
     ...builtinWaterDefaultFiles
       .filter((f) => !existingVPaths.has(f.virtualPath) && f.virtualPath !== "Water/Materials/lake.mat")
-      .map((f) => ({ ...f, dependencies: f.dependencies ?? [] }))
+      .map((f) => ({ dependencies: [], ...f }))
   ];
 
   const initialPack: RuntimeProjectPackage = {
@@ -2577,14 +2636,6 @@ export async function createHeadlessSeedWorldFixture(options: {
   };
 
   // WaterSystem mock for Case 05 / 06 / 47 water.diagnostics + sample
-  const initialLakeEntity = scene.rootEntities.find((e) => e.name === "LakeWater");
-  const initialLakeBody = initialLakeEntity?.getComponent(WaterBodyComponent) as
-    | (WaterBodyComponent & { _configuration?: unknown })
-    | null
-    | undefined;
-  if (initialLakeBody && !initialLakeBody.configuration) {
-    initialLakeBody._configuration = { kind: "lake" };
-  }
   const creationShoreMargin = (creation: PlanningWaterCreation, x: number, z: number): number | undefined => {
     if (creation.kind === "river") {
       const pts = (creation.parameters as { points?: readonly { x: number; z: number; width?: number }[] })?.points;
@@ -2628,6 +2679,14 @@ export async function createHeadlessSeedWorldFixture(options: {
     }
     return undefined;
   };
+  function activeInitialLake(): WaterBodyComponent | undefined {
+    // Undo can restore the source component as a new runtime water body.
+    const projection = nativeEditor.projection;
+    const [identity] = projection.queryComponents({ id: initialLakeComponentId, type: "WaterBodyComponent" });
+    const lake = identity && projection.resolveComponent(identity);
+    return lake instanceof WaterBodyComponent && lake.enabled && lake.entity.isActiveInHierarchy ? lake : undefined;
+  }
+  const waterBodyCount = () => riversCreated.length + (activeInitialLake() ? 1 : 0);
   function resolveWaterSampleAt(x: number, z: number, waterId?: string): { id: string; shoreDistance: number } | undefined {
     for (const candidate of riversCreated) {
       if (waterId !== undefined && candidate.id !== waterId) continue;
@@ -2636,11 +2695,8 @@ export async function createHeadlessSeedWorldFixture(options: {
     }
     if (!isInsideInitialLake(x, z)) return undefined;
 
-    // Undo can restore the Source component as a new runtime water body.
-    const projection = nativeEditor.projection;
-    const [identity] = projection.queryComponents({ id: initialLakeComponentId, type: "WaterBodyComponent" });
-    const lake = identity && projection.resolveComponent(identity);
-    if (!(lake instanceof WaterBodyComponent) || !lake.enabled || !lake.entity.isActiveInHierarchy) return undefined;
+    const lake = activeInitialLake();
+    if (!lake) return undefined;
     if (waterId !== undefined && waterId !== lake.waterId) return undefined;
     const lakeShoreDist = Math.max(0, Math.min(x - 1, 7 - x, z - 1, 7 - z));
     return { id: lake.waterId, shoreDistance: Number(lakeShoreDist.toFixed(3)) };
@@ -2651,10 +2707,10 @@ export async function createHeadlessSeedWorldFixture(options: {
   const waterSystemMock = {
     destroyed: false,
     get revision() {
-      return liveState.water.hostRevision;
+      return waterRevision;
     },
     get runtimeState() {
-      return { phase: "ready" as const, ready: true, bodyCount: liveState.water.bodyCount };
+      return { phase: "ready" as const, ready: true, bodyCount: waterBodyCount() };
     },
     getBodyState: (waterId: string) => ({ active: true, ready: true, published: true, revision: 1, waterId }),
     sample: (x: number, z: number, waterId?: string) => {
@@ -2662,13 +2718,13 @@ export async function createHeadlessSeedWorldFixture(options: {
       if (!hit) {
         return {
           water: false,
-          revision: liveState.water.hostRevision,
+          revision: waterRevision,
           status: "resolved" as const
         };
       }
       return {
         water: true,
-        revision: liveState.water.hostRevision,
+        revision: waterRevision,
         status: "resolved" as const,
         id: hit.id,
         surfaceElevationMetres: waterSurfaceElevation,
@@ -2690,8 +2746,8 @@ export async function createHeadlessSeedWorldFixture(options: {
         shoreDistance: hit?.shoreDistance ?? 0
       };
     },
-    sampleDrops: () => ({ revision: liveState.water.hostRevision, drops: [] }),
-    getDiagnostics: () => ({ ready: true, bodyCount: liveState.water.bodyCount, errors: [] })
+    sampleDrops: () => ({ revision: waterRevision, drops: [] }),
+    getDiagnostics: () => ({ ready: true, bodyCount: waterBodyCount(), errors: [] })
   } as unknown as WaterSystem;
 
   const application = new SeedWorldAgentApplication(
@@ -2826,20 +2882,21 @@ export async function createHeadlessSeedWorldFixture(options: {
           payloadBytes: Buffer.byteLength(JSON.stringify(event.messages), "utf8"),
           toolsCount: event.tools?.length ?? 0
         });
-      } else if (event.type === "model_finished") {
-        const lastAttempt = event.step.attempts[event.step.attempts.length - 1];
-        for (let i = modelRequests.length - 1; i >= 0; i--) {
-          if (modelRequests[i]!.step === event.step.step && !modelRequests[i]!.modelName) {
-            modelRequests[i]!.modelName = lastAttempt?.telemetry?.modelName ?? lastAttempt?.debug?.modelName;
-            modelRequests[i]!.requestedModel = lastAttempt?.debug?.requestedModel;
-            modelRequests[i]!.finishReason = lastAttempt?.finishReason;
-            modelRequests[i]!.durationMs = lastAttempt?.durationMilliseconds;
-            modelRequests[i]!.telemetry = lastAttempt?.telemetry;
-            modelRequests[i]!.validationStatus = lastAttempt?.debug?.validationStatus;
-            modelRequests[i]!.rawContent = lastAttempt?.rawContent;
-            modelRequests[i]!.error = lastAttempt?.error ?? undefined;
-            break;
-          }
+      } else if (event.type === "model_finished" || event.type === "model_failed") {
+        // The first call in a batch carries all protocol attempts. A terminal failure has no model_finished.
+        const step = event.type === "model_failed" ? event.step : event.step.modelStep ?? event.step.step;
+        const attempts = event.type === "model_failed" ? event.attempts : event.step.attempts;
+        for (const attempt of attempts) {
+          const request = modelRequests.findLast((r) => r.step === step && r.attempt === attempt.attempt);
+          if (!request) continue;
+          request.modelName = attempt.telemetry?.modelName ?? attempt.debug?.modelName;
+          request.requestedModel = attempt.debug?.requestedModel;
+          request.finishReason = attempt.finishReason;
+          request.durationMs = attempt.durationMilliseconds;
+          request.telemetry = attempt.telemetry;
+          request.validationStatus = attempt.debug?.validationStatus;
+          request.rawContent = attempt.rawContent;
+          request.error = attempt.error ?? undefined;
         }
       } else if (event.type === "tool_started") {
         const key = `${event.step}:${event.toolCallId ?? event.call ?? toolCalls.length}:${event.tool}`;
@@ -2984,6 +3041,7 @@ export async function createHeadlessSeedWorldFixture(options: {
     farmingArea,
     state: {
       getLiveState: () => structuredClone(liveState),
+      getPlanningDocument: () => structuredClone(planningDocState),
       getResources: () => structuredClone(resources),
       getObjects: () => structuredClone(objects),
       getRemovedIds: () => [...removedIds],
@@ -2995,7 +3053,9 @@ export async function createHeadlessSeedWorldFixture(options: {
         applyCalls: structuredClone(paramApplyCalls),
         plantMaterialOverrides: { ...plantMaterialOverrides }
       }),
-      getAnimalSpawns: () => structuredClone(animalSpawns),
+      getAnimalSpawns: () => [...animalSpawns.values()]
+        .filter(({ receipt }) => receipt.status === "accepted")
+        .map(({ input }) => structuredClone(input)),
       getAnimalCommands: () => structuredClone(animalCommands),
       getAnimalReceipts: () => structuredClone(animalReceipts),
       getTeleports: () => structuredClone(teleports),

@@ -12,9 +12,15 @@ export abstract class Loader<T> {
    * @param obj - class object
    */
   public static registerClass(className: string, classDefine: { new (...args: any): any }) {
-    if (this._engineObjects[className] !== classDefine) Loader._classRegistryRevision++;
-    this._engineObjects[className] = classDefine;
-    this._classNameMap.set(classDefine, className);
+    if (Loader._engineObjects[className] !== classDefine) {
+      if (Object.isFrozen(Loader._engineObjects)) Loader._engineObjects = { ...Loader._engineObjects };
+      Loader._classRegistryRevision++;
+      Loader._engineObjects[className] = classDefine;
+    }
+    // The umbrella entry also registers primitive exports. Only objects have
+    // constructor identity, and retired classes need not stay alive for reverse lookup.
+    if (typeof classDefine === "function" || (typeof classDefine === "object" && classDefine !== null))
+      Loader._classNameMap.set(classDefine, className);
   }
 
   /**
@@ -36,8 +42,13 @@ export abstract class Loader<T> {
   }
 
   private static _engineObjects: { [key: string]: any } = {};
-  private static _classNameMap: Map<object, string> = new Map();
+  private static _classNameMap = new WeakMap<object, string>();
   private static _classRegistryRevision = 0;
+
+  /** @internal A load can span registrations. Share the table until its next write. */
+  static _captureClassBindings(): Readonly<Record<string, ReturnType<typeof Loader.getClass>>> {
+    return Object.freeze(Loader._engineObjects);
+  }
 
   /** @internal */
   static get _bindingRevision(): number {

@@ -352,7 +352,7 @@ export interface PlanningTreeChange {
 export interface PlanningTreeAuthoringOptions {
   project: RuntimeProjectSession;
   editor: RuntimeNativeEditor;
-  application: Pick<SeedWorldAgentApplication, "beginEdit" | "stageProjectEdit">;
+  application: SeedWorldAgentApplication;
   planning: PlanningSession;
   readVegetation?(): Pick<PlanningNaturalVegetationRuntime, "previewAppearance" | "appearancePreview"> | undefined;
 }

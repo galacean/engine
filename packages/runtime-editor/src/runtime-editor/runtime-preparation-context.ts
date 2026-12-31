@@ -94,6 +94,10 @@ interface NestedOverrideEntry {
   };
 }
 
+function nestedOverrides(source: PreparationReadonly<GalaceanSourceSceneFile>): readonly NestedOverrideEntry[] {
+  return (source.prefab?.nestedOverrides as readonly NestedOverrideEntry[] | undefined) ?? [];
+}
+
 function visitInlineEntitySummary(
   inline: GalaceanInlineEntitySchema | undefined,
   outComponents: GalaceanInlineComponentSchema[],
@@ -219,6 +223,7 @@ export class RuntimePreparationScene {
   readonly #owners = new Map<string, string>();
   readonly #parents = new Map<string, string>();
   readonly #types = new Map<string, readonly PreparationReadonly<GalaceanSourceComponentSchema>[]>();
+  #nestedByRoot?: ReadonlyMap<string, readonly NestedOverrideEntry[]>;
   constructor(readonly text: string) {
     const source = JSON.parse(text) as GalaceanSourceSceneFile;
     if (
@@ -244,6 +249,32 @@ export class RuntimePreparationScene {
     }
     for (const [type, entries] of types) this.#types.set(type, Object.freeze(entries));
     Object.freeze(this);
+  }
+  // The Scene owns the overrides. Reuse their source order for every instance and subscriber
+  // looking at this version, even when the templates on the two sides of an edit differ.
+  get #nestedOverrides() {
+    if (!this.#nestedByRoot) {
+      const index = new Map<string, NestedOverrideEntry[]>();
+      const overrides = nestedOverrides(this.source);
+      for (const entry of overrides) {
+        Object.freeze(entry);
+        const root = entry?.rootSceneEntityId;
+        if (typeof root !== "string") continue;
+        const entries = index.get(root);
+        if (entries) entries.push(entry);
+        else index.set(root, [entry]);
+      }
+      Object.freeze(overrides);
+      for (const entries of index.values()) Object.freeze(entries);
+      this.#nestedByRoot = index;
+    }
+    return this.#nestedByRoot;
+  }
+  nestedOverrideRoots() {
+    return this.#nestedOverrides.keys();
+  }
+  nestedOverridesFor(id: string): readonly NestedOverrideEntry[] {
+    return this.#nestedOverrides.get(id) ?? [];
   }
   entity(id: string) {
     return this.#entities.get(id);
@@ -366,7 +397,10 @@ export class RuntimePreparationView {
     if (memoized !== undefined) return memoized;
     const file = this.#filesByPath.get(prefabPath);
     if (!file) return "unknown";
-    if (file.type === "glTF") return "unmatched";
+    if (file.type === "glTF") {
+      memo.set(prefabPath, "unmatched");
+      return "unmatched";
+    }
     if (file.type.toLowerCase() !== "prefab") return "unknown";
     const text = this.#contents[prefabPath];
     if (typeof text !== "string") return "unknown";
@@ -419,9 +453,7 @@ export class RuntimePreparationView {
         );
       }
     }
-    const nested = (sceneSource.prefab as { nestedOverrides?: readonly NestedOverrideEntry[] } | undefined)
-      ?.nestedOverrides;
-    for (const entry of nested ?? []) {
+    for (const entry of nestedOverrides(sceneSource)) {
       collectNestedOverrideEntrySummary(entry, inlineComponents, directPrefabs, payloads);
     }
     const allPrefabs = new Set<string>();
@@ -448,12 +480,14 @@ export class RuntimePreparationView {
     }
     return allPrefabs;
   }
-  /** Inspect one Scene instance entity (including its overrides and nestedOverrides) for selected component types. */
+  /** Collect selected component values across an instance and its overrides. When checking
+   * asset changes, only report a match for instances that use a changed template. */
   inspectSceneInstance(
-    sceneSource: PreparationReadonly<GalaceanSourceSceneFile>,
+    scene: RuntimePreparationScene | PreparationReadonly<GalaceanSourceSceneFile>,
     entity: PreparationReadonly<GalaceanSourceEntitySchema>,
     selected: (type: string) => boolean,
-    onMatchedValue?: (value: unknown) => void
+    onMatchedValue?: (value: unknown) => void,
+    changedAssets?: ReadonlySet<string>
   ): "matched" | "unmatched" | "unknown" {
     if (!entity.instance) return "unmatched";
     const inlineComponents: GalaceanInlineComponentSchema[] = [];
@@ -465,12 +499,12 @@ export class RuntimePreparationView {
       prefabPaths,
       overridePayloads
     );
-    const nested = (sceneSource.prefab as { nestedOverrides?: readonly NestedOverrideEntry[] } | undefined)
-      ?.nestedOverrides;
-    for (const entry of nested ?? []) {
-      if (entry?.rootSceneEntityId === entity.id) {
-        collectNestedOverrideEntrySummary(entry, inlineComponents, prefabPaths, overridePayloads);
-      }
+    const nested =
+      scene instanceof RuntimePreparationScene
+        ? scene.nestedOverridesFor(entity.id)
+        : nestedOverrides(scene).filter((entry) => entry?.rootSceneEntityId === entity.id);
+    for (const entry of nested) {
+      collectNestedOverrideEntrySummary(entry, inlineComponents, prefabPaths, overridePayloads);
     }
     let matched = false;
     for (const comp of inlineComponents) {
@@ -487,6 +521,12 @@ export class RuntimePreparationView {
     }
     if (matched && onMatchedValue) {
       for (const payload of overridePayloads) onMatchedValue(payload);
+    }
+    // The traversal memo contains the full asset closure of this instance. A component
+    // added by a Scene override also inherits changes to its template's hierarchy.
+    if (matched && changedAssets) {
+      for (const path of memo.keys()) if (changedAssets.has(path)) return "matched";
+      return "unmatched";
     }
     return matched ? "matched" : "unmatched";
   }
@@ -594,7 +634,7 @@ export class RuntimePreparationContext {
         if (parsedScene.hasInstances) {
           for (const entity of parsedScene.source.entities) {
             if (!entity.instance) continue;
-            const res = view.inspectSceneInstance(parsedScene.source, entity, selected);
+            const res = view.inspectSceneInstance(parsedScene, entity, selected);
             if (res === "unknown") return "unknown";
             if (res === "matched") {
               for (const id of parsedScene.ancestors(entity.id)) ancestors.add(id);
@@ -660,10 +700,10 @@ export class RuntimePreparationContext {
             nextEntity = current.entity(id);
           if ((oldEntity?.instance || nextEntity?.instance) && !same(oldEntity, nextEntity)) {
             if (oldEntity?.instance) {
-              if (before.inspectSceneInstance(previous.source, oldEntity, selected) !== "unmatched") return true;
+              if (before.inspectSceneInstance(previous, oldEntity, selected) !== "unmatched") return true;
             }
             if (nextEntity?.instance) {
-              if (after.inspectSceneInstance(current.source, nextEntity, selected) !== "unmatched") return true;
+              if (after.inspectSceneInstance(current, nextEntity, selected) !== "unmatched") return true;
             }
           }
         }
@@ -706,7 +746,8 @@ export class RuntimePreparationContext {
         for (const e of current.source.entities) allEntityIds.add(e.id);
 
         const changedOrTransferredIds = new Set<string>();
-        let anyInstanceDiff = !same(previous.source.prefab, current.source.prefab);
+        const prefabChanged = !same(previous.source.prefab, current.source.prefab);
+        let anyInstanceDiff = prefabChanged;
         for (const id of allEntityIds) {
           const oldE = previous.entity(id);
           const newE = current.entity(id);
@@ -714,10 +755,10 @@ export class RuntimePreparationContext {
             if (!same(oldE, newE)) {
               anyInstanceDiff = true;
               changedOrTransferredIds.add(id);
-              if (oldE?.instance && before.inspectSceneInstance(previous.source, oldE, selected) !== "unmatched") {
+              if (oldE?.instance && before.inspectSceneInstance(previous, oldE, selected) !== "unmatched") {
                 return true;
               }
-              if (newE?.instance && after.inspectSceneInstance(current.source, newE, selected) !== "unmatched") {
+              if (newE?.instance && after.inspectSceneInstance(current, newE, selected) !== "unmatched") {
                 return true;
               }
             }
@@ -744,30 +785,16 @@ export class RuntimePreparationContext {
           }
         }
 
-        if (!same(previous.source.prefab, current.source.prefab)) {
-          const prevNested =
-            (previous.source.prefab as { nestedOverrides?: Array<{ rootSceneEntityId?: string }> } | undefined)
-              ?.nestedOverrides ?? [];
-          const currNested =
-            (current.source.prefab as { nestedOverrides?: Array<{ rootSceneEntityId?: string }> } | undefined)
-              ?.nestedOverrides ?? [];
-          const touchedRoots = new Set<string>();
-          for (const entry of prevNested) {
-            if (typeof entry?.rootSceneEntityId === "string") touchedRoots.add(entry.rootSceneEntityId);
-          }
-          for (const entry of currNested) {
-            if (typeof entry?.rootSceneEntityId === "string") touchedRoots.add(entry.rootSceneEntityId);
-          }
+        if (prefabChanged) {
+          const touchedRoots = new Set([...previous.nestedOverrideRoots(), ...current.nestedOverrideRoots()]);
           for (const rootId of touchedRoots) {
-            const prevForRoot = prevNested.filter((e) => e?.rootSceneEntityId === rootId);
-            const currForRoot = currNested.filter((e) => e?.rootSceneEntityId === rootId);
-            if (!same(prevForRoot, currForRoot)) {
+            if (!same(previous.nestedOverridesFor(rootId), current.nestedOverridesFor(rootId))) {
               const oldRoot = previous.entity(rootId);
               const newRoot = current.entity(rootId);
               if (!oldRoot?.instance && !newRoot?.instance) return true;
-              if (oldRoot?.instance && before.inspectSceneInstance(previous.source, oldRoot, selected) !== "unmatched")
+              if (oldRoot?.instance && before.inspectSceneInstance(previous, oldRoot, selected) !== "unmatched")
                 return true;
-              if (newRoot?.instance && after.inspectSceneInstance(current.source, newRoot, selected) !== "unmatched")
+              if (newRoot?.instance && after.inspectSceneInstance(current, newRoot, selected) !== "unmatched")
                 return true;
             }
           }
@@ -787,30 +814,21 @@ export class RuntimePreparationContext {
     const assets = changes.assets.filter((asset) => asset !== path);
     if (!assets.length) return false;
 
-    // A changed Prefab asset instantiated by the Scene is part of the Scene's effective component topology.
-    if (previous.hasInstances || current.hasInstances) {
-      for (const [view, parsedScene] of [
-        [before, previous],
-        [after, current]
-      ] as const) {
-        if (!parsedScene.hasInstances) continue;
-        const instantiated = view.instantiatedPrefabPaths(parsedScene.source);
-        if (!instantiated) return true;
-        for (const changedPath of assets) {
-          if (instantiated.has(changedPath)) {
-            if (view.inspectPrefabAsset(changedPath, selected) !== "unmatched") return true;
-          }
-        }
-      }
-    }
-
-    if (!dependencies.assets) return false;
     if (dependencies.assets === "all") return true;
     const changedAssetSet = new Set(assets);
     for (const [view, parsedScene] of [
       [before, previous],
       [after, current]
     ] as const) {
+      const files = view.fileMap();
+      if (!dependencies.assets) {
+        if (!parsedScene.hasInstances) continue;
+        const templateChanged = assets.some((asset) => {
+          const type = files.get(asset)?.type;
+          return type === "glTF" || type?.toLowerCase() === "prefab";
+        });
+        if (!templateChanged) continue;
+      }
       const inputs = new Set<string>();
       const collect = (value: unknown) => {
         if (!value || typeof value !== "object") return;
@@ -819,19 +837,25 @@ export class RuntimePreparationContext {
           else collect(child);
         }
       };
+      if (parsedScene.hasInstances) {
+        for (const entity of parsedScene.source.entities) {
+          if (!entity.instance) continue;
+          const result = view.inspectSceneInstance(
+            parsedScene,
+            entity,
+            selected,
+            dependencies.assets ? collect : undefined,
+            changedAssetSet
+          );
+          if (result !== "unmatched") return true;
+        }
+      }
+      if (!dependencies.assets) continue;
       for (const component of parsedScene.components(
         dependencies.scene.componentTypes,
         dependencies.scene.componentTypePrefixes
       ))
         collect(component);
-      if (parsedScene.hasInstances) {
-        for (const entity of parsedScene.source.entities) {
-          if (!entity.instance) continue;
-          const res = view.inspectSceneInstance(parsedScene.source, entity, selected, collect);
-          if (res === "unknown") return true;
-        }
-      }
-      const files = view.fileMap();
       const pending = [...inputs];
       for (let i = 0; i < pending.length; i++) {
         if (changedAssetSet.has(pending[i])) return true;

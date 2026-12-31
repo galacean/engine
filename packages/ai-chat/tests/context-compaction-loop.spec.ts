@@ -323,6 +323,47 @@ it("applies telemetry-adaptive session compaction budgets and steps up only on a
   });
 });
 
+it("restores the evicted component proxy when only its retained method is queried again", async () => {
+  const moduleId = "ext/Inventory.d.ts";
+  const source = [
+    "declare global { namespace editor { namespace component { interface RegisteredComponentEditors { Inventory: InventoryEditor; } } } }",
+    "export type InventoryEditor = { [K in keyof InventoryCommands]: () => Promise<InventoryResult<InventoryOutputs[K]>> };",
+    "export type InventoryResult<T> = { value: T };",
+    "export interface InventoryCommands {\n  list: {};\n  count: {};\n}",
+    "export interface InventoryOutputs {\n  list: string[];\n  count: number;\n}"
+  ].join("\n");
+  const loop = createTestAgentLoop({
+    tools: [],
+    definition: {
+      ...definition,
+      scriptApi: {
+        entries: [{ name: "editor.component.query", description: "Inventory", moduleId }],
+        modules: [{ id: moduleId, source, imports: [] }]
+      }
+    }
+  });
+  const lookup = (id: string, api: string): AsapChatResult => ({
+    content: "",
+    finishReason: "tool_calls",
+    toolCalls: [{ id, type: "function", function: { name: "lookup_execute_api", arguments: JSON.stringify({ apis: [api] }) } }]
+  });
+  request.mockResolvedValueOnce(lookup("first", "Inventory.list"));
+  request.mockResolvedValueOnce(lookup("second", "Inventory.count"));
+  request.mockResolvedValueOnce({ ...lookup("retry", "Inventory.count"), contextCompaction: compact(3) });
+  request.mockResolvedValueOnce(lookup("complete", "Inventory.count"));
+  request.mockResolvedValueOnce(final());
+  const session = new AIChatSession({ agent: loop });
+  await session.run("check inventory");
+  const replies = messages(4).filter((m) => m.role === "tool");
+  expect(replies.map((m) => m.toolCallId)).toEqual(["second", "retry", "complete"]);
+  expect(replies[0].content).not.toContain("InventoryEditor");
+  expect(replies[1].content).toContain("export type InventoryEditor");
+  expect(replies[1].content).toContain("export type InventoryResult");
+  expect(replies[2].content).toContain("Already present");
+  session.dispose();
+  loop.dispose();
+});
+
 it("re-inlines a declaration dependency evicted by compaction when re-reading the retained root in AIChatSession", async () => {
   const { AIChatSession } = await import("../src/ai-chat/ai-chat-session");
   const readCall = (id: string, filePath: string): AsapChatResult => ({

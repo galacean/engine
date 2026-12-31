@@ -20,7 +20,11 @@ import type { AgentTool, AgentScriptToolBinding } from "@galacean/engine-ai-chat
 const checker = new AgentJavaScriptChecker(agentTypecheckLibraries);
 const checkerAdapter = { check: async (source: string, declarations: Parameters<typeof checker.check>[1]) => checker.check(source, declarations) };
 
-export async function setup(origin?: readonly [number, number], overridePort?: SeedWorldEnginePort) {
+export async function setup(
+  origin?: readonly [number, number],
+  overridePort?: SeedWorldEnginePort,
+  beforeConnect?: (native: Awaited<ReturnType<typeof historyFixture>>) => Promise<void>
+) {
   let live = state();
   if (origin) live = {...live, world: {...live.world, origin}};
   const effects: unknown[] = [];
@@ -54,6 +58,7 @@ export async function setup(origin?: readonly [number, number], overridePort?: S
   port.readEditorDefaults ??= () => ({waterColors: [], camera: structuredClone(port.readWorldState()!.camera), environment: {timeHours: port.readWorldState()!.lighting.timeHours, transitionDuration: 0, waitForIbl: false}});
   const native = await historyFixture(seedWorldProjectFormats);
   cleanups.push(native.dispose);
+  await beforeConnect?.(native);
   const application = new SeedWorldAgentApplication(port);
   cleanups.push(application.connectProject(native.project));
   const definition = createSeedWorldAgentDefinition(application, native.editor);

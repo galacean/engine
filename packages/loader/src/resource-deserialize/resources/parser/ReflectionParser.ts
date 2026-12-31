@@ -1,4 +1,4 @@
-import { Component, Entity, Loader } from "@galacean/engine-core";
+import { Component, Entity } from "@galacean/engine-core";
 import { resolveRefItem } from "../../../schema/refs";
 import type { CallSpec, ComponentRef, MutationBlock, RefItem, SignalListener } from "../../../schema/CommonSchema";
 import { ParserContext, ParserType } from "./ParserContext";
@@ -19,8 +19,10 @@ export class ReflectionParser {
   parseProps(instance: any, props?: Record<string, unknown>): Promise<any> {
     const promises: Promise<any>[] = [];
     if (props) {
+      this._context.assertActive();
       for (const key in props) {
         const promise = this._resolveValue(props[key], instance[key]).then((v) => {
+          this._context.assertActive();
           instance[key] = v;
         });
         promises.push(promise);
@@ -40,6 +42,7 @@ export class ReflectionParser {
     for (let i = 0, n = calls.length; i < n; i++) {
       const call = calls[i];
       chain = chain.then(() => {
+        this._context.assertActive();
         let target = instance;
         if (call.target !== undefined) {
           if (!Array.isArray(call.target) || call.target.some((key) => typeof key !== "string" || key.length === 0)) {
@@ -54,7 +57,10 @@ export class ReflectionParser {
         }
 
         return Promise.all((call.args ?? []).map((arg) => this._resolveValue(arg)))
-          .then((resolvedArgs) => Promise.resolve(method.apply(target, resolvedArgs)))
+          .then((resolvedArgs) => {
+            this._context.assertActive();
+            return method.apply(target, resolvedArgs);
+          })
           .then((result) => {
             if (!call.result) return result;
             if (result == null || (typeof result !== "object" && typeof result !== "function")) {
@@ -114,7 +120,8 @@ export class ReflectionParser {
       } catch (error) {
         return Promise.reject(error);
       }
-      return context.resourceManager.getResourceByRef(refItem).then((resource) => {
+      return context.getResourceByRef(refItem).then((resource) => {
+        context.assertActive();
         if (resource && context.type === ParserType.Prefab) {
           // @ts-ignore
           context.resource._addDependenceAsset(resource);
@@ -139,6 +146,7 @@ export class ReflectionParser {
       const constructorArgs = Array.isArray($args) ? $args : [];
       return this._resolveRegisteredClass($type, "$type").then((Class) => {
         return Promise.all(constructorArgs.map((arg) => this._resolveValue(arg))).then((args) => {
+          this._context.assertActive();
           const instance = new Class(...args);
           return Object.keys(rest).length > 0 ? this.parseProps(instance, rest) : instance;
         });
@@ -170,11 +178,7 @@ export class ReflectionParser {
       originValue && typeof originValue === "object" && !Array.isArray(originValue)
         ? originValue
         : ({} as Record<string, unknown>);
-    const promises: Promise<any>[] = [];
-    for (const key in obj) {
-      promises.push(this._resolveValue(obj[key], target[key]).then((v) => (target[key] = v)));
-    }
-    return Promise.all(promises).then(() => target);
+    return this.parseProps(target, obj);
   }
 
   private _getRegisteredClass(value: unknown, sentinel: "$type" | "$class"): any {
@@ -182,7 +186,7 @@ export class ReflectionParser {
       throw new Error(`${sentinel} must be a non-empty registered class name string`);
     }
 
-    const Class = Loader.getClass(value);
+    const Class = this._context.getClass(value);
     if (!Class) throw new Error(`Loader.getClass: class "${value}" is not registered`);
     return Class;
   }
@@ -205,6 +209,7 @@ export class ReflectionParser {
       if (!targetComponent) return Promise.resolve();
 
       return Promise.all((listener.args ?? []).map((a) => this._resolveValue(a))).then((resolvedArgs) => {
+        this._context.assertActive();
         signal.on(targetComponent, listener.methodName, ...resolvedArgs);
       });
     });
@@ -214,7 +219,7 @@ export class ReflectionParser {
   private _resolveComponent(comp: ComponentRef): Component | null {
     const entity = this._resolveEntityRef(comp.entity);
     if (!entity) return null;
-    const type = Loader.getClass(comp.type);
+    const type = this._context.getClass(comp.type);
     if (!type) return null;
     const buffer = ReflectionParser._componentBuffer;
     buffer.length = 0;

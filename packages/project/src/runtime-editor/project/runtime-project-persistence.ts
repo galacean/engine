@@ -1,7 +1,7 @@
 export interface RuntimeProjectPersistenceOptions {
   /** Quiet period before saving. Continuous edits are bounded by maxWaitMs. */
   debounceMs?: number;
-  /** Maximum delay before starting a save, unless another save is still in flight. */
+  /** Maximum unpaused delay before starting a save, unless another save is still in flight. */
   maxWaitMs?: number;
   /** Retry a failed checkpoint at this interval until the first successful save. */
   initialRetryIntervalMs?: number;
@@ -35,6 +35,7 @@ export class RuntimeProjectPersistence {
   private failure: { error: unknown; retryAt?: number } | undefined;
   private consecutiveFailures = 0;
   private deferCount = 0;
+  private deferredAt = 0;
   private disposed = false;
   private notificationPending = false;
   private readonly listeners = new Set<(status: RuntimeProjectPersistenceStatus) => void>();
@@ -133,6 +134,7 @@ export class RuntimeProjectPersistence {
    * Status transitions and explicit flush() calls remain immediate. */
   defer(): () => void {
     if (this.disposed) return () => {};
+    if (this.deferCount === 0) this.deferredAt = performance.now();
     this.deferCount++;
     this.clearTimer();
     let released = false;
@@ -144,7 +146,8 @@ export class RuntimeProjectPersistence {
         if (!this.failure && this.firstDirtyAt !== undefined) {
           const now = performance.now();
           this.lastDirtyAt = now;
-          this.firstDirtyAt = now;
+          // Restart debounce, but exclude only the paused part of this dirty interval from maxWait.
+          this.firstDirtyAt += now - Math.max(this.deferredAt, this.firstDirtyAt);
         }
         this.schedule();
       }

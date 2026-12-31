@@ -6,7 +6,11 @@ import {
 } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningAuthoringComponents";
 import { initializePlanningWater } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningWaterInitialization";
 import { registerNativeWater } from "@galacean/engine-water/water/native/index";
-import { Entity, Loader, Shader } from "@galacean/engine";
+import { createWaterMaterialDefaults } from "@galacean/engine-water/water/native/WaterMaterial";
+import { PlanningSession } from "@galacean/engine-world-planning/spatial/PlanningSession";
+import type { LakeParameters } from "@galacean/engine-world-planning/spatial/hydrology/LakeRegions";
+import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/IslandPlanModel";
+import { Entity, Loader, Material, Shader } from "@galacean/engine";
 
 registerNativeWater();
 if (!Shader.find("WaterTest")) {
@@ -32,9 +36,16 @@ import {
   isDefaultSeedWorldEditorDocument,
   sameSeedWorldComparableJson
 } from "../../demos/seed-world/agent-adapter/SeedWorldAgentApplication";
-import type { SeedWorldPlanningService } from "../../demos/seed-world/agent-adapter/SeedWorldPlanningService";
+import { SeedWorldPlanningService } from "../../demos/seed-world/agent-adapter/SeedWorldPlanningService";
 import { beginSeedWorldProjectEdit } from "../../demos/seed-world/agent-adapter/SeedWorldProjectEdit";
-import { writePlanningProjectSource } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningProjectSource";
+import {
+  planningSourceDocument,
+  writePlanningProjectSource
+} from "../../demos/seed-world/src/planning/spatial/runtime/PlanningProjectSource";
+import {
+  PLANNING_PROJECT_PATH,
+  PLANNING_PROJECT_TYPE
+} from "../../demos/seed-world/src/planning/spatial/runtime/PlanningProjectStorage";
 import { createSeedPlanningDocument } from "@galacean/engine-world-planning/spatial/PlanningInitialization";
 import { exportPlanningRecipe } from "@galacean/engine-world-planning/spatial/PlanningDocument";
 import { createSpatialTerrainPlan } from "@galacean/engine-world-planning/spatial/layout/SpatialTerrain";
@@ -108,7 +119,6 @@ describe("SeedWorldAgentApplication & SeedWorldProjectEdit commit boundary optim
     const documentSpy = vi.fn(() => currentDoc);
     const beginEditSpy = vi.fn(() => {
       const nextDoc = structuredClone(currentDoc);
-      nextDoc.revision += 1;
       return {
         session: {
           get document() {
@@ -116,7 +126,7 @@ describe("SeedWorldAgentApplication & SeedWorldProjectEdit commit boundary optim
           },
           result: undefined
         },
-        hasEdits: () => true,
+        hasEdits: () => currentDoc.revision !== nextDoc.revision,
         invalidateResources: () => {},
         document: () => structuredClone(nextDoc),
         prepare: vi.fn(async () => {}),
@@ -151,12 +161,17 @@ describe("SeedWorldAgentApplication & SeedWorldProjectEdit commit boundary optim
 
       const signal = new AbortController().signal;
       const tx = beginSeedWorldProjectEdit(app, base.native.editor, "planning-only-commit", signal);
+      const revision = currentDoc.revision;
+      await tx.runPlanning(async (session) => {
+        session.document.revision += 1;
+      });
       await tx.prepare(signal);
       documentSpy.mockClear();
       beginEditSpy.mockClear();
 
       await tx.commit();
       await tx.activate(signal);
+      expect(currentDoc.revision).toBe(revision + 1);
 
       // 1. Default editor document was NOT unnecessarily written to World/Editor.json (preventing namespaceChanged storm).
       expect(base.native.project.projectPackage.contents[SEED_WORLD_EDITOR_PATH]).toBeUndefined();
@@ -266,6 +281,85 @@ describe("SeedWorldAgentApplication & SeedWorldProjectEdit commit boundary optim
       disconnect();
     }
   });
+
+  it("reloads transformed water after reparenting ordinary ancestors without changing their local poses", async () => {
+    const { native, port } = await setup();
+    const { scene, editor, signal, project } = native;
+    stubScriptComponentsManager(scene);
+    const file = createWaterMaterialDefaults("lake");
+    const material = Object.create(Material.prototype);
+    Object.defineProperties(material, {
+      engine: { value: scene.engine },
+      shaderData: { value: { getInt: (key: string) => Number(file.shaderData[key]?.value ?? 0) } },
+      _addReferCount: { value: () => {} }
+    });
+    vi.spyOn(scene.engine.resourceManager, "getResourceByRef").mockResolvedValue(material);
+
+    const path = project.projectPackage.project.scene;
+    const seed = editor.beginEdit("seed-lake", signal);
+    const { root, rotate, translate } = await seed.run(({ draft, edited }) => {
+      const mat = "Water/Materials/lake.mat";
+      draft.create({ virtualPath: mat, path: mat, type: "Material" }, JSON.stringify({ ...file, shader: "WaterTest" }));
+      const doc = initializePlanningWater(draft, createSeedPlanningDocument(1), {
+        parameters: { seed: 1, landMode: "island", width: 1024, depth: 1024 },
+        waters: [
+          {
+            id: "lake:0",
+            label: "Lake",
+            kind: "lake",
+            outline: [
+              { x: 1, z: 1 },
+              { x: 7, z: 1 },
+              { x: 4, z: 7 }
+            ],
+            lake: { center: { x: 4, z: 4 }, radiusM: 3, referenceLevel: 2, waterLevel: 2, depthM: 1, carved: true }
+          }
+        ]
+      } as unknown as IslandPlan);
+      writePlanningProjectSource(draft, path, doc);
+      const s = new RuntimeSceneEdit(draft, path);
+      const root = s.queryComponents({ type: "PlanningProjectAuthoring" })[0]!.entityId;
+      const rotate = s.create({ name: "Rotate", rotation: [0, 90, 0], position: [500, 0, 500] }).id;
+      const translate = s.create({ name: "Translate", position: [10, 0, 0], parentEntityId: rotate }).id;
+      s.reparent(root, translate, false);
+      edited();
+      return { root, rotate, translate };
+    });
+    await native.commit(seed);
+
+    const source = () => planningSourceDocument(project.projectPackage)!;
+    const initial = source();
+    const session = new PlanningSession(exportPlanningRecipe(initial), undefined, initial);
+    await session.initialize();
+    const app = new SeedWorldAgentApplication(port, new SeedWorldPlanningService(session, () => {}));
+    const disconnect = app.connectProject(project);
+    try {
+      const point = (doc: typeof initial) => {
+        const lake = doc.entities["lake:0"]!.components.lakes!.values as Partial<LakeParameters>;
+        return lake.shoreline![0]!;
+      };
+      expect(point(session.export())).toMatchObject({ x: 501, z: 489 });
+      const swap = editor.beginEdit("swap-ancestors", signal);
+      await swap.run(({ draft, edited }) => {
+        const s = new RuntimeSceneEdit(draft, path);
+        s.reparent(translate, null, false);
+        s.reparent(rotate, translate, false);
+        s.reparent(root, rotate, false);
+        edited();
+      });
+      await native.commit(swap);
+      expect(point(source())).toMatchObject({ x: 511, z: 499 });
+      expect(point(session.export())).toEqual(point(source()));
+
+      const undo = editor.beginEdit("undo-swap", signal);
+      await native.invoke(undo, "history.undo", { transactionIds: ["swap-ancestors"] });
+      await native.commit(undo);
+      expect(point(source())).toEqual(point(initial));
+      expect(point(session.export())).toEqual(point(initial));
+    } finally {
+      disconnect();
+    }
+  }, 60000);
 
   it("handles nestedOverrides (Outer -> Middle -> InnerPond), invalidates standalone Prefab edits, and keeps diamond ordinary Prefab DAGs on the O(1) fast path", async () => {
     const base = await setup();
@@ -922,12 +1016,20 @@ describe("SeedWorldAgentApplication & SeedWorldProjectEdit commit boundary optim
     }
   });
 
-  it("restores pre-edit initial planning document on history.undo when initial project had no serialized planning file", async () => {
+  it.each([
+    { entry: "world", failure: undefined },
+    { entry: "world-with-native-editor", failure: undefined },
+    { entry: "native", failure: undefined },
+    { entry: "mixed", failure: undefined },
+    { entry: "native", failure: "prepare" },
+    { entry: "native", failure: "activate" }
+  ])("restores unsaved planning on undo through $entry (failure $failure)", async ({ entry, failure }) => {
     const base = await setup();
     stubScriptComponentsManager(base.native.scene);
 
     const initialDoc = createSeedPlanningDocument(42);
     let currentDoc = structuredClone(initialDoc);
+    let fail = failure;
     const fakePlanning = {
       document: vi.fn(() => structuredClone(currentDoc)),
       beginEdit: vi.fn(() => {
@@ -948,11 +1050,21 @@ describe("SeedWorldAgentApplication & SeedWorldProjectEdit commit boundary optim
           hasEdits: () => JSON.stringify(before) !== JSON.stringify(nextDoc),
           invalidateResources: () => {},
           document: () => structuredClone(nextDoc),
-          prepare: vi.fn(async () => {}),
+          prepare: vi.fn(async () => {
+            if (fail === "prepare" && nextDoc.authoredResources?.length) {
+              fail = undefined;
+              throw new Error("planning prepare failed");
+            }
+          }),
           commit: vi.fn(() => {
             currentDoc = structuredClone(nextDoc);
           }),
-          activate: vi.fn(async () => {}),
+          activate: vi.fn(async () => {
+            if (fail === "activate") {
+              fail = undefined;
+              throw new Error("planning activate failed");
+            }
+          }),
           discard: vi.fn()
         };
       })
@@ -963,29 +1075,79 @@ describe("SeedWorldAgentApplication & SeedWorldProjectEdit commit boundary optim
     try {
       const signal = new AbortController().signal;
       const tx = beginSeedWorldProjectEdit(app, base.native.editor, "first-planning-edit", signal);
-      await tx.runPlanning(async (session) => {
-        session.document.revision += 1;
-        session.document.authoredResources = [
-          {
-            resourceId: "veg-1",
-            resourceType: "vegetation-brush",
-            contentHash: "0".repeat(64),
-            properties: { x: 10, z: 10 }
+      const replacement = structuredClone(initialDoc);
+      replacement.revision++;
+      replacement.authoredResources = [
+        {
+          resourceId: "veg-1",
+          resourceType: "vegetation-brush",
+          properties: {
+            category: "tree",
+            plantKind: "tree",
+            distributionKind: "single",
+            x: 10,
+            z: 10,
+            radiusMetres: 4,
+            densityScale: 1
           }
-        ];
-      });
+        }
+      ];
+      if (entry === "world" || entry === "world-with-native-editor") {
+        await tx.runPlanning(async (session) => {
+          Object.assign(session.document, replacement);
+        });
+        if (entry === "world-with-native-editor") {
+          const create = tx.tools.find((tool) => tool.name === "asset.create")!;
+          const saved = app.getEditorDocument();
+          saved.settings.environment = { timeHours: 17, transitionDuration: 0, waitForIbl: false };
+          await create.execute(
+            create.parseInput({ path: SEED_WORLD_EDITOR_PATH, type: "SeedWorldEditor", content: JSON.stringify(saved) }),
+            { signal }
+          );
+        }
+      } else {
+        const create = tx.tools.find((tool) => tool.name === "asset.create")!;
+        await create.execute(
+          create.parseInput({
+            path: PLANNING_PROJECT_PATH,
+            type: PLANNING_PROJECT_TYPE,
+            content: JSON.stringify(replacement)
+          }),
+          { signal }
+        );
+        if (entry === "mixed") {
+          const time = tx.tools.find((tool) => tool.name === "time.update")!;
+          await time.execute(time.parseInput({ timeHours: 19 }), { signal });
+        }
+      }
       await tx.prepare(signal);
       await tx.commit();
+      if (failure) {
+        await expect(tx.activate(signal)).rejects.toThrow(`planning ${failure} failed`);
+        expect(currentDoc).toEqual(failure === "prepare" ? initialDoc : replacement);
+      }
       await tx.activate(signal);
-      expect(currentDoc.authoredResources).toHaveLength(1);
+      await tx.complete?.();
+      expect(currentDoc).toEqual(replacement);
+      if (entry === "world-with-native-editor") {
+        expect(app.getEditorDocument().settings.environment?.timeHours).toBe(17);
+        expect(base.port.readWorldState()!.lighting.timeHours).toBe(17);
+      }
 
-      const undoTx = beginSeedWorldProjectEdit(app, base.native.editor, "undo-first-planning-edit", signal);
-      const undoTool = undoTx.tools.find((tool) => tool.name === "history.undo")!;
-      await undoTool.execute(undoTool.parseInput({ transactionIds: ["first-planning-edit"] }), { signal });
-      await undoTx.prepare(signal);
-      await undoTx.commit();
-      await undoTx.activate(signal);
-      expect(currentDoc.authoredResources ?? []).toEqual([]);
+      for (const [index, action] of ["undo", "redo", "undo"].entries()) {
+        const edit = beginSeedWorldProjectEdit(app, base.native.editor, `history-${index}`, signal);
+        const history = edit.tools.find((tool) => tool.name === `history.${action}`)!;
+        await history.execute(history.parseInput({ transactionIds: ["first-planning-edit"] }), { signal });
+        await edit.prepare(signal);
+        await edit.commit();
+        await edit.activate(signal);
+        await edit.complete?.();
+        const file = base.native.project.projectPackage.contents[PLANNING_PROJECT_PATH];
+        expect(file === undefined ? undefined : JSON.parse(file as string)).toEqual(
+          action === "undo" ? undefined : replacement
+        );
+        expect(currentDoc).toEqual(action === "undo" ? initialDoc : replacement);
+      }
     } finally {
       disconnect();
     }

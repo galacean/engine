@@ -191,6 +191,7 @@ export interface RuntimeAssetFormat {
 export class RuntimeProjectEdit {
   private readonly draft: RuntimeProjectPackage;
   private closed = false;
+  private hasPreview = false;
   private viewRevision = 0;
 
   /** Invalidates transaction-local read views, including hydration and derived metadata. */
@@ -278,6 +279,7 @@ export class RuntimeProjectEdit {
 
   preview(): RuntimeProjectPackage {
     this.assertOpen();
+    this.hasPreview = true;
     return createCowPreviewPackage(this.draft);
   }
 
@@ -617,6 +619,8 @@ export class RuntimeProjectEdit {
         setOwnContentProperty(this.draft.contents, path, new Uint8Array(val));
       }
     }
+    // A lazy preview may still hold any of the descriptors, including nested params.
+    if (this.hasPreview) this.draft.project = cloneRuntimeProjectManifest(this.draft.project);
     this.closed = true;
     return this.draft;
   }

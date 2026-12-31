@@ -19,8 +19,28 @@ describe("ResourceManager", () => {
   });
 
   beforeEach(() => {
-    engine.sceneManager.activeScene.createRootEntity("root");
+    engine.sceneManager.activeScene!.createRootEntity("root");
   });
+  it("keeps virtual source snapshots independent of replacement and release", () => {
+    const manager = engine.resourceManager;
+    const virtualPath = "snapshot.prefab";
+    const register = (path: string) =>
+      manager.registerVirtualResources([
+        { virtualPath, type: AssetType.Prefab, path, [ResourceManager._virtualSource]: path }
+      ]);
+    const first = register("one");
+    const before = manager._captureVirtualSources();
+    const second = register("two");
+    first();
+    expect(before.get(virtualPath)).toEqual({ path: "one", text: "one" });
+    expect(manager._captureVirtualSources().get(virtualPath)).toEqual({ path: "two", text: "two" });
+    second();
+    expect(manager._captureVirtualSources().has(virtualPath)).toBe(false);
+    register("three");
+    manager.unregisterVirtualResources([virtualPath]);
+    expect(manager._captureVirtualSources().has(virtualPath)).toBe(false);
+  });
+
   describe("getFromCache test", () => {
     it("findEntityByName", () => {
       const texture = new Texture2D(engine, 128, 128);

@@ -541,12 +541,20 @@ export class RuntimeSceneProjection {
   }
 
   /** Activates already-committed authoring data. A failure must be reported in the execution receipt. */
-  async apply(pack: RuntimeProjectPackage, signal?: AbortSignal, preparation?: RuntimeScenePreparation): Promise<void> {
+  async apply(
+    pack: RuntimeProjectPackage,
+    signal?: AbortSignal,
+    preparation?: RuntimeScenePreparation,
+    publishedPrefabs?: ReadonlySet<string>
+  ): Promise<void> {
     signal?.throwIfAborted();
     // Publications replace the accepted project/maps. Pin those inputs across awaits;
     // a later publication or cache fill must not become this apply's asset baseline.
     pack = { ...pack, contents: { ...pack.contents }, documents: pack.documents && { ...pack.documents } };
-    const candidate = preparation && this.preparations.get(preparation);
+    // File equality cannot prove the live bindings are current. A recovered
+    // script may have replaced a referenced template without editing the Scene.
+    const rebind = publishedPrefabs?.size && this.hasExternalSceneAssetChange(pack, publishedPrefabs);
+    const candidate = !rebind && preparation && this.preparations.get(preparation);
     const prepared =
       candidate &&
       !this.needsResync &&
@@ -559,7 +567,7 @@ export class RuntimeSceneProjection {
     const changes = prepared?.changes;
     // Source equality alone is insufficient: scripts can change live parents or
     // registered classes, and a previous failed activation must be retried.
-    if (!prepared && !this.needsResync && this.appliedInputs.matches(pack) && this.bindingsUnchanged(pack)) {
+    if (!rebind && !prepared && !this.needsResync && this.appliedInputs.matches(pack) && this.bindingsUnchanged(pack)) {
       this.dirtyBindings.clear();
       this.bindingClassRevision = Loader._bindingRevision;
       this.assetChanges.accept(pack);
@@ -587,9 +595,18 @@ export class RuntimeSceneProjection {
     const recoveryEntities = new Set(this.pendingEntities);
     const recoveryComponents = new Set(this.pendingComponents);
     this.needsResync = true;
-    const changedAssets = this.assetChanges.affected(pack);
+    const changedAssets = this.assetChanges.affected(pack, publishedPrefabs);
     const replacedComponents = new Set<string>();
     const replacedEntities = new Set<string>();
+    // A script added by a Scene override is not a dependency of its Prefab.
+    // A retry or undo can install a new constructor without changing either source.
+    if (!prepared && this.bindingClassRevision !== classRevision) {
+      for (const { id, entityId, record } of members.components.values()) {
+        if (record.type !== "Script") continue;
+        if (this.instances.components.get(id)?.constructor !== Loader.getClass(record.script!.$ref))
+          replacedEntities.add(entityOwner(entityId));
+      }
+    }
     // Returning inline members to Scene ownership creates new live objects under the same Source IDs.
     for (const record of entityRecords) {
       const live = this.entities.get(record.id);

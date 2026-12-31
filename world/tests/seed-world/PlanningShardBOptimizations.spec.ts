@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Camera, type Engine, type Entity, Material } from "@galacean/engine";
+import { BoundingBox, type Camera, type Engine, type Entity, Material, Matrix } from "@galacean/engine";
 import { PLANT_SPECIES } from "@galacean/engine-vegetation/asset-assembly/PlantSpeciesCatalog";
 import { PlantSpeciesSources } from "@galacean/engine-vegetation/asset-assembly/PlantSpeciesSources";
 import { ProceduralPlantLibraryRuntime } from "@galacean/engine-vegetation/asset-assembly/ProceduralPlantLibraryRuntime";
@@ -43,6 +43,7 @@ import {
   type PlanningPlantAsset
 } from "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation";
 import { PlanningNaturalVegetationRuntime } from "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetationRuntime";
+import { SeedWorldExactInstanceCellRuntime } from "@galacean/engine-world-planning/world/SeedWorldExactInstanceCellRuntime";
 import { SeedWorldTerrainRuntime } from "@galacean/engine-world-planning/runtime/SeedWorldTerrainRuntime";
 import {
   cachedPlanningHeightmap,
@@ -741,7 +742,7 @@ describe("Shard B — 3. PlanningNaturalVegetation static footprint/tree reuse &
     ).toEqual(planningEditablePlants(fastEdit.plan, height, assets, population, excluded));
   }, 60000);
 
-  it("recompiles resident understory cells touched by added/removed flowerRegions via compileCellSteps in prepareTrees", async () => {
+  it.each(["add", "remove"])("refreshes resident and late-streamed cells on flower region %s", async (edit) => {
     const runtime = Object.create(PlanningNaturalVegetationRuntime.prototype) as any;
     const compiledCells: string[] = [];
     const makeStepPlanner = () => ({
@@ -805,8 +806,19 @@ describe("Shard B — 3. PlanningNaturalVegetation static footprint/tree reuse &
         engine: { resourceManager: { load: vi.fn(async () => ({ data: { assets: [] } })) } },
         createChild: (name: string) => makeMockEntity(name)
       },
-      camera: { entity: { transform: { worldPosition: { x: 100, y: 5, z: 100 } } } },
+      camera: {
+        entity: { transform: { worldPosition: { x: 127, y: 5, z: 100 } } },
+        projectionMatrix: new Matrix(),
+        viewMatrix: new Matrix()
+      },
       plan: basePlan,
+      time: 0,
+      streamX: NaN,
+      lodEnabled: true,
+      sources: [new Map()],
+      plantLodEntries: new WeakMap(),
+      pendingAddedLodEntries: new Set(),
+      pendingRemovedLodEntries: new Set(),
       height: { sample: () => 2 },
       groundingFields: {
         sizeMetres: 512,
@@ -844,11 +856,11 @@ describe("Shard B — 3. PlanningNaturalVegetation static footprint/tree reuse &
       treeRecordPool: new Map(),
       cells: new Map([
         ["1/1", { root: makeMockEntity("cell-1-1"), plants: [], records: [], instancedRecords: [] }],
-        ["6/6", { root: makeMockEntity("cell-6-6"), plants: [], records: [], instancedRecords: [] }]
+        ["0/1", { root: makeMockEntity("cell-0-1"), plants: [], records: [], instancedRecords: [] }]
       ]),
       groundExclusions: new Map(),
-      instancedTrees: { setCell: vi.fn() },
-      instancedUnderstory: { setCell: vi.fn(), removeCell: vi.fn() }
+      instancedTrees: { setCell: vi.fn(), update: vi.fn() },
+      instancedUnderstory: { setCell: vi.fn(), removeCell: vi.fn(), update: vi.fn() }
     });
 
     // Patch PlanningNaturalVegetation construction via prototype spy on compileCellSteps
@@ -866,8 +878,8 @@ describe("Shard B — 3. PlanningNaturalVegetation static footprint/tree reuse &
         } as any;
       });
 
-    // Add a flowerRegion inside cell 1/1 ([64..128] x [64..128]); distant cell 6/6 ([384..448]) must NOT recompile
-    const nextPlan = {
+    // The brush crosses from 1/1 into 2/1. Only 1/1 is resident when the edit starts.
+    const flowerPlan = {
       ...basePlan,
       flowerRegions: [
         {
@@ -881,27 +893,86 @@ describe("Shard B — 3. PlanningNaturalVegetation static footprint/tree reuse &
           outlines: [
             [
               { x: 80, z: 80 },
-              { x: 100, z: 80 },
-              { x: 100, z: 100 },
+              { x: 140, z: 80 },
+              { x: 140, z: 100 },
               { x: 80, z: 100 }
             ]
           ],
           patches: [],
           outline: [
             { x: 80, z: 80 },
-            { x: 100, z: 80 },
-            { x: 100, z: 100 },
+            { x: 140, z: 80 },
+            { x: 140, z: 100 },
             { x: 80, z: 100 }
           ]
         }
       ]
     };
 
-    const prepared = await runtime.prepareTrees(nextPlan);
+    runtime.plan = edit === "add" ? basePlan : flowerPlan;
+    const retained = runtime.cells.get("0/1");
+    const prepared = await runtime.prepareTrees(edit === "add" ? flowerPlan : basePlan);
     expect(compiledCells).toEqual(["1/1"]);
+
+    // Normal streaming can complete while the host prewarms this edit.
+    runtime.update(0.016);
+    await runtime.detailTask;
+    const late = runtime.cells.get("2/1");
+    expect(late.root.destroyed).toBe(false);
+    expect(compiledCells).toEqual(["1/1", "2/1"]);
+
+    // Publish a live LOD transition in each cell before committing the edit.
+    const addPlant = (cell: any, x: number) => {
+      const root = cell.root.createChild("grass");
+      root.getComponentsIncludeChildren = () => [{ bounds: new BoundingBox() }];
+      const updateRenderers = vi.fn(() => true);
+      const instance = { id: `grass-${x}`, assetId: "grass", layerId: "高草与杂草", position: [x, 0, 100] };
+      const plant = { root, instance, lod: { updateRenderers } };
+      cell.plants.push(plant);
+      cell.records.push({ instance, plant, terminalCutoff: 0 });
+      return updateRenderers;
+    };
+    const residentUpdate = addPlant(runtime.cells.get("1/1"), 120);
+    const lateUpdate = addPlant(late, 135);
+    const retainedUpdate = addPlant(retained, 60);
+    const leavingUpdate = addPlant(retained, 47);
+    const lod = new SeedWorldExactInstanceCellRuntime(runtime.camera, [], undefined, false);
+    runtime.lodCells = lod;
+    runtime.lodMembershipDirty = true;
+    runtime.update(0.016);
+    await runtime.detailTask;
+    expect(lod.getSnapshot().totalInstanceCount).toBe(4);
+    const beforeCommit = [...compiledCells];
     prepared.commit();
-    expect(runtime.instancedUnderstory.setCell).toHaveBeenCalledTimes(1);
-    expect(runtime.instancedUnderstory.setCell.mock.calls[0][0]).toBe("1/1");
+    expect(runtime.cells.get("0/1")).toBe(retained);
+    expect(late.root.destroyed).toBe(true);
+    expect(runtime.instancedUnderstory.removeCell).toHaveBeenCalledWith("2/1");
+    expect(runtime.instancedUnderstory.setCell).toHaveBeenCalledWith("1/1", []);
+
+    // Moving past 80 m retires one plant in the retained cell and uses the 2 ms frame budget.
+    // Both destroyed cells and that plant must drop out even though the full rebuild is deferred.
+    runtime.camera.entity.transform.worldPosition.x += 0.5;
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 3));
+    runtime.update(0.016);
+    clock.mockRestore();
+    await runtime.detailTask;
+    expect(retained.plants).toHaveLength(1);
+    expect(runtime.lodMembershipDirty).toBe(true);
+    expect(lod.getSnapshot().totalInstanceCount).toBe(1);
+    expect(residentUpdate).toHaveBeenCalledOnce();
+    expect(lateUpdate).toHaveBeenCalledOnce();
+    expect(leavingUpdate).toHaveBeenCalledOnce();
+    expect(retainedUpdate).toHaveBeenCalledTimes(2);
+    expect(runtime.error).toBeUndefined();
+    expect(compiledCells).toEqual([...beforeCommit, "2/1"]);
+    expect(runtime.cells.get("2/1").root.destroyed).toBe(false);
+    expect(runtime.instancedUnderstory.setCell).toHaveBeenLastCalledWith("2/1", []);
+    const refilledUpdate = addPlant(runtime.cells.get("2/1"), 135);
+    runtime.update(0.26);
+    await runtime.detailTask;
+    expect(lod.getSnapshot().totalInstanceCount).toBe(2);
+    expect(refilledUpdate).toHaveBeenCalledOnce();
     stepSpy.mockRestore();
   });
 });

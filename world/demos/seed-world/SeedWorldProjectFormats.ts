@@ -1,5 +1,7 @@
 import { createDefaultWeatherState, WeatherSystem, type WeatherState } from "@galacean/engine";
 import { readAssetJson } from "@galacean/engine-project/runtime-editor/project/runtime-asset-read";
+import { hasRuntimeProjectPath, type RuntimeProjectPackage } from "@galacean/engine-project/runtime-editor/project/runtime-project";
+import type { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
 import { PLANNING_PROJECT_TYPE } from "./src/planning/spatial/runtime/PlanningProjectStorage.ts";
 import { planningFarmingAssetFormats } from "./src/planning/spatial/farming/PlanningFarmingAssets.ts";
 import type { RuntimeAssetFormat } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit";
@@ -9,6 +11,42 @@ import { plantProjectFormats } from "@galacean/engine-world-planning/integration
 import { skyColorRgbSchema } from "./agent-adapter/contracts/SeedWorldSkyColorContract.ts";
 
 export const SEED_WORLD_EDITOR_PATH = "World/Editor.json";
+export const SEED_WORLD_EDITOR_TYPE = "SeedWorldEditor";
+
+/** The editor is a singleton local asset. Its virtual address must remain writable
+ * even in projects with no saved settings. Validate the final candidate so a
+ * native repair may remove an invalid asset and recreate it in one transaction. */
+export function validateSeedWorldEditorAsset(candidate: RuntimeProjectPackage, published?: RuntimeProjectPackage): void {
+  const path = SEED_WORLD_EDITOR_PATH;
+  const reserved = () => {
+    throw new Error(`'${path}' is reserved for the ${SEED_WORLD_EDITOR_TYPE} asset`);
+  };
+  const below = path + "/";
+  const belowMetadata = path + ".meta/";
+  // Before the first write, the body AND sidecar still need file slots. Older
+  // saves may have children there. Permit cleanup, never adding them back.
+  const occupied = (name: string) => name === path ||
+    ((name.startsWith(below) || name.startsWith(belowMetadata)) && (!published || !hasRuntimeProjectPath(published, name)));
+  const conflicts = (name: string) => occupied(name) || (path[name.length] === "/" && path.startsWith(name));
+  for (const file of candidate.project.files) {
+    if (file.virtualPath === path) {
+      if (file.type !== SEED_WORLD_EDITOR_TYPE) reserved();
+      seedWorldProjectFormats.get(SEED_WORLD_EDITOR_TYPE)!.validate(candidate.contents[path]);
+    } else if (file.type === SEED_WORLD_EDITOR_TYPE || conflicts(file.virtualPath)) {
+      reserved();
+    }
+  }
+  if (candidate.project.directories?.some(occupied)) reserved();
+  for (const name in candidate.documents) if (conflicts(name)) reserved();
+}
+
+// Both world startup and a standalone assistant may attach to the same session.
+const registeredEditors = new WeakSet<RuntimeProjectSession>();
+export function registerSeedWorldEditorValidator(project: RuntimeProjectSession): void {
+  if (registeredEditors.has(project)) return;
+  project.registerProjectValidator(candidate => validateSeedWorldEditorAsset(candidate, project.projectPackage));
+  registeredEditors.add(project);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -145,7 +183,7 @@ export const seedWorldProjectFormats: ReadonlyMap<string, RuntimeAssetFormat> = 
     }
   ],
   [
-    "SeedWorldEditor",
+    SEED_WORLD_EDITOR_TYPE,
     {
       read: readAssetJson,
       validate: (content) => {

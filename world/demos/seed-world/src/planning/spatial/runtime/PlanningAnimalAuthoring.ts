@@ -120,20 +120,20 @@ export class PlanningAnimalProjectAuthoring implements PlanningAnimalAuthoring {
     const path = this.path(seed);
     const owner = this.owner(path);
     const previousRaw = this.project.projectPackage.contents[path];
-    let mutated = false;
+    let publishedChange = false;
     this.inFlight.set(seed, previousRaw);
     try {
-      await owner.update((content) => {
+      publishedChange = await owner.update((content) => {
         const doc = this.decode(content);
         const before = this.encode(doc);
         mutate(doc);
         const next = this.encode(doc);
-        mutated = next !== before;
-        return { content: next, value: undefined };
+        return { content: next, value: next !== before };
       });
       await this.project.flush();
     } catch (error) {
-      if (mutated) {
+      // A rejected candidate never became visible. Only a failed flush needs compensation.
+      if (publishedChange) {
         const fallback = this.encode(this.decode(previousRaw));
         await owner.update(() => ({ content: fallback, value: undefined }));
         await this.project.flush().catch(() => undefined);

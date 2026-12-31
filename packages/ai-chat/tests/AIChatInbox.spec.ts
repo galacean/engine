@@ -77,6 +77,49 @@ function waitForAbort(): Promise<AsapChatResult> {
 }
 beforeEach(() => request.mockReset());
 
+it.each([
+  { before: false, after: true, tool: "glob" },
+  { before: true, after: false, tool: "glob" },
+  { before: true, after: true, tool: "glob" },
+  { before: false, after: true, tool: "execute" }
+])("publishes snapshot changes after $tool ($before → $after)", async ({ before, after, tool }) => {
+  const plain = { tools: [], definition: { toolNames: [], scriptApi: { entries: [], modules: [] } } };
+  const withSnapshot = { ...plain, definition: { ...plain.definition, captureSnapshot: vi.fn() } };
+  let current = before ? withSnapshot : plain;
+  const session = new AIChatSession({
+    agent: createTestAgentLoop({ ...current, getConfiguration: () => current })
+  });
+  session.subscribe((event) => {
+    if (tool === "execute") {
+      if (event.type === "model_finished") current = after ? withSnapshot : plain;
+      return;
+    }
+    if (event.type !== "tool_finished" || event.tool !== "glob") return;
+    current = after ? withSnapshot : plain;
+    void session.prefetchAgent();
+  });
+  request
+    .mockResolvedValueOnce(tool === "execute" ? execute("return 1;") : {
+      content: "",
+      finishReason: "tool_calls",
+      toolCalls: [
+        { id: "list", type: "function", function: { name: "glob", arguments: '{"pattern":"*.ts","path":null}' } }
+      ]
+    })
+    .mockResolvedValueOnce(final());
+  try {
+    await session.run("list files");
+    const offered = request.mock.calls.map(([input]) => input.tools?.some((tool) => tool.function.name === "snapshot"));
+    expect(offered).toEqual([before, after]);
+    const updates = request.mock.calls[1][0].messages.filter(
+      (message) => readSystemInjection(message.content)?.type === "capabilities_changed"
+    );
+    expect(updates).toHaveLength(before === after ? 0 : 1);
+  } finally {
+    session.dispose();
+  }
+});
+
 it("consumes default steering at the next step without starting another turn", async () => {
   const first = Promise.withResolvers<AsapChatResult>();
   request.mockReturnValueOnce(first.promise).mockResolvedValueOnce(final("revised"));

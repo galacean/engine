@@ -395,6 +395,18 @@ it("narrows Prefab instance dependency checks instead of waking every preparatio
   new RuntimeSceneEdit(draft3, "main.scene").addComponent(cabin, { type: "ContextAlpha", props: { value: 7 } });
   expect(views3.current(draft3).affected(alphaOnly)).toBe(true);
 
+  // A later template-only edit moves the overridden component without touching Scene text.
+  const withOverride = draft3.finish();
+  for (const pack of [seededPack, withOverride]) {
+    const move = new RuntimeProjectEdit(pack, nativeAssetFormats(() => ({})));
+    const prefab = JSON.parse(pack.contents["cabin.prefab"] as string);
+    prefab.entities[0].position = [10, 0, 0];
+    move.update("cabin.prefab", JSON.stringify(prefab));
+    const context = new RuntimePreparationViews(pack).current(move);
+    expect(context.affected(alphaOnly)).toBe(pack === withOverride);
+    expect(context.affected({ scene: alphaOnly.scene })).toBe(pack === withOverride);
+  }
+
   // 4. Instantiating beacon.prefab (contains ContextAlpha referencing a.json -> b.json) wakes ContextAlpha watcher,
   // and subsequent edits to its ancestor transform or transitive asset b.json also wake it.
   const draft4 = new RuntimeProjectEdit(seededPack, nativeAssetFormats(() => ({})));
@@ -416,17 +428,7 @@ it("narrows Prefab instance dependency checks instead of waking every preparatio
   expect(views6.current(draft6).affected(alphaOnly)).toBe(true);
 });
 
-it("handles real RuntimeSceneEdit nestedOverrides (Outer -> Inner) and diamond Prefab DAGs accurately without crashing", () => {
-  const alphaOnly: RuntimePreparationDependencies = {
-    scene: { componentTypes: ["ContextAlpha"], hierarchy: true },
-    assets: "referenced",
-    ignoreAssetDescriptions: true
-  };
-  const scriptOnly: RuntimePreparationDependencies = {
-    scene: { componentTypes: ["Script"] },
-    assets: "referenced",
-    ignoreAssetDescriptions: true
-  };
+function nestedPrefabFixture() {
   const makeFormats = () => nativeAssetFormats(() => ({ "nested.ts": [] }));
 
   const f = fixture();
@@ -505,8 +507,83 @@ it("handles real RuntimeSceneEdit nestedOverrides (Outer -> Inner) and diamond P
 
   const baseScene = new RuntimeSceneEdit(baseDraft, "main.scene");
   baseScene.create({ name: "OuterInstance", prefab: "outer.prefab" });
-  const seededPack = baseDraft.finish();
+  return { seededPack: baseDraft.finish(), makeFormats };
+}
 
+it("exposes transitive instantiated Prefab paths to preparation callbacks", () => {
+  const { seededPack, makeFormats } = nestedPrefabFixture();
+  const draft = new RuntimeProjectEdit(seededPack, makeFormats());
+  new RuntimeSceneEdit(draft, "main.scene").create({ name: "Diamond", prefab: "diamond.prefab" });
+  const { before, after } = new RuntimePreparationViews(seededPack).current(draft);
+  const paths = before.instantiatedPrefabPaths(before.scene().source);
+  expect(paths).toEqual(new Set(["outer.prefab", "inner.prefab"]));
+  paths!.clear();
+  expect(after.instantiatedPrefabPaths(after.scene().source)).toEqual(
+    new Set(["outer.prefab", "inner.prefab", "diamond.prefab", "wing-a.prefab", "wing-b.prefab", "leaf-beta.prefab"])
+  );
+  delete seededPack.contents["inner.prefab"];
+  const unloaded = new RuntimePreparationViews(seededPack).before;
+  expect(unloaded.instantiatedPrefabPaths(unloaded.scene().source)).toBeNull();
+});
+
+it("indexes nested overrides once per Scene source across roots, subscriptions and template edits", () => {
+  const { seededPack, makeFormats } = nestedPrefabFixture();
+  const seed = new RuntimeProjectEdit(seededPack, makeFormats());
+  const scene = new RuntimeSceneEdit(seed, "main.scene");
+  for (let i = 0; i < 4; i++) scene.create({ name: "Compound" + i, prefab: "diamond.prefab" });
+  const leaves = scene.list().filter((entity) => entity.name === "LeafBeta");
+  expect(leaves).toHaveLength(8);
+  // Two different paths under each root must both contribute, and only to that root.
+  for (const [i, leaf] of leaves.entries()) {
+    scene.addComponent(leaf.id, { type: i % 2 === 0 ? "ContextAlpha" : "ContextGamma" });
+  }
+  const pack = seed.finish();
+  const draft = new RuntimeProjectEdit(pack, makeFormats());
+  const views = new RuntimePreparationViews(pack);
+  const move = (path: string) => {
+    const prefab = JSON.parse(pack.contents[path] as string);
+    prefab.entities[0].position = [1, 0, 0];
+    draft.update(path, JSON.stringify(prefab));
+  };
+  move("outer.prefab");
+  const unrelated = views.current(draft);
+  const entries = unrelated.before.scene().source.prefab!.nestedOverrides as { rootSceneEntityId: string }[];
+  expect(entries).toHaveLength(leaves.length);
+  // Track key reads without a wall-clock threshold.
+  let reads = 0;
+  for (const entry of entries) {
+    const root = entry.rootSceneEntityId;
+    Object.defineProperty(entry, "rootSceneEntityId", {
+      get() {
+        reads++;
+        return root;
+      }
+    });
+  }
+  const alpha = { scene: { componentTypes: ["ContextAlpha"] } };
+  const gamma = { scene: { componentTypes: ["ContextGamma"] }, assets: "referenced" } as const;
+  expect(unrelated.affected(alpha)).toBe(false);
+  expect(unrelated.affected(gamma)).toBe(false);
+  expect(reads).toBeLessThanOrEqual(entries.length);
+  move("leaf-beta.prefab");
+  const related = views.current(draft);
+  expect(related.affected(alpha)).toBe(true);
+  expect(related.affected(gamma)).toBe(true);
+  expect(reads).toBeLessThanOrEqual(entries.length);
+});
+
+it("handles real RuntimeSceneEdit nestedOverrides (Outer -> Inner) and diamond Prefab DAGs accurately without crashing", () => {
+  const alphaOnly: RuntimePreparationDependencies = {
+    scene: { componentTypes: ["ContextAlpha"], hierarchy: true },
+    assets: "referenced",
+    ignoreAssetDescriptions: true
+  };
+  const scriptOnly: RuntimePreparationDependencies = {
+    scene: { componentTypes: ["Script"] },
+    assets: "referenced",
+    ignoreAssetDescriptions: true
+  };
+  const { seededPack, makeFormats } = nestedPrefabFixture();
   const findInnerEntityId = (scene: RuntimeSceneEdit) =>
     scene.list().find((e) => e.name === "InnerNode")!.id;
 
@@ -537,7 +614,18 @@ it("handles real RuntimeSceneEdit nestedOverrides (Outer -> Inner) and diamond P
     expect(vAlpha.current(dAlpha).affected(alphaOnly)).toBe(true);
 
     // Nested updateComponent and removeComponent on that nested ContextAlpha also trigger alphaOnly cleanly.
+    sAlpha.create({ name: "Unrelated", prefab: "leaf-beta.prefab" });
     const withNestedAlphaPack = dAlpha.finish();
+    for (const path of ["inner.prefab", "outer.prefab", "leaf-beta.prefab"]) {
+      const move = new RuntimeProjectEdit(withNestedAlphaPack, makeFormats());
+      const prefab = JSON.parse(withNestedAlphaPack.contents[path] as string);
+      prefab.entities[0].position = [3, 0, 0];
+      move.update(path, JSON.stringify(prefab));
+      expect(new RuntimePreparationViews(withNestedAlphaPack).current(move).affected(alphaOnly)).toBe(
+        path !== "leaf-beta.prefab"
+      );
+    }
+
     const dUpdate = new RuntimeProjectEdit(withNestedAlphaPack, makeFormats());
     const vUpdate = new RuntimePreparationViews(withNestedAlphaPack);
     new RuntimeSceneEdit(dUpdate, "main.scene").updateComponent(addedAlpha, { value: 42 });

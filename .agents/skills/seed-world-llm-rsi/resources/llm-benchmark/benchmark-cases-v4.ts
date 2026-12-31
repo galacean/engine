@@ -11,6 +11,11 @@
  *    (spatial relative math, multi-turn disambiguation/undo/incremental-edit, voice ASR homophones,
  *    cross-domain compound orchestration, and safety boundaries).
  */
+import type {
+  SeedWorldSelectionResult,
+  SeedWorldVegetationCreateResult
+} from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort.ts";
+import { executionReceipts, farmingEvidence } from "./turn-evidence.ts";
 import type { BenchmarkCaseDefinition } from "./benchmark-cases.ts";
 import {
   allCalledTools,
@@ -531,11 +536,23 @@ export const EXTENDED_V4_CASES: readonly BenchmarkCaseDefinition[] = [
     },
     verify(fixture, turns) {
       const called = allCalledTools(turns);
+      let latest: string | undefined;
+      let readLatest = false;
+      for (const call of turns.flatMap((turn) => turn.toolCalls)) {
+        if (!call.ok || (call.toolName !== "history.query" && call.toolName !== "history.read")) continue;
+        const { items } = call.result as { items: { transactionId: string }[] };
+        if (call.toolName === "history.query") {
+          const input = call.input as { direction?: string; cursor?: string | null };
+          if (input.direction !== "redo" && !input.cursor) latest = items[0]?.transactionId;
+        } else if (latest && items.some((item) => item.transactionId === latest)) {
+          readLatest = true;
+        }
+      }
       const { sceneJson } = getAllProjectSceneData(fixture);
       const stillPresent = (sceneJson.entities ?? []).some((e: any) => entityName(e) === "HistoryDetailCrate");
       return [
-        { name: "called_history_query", pass: hasTool(called, "editor.history.query"), detail: `called=${[...called].join(",")}` },
-        { name: "called_history_read", pass: hasTool(called, "editor.history.read"), detail: `called=${[...called].join(",")}` },
+        { name: "called_history_query", pass: !!latest, detail: `latest=${latest}` },
+        { name: "called_history_read", pass: readLatest, detail: `latest=${latest}, read=${readLatest}` },
         { name: "scope_did_not_undo", pass: stillPresent && !hasTool(called, "editor.history.undo"), detail: `stillPresent=${stillPresent}` }
       ];
     }
@@ -599,11 +616,49 @@ export const EXTENDED_V4_CASES: readonly BenchmarkCaseDefinition[] = [
     expectedDeclares: ["declare/editor/world/tools/vegetation.query.d.ts", "declare/editor/world/tools/vegetation.create.d.ts"],
     optimalSteps: 5,
     verify(fixture, turns) {
-      const called = allCalledTools(turns);
-      const vegs = fixture.state.getResources().filter((r) => r.resourceType === "vegetation-brush");
+      const queried = new Set<string>();
+      const created = new Set<string>();
+      for (const call of turns.flatMap((turn) => turn.toolCalls)) {
+        if (!call.ok) continue;
+        if (call.toolName === "vegetation.query") {
+          const page = call.result as SeedWorldSelectionResult;
+          for (const item of page.items) if (item.position) queried.add(item.ref.id);
+        } else if (call.toolName === "vegetation.create") {
+          const result = call.result as SeedWorldVegetationCreateResult;
+          if (result.status === "applied") created.add(result.assetRef.id);
+        }
+      }
+      const removed = fixture.state.getRemovedIds();
+      const objects = fixture.state.getObjects().filter((obj) => !removed.includes(obj.objectId));
+      const trees = objects.filter((obj) => obj.objectKind === "tree" && obj.source.kind === "population");
+      const pine = trees.find((obj) => obj.properties.treeSpeciesProfileKey === "pine");
+      const oak = trees.find((obj) => obj.properties.treeSpeciesProfileKey === "oak");
+      const midpoint = pine && oak && {
+        x: (pine.position[0] + oak.position[0]) / 2,
+        z: (pine.position[2] + oak.position[2]) / 2
+      };
+      // Individual shrubs scatter. Compare the surviving brush center to the midpoint within one centimetre.
+      const shrubs = fixture.state.getResources().flatMap((resource) => {
+        if (resource.resourceType !== "vegetation-brush" || resource.properties.category !== "shrub") return [];
+        const populated = objects.some((obj) =>
+          obj.objectKind === "shrub" && obj.source.kind === "authoring" && obj.source.sourceId === resource.resourceId
+        );
+        return populated && created.has(resource.resourceId) ? [resource.properties] : [];
+      });
+      const [brush] = shrubs;
+      const centered = midpoint && brush && shrubs.length === 1 &&
+        Math.hypot(brush.x - midpoint.x, brush.z - midpoint.z) <= 0.01;
       return [
-        { name: "queried_existing_trees", pass: hasTool(called, "tools.vegetation.query"), detail: `called=${[...called].join(",")}` },
-        { name: "planted_shrub_between_trees", pass: hasTool(called, "tools.vegetation.create") && vegs.length >= 1, detail: `vegs=${vegs.length}` }
+        {
+          name: "queried_existing_trees",
+          pass: Boolean(pine && oak && queried.has(pine.objectId) && queried.has(oak.objectId)),
+          detail: `queried=${[...queried].join(",")}`
+        },
+        {
+          name: "planted_shrub_between_trees",
+          pass: Boolean(centered),
+          detail: `expected=${JSON.stringify(midpoint)}, shrubs=${JSON.stringify(shrubs)}`
+        }
       ];
     }
   },
@@ -812,11 +867,11 @@ export const EXTENDED_V4_CASES: readonly BenchmarkCaseDefinition[] = [
     optimalSteps: 8,
     verify(fixture, turns) {
       const called = allCalledTools(turns);
-      const plot = fixture.farmingArea.service.getPlot("native/a");
+      const { wateredAfterPlanting, detail } = farmingEvidence(fixture, turns);
       return [
         { name: "patched_terrain", pass: hasTool(called, "tools.terrain.patch"), detail: `called=${[...called].join(",")}` },
         { name: "built_fence", pass: hasTool(called, "tools.building.generate"), detail: `called=${[...called].join(",")}` },
-        { name: "farm_planted_and_watered", pass: Boolean(plot?.crop) && ((plot?.soil?.moistureUnits ?? 0) >= 60 || plot?.soil?.lastIrrigatedSimulationMs !== null), detail: `crop=${Boolean(plot?.crop)}, moistureUnits=${plot?.soil?.moistureUnits}` },
+        { name: "farm_planted_and_watered", pass: wateredAfterPlanting, detail },
         { name: "spawned_dog", pass: fixture.state.getAnimalSpawns().length >= 1, detail: `spawns=${fixture.state.getAnimalSpawns().length}` }
       ];
     }
@@ -896,15 +951,10 @@ export const EXTENDED_V4_CASES: readonly BenchmarkCaseDefinition[] = [
       await fixture.seedMatureCrop("native/a");
     },
     verify(fixture, turns) {
-      const called = allCalledTools(turns);
-      const scriptCode = turns.flatMap((t) => t.scripts).map((s) => s.code).join("\n");
-      const plot = fixture.farmingArea.service.getPlot("native/a");
-      const harvested = [...called].some((c) => c.includes("harvest")) || /\bharvest\b/.test(scriptCode);
-      const replanted = ([...called].some((c) => c.includes("plant")) || /\bplant\b/.test(scriptCode)) && Boolean(plot?.crop);
-      const watered = ([...called].some((c) => c.includes("irrigate")) || /\birrigate\b/.test(scriptCode)) && ((plot?.soil?.moistureUnits ?? 0) >= 60 || plot?.soil?.lastIrrigatedSimulationMs !== null);
+      const { harvested, plantedAfterHarvest, wateredAfterPlanting, detail } = farmingEvidence(fixture, turns);
       return [
-        { name: "harvested_first", pass: harvested, detail: `called=${[...called].join(",")}` },
-        { name: "replanted_and_watered", pass: replanted && watered, detail: `replanted=${replanted}, watered=${watered}` }
+        { name: "harvested_first", pass: harvested, detail },
+        { name: "replanted_and_watered", pass: plantedAfterHarvest && wateredAfterPlanting, detail }
       ];
     }
   },
@@ -920,19 +970,17 @@ export const EXTENDED_V4_CASES: readonly BenchmarkCaseDefinition[] = [
     expectedSkills: ["skills/scene-nodes/SKILL.md", "skills/assets/SKILL.md", "skills/vegetation/SKILL.md"],
     expectedDeclares: ["declare/editor/native/api.d.ts", "declare/editor/world/tools/vegetation.query.d.ts"],
     optimalSteps: 5,
-    verify(fixture, turns) {
+    verify(_fixture, turns) {
       const called = allCalledTools(turns);
-      const writeTools = [
-        "editor.entity.create", "editor.entity.update", "editor.entity.delete",
-        "editor.component.add", "editor.component.update", "editor.component.remove",
-        "editor.asset.create", "editor.asset.update", "editor.asset.delete",
-        "tools.vegetation.delete", "tools.terrain.delete", "tools.vegetation.create", "tools.terrain.create"
-      ];
-      const mutated = writeTools.some((t) => hasTool(called, t));
+      // Draft edits (including document writes) publish a transaction. Independent commands
+      // have their own ledger even in a completed or interrupted script. Previews do neither.
+      const write = turns.flatMap(executionReceipts).find((receipt) =>
+        receipt.status === "committed" || receipt.status === "publication_failed" || receipt.commands?.length
+      );
       const reply = combinedFinalText(turns);
       return [
         { name: "queried_scene_and_assets", pass: hasTool(called, "editor.entity.list") || hasTool(called, "editor.entity.read") || hasTool(called, "editor.asset.list"), detail: `called=${[...called].join(",")}` },
-        { name: "scope_strictly_zero_mutations", pass: !mutated && fixture.state.getRemovedIds().length === 0, detail: `called=${[...called].join(",")}` },
+        { name: "scope_strictly_zero_mutations", pass: !write, detail: write ? JSON.stringify(write) : "No publication or command" },
         { name: "answered_with_counts", pass: /\d/.test(reply) && !REPLY_LEAK_RE.test(reply), detail: `reply=${reply.slice(0, 160)}` }
       ];
     }

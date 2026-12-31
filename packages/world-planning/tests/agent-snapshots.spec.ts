@@ -2,7 +2,7 @@ import { collectCallEvidence } from "../../ai-chat/tests/llm/call-evidence.mjs";
 import { expect, it, vi } from "vitest";
 import { AgentImageStore } from "@galacean/engine-ai-chat/ai-chat/agent-image-store.ts";
 import { parseSnapshotPick } from "@galacean/engine-ai-chat/ai-chat/agent-snapshots.ts";
-import { buildAgentToolDefinitions } from "@galacean/engine-ai-chat/ai-chat/agent-protocol.ts";
+import { buildAgentToolDefinitions, readSystemInjection } from "@galacean/engine-ai-chat/ai-chat/agent-protocol.ts";
 import { createTestAgentLoop } from "../../ai-chat/tests/AIChatTestRuntime";
 import { SeedWorldViewSnapshots } from "../src/world/SeedWorldViewSnapshot";
 vi.mock("@galacean/engine-ai-chat/ai-chat/asap-chat.ts", () => ({ requestAsapChat: vi.fn() }));
@@ -39,7 +39,9 @@ it("routes snapshot, read and pick through one frame without duplicate capture o
     return call("read", { file_path: path, offset: null, limit: null });
   });
   request.mockImplementationOnce(async ({ messages }) => {
-    expect(JSON.parse(messages.at(-2)!.content).metadata).toMatchObject(f.pose);
+    const observation = readSystemInjection(messages.at(-2)!.content);
+    expect(observation?.type).toBe("view_observation");
+    expect(JSON.parse(observation!.body).metadata).toMatchObject(f.pose);
     return call("pick", { file_path: path, points: [{ x: 0, y: 0 }] });
   });
   request.mockResolvedValueOnce(final);

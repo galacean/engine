@@ -1,7 +1,13 @@
+import { ResourceManager } from "@galacean/engine";
 import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { runtimeEditWork } from "../runtime-editor/runtime-edit-work";
 import { RuntimeProjectHistory, projectHistoryPatches, type HistoryMove } from "./runtime-project-history.ts";
-import { RuntimeAssetChanges, resourceSignature, sameResourceContent } from "./runtime-asset-changes.ts";
+import {
+  RuntimeAssetChanges,
+  resourceSignature,
+  sameResourceContent,
+  scriptDependentPrefabs
+} from "./runtime-asset-changes.ts";
 import type { RuntimeScriptModule } from "../runtime-editor/scripts/runtime-script-environment.ts";
 import type { ProjectFileProvider } from "@galacean/engine-project/project-files/virtual-project-files";
 import {
@@ -14,10 +20,13 @@ import {
   importRuntimeHierarchy,
   assertRuntimeHierarchyEquivalent
 } from "../runtime-editor/scene/runtime-hierarchy-source.ts";
-import { RuntimeProjectScripts } from "../runtime-editor/scripts/runtime-project-scripts.ts";
+import {
+  projectComponentScripts,
+  RuntimeProjectScripts,
+  sameScriptInputs
+} from "../runtime-editor/scripts/runtime-project-scripts.ts";
 import {
   compileProjectResource,
-  compileProjectResources,
   compileProjectResourcesAsync,
   prepareProjectSources
 } from "@galacean/engine-project/runtime-editor/scene/runtime-project-compiler";
@@ -95,6 +104,18 @@ type RuntimeProjectValidator = (
   candidate: Readonly<RuntimeProjectPackage>,
   signal: AbortSignal
 ) => void | Promise<void>;
+
+type ResourceUrl = {
+  content: string | Uint8Array;
+  type: string;
+  path: string;
+};
+
+type ResourceTarget = (
+  resources: RuntimeProjectManifest["files"],
+  published: ReadonlySet<string>,
+  removed: ReadonlyMap<string, string>
+) => void;
 
 /** Owns project restoration and the lifetime of resource URLs in one game session. */
 export class RuntimeProjectSession {
@@ -259,59 +280,63 @@ export class RuntimeProjectSession {
     signal: AbortSignal,
     adopt?: () => void | Promise<void>
   ): Promise<void> {
-    const releaseAutosave = this.persistence.defer();
-    const task = this.activationTail
-      .then(async () => {
-        const { signal: operation, dispose } = linkAbortSignals(signal, this.lifetime.signal);
+    const task = this.activationTail.then(async () => {
+      const { signal: operation, dispose } = linkAbortSignals(signal, this.lifetime.signal);
+      operation.throwIfAborted();
+      // A cancelled module import can outlive the foreground edit indefinitely.
+      // Keep activations serialized, but stop delaying saves as soon as the caller leaves.
+      const releaseAutosave = this.persistence.defer();
+      operation.addEventListener("abort", releaseAutosave, { once: true });
+      try {
+        await adopt?.();
+        const entered: RuntimeActivationParticipant[] = [];
+        const errors: unknown[] = [];
         try {
+          for (const participant of this.activationParticipants) {
+            entered.push(participant);
+            await participant.before(operation);
+            operation.throwIfAborted();
+          }
           operation.throwIfAborted();
-          await adopt?.();
-          const entered: RuntimeActivationParticipant[] = [];
-          const errors: unknown[] = [];
+          await updateScene();
+          this.scripts.projectionComplete();
+          operation.throwIfAborted();
+          for (const participant of entered) {
+            await participant.apply?.(operation);
+            operation.throwIfAborted();
+          }
+        } catch (error) {
+          errors.push(error);
+        }
+        // Always release batching before awaiting completion, including partial Apply.
+        for (const participant of entered) {
           try {
-            for (const participant of this.activationParticipants) {
-              entered.push(participant);
-              await participant.before(operation);
-              operation.throwIfAborted();
-            }
-            operation.throwIfAborted();
-            await updateScene();
-            operation.throwIfAborted();
-            for (const participant of entered) {
-              await participant.apply?.(operation);
-              operation.throwIfAborted();
-            }
+            participant.finish?.();
           } catch (error) {
             errors.push(error);
           }
-          // Always release batching before awaiting completion, including partial Apply.
-          for (const participant of entered) {
-            try {
-              participant.finish?.();
-            } catch (error) {
-              errors.push(error);
-            }
-          }
-          for (const participant of entered) {
-            try {
-              operation.throwIfAborted();
-              await participant.after(operation);
-              operation.throwIfAborted();
-            } catch (error) {
-              errors.push(error);
-            }
-          }
-          if (errors.length === 1) throw errors[0];
-          if (errors.length)
-            throw new AggregateError(
-              errors,
-              errors.map((error) => (error instanceof Error ? error.message : String(error))).join("\n")
-            );
-        } finally {
-          dispose();
         }
-      })
-      .finally(releaseAutosave);
+        for (const participant of entered) {
+          try {
+            operation.throwIfAborted();
+            await participant.after(operation);
+            operation.throwIfAborted();
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+        if (errors.length === 1) throw errors[0];
+        if (errors.length)
+          throw new AggregateError(
+            errors,
+            errors.map((error) => (error instanceof Error ? error.message : String(error))).join("\n")
+          );
+      } finally {
+        operation.removeEventListener("abort", releaseAutosave);
+        releaseAutosave();
+        dispose();
+      }
+    });
     this.activationTail = task.catch(() => undefined);
     return task;
   }
@@ -319,7 +344,14 @@ export class RuntimeProjectSession {
   private readonly urls = new Set<string>();
   private readonly resourceChanges = new RuntimeAssetChanges();
   private hasProjectedResources = false;
-  private readonly resourceUrls = new Map<string, { content: string | Uint8Array; type: string; path: string }>();
+  private resourceUrls = new Map<string, ResourceUrl>();
+  // An interrupted installation can consume the source diff without publishing
+  // its templates. Keep only their paths until registration succeeds.
+  private pendingPrefabs = new Set<string>();
+  private scriptInstallation?: {
+    snapshot?: RuntimeProjectPackage;
+    classes?: { register: () => void; failures: ReadonlyMap<string, string> };
+  };
   private readonly scripts: RuntimeProjectScripts;
   private readonly lifetime = new AbortController();
 
@@ -750,8 +782,10 @@ export class RuntimeProjectSession {
 
   private resourceProjectionTail: Promise<unknown> = Promise.resolve();
 
-  async resources(signal?: AbortSignal): Promise<RuntimeProjectManifest["files"]> {
-    const run = this.resourceProjectionTail.then(() => this.projectResourcesSerial(signal));
+  /** A synchronous registration callback commits the handoff. Standalone callers
+   * take ownership of the returned manifest directly. */
+  async resources(signal?: AbortSignal, target?: ResourceTarget): Promise<RuntimeProjectManifest["files"]> {
+    const run = this.resourceProjectionTail.then(() => this.projectResourcesSerial(signal, target));
     this.resourceProjectionTail = run.then(
       () => undefined,
       () => undefined
@@ -759,8 +793,12 @@ export class RuntimeProjectSession {
     return run;
   }
 
-  private async projectResourcesSerial(signal?: AbortSignal): Promise<RuntimeProjectManifest["files"]> {
+  private async projectResourcesSerial(
+    signal?: AbortSignal,
+    target?: ResourceTarget
+  ): Promise<RuntimeProjectManifest["files"]> {
     const { signal: operation, dispose } = this.linkLifetime(signal);
+    const next = new Map<string, ResourceUrl>();
     try {
       for (let pass = 0; pass < 4; pass++) {
         operation.throwIfAborted();
@@ -776,19 +814,40 @@ export class RuntimeProjectSession {
         const provider = this.fileProvider();
         await prepareProjectSources(this.projectPackage, (path) => provider.prepare!(path, operation));
         operation.throwIfAborted();
-        const preSnapshotAffected = this.resourceChanges.affected(this.projectPackage);
+        const changes = this.resourceChanges;
+        const installation = target ? this.scriptInstallation : undefined;
+        // A failed entry may recover without changing its source.
+        const retrying = installation && !installation.classes ? this.unavailableScripts : undefined;
+        const preSnapshotAffected = changes.affected(this.projectPackage, retrying?.keys());
         // Native Material/Prefab loaders resolve references once. Reissue their URL
         // when a dependency changes, even when their own serialized text is unchanged.
-        const pendingDependentFiles = this.hasProjectedResources
-          ? this.projectPackage.project.files.filter(
-              (file) =>
-                preSnapshotAffected.has(file.virtualPath) &&
-                Boolean(file.dependencies?.length) &&
-                this.projectPackage.contents[file.virtualPath] === undefined
-            )
-          : [];
+        // An editor can also be the first consumer of a project. In that case only
+        // script-dependent templates must be hydrated before registration.
+        const initial =
+          !this.hasProjectedResources && installation
+            ? scriptDependentPrefabs(this.projectPackage.project.files, preSnapshotAffected)
+            : undefined;
+        const pendingDependentFiles =
+          this.hasProjectedResources || initial
+            ? this.projectPackage.project.files.filter(
+                (file) =>
+                  (!initial || initial.has(file.virtualPath)) &&
+                  preSnapshotAffected.has(file.virtualPath) &&
+                  Boolean(file.dependencies?.length) &&
+                  this.projectPackage.contents[file.virtualPath] === undefined
+              )
+            : [];
         if (pendingDependentFiles.length > 0) {
           await this.prepareFilesParallel(pendingDependentFiles, signal);
+        }
+        // The evaluator must never fill its own snapshot from a later publication.
+        if (installation && !installation.classes) {
+          const missing = this.projectPackage.project.files.filter(
+            (file) =>
+              file.type.toLowerCase() === "script" && this.projectPackage.contents[file.virtualPath] === undefined
+          );
+          if (missing.length && projectComponentScripts(this.projectPackage).length)
+            await this.prepareFilesParallel(missing, signal);
         }
         operation.throwIfAborted();
         // Detach an immutable snapshot of `project.files`, `contents`, and `unavailableScripts`
@@ -802,26 +861,66 @@ export class RuntimeProjectSession {
           },
           contents: { ...this.projectPackage.contents }
         };
-        const unavailableSnapshot = this.unavailableScripts.size ? new Set(this.unavailableScripts.keys()) : undefined;
-        const affected = this.resourceChanges.affected(snapshot);
+        const unavailableSnapshot = installation?.classes?.failures ?? this.unavailableScripts;
+        const affected = changes.affected(snapshot, retrying?.keys());
         const compileYield = runtimeEditWork();
         const compiled = await compileProjectResourcesAsync(
           snapshot,
           () => compileYield(operation),
-          unavailableSnapshot ? (path) => unavailableSnapshot.has(path) : undefined
+          unavailableSnapshot.size ? (path) => unavailableSnapshot.has(path) : undefined
         );
-        const active = new Set<string>();
-        const resources = snapshot.project.files.map((file, index) => {
+        operation.throwIfAborted();
+        // Do not publish URLs or retire previously installed ones for an obsolete compilation.
+        // Runtime owner writes can change the inputs without changing publicationRevision.
+        const unavailable = installation?.classes?.failures ?? this.unavailableScripts;
+        if (
+          !changes.matchesSnapshot(snapshot, this.projectPackage) ||
+          unavailableSnapshot.size !== unavailable.size ||
+          (unavailableSnapshot !== unavailable &&
+            [...unavailableSnapshot.keys()].some((path) => !unavailable.has(path)))
+        )
+          continue;
+        if (installation?.classes) this.assertScriptInputs(installation.snapshot!, snapshot);
+        // Before evaluation, publish ordinary assets only. Both assetUrl and the
+        // manager keep the previous template until its new classes are ready.
+        const pending =
+          installation && !installation.classes
+            ? scriptDependentPrefabs(snapshot.project.files, affected)
+            : new Set<string>();
+        const published = new Set<string>();
+        const resources: RuntimeProjectManifest["files"] = [];
+        // Nested Prefabs can start reading after their URL has been retired.
+        // Keep the immutable text beside the transient URL, outside the saved project.
+        const descriptor = (file: RuntimeProjectManifest["files"][number], url: ResourceUrl) =>
+          file.type.toLowerCase() === "prefab" && typeof url.content === "string"
+            ? { ...file, path: url.path, [ResourceManager._virtualSource]: url.content }
+            : { ...file, path: url.path };
+        for (const [index, file] of snapshot.project.files.entries()) {
+          const path = file.virtualPath;
+          if (this.pendingPrefabs.has(path) && file.type.toLowerCase() === "prefab") {
+            if (installation?.classes) {
+              published.add(path);
+              affected.add(path);
+            } else pending.add(path);
+          }
+          if (pending.has(path)) {
+            const previous = this.resourceUrls.get(path);
+            if (previous) {
+              next.set(path, previous);
+              if (!target) resources.push(descriptor(file, previous));
+            }
+            continue;
+          }
           const content = compiled[index];
-          if (content === undefined) return { ...file };
-          active.add(file.virtualPath);
-          const previous = this.resourceUrls.get(file.virtualPath);
-          if (
-            !affected.has(file.virtualPath) &&
-            previous?.type === file.type &&
-            sameResourceContent(previous.content, content)
-          ) {
-            return { ...file, path: previous.path };
+          if (content === undefined) {
+            resources.push({ ...file });
+            continue;
+          }
+          const previous = affected.has(path) ? undefined : this.resourceUrls.get(path);
+          if (previous?.type === file.type && sameResourceContent(previous.content, content)) {
+            next.set(path, previous);
+            resources.push(descriptor(file, previous));
+            continue;
           }
           const detached = typeof content === "string" ? content : new Uint8Array(content);
           const bytes = typeof detached === "string" ? detached : (detached.buffer as ArrayBuffer);
@@ -830,44 +929,55 @@ export class RuntimeProjectSession {
             : typeof content === "string"
               ? "application/json"
               : "application/octet-stream";
-          const path = URL.createObjectURL(new Blob([bytes], { type }));
-          this.urls.add(path);
-          this.resourceUrls.set(file.virtualPath, { content: detached, type: file.type, path });
-          if (previous) this.releaseResourceUrl(previous);
-          return { ...file, path };
-        });
-        for (const [path, resource] of this.resourceUrls) {
-          if (!active.has(path)) {
-            this.resourceUrls.delete(path);
-            this.releaseResourceUrl(resource);
-          }
+          const url = URL.createObjectURL(new Blob([bytes], { type }));
+          this.urls.add(url);
+          const resource = { content: detached, type: file.type, path: url };
+          next.set(path, resource);
+          resources.push(descriptor(file, resource));
         }
+        if (target) {
+          const removed = new Map<string, string>();
+          for (const [path, previous] of this.resourceUrls) {
+            if (previous.type.toLowerCase() === "prefab" && !next.has(path)) removed.set(path, previous.path);
+          }
+          target(resources, published, removed);
+        }
+        this.pendingPrefabs = pending;
+        this.releaseReplacedUrls(this.resourceUrls, next);
+        this.resourceUrls = next;
         this.resourceChanges.accept(snapshot);
         this.hasProjectedResources = true;
-        const liveFiles = this.projectPackage.project.files;
-        const manifestStable =
-          liveFiles.length === snapshot.project.files.length &&
-          liveFiles.every((f, idx) => {
-            const s = snapshot.project.files[idx]!;
-            return f.virtualPath === s.virtualPath && f.type === s.type && f.path === s.path;
-          });
-        if (manifestStable && this.resourceChanges.affected(this.projectPackage).size === 0 && pass < 3) {
-          return resources;
+        if (installation) installation.snapshot = snapshot;
+        if (installation?.classes) {
+          const classes = installation.classes;
+          classes.register();
+          this.setUnavailableScripts(classes.failures);
+          installation.classes = undefined;
         }
-        if (pass === 3) return resources;
+        return resources;
       }
-      return [];
+      throw new Error("Project changed repeatedly while compiling resources. Retry activation.");
+    } catch (error) {
+      // URL creation can fail partway through the manifest, before registration.
+      this.releaseReplacedUrls(next, this.resourceUrls);
+      throw error;
     } finally {
       dispose();
     }
   }
 
-  private releaseResourceUrl(resource: { type: string; path: string }): void {
-    // These loaders consume their source once; live objects own their parsed data.
-    // Other resources may retain URLs for GPU context restoration until disposal.
-    if (/^(Scene|Prefab|Material|PrimitiveMesh|JSON|script)$/i.test(resource.type)) {
-      URL.revokeObjectURL(resource.path);
-      this.urls.delete(resource.path);
+  private revokeResourceUrl(path: string): void {
+    if (this.urls.delete(path)) URL.revokeObjectURL(path);
+  }
+
+  private releaseReplacedUrls(previous: Map<string, ResourceUrl>, retained: Map<string, ResourceUrl>): void {
+    for (const [path, resource] of previous) {
+      const next = retained.get(path);
+      if (next?.path === resource.path) continue;
+      // Published GPU resources may need their backing URL for context restoration.
+      if (previous === this.resourceUrls && !/^(Scene|Prefab|Material|PrimitiveMesh|JSON|script)$/i.test(resource.type))
+        continue;
+      this.revokeResourceUrl(resource.path);
     }
   }
 
@@ -890,7 +1000,7 @@ export class RuntimeProjectSession {
 
   async scriptModules(entries: readonly string[], externals: Readonly<Record<string, unknown>>, signal?: AbortSignal) {
     this.lifetime.signal.throwIfAborted();
-    await this.resources(signal);
+    if (!this.scriptInstallation?.snapshot) await this.resources(signal);
     const { signal: operation, dispose } = this.linkLifetime(signal);
     try {
       return await this.scripts.loadModules(
@@ -912,18 +1022,21 @@ export class RuntimeProjectSession {
   ) {
     this.lifetime.signal.throwIfAborted();
     signal?.throwIfAborted();
-    // With no component scripts there is no module to resolve an asset URL.
-    // Still run prepare: it releases a previously active module graph.
-    if (this.projectPackage.project.files.some((file) => file.type.toLowerCase() === "script"))
+    // Standalone startup owns its manifest. Edit activation has already registered it.
+    if (
+      !this.scriptInstallation?.snapshot &&
+      this.projectPackage.project.files.some((file) => file.type.toLowerCase() === "script")
+    )
       await this.resources(signal);
     const { signal: operation, dispose } = this.linkLifetime(signal);
     try {
       return await this.scripts.prepare(
-        this.projectPackage,
+        this.scriptInstallation?.snapshot ?? this.projectPackage,
         this.fileProvider(),
         this.bindScriptAssets(externals),
         operation,
-        onUnavailable
+        onUnavailable,
+        !!this.scriptInstallation
       );
     } finally {
       dispose();
@@ -943,14 +1056,78 @@ export class RuntimeProjectSession {
       "@galacean/editor-assets": {
         assetUrl: (path: string) => {
           this.lifetime.signal.throwIfAborted();
-          const file = this.projectPackage.project.files.find((file) => file.virtualPath === path);
-          if (!file) throw new Error(`Unknown project asset '${path}'`);
-          return this.resourceUrls.get(path)?.path ?? file.path;
+          const current = this.resourceUrls.get(path);
+          if (!current && this.pendingPrefabs.has(path))
+            throw new Error(`Prefab '${path}' is unavailable until script registration. Load it in onAwake or later.`);
+          const url = current?.path ?? this.resourceChanges.filePath(path);
+          if (url === undefined) throw new Error(`Unknown project asset '${path}'`);
+          return url;
         }
       }
     };
     this.scriptHost = { input: externals, bound };
     return bound;
+  }
+
+  retainProjectedScripts(liveClasses: Iterable<object>): void {
+    this.scripts.projectionFailed(liveClasses);
+  }
+
+  /** Only the editor coordinates a second registration. Standalone installers
+   * and custom activation callbacks must publish their classes immediately. */
+  async installScriptsWithResources(
+    applyResources: () => Promise<void>,
+    install: () => Promise<void>
+  ): Promise<RuntimeProjectPackage> {
+    this.scriptInstallation = {};
+    try {
+      await applyResources();
+      await install();
+      // A changed unavailable class alters serialized hierarchy payloads.
+      // A runtime owner may also have written while initialization awaited.
+      if (this.scriptInstallation.classes) await applyResources();
+      // Apply exactly the inputs whose URLs and constructors were installed. A later
+      // commit must not be accepted as this activation's Scene baseline.
+      const installed = this.scriptInstallation.snapshot!;
+      this.assertScriptInputs(installed, this.projectPackage);
+      return installed;
+    } finally {
+      this.scriptInstallation = undefined;
+    }
+  }
+
+  private assertScriptInputs(prepared: RuntimeProjectPackage, current: RuntimeProjectPackage): void {
+    if (!sameScriptInputs(prepared, current))
+      throw new Error("Script inputs changed during activation. Discarding superseded evaluation.");
+  }
+
+  installScriptClasses(
+    failures: ReadonlyMap<string, string>,
+    register: () => void,
+    changedClasses: ReadonlySet<string>
+  ): void {
+    const snapshot = this.scriptInstallation?.snapshot;
+    if (snapshot) {
+      this.assertScriptInputs(snapshot, this.projectPackage);
+      // A module can be evaluated again with identical source (for example
+      // after cancellation). Its templates still contain the old constructor.
+      if (changedClasses.size) {
+        for (const path of scriptDependentPrefabs(snapshot.project.files, changedClasses))
+          this.pendingPrefabs.add(path);
+      }
+    }
+    if (
+      this.scriptInstallation?.snapshot &&
+      (this.pendingPrefabs.size > 0 ||
+        failures.size !== this.unavailableScripts.size ||
+        [...failures.keys()].some((path) => !this.unavailableScripts.has(path)) ||
+        !this.resourceChanges.matchesSnapshot(this.scriptInstallation.snapshot, this.projectPackage))
+    ) {
+      this.scriptInstallation.classes = { register, failures };
+    } else {
+      register();
+      this.setUnavailableScripts(failures);
+    }
   }
 
   private unavailableScripts = new Map<string, { id: string; occurredAt: string; message: string }>();
@@ -1398,7 +1575,7 @@ export class RuntimeProjectSession {
     );
     await checkpoint(this.lifetime.signal);
     candidate = await this.withDependencies(candidate, true);
-    let snapshot = RuntimeProjectSnapshot.create(candidate);
+    let snapshot = RuntimeProjectSnapshot.create(candidate, this.projectPackage);
     await checkpoint(this.lifetime.signal);
     this.lifetime.signal.throwIfAborted();
     if (explicitRuntimeEdit?.finalizeContent) {
@@ -1501,6 +1678,7 @@ export class RuntimeProjectSession {
     for (const url of this.urls) URL.revokeObjectURL(url);
     this.urls.clear();
     this.resourceUrls.clear();
+    this.pendingPrefabs.clear();
     this.resourceChanges.clear();
     this.hasProjectedResources = false;
     this.storage.close();

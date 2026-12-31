@@ -1,4 +1,4 @@
-import { Component, Engine, Entity, Loader, Scene } from "@galacean/engine-core";
+import { Component, Engine, Entity, Scene } from "@galacean/engine-core";
 import { GLTFResource } from "../../../gltf";
 import { PrefabResource } from "../../../prefab/PrefabResource";
 import { resolveRefItem } from "../../../schema/refs";
@@ -122,7 +122,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
 
       if (HierarchyParser._isPrefabInstanceEntity(entityConfig)) {
         promises.push(
-          this._loadPrefabInstance(entityConfig, engine).then((entity) => {
+          this._loadPrefabInstance(entityConfig).then((entity) => {
             entityInstances[i] = entity;
           })
         );
@@ -145,6 +145,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   // ---------------------------------------------------------------------------
 
   private _organizeEntities(indices = this.data.entities.map((_, index) => index), attachRoots = true): void {
+    this.context.assertActive();
     const entities = this.data.entities;
     const entityInstances = this.context.entityInstances;
 
@@ -174,6 +175,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   // ---------------------------------------------------------------------------
 
   private _parseComponents(indices = this.data.entities.map((_, index) => index)): void {
+    this.context.assertActive();
     const entities = this.data.entities;
     const allComponents = this.data.components;
     const entityInstances = this.context.entityInstances;
@@ -189,7 +191,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
           const added = additions![j];
           const target = HierarchyParser._resolveEntity(entity, added.target);
           const config = allComponents[added.component];
-          const instance = HierarchyParser._addComponentFromConfig(target, config, refs);
+          const instance = this._addComponentFromConfig(target, config, refs);
           pendingComponents.push({ instance, config });
         }
         continue;
@@ -200,7 +202,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
 
       for (let j = 0, m = componentIndices.length; j < m; j++) {
         const config = allComponents[componentIndices[j]];
-        const instance = HierarchyParser._addComponentFromConfig(entity, config, refs);
+        const instance = this._addComponentFromConfig(entity, config, refs);
         pendingComponents.push({ instance, config });
       }
     }
@@ -228,6 +230,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   // ---------------------------------------------------------------------------
 
   private _parsePrefabOverrides(indices = this.data.entities.map((_, index) => index)): Promise<unknown> {
+    this.context.assertActive();
     const entities = this.data.entities;
     const entityInstances = this.context.entityInstances;
     const promises: Promise<unknown>[] = [];
@@ -261,7 +264,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
       for (let j = 0, m = overrides.componentProps.length; j < m; j++) {
         const override = overrides.componentProps[j] as ComponentOverride;
         const entity = HierarchyParser._resolveEntity(rootEntity, override.path);
-        const target = HierarchyParser._resolveComponent(entity, override.selector);
+        const target = this._resolveComponent(entity, override.selector);
         promises.push(reflectionParser.parseMutationBlock(target, override));
       }
     }
@@ -284,7 +287,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
         const entity = HierarchyParser._resolveEntity(rootEntity, override.path);
         const selectors = override.selectors;
         for (let k = 0, p = selectors.length; k < p; k++) {
-          targets.push(HierarchyParser._resolveComponent(entity, selectors[k]));
+          targets.push(this._resolveComponent(entity, selectors[k]));
         }
       }
       for (let j = 0, m = targets.length; j < m; j++) {
@@ -308,7 +311,7 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   // Prefab instance loading
   // ---------------------------------------------------------------------------
 
-  private _loadPrefabInstance(entityConfig: PrefabInstanceEntitySchema, engine: Engine): Promise<Entity> {
+  private _loadPrefabInstance(entityConfig: PrefabInstanceEntitySchema): Promise<Entity> {
     const instance = entityConfig.instance;
     let refItem: RefItem;
     try {
@@ -317,16 +320,15 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
       return Promise.reject(error);
     }
 
-    return engine.resourceManager
-      .getResourceByRef<PrefabResource | GLTFResource>(refItem)
-      .then<Entity>((prefabResource) => {
-        const entity =
-          prefabResource instanceof PrefabResource
-            ? prefabResource.instantiate()
-            : prefabResource!.instantiateSceneRoot();
-        this._onEntityCreated(entity);
-        return entity;
-      });
+    return this.context.getResourceByRef<PrefabResource | GLTFResource>(refItem).then<Entity>((prefabResource) => {
+      this.context.assertActive();
+      const entity =
+        prefabResource instanceof PrefabResource
+          ? prefabResource.instantiate()
+          : prefabResource!.instantiateSceneRoot();
+      this._onEntityCreated(entity);
+      return entity;
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -345,8 +347,8 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   }
 
   /** Resolve a component on an entity by type name + per-type index */
-  private static _resolveComponent(entity: Entity, selector: ComponentSelector): Component {
-    const type = Loader.getClass(selector.type);
+  private _resolveComponent(entity: Entity, selector: ComponentSelector): Component {
+    const type = this.context.getClass(selector.type);
     if (!type) throw new Error(`HierarchyParser: override target component type "${selector.type}" is not registered`);
     const buffer = ReflectionParser._componentBuffer;
     buffer.length = 0;
@@ -359,12 +361,12 @@ export abstract class HierarchyParser<T extends Scene | PrefabResource, V extend
   }
 
   /** Resolve component class from config and add to entity. Throws if class is not registered. */
-  private static _addComponentFromConfig(entity: Entity, config: ComponentSchema, refs: RefItem[]): Component {
+  private _addComponentFromConfig(entity: Entity, config: ComponentSchema, refs: RefItem[]): Component {
     const key =
       config.script != null
         ? resolveRefItem(refs, config.script, "HierarchyParser", "component.script").url
         : config.type;
-    const Class = Loader.getClass(key);
+    const Class = this.context.getClass(key);
     if (!Class) throw new Error(`Loader.getClass: class "${key}" is not registered`);
     return entity.addComponent(Class);
   }

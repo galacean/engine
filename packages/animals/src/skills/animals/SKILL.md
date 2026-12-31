@@ -60,7 +60,7 @@ description: 查询、生成、控制世界中的动物，或调整动物种群�
 
 ## 生成新动物
 
-用户要一种新动物（例如狗）时，用名称或别名调用 `tools.animals.catalog({ search })`（结果位于 `items`），取得注册的 `typeId` 和可选的 `appearanceId`。目录包含全部 14 个 Cute Zoo 模型和 100 个低多边形模型，按 `speciesId` 分组。在目录中不代表场景中存在，也不代表有固定默认数量。系统停用时也能读取目录，读取不会下载模型。若目录中无匹配物种（如用户要求未收录的动物），直接如实说明目录暂无该动物，不要反复搜云端模型库或用其他动物替代。
+用户要一种新动物（例如狗）时，用名称或别名调用 `tools.animals.catalog({ search })`。从 `items` 按 `label` 选取对应的 `typeId`。需要指定外观时，从该条目的 `appearances` 选取 `id`，作为 `spawn` 的 `appearanceId` 传入。目录包含全部 14 个 Cute Zoo 模型和 100 个低多边形模型，按 `speciesId` 分组。在目录中不代表场景中存在，也不代表有固定默认数量。系统停用时也能读取目录，读取不会下载模型。若目录中无匹配物种（如用户要求未收录的动物），直接如实说明目录暂无该动物，不要反复搜云端模型库或用其他动物替代。
 
 目录概览用 `tools.animals.catalog({view:"summary"})`，结果不含资源 URL。`summary` 中的 total、speciesCount 和 appearanceCount 覆盖所有匹配项，`returned` 只描述当前页。总结时不要截取序列化的 JSON。选取事实，并保留它们的范围和分页信息。
 

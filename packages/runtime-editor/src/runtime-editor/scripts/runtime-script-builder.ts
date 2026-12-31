@@ -151,6 +151,7 @@ export async function buildRuntimeScripts(
     for (const path of Object.keys(files)) validate(path);
     return {
       dependencies,
+      ...(checked.initialLoads && { initialLoads: checked.initialLoads }),
       files,
       entries: Object.fromEntries(paths.map((path) => [path, `/runtime-build/${encodeURIComponent(path)}.js`]))
     };

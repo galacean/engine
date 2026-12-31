@@ -1,13 +1,19 @@
 /** Optional, symmetric timing for preparation ablation experiments. No product changes. */
 export function instrumentPreparationDiagnostics(code, file) {
   const replace = (anchor, replacement) => {
-    if (!code.includes(anchor)) throw Error(`Missing diagnostic anchor in ${file}: ${anchor}`);
+    const start = code.indexOf(anchor);
+    if (start === -1) throw Error(`Missing diagnostic anchor in ${file}: ${anchor}`);
+    if (start !== code.lastIndexOf(anchor)) throw Error(`Ambiguous diagnostic anchor in ${file}: ${anchor}`);
     code = code.replace(anchor, replacement);
   };
   if (file.endsWith("/runtime-prepared-asset.ts")) {
-    replace("resources = order.map((path) => {", "resources = globalThis.__sceneBenchCall('asset.compile',()=>order.map((path) => {");
-    replace("    });\n    unregister =", "    }));\n    unregister =");
-    replace("manager.registerVirtualResources(resources)", "globalThis.__sceneBenchCall('asset.register',()=>manager.registerVirtualResources(resources))");
+    // Bound compilation by the manifest assignment and registration. Legacy
+    // snapshots use map(), while newer snapshots skip shared leaves in a loop.
+    replace("\n    resources = ", "\n    globalThis.__sceneBenchCall('asset.compile',()=>{\n    resources = ");
+    replace(
+      "unregister = manager.registerVirtualResources(resources)",
+      "});\n    unregister = globalThis.__sceneBenchCall('asset.register',()=>manager.registerVirtualResources(resources))"
+    );
     replace("await manager.load<T>({ url: resolve(path) })", "await globalThis.__sceneBenchCall('asset.load',()=>manager.load<T>({ url: resolve(path) }))");
     replace("await use({ resource: resource!, content: pack.contents[path] })", "await globalThis.__sceneBenchCall('asset.use',()=>use({ resource: resource!, content: pack.contents[path] }))");
     replace("} finally {", "} finally { globalThis.__sceneBenchCall('asset.cleanup',()=>{");

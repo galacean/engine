@@ -1,6 +1,7 @@
 import { expect, beforeAll, afterAll, describe, it, vi } from "vitest";
 import { WebGLEngine } from "@galacean/engine";
 import { AssetPromise, Loader, MeshRenderer, Script } from "@galacean/engine-core";
+import { PrefabLoader } from "../../../packages/loader/src/PrefabLoader";
 import { PrefabParser } from "../../../packages/loader/src/prefab/PrefabParser";
 import { PrefabResource } from "../../../packages/loader/src/prefab/PrefabResource";
 import type { PrefabFile } from "../../../packages/loader/src/schema/PrefabSchema";
@@ -63,6 +64,18 @@ describe("PrefabResource refCount", () => {
     expect(Object.keys(referPool).length).toBe(beforeCount);
   });
 
+  it("rejects the load when synchronous format validation fails", async () => {
+    const request = vi
+      .spyOn(engine.resourceManager, "_request")
+      .mockReturnValueOnce(AssetPromise.resolve({ version: "1.0" }));
+    try {
+      const loading = new PrefabLoader(true).load({ url: "invalid.prefab" }, engine.resourceManager);
+      await expect(loading).rejects.toThrow(/Unsupported prefab format version/);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it("should hide in-flight PrefabResource from findResourcesByType and protect it from gc", async () => {
     const nestedPrefab = await PrefabParser.parse(engine, "in-flight-nested.prefab", {
       version: "2.0",
@@ -111,6 +124,76 @@ describe("PrefabResource refCount", () => {
       refSpy.mockRestore();
       nestedPrefab.isGCIgnored = false;
       nestedPrefab.destroy();
+    }
+  });
+
+  it("ignores a late reference after a sibling property rejects the prefab", async () => {
+    const late = await PrefabParser.parse(engine, "late.prefab", {
+      version: "2.0",
+      refs: [],
+      entities: [{}],
+      components: [],
+      root: 0
+    });
+    const assign = vi.fn();
+    class DeferredReference extends Script {
+      set value(value: PrefabResource) {
+        assign(value);
+      }
+    }
+    Loader.registerClass("DeferredReference", DeferredReference);
+    let finish!: (value: PrefabResource) => void;
+    const loading = new AssetPromise<PrefabResource>((resolve) => {
+      finish = resolve;
+    });
+    const load = vi.spyOn(engine.resourceManager, "getResourceByRef").mockReturnValueOnce(loading);
+    try {
+      const parsing = PrefabParser.parse(engine, "invalid.prefab", {
+        version: "2.0",
+        refs: [{ url: late.url }],
+        entities: [{ components: [0] }],
+        components: [{ type: "DeferredReference", props: { value: { $ref: 0 }, invalid: { $ref: 1 } } }],
+        root: 0
+      });
+      await expect(parsing).rejects.toThrow(/invalid ref index/);
+      expect(load).toHaveBeenCalledOnce();
+      finish(late);
+      // Let the asset and property continuations drain before checking for a stale write.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(assign).not.toHaveBeenCalled();
+      expect(late.destroy()).toBe(true);
+    } finally {
+      load.mockRestore();
+      late.destroy();
+    }
+  });
+
+  it("destroys detached instances when a sibling fails before the hierarchy is assembled", async () => {
+    const nested = await PrefabParser.parse(engine, "nested.prefab", {
+      version: "2.0",
+      refs: [],
+      entities: [{}],
+      components: [],
+      root: 0
+    });
+    const load = vi.spyOn(engine.resourceManager, "getResourceByRef").mockReturnValueOnce(AssetPromise.resolve(nested));
+    const clone = vi.spyOn(nested, "instantiate");
+    try {
+      const parsing = PrefabParser.parse(engine, "invalid.prefab", {
+        version: "2.0",
+        refs: [{ url: nested.url }],
+        entities: [{ children: [1, 2] }, { instance: { asset: 0 } }, { instance: { asset: 1 } }],
+        components: [],
+        root: 0
+      });
+      await expect(parsing).rejects.toThrow(/invalid ref index/);
+      expect(clone).toHaveBeenCalledOnce();
+      expect(clone.mock.results[0].value.destroyed).toBe(true);
+      expect(nested.destroy()).toBe(true);
+    } finally {
+      clone.mockRestore();
+      load.mockRestore();
+      nested.destroy();
     }
   });
 

@@ -17,10 +17,10 @@ import {
 import type { HistoryMove } from "../project/runtime-project-history.ts";
 import { prepareAssetInputs, withPreparedAsset, type RuntimePreparedAsset } from "../project/runtime-prepared-asset.ts";
 import { RuntimeResourceProjection } from "../project/runtime-resource-projection.ts";
-import { type EngineObject, type Scene } from "@galacean/engine";
+import { type EngineObject, type Scene, Script } from "@galacean/engine";
 import type { EditTransaction } from "@galacean/engine-project/edit-transaction";
 import { installRuntimeProjectScripts } from "./scripts/runtime-engine-scripts";
-import { projectComponentScripts } from "./scripts/runtime-project-scripts";
+import { projectComponentScripts, validateScriptInitialLoads } from "./scripts/runtime-project-scripts";
 import { editableAssetTypes, nativeAssetFormats } from "../project/runtime-native-formats.ts";
 import {
   compileProjectResourcesAsync,
@@ -130,6 +130,14 @@ export class RuntimeEditor {
     return this.project.runtimeDiagnostics();
   }
 
+  /** A failed projection can leave live components from more than one version. */
+  private *liveScriptClasses(): Iterable<object> {
+    const scripts: Script[] = [];
+    for (const root of this.scene.rootEntities) {
+      for (const script of root.getComponentsIncludeChildren(Script, scripts)) yield script.constructor;
+    }
+  }
+
   private async activateWorkingProject(
     signal: AbortSignal,
     hooks?: RuntimeActivationHooks,
@@ -140,12 +148,25 @@ export class RuntimeEditor {
     try {
       await this.project.activateRuntime(
         async () => {
-          runtimeErrors.push(...(await installRuntimeProjectScripts(this.project, signal)));
-          await checkpoint(signal);
-          await this.resources.apply(this.scene.engine.resourceManager, await this.project.resources(signal), signal);
-          await checkpoint(signal);
-          await this.projection.apply(this.project.projectPackage, signal, preparation);
-          await hooks?.afterProjection?.(signal);
+          const installed = await this.resources.installScripts(
+            this.scene.engine.resourceManager,
+            this.project,
+            signal,
+            async () => {
+              await checkpoint(signal);
+              runtimeErrors.push(...(await installRuntimeProjectScripts(this.project, signal)));
+              await checkpoint(signal);
+            }
+          );
+          try {
+            await this.resources.projectScene((published) =>
+              this.projection.apply(installed, signal, preparation, published)
+            );
+            await hooks?.afterProjection?.(signal);
+          } catch (error) {
+            this.project.retainProjectedScripts(this.liveScriptClasses());
+            throw error;
+          }
         },
         signal,
         hooks?.beforeProjection
@@ -371,6 +392,7 @@ export class RuntimeEditor {
             const preview = draft!.peek();
             await prepareProjectSources(preview, async () => {});
             projectComponentScripts(preview);
+            validateScriptInitialLoads(preview, compiled);
             await compileProjectResourcesAsync(preview, () => checkpoint(preparationSignal));
             assertOpen();
             for (const file of preview.project.files) {
@@ -435,12 +457,15 @@ export class RuntimeEditor {
       activate: async (activationSignal, hooks) => {
         if (phase !== "committed") throw new Error(`Native edit is ${phase}`);
         const ids = historyMove?.transactionIds ?? [executionId];
+        const activation = linkAbortSignals(activationSignal, this.lifetime.signal);
         try {
-          await this.activateWorkingProject(activationSignal, hooks, scenePreparation);
+          await this.activateWorkingProject(activation.signal, hooks, scenePreparation);
           this.project.history.activated(ids, []);
         } catch (error) {
           this.project.history.activated(ids, [error instanceof Error ? error.message : String(error)]);
           throw error;
+        } finally {
+          activation.dispose();
         }
       },
       discard: () => {
@@ -459,6 +484,7 @@ export class RuntimeEditor {
 
   dispose(): void {
     this.lifetime.abort();
+    this.resources.dispose();
     this.projection.dispose();
     this.preparations.clear();
     this.unobserveAssetReads();

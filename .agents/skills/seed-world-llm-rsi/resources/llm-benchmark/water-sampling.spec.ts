@@ -151,8 +151,7 @@ it("tracks vegetationColors in planning transactions (commit/discard) and follow
       const thumb = fixture.application.getWorldThumbnail() as { scene: { riverReachCount: number } };
       return thumb.scene.riverReachCount;
     };
-    const readDocWaters = () =>
-      (fixture.application.planning.document() as { plan: { waters: unknown[] } }).plan.waters.length;
+    const readDocWaters = () => fixture.state.getPlanningDocument().plan.waters.length;
     expect(readWaterCount()).toBe(0);
     expect(fixture.state.getRiversCreated()).toHaveLength(0);
     expect(readDocWaters()).toBe(0);
@@ -215,8 +214,8 @@ it("restores vegetation resources and collision objects together on undo and red
       relation: { kind: "at" }
     } as const;
     const resolvePlacement = () =>
-      fixture.application.resolveSpatialTarget({ ...target, placement: { collision: "avoid" } });
-    const readResources = () => fixture.application.planning!.document().authoredResources ?? [];
+      fixture.application.resolveSpatialTarget({ ...target, placement: { snapTo: "terrain", collision: "avoid" } });
+    const readResources = () => fixture.state.getPlanningDocument().authoredResources;
     const originalObjects = fixture.state.getObjects();
     const originalResources = readResources();
     expect(resolvePlacement).not.toThrow();

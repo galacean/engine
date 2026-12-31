@@ -13,12 +13,8 @@ import { planningOceanRepresentation } from "@galacean/engine-world-planning/sem
 import type { RuntimeEditPreparation } from "@galacean/engine-runtime-editor/runtime-editor/runtime-editor";
 import { activePlanningWaterBodies, planningWaterFrame, planningWaterSourceId, transformPlanningWater } from "../PlanningWaterSource.ts";
 import type { WaterSourceAuthoring } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterEditor";
-import { createWaterMaterialDefaults, type WaterMaterialFile } from "@galacean/engine-water/water/native/WaterMaterial";
-import {
-  buildOilPaintLakeMaterialFile,
-  isUnmodifiedStockLakeMaterialFile,
-  OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH
-} from "@galacean/engine-world-planning/spatial/oil-paint/OilPaintWaterTextures";
+import { OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH } from "@galacean/engine-world-planning/spatial/oil-paint/OilPaintWaterTextures";
+import { planningLakeMaterial } from "./PlanningLakeMaterial.ts";
 
 export const waterInitializationPath = (scene: string) => `${scene}.water-authoring.json`;
 interface WaterInitialization {
@@ -101,39 +97,7 @@ export const preparePlanningWaterSource =
         | { worldTemplate?: { values?: { id?: string } } }
         | undefined);
       const activeTemplateId = String(worldSpatial?.worldTemplate?.values?.id ?? "");
-      const stockLakePath = "Water/Materials/lake.mat";
-      const ensureOilPaintLakeMaterial = (): boolean => {
-        if (draft.list().some((file) => file.virtualPath === OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH)) return true;
-        const raw = draft.preview().contents[stockLakePath];
-        let baseFile: WaterMaterialFile;
-        if (typeof raw === "string") {
-          const parsed = JSON.parse(raw) as WaterMaterialFile;
-          if (!parsed.shaderData || Object.keys(parsed.shaderData).length === 0) return false;
-          baseFile = parsed;
-        } else {
-          if (!draft.list().some((file) => file.virtualPath === stockLakePath)) return false;
-          baseFile = createWaterMaterialDefaults("lake");
-        }
-        const content = buildOilPaintLakeMaterialFile(baseFile, "oil-paint lake", undefined, 1.35);
-        draft.create(
-          {
-            virtualPath: OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH,
-            path: OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH,
-            type: "Material"
-          },
-          JSON.stringify(content)
-        );
-        return true;
-      };
-      const isStockLakeMatUnmodified = (): boolean => {
-        const raw = draft.preview().contents[stockLakePath];
-        if (typeof raw !== "string") return true;
-        try {
-          return isUnmodifiedStockLakeMaterialFile(JSON.parse(raw) as WaterMaterialFile);
-        } catch {
-          return false;
-        }
-      };
+      let lakeMaterial: ReturnType<typeof planningLakeMaterial> | undefined;
       for (const body of bodies) {
         const rawComponentProps = scene.readComponent(body.id).props;
         const input = rawComponentProps?.authoring as unknown as WaterSourceAuthoring | undefined;
@@ -154,8 +118,8 @@ export const preparePlanningWaterSource =
         )
           throw new Error("NOT_SUPPORTED: A Scene supports one active Ocean.");
         if (!previous.has(body.id) && activeTemplateId === "oil-paint" && input.shape.kind === "lake") {
-          const matRef = (input.material as { $ref?: string } | undefined)?.$ref;
-          if ((!matRef || (matRef === stockLakePath && isStockLakeMatUnmodified())) && ensureOilPaintLakeMaterial()) {
+          lakeMaterial ??= planningLakeMaterial(draft);
+          if (lakeMaterial.canReplace(input.material?.$ref) && lakeMaterial.ensureOilPaintDefault()) {
             scene.updateComponent(body.id, {
               authoring: {
                 ...(rawComponentProps?.authoring as Record<string, unknown>),

@@ -6,12 +6,17 @@ import { nativeFileDefinitions } from "@galacean/engine-ai-chat/ai-chat/agent-na
 import { AgentLoop } from "@galacean/engine-ai-chat/ai-chat/agent-loop";
 import { AGENT_PROTOCOL } from "@galacean/engine-ai-chat/ai-chat/agent-protocol";
 import { MODEL_REQUEST_STATUS } from "@galacean/engine-ai-chat/ai-chat/model-recovery";
+import type { AgentApiDeclarationModule } from "@galacean/engine-ai-chat/ai-chat/agent-types";
 import { WorkerAgentScriptChecker, type AgentCheckRequest } from "@galacean/engine-ai-chat/ai-chat/agent-worker-checker";
 import { BuildingManager } from "@galacean/engine-building/building/parts/architecture/BuildingManager";
 import { wallCorner } from "@galacean/engine-building/building/partTypes/House";
 import { WaterRenderContractCompiler } from "@galacean/engine-water/water/compiler/surface/WaterRenderContractCompiler";
 import { OCEAN_MATERIAL_PROPERTY_RANGES } from "@galacean/engine-water/water/native/OceanMaterialPropertyUI";
-import { createWaterMaterialDefaults, resolveWaterMaterialFileLook } from "@galacean/engine-water/water/native/WaterMaterialFile";
+import {
+  createWaterMaterialDefaults,
+  resolveWaterMaterialFileLook,
+  WATER_MATERIAL_TEXTURE_SLOTS
+} from "@galacean/engine-water/water/native/WaterMaterialFile";
 import { createWaterQualityPlanV2 } from "@galacean/engine-water/water/authoring/quality/WaterQualityPlan";
 import { createOceanTuningFromRenderContract } from "@galacean/engine-water/water/runtime/ocean/OceanRenderContract";
 import { LAKE_WATER_LOOK_PRESET_ID, registerLakeWaterLook } from "@galacean/engine-water/water/presets/lake/LakeWaterLook";
@@ -45,7 +50,10 @@ import {
 import { planningEditablePlants } from "@galacean/engine-world-planning/spatial/runtime/PlanningNaturalVegetation";
 import { NATURAL_VEGETATION_PALETTES } from "@galacean/engine-world-planning/runtime/NaturalVegetationLayers";
 import type { PlanningResource } from "@galacean/engine-world-planning/spatial/PlanningResources";
-import { writePlanningProjectSource } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningProjectSource";
+import {
+  planningSourceDocument,
+  writePlanningProjectSource
+} from "../../demos/seed-world/src/planning/spatial/runtime/PlanningProjectSource";
 import { initializePlanningWater, preparePlanningWaterSource } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningWaterInitialization";
 import { WATER_COMPONENT } from "../../demos/seed-world/src/planning/spatial/PlanningWaterSource";
 import { FrozenViewIdentityTexture } from "@galacean/engine-world-planning/world/FrozenViewIdentityTexture";
@@ -417,23 +425,26 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
       onerror: undefined as unknown,
       onmessageerror: undefined as unknown,
       postMessage: vi.fn((req: AgentCheckRequest) => {
-        posted.push(req);
+        posted.push(structuredClone(req));
       }),
       terminate: vi.fn()
     };
     const checker = new WorkerAgentScriptChecker(() => mockWorker as unknown as Worker);
-    const declarations = [
-      { id: "declare/a.d.ts", source: "export type A = 1;", imports: [] },
+    const declarations: AgentApiDeclarationModule[] = [
+      { id: "declare/a.d.ts", source: 'import type { M } from "./middle"; export type A = M;', imports: ["declare/middle.d.ts"] },
       { id: "declare/middle.d.ts", source: "export type M = 2;", imports: [] },
       { id: "declare/z.d.ts", source: "declare const tools: {};", imports: [] }
     ];
+    // Only the host catalog needs the import graph. The checker resolves imports from the source.
+    const workerDeclaration = ({ id, source }: AgentApiDeclarationModule) => ({ id, source });
     checker.prewarm(declarations);
     expect(posted).toHaveLength(1);
-    expect(posted[0]).toMatchObject({ warmup: true, declarations });
+    expect(posted[0]?.warmup).toBe(true);
+    expect(posted[0]?.declarations).toEqual(declarations.map(workerDeclaration));
     mockWorker.onmessage?.({ data: { id: posted[0]!.id } });
 
     // Project through `projectDeclarationModules` (allocates a brand-new outer array as AgentLoop does on every `execute`).
-    const vfs = createAgentProjectFiles({ catalog: "", entries: [], modules: declarations }, []);
+    const vfs = createAgentProjectFiles({ entries: [], modules: declarations }, []);
     const projectedModules = projectDeclarationModules(vfs, declarations);
     expect(projectedModules).not.toBe(declarations);
 
@@ -456,7 +467,7 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
     const secondCheck = checker.checkAndCompile("return 2;", mutatedMiddle, new AbortController().signal);
     expect(posted).toHaveLength(3);
     expect(posted[2]?.declarationsCached).toBeUndefined();
-    expect(posted[2]?.declarations).toEqual(mutatedMiddle);
+    expect(posted[2]?.declarations).toEqual(mutatedMiddle.map(workerDeclaration));
     mockWorker.onmessage?.({ data: { id: posted[2]!.id, executableSource: "return 2;" } });
     expect(await secondCheck).toEqual({ executableSource: "return 2;" });
     checker.dispose();
@@ -632,18 +643,19 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
     expect(lakeRefs).not.toContain("Water/Materials/lake.mat");
   });
 
-  it("Round 2 CR regressions: merges cloned 'lake-water-look-v1' .mat edits, rebinds native oil-paint lakes, and synchronizes VFS prewarm declaration cache", async () => {
-    // 1. Cloned/edited `.mat` keeping `"name": "lake-water-look-v1"` and `grasslands-water-normal-1024.ktx2`
-    //    must NOT be misclassified as untouched stock `lake.mat`, while untouched stock `lake.mat` IS recognized.
-    const stockMat = createWaterMaterialDefaults("lake");
-    stockMat.shaderData.material_Water_appearance_appearance_detailLayers_0_texture = {
-      type: "Texture",
-      value: { url: "Water/Textures/grasslands-water-normal-1024.ktx2" }
-    };
-    stockMat.shaderData.material_Water_appearance_appearance_detailLayers_1_texture = {
-      type: "Texture",
-      value: { url: "Water/Textures/grasslands-water-normal-1024.ktx2" }
-    };
+  const stockPath = "Water/Textures/grasslands-water-normal-1024.ktx2";
+  const customPath = "Art/Imported/grasslands-water-normal-1024.ktx2";
+  function lakeMaterial(customSlot: number | null = null) {
+    const material = createWaterMaterialDefaults("lake");
+    WATER_MATERIAL_TEXTURE_SLOTS.lake.forEach(({ slot }, index) => {
+      material.shaderData[slot].value = { url: index === customSlot ? customPath : stockPath };
+    });
+    return material;
+  }
+
+  it("recognizes scalar edits on cloned lake materials that retain the stock name and normals", () => {
+    const stockMat = lakeMaterial();
+    expect(isUnmodifiedStockLakeMaterialFile(createWaterMaterialDefaults("lake"))).toBe(true);
     expect(stockMat.name).toBe("lake-water-look-v1");
     expect(isUnmodifiedStockLakeMaterialFile(stockMat)).toBe(true);
     expect(isUnmodifiedStockLakeMaterialLook(resolveWaterMaterialFileLook(stockMat), [false, false])).toBe(true);
@@ -653,14 +665,18 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
     expect(clonedClearPond.name).toBe("lake-water-look-v1");
     expect(isUnmodifiedStockLakeMaterialFile(clonedClearPond)).toBe(false);
     expect(isUnmodifiedStockLakeMaterialLook(resolveWaterMaterialFileLook(clonedClearPond), [false, false])).toBe(false);
+  });
 
-    // 2. Native `editor.entity.create` + `WaterBodyComponent` lake in `"oil-paint"` goes through `preparePlanningWaterSource`
-    //    and gets rebound from stock `Water/Materials/lake.mat` to `Water/Materials/template-oil-paint-lake.mat`.
+  it.each([
+    { customSlot: null, expected: OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH },
+    { customSlot: 0, expected: "Water/Materials/lake.mat" },
+    { customSlot: 1, expected: "Water/Materials/lake.mat" }
+  ])("resolves oil-paint lake normals on creation and save (custom slot $customSlot)", async ({ customSlot, expected }) => {
     const oilDoc = createTemplatePlanningDocument(20261218, "oil-paint");
     const scenePath = "Main.scene";
     const baseContents: Record<string, string> = {
       [scenePath]: JSON.stringify({ asset: { version: "2.0" }, scene: { rootEntities: [] }, entities: [], components: [] }),
-      "Water/Materials/lake.mat": JSON.stringify(stockMat),
+      "Water/Materials/lake.mat": JSON.stringify(lakeMaterial(customSlot)),
       "Water/Materials/river.mat": JSON.stringify(createWaterMaterialDefaults("river")),
       "Water/Materials/ocean.mat": JSON.stringify(createWaterMaterialDefaults("ocean"))
     };
@@ -669,10 +685,10 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
         version: RUNTIME_PROJECT_SAVE_VERSION,
         project: {
           scene: scenePath,
-          files: Object.keys(baseContents).map((virtualPath) => ({
+          files: [...Object.keys(baseContents), stockPath, customPath].map((virtualPath) => ({
             virtualPath,
             path: virtualPath,
-            type: virtualPath === scenePath ? "Scene" : "Material"
+            type: virtualPath === scenePath ? "Scene" : virtualPath.endsWith(".ktx2") ? "KTX2" : "Material"
           }))
         },
         contents: baseContents
@@ -711,10 +727,14 @@ describe("12.14 World Engine Audit Root-Cause Fixes (B1-B13)", () => {
     await preparePlanningWaterSource(() => beforeNativeLake)({
       run: async (fn) => fn({ draft, edited() {} } as never)
     } as never);
-    const reboundAuthoring = scene.readComponent(addedComp.id).props?.authoring as { material?: { $ref?: string } };
-    expect(reboundAuthoring.material?.$ref).toBe(OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH);
+    const binding = () => scene.readComponent(addedComp.id).props?.authoring;
+    expect(binding()).toMatchObject({ material: { $ref: expected } });
+    writePlanningProjectSource(draft, scenePath, planningSourceDocument(draft.preview())!);
+    expect(binding()).toMatchObject({ material: { $ref: expected } });
+  });
 
-    // 3. `WorkerAgentScriptChecker.prewarm()` never enumerates `projectFiles` eagerly, clears `ackedDeclarations`
+  it("Round 2 CR regressions: synchronizes the VFS prewarm declaration cache", async () => {
+    // `WorkerAgentScriptChecker.prewarm()` never enumerates `projectFiles` eagerly, clears `ackedDeclarations`
     //    when posting to FIFO so overlapping `checkAndCompile(D_projected)` sends full VFS-projected declarations,
     //    preserves `D_projected` across subsequent `prewarm(D_raw)` calls, and resets the Worker on `SCRIPT_CHECK_UNAVAILABLE`.
     const posted: AgentCheckRequest[] = [];

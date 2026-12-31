@@ -1390,6 +1390,133 @@ describe("SeedWorldAgentApplication final architecture", () => {
     expect(application.getSelection(result.selectionId).items.length).toBeGreaterThan(0);
   });
 
+  function waterHarness(objects: SeedWorldObject[] = []) {
+    const { engine } = createHarness(objects);
+    vi.mocked(engine.queryWorldPoints).mockImplementation((input) => ({
+      samples:
+        input.mode === "sample"
+          ? input.positions.map(() => ({
+              insideWorld: true,
+              height: 4,
+              slope: 0.1,
+              moisture: 0,
+              water: false,
+              riverDistanceMetres: 100,
+              roadDistanceMetres: 50
+            }))
+          : []
+    }));
+    const createWater = vi.fn(async () => ({ status: "accepted" }));
+    const fitsPlan = vi.fn((_points: { x: number; z: number }[]) => true);
+    const app = new SeedWorldAgentApplication(engine, {
+      createWater,
+      riverPlacementTest: () => fitsPlan,
+      lakePlacementPlanner: () => ({ fitsPlan, referenceLevel: () => 3 })
+    } as unknown as SeedWorldPlanningService);
+    const target = {
+      anchor: { kind: "position", x: 50, z: 54 },
+      relation: { kind: "front", distanceMetres: 4 },
+      placement: { snapTo: "terrain", collision: "avoid" }
+    } as const;
+    return { app, target, createWater, fitsPlan, engine };
+  }
+
+  it.each(["digRiver", "digLake"] as const)(
+    "checks %s water target slope in degrees, including equality",
+    async (method) => {
+      const { app, target, createWater } = waterHarness();
+      const dig = (maxSlope: number) =>
+        app[method](
+          {
+            target: { ...target, placement: { ...target.placement, maxSlope } }
+          },
+          signal
+        );
+      expect(
+        app.checkSpatial({ positions: [{ x: 50, z: 50 }], constraints: { maximumSlopeDegrees: 2 } }).items[0]
+      ).toMatchObject({ matches: false, surface: { slopeDegrees: 9 } });
+      await expect(dig(2)).rejects.toThrow(/9.0.*2/);
+      expect(createWater).not.toHaveBeenCalled();
+      await dig(9);
+      await dig(10);
+      expect(createWater).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it("rechecks explicit avoidance on each lake fallback and skips only unsuitable sites", async () => {
+    const tree: SeedWorldObject = { ...naturalTree(0, "forest"), position: [40, 0, 50] };
+    const { app, target, fitsPlan, createWater } = waterHarness([tree]);
+    // Only allow the two lateral candidates. The first one lands on the tree.
+    fitsPlan.mockImplementation((points) => Math.abs(points[0]!.x - 50) > 5);
+    const size = { lengthMetres: 6, widthMetres: 6 };
+    expect((await app.digLake({ target, ...size }, signal)).center).toEqual({ x: 60, z: 50 });
+    const allow = { ...target, placement: { ...target.placement, collision: "allow" as const } };
+    expect((await app.digLake({ target: allow, ...size }, signal)).center).toEqual({ x: 40, z: 50 });
+    fitsPlan.mockImplementation((points) => points[0]!.x < 45);
+    await expect(app.digLake({ target, ...size }, signal)).rejects.toThrow(/冲突/);
+    expect(createWater).toHaveBeenCalledTimes(2);
+  });
+
+  it("propagates a failed query while checking a lake fallback", async () => {
+    const { app, target, fitsPlan, createWater, engine } = waterHarness();
+    const query = engine.queryWorldObjects;
+    const implementation = vi.mocked(query).getMockImplementation()!;
+    const failure = new Error("object index unavailable");
+    vi.mocked(query).mockImplementation((input) => {
+      if (input.spatial?.anchor.kind === "position" && input.spatial.anchor.x === 40) throw failure;
+      return implementation(input);
+    });
+    fitsPlan.mockImplementation((points) => Math.abs(points[0]!.x - 50) > 5);
+    await expect(app.digLake({ target, lengthMetres: 6, widthMetres: 6 }, signal)).rejects.toBe(failure);
+    expect(createWater).not.toHaveBeenCalled();
+  });
+
+  it("checks the final water target after a river clamp at the world edge", async () => {
+    const tree: SeedWorldObject = { ...naturalTree(0, "forest"), position: [18, 0, 50] };
+    const { app, target, fitsPlan, createWater } = waterHarness([tree]);
+    fitsPlan.mockReturnValue(false);
+    const edge = { ...target, anchor: { ...target.anchor, x: 2 } };
+    const size = { lengthMetres: 20, widthMetres: 2 };
+    const allow = { ...edge, placement: { ...edge.placement, collision: "allow" as const } };
+    const river = await app.digRiver({ target: allow, ...size }, signal);
+    expect([river.centerline[0]!.x, river.centerline.at(-1)!.x]).toEqual([8, 28]);
+    await expect(app.digRiver({ target: edge, ...size }, signal)).rejects.toThrow(/冲突/);
+    expect(createWater).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps placement constraints through spatial.resolve and a river midpoint shift", async () => {
+    const { app, engine, fitsPlan, createWater } = waterHarness();
+    fitsPlan.mockReturnValue(false);
+    vi.mocked(engine.queryWorldPoints).mockImplementation((input) => ({
+      samples: input.mode === "sample"
+        ? input.positions.map(({ x }) => ({ slope: x === 18 ? 0.3 : 0, water: x === 18 }))
+        : []
+    }));
+    const tools = createSeedWorldTools(app);
+    const resolve = tools.find((tool) => tool.name === "spatial.resolve")!;
+    const river = tools.find((tool) => tool.name === "water.digRiver")!;
+    // The requested (2, 50) is flat and dry. The clamped (18, 50) is steep and wet.
+    const target = viewerFront(46);
+    const targets = [
+      { ...target, placement: { ...target.placement, maxSlope: 0, requireWater: false } },
+      { ...target, placement: { ...target.placement, avoidWater: true } },
+      { anchor: target.anchor, relation: target.relation }
+    ];
+    const result = resolve.parseOutput(await resolve.execute(resolve.parseInput({ targets }), { signal })) as {
+      items: { placement: unknown }[];
+    };
+    const dig = (target: unknown) =>
+      river.execute(river.parseInput({ target, lengthMetres: 20, widthMetres: 2 }), { signal });
+    const [flat, dry, unrestricted] = result.items;
+    await expect(dig(flat)).rejects.toThrow(/27.0.*0°/);
+    await expect(dig(dry)).rejects.toThrow(/避开水域/);
+    expect(createWater).not.toHaveBeenCalled();
+    expect(flat!.placement).toEqual({ snapTo: "none", collision: "allow", maxSlope: 0, requireWater: false });
+    expect(unrestricted!.placement).toStrictEqual({ snapTo: "none", collision: "allow" });
+    await dig(unrestricted);
+    expect(createWater).toHaveBeenCalledTimes(1);
+  });
+
   it("checks exact points once and returns explicit matches and failed conditions", async () => {
     const { engine } = createHarness();
     vi.mocked(engine.queryWorldPoints).mockReturnValue({samples:[

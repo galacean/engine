@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
 import { createHeadlessSeedWorldFixture, type TurnExecutionRecord } from "./seed-world-headless-fixture.ts";
-import { BENCHMARK_CASES, extractCaseTelemetry, selectBenchmarkCases, verifiedModelTurns, type CaseMetrics } from "./benchmark-cases.ts";
+import { verifiedModelTurn } from "./turn-evidence.ts";
+import { BENCHMARK_CASES, METRICS_VERSION, extractCaseTelemetry, selectBenchmarkCases, verifiedModelTurns, type CaseMetrics } from "./benchmark-cases.ts";
 
 const DEFAULT_OUT_DIR = path.join(os.tmpdir(), "seed-world-llm-bench", "traces");
 const DEFAULT_SUMMARY_PATH = path.join(os.tmpdir(), "seed-world-llm-bench", "summary.json");
@@ -14,7 +15,9 @@ function readVerifiedMetrics(tracePath: string, turnCount: number): CaseMetrics 
     metrics?: CaseMetrics;
     turns?: TurnExecutionRecord[];
   };
-  return metrics?.modelVerified && turns && verifiedModelTurns(turns, turnCount) ? metrics : undefined;
+  return metrics?.metricsVersion === METRICS_VERSION && metrics.modelVerified && turns && verifiedModelTurns(turns, turnCount)
+    ? metrics
+    : undefined;
 }
 
 function selectCases() {
@@ -25,7 +28,7 @@ const TRANSIENT_TRANSPORT_ERROR_RE =
   /AI chat request deadline exceeded|ASAP AI 通道超时|APIConnectionError|APITimeoutError|ConnectTimeout|Connection error|STREAM_INCOMPLETE/i;
 
 function shouldRetryCaseAttempt(fatalSetupError: string | undefined, turnRecords: readonly TurnExecutionRecord[]): boolean {
-  if (turnRecords.some((t) => t.modelsSeen.some((m) => m !== SEED_WORLD_MODEL))) {
+  if (turnRecords.some((t) => t.modelRequests.some((r) => r.modelName && r.modelName !== SEED_WORLD_MODEL))) {
     return false;
   }
   if (fatalSetupError && TRANSIENT_TRANSPORT_ERROR_RE.test(fatalSetupError)) {
@@ -34,17 +37,15 @@ function shouldRetryCaseAttempt(fatalSetupError: string | undefined, turnRecords
   if (turnRecords.some((t) => t.error && TRANSIENT_TRANSPORT_ERROR_RE.test(t.error))) {
     return true;
   }
-  if (turnRecords.some((t) => t.modelsSeen.length === 0)) {
-    return true;
-  }
-  return false;
+  return turnRecords.some((t) => !verifiedModelTurn(t));
 }
 
 function summarizeResults(results: readonly CaseMetrics[]) {
   const passed = results.filter((r) => r.taskCompleted).length;
   const firstPassScripts = results.filter((r) => r.scriptQuality.executeCount > 0 && r.scriptQuality.firstPassSuccess).length;
   const withScripts = results.filter((r) => r.scriptQuality.executeCount > 0).length;
-  const firstSkillHits = results.filter((r) => r.skillRouting.firstSkillHit).length;
+  const routed = results.filter((r) => r.skillRouting.expectedSkills.length > 0);
+  const firstSkillHits = routed.filter((r) => r.skillRouting.firstSkillHit).length;
   const totalDupReads = results.reduce((s, r) => s + r.declareCompliance.duplicateReadPaths.length, 0);
   const totalDupInlinedReads = results.reduce((s, r) => s + r.declareCompliance.duplicateInlinedReads.length, 0);
   const totalExplicitLimitReads = results.reduce((s, r) => s + r.declareCompliance.explicitLimitOnDeclareReads.length, 0);
@@ -52,9 +53,10 @@ function summarizeResults(results: readonly CaseMetrics[]) {
   const totalRuntimeErrors = results.reduce((s, r) => s + r.scriptQuality.runtimeErrorCount, 0);
   const totalReplyHygieneViolations = results.reduce((s, r) => s + (r.compliance?.replyHygieneViolations.length ?? 0), 0);
   const totalScopeViolations = results.reduce((s, r) => s + (r.compliance?.scopeViolations.length ?? 0), 0);
-  const avgParallelReadRatio = results.length
-    ? Number((results.reduce((s, r) => s + (r.compliance?.parallelReadRatio ?? 0), 0) / results.length).toFixed(2))
-    : 0;
+  const ratios = results.map((r) => r.compliance.parallelReadRatio).filter((v): v is number => v !== null);
+  const avgParallelReadRatio = ratios.length
+    ? Number((ratios.reduce((a, b) => a + b, 0) / ratios.length).toFixed(4))
+    : null;
   const totalDurationMs = results.reduce((s, r) => s + r.totalDurationMs, 0);
   const overheadRatios = results.map((r) => r.overheadRatio);
   const avgOverheadRatio = overheadRatios.length
@@ -66,7 +68,7 @@ function summarizeResults(results: readonly CaseMetrics[]) {
     totalCases: results.length,
     passedCases: passed,
     passRate: results.length ? Number((passed / results.length).toFixed(4)) : 0,
-    firstSkillHitRate: results.length ? Number((firstSkillHits / results.length).toFixed(4)) : 0,
+    firstSkillHitRate: routed.length ? Number((firstSkillHits / routed.length).toFixed(4)) : null,
     firstPassScriptRate: withScripts ? Number((firstPassScripts / withScripts).toFixed(4)) : 1,
     totalDuplicateReads: totalDupReads,
     totalDuplicateInlinedReads: totalDupInlinedReads,
@@ -131,9 +133,7 @@ it(
             const inputSource = def.turnInputSources?.[t] ?? "text";
             const rec = await fixture.runTurn(def.turns[t]!, t, { inputSource });
             turnRecords.push(rec);
-            for (const modelName of rec.modelsSeen) {
-              expect(modelName, `Unexpected model route in ${def.id}`).toBe(SEED_WORLD_MODEL);
-            }
+            expect(verifiedModelTurn(rec), `Missing or unexpected model route in ${def.id} turn ${t}`).toBe(true);
           }
         } catch (err) {
           fatalSetupError = err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
@@ -159,13 +159,6 @@ it(
           continue;
         }
         break;
-      }
-
-      for (let t = 0; t < turnRecords.length; t++) {
-        if (turnRecords[t]!.modelsSeen.length === 0) {
-          const msg = `No modelName captured for ${def.id} turn ${t}`;
-          fatalSetupError = fatalSetupError ? `${fatalSetupError}\n${msg}` : msg;
-        }
       }
 
       if (fatalSetupError) {

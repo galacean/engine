@@ -42,7 +42,11 @@ function fixture() {
       () => {}
     ),
     waitForSnapshotWarmup,
-    pickPreparation: { flush: vi.fn(async (signal?: AbortSignal) => signal?.throwIfAborted()), ready: true },
+    pickPreparation: {
+      beginUrgent: vi.fn(() => vi.fn()),
+      flush: vi.fn(async (signal?: AbortSignal) => signal?.throwIfAborted()),
+      ready: true
+    },
     worldPicker: { capture: vi.fn(async () => frame) },
     snapshotPicks: { visit: vi.fn() },
     inspection: { target: vi.fn() }
@@ -58,16 +62,21 @@ describe("snapshot warm-up cancellation", () => {
     const f = fixture(),
       controller = new AbortController(),
       reason = new Error("task stopped");
+    const releaseCancelled = vi.fn(), releaseWaiting = vi.fn();
+    f.pickPreparation.beginUrgent.mockReturnValueOnce(releaseCancelled).mockReturnValueOnce(releaseWaiting);
     const cancelled = f.capture(controller.signal);
     const rejected = expect(cancelled).rejects.toBe(reason);
     const waiting = f.capture(new AbortController().signal);
     try {
       controller.abort(reason);
       await rejected;
+      expect(releaseCancelled).toHaveBeenCalledOnce();
+      expect(releaseWaiting).not.toHaveBeenCalled();
       expect(f.pickPreparation.flush).not.toHaveBeenCalled();
       expect(f.worldPicker.capture).not.toHaveBeenCalled();
       f.warmup.resolve();
       await expect(waiting).resolves.toBe(f.frame);
+      expect(releaseWaiting).toHaveBeenCalledOnce();
       expect(f.worldPicker.capture).toHaveBeenCalledOnce();
     } finally {
       f.warmup.resolve();

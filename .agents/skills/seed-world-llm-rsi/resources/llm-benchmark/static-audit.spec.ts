@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { buildAgentMessages, buildAgentSystemPrompt, buildAgentToolDefinitions, readSystemInjection } from "@galacean/engine-ai-chat/ai-chat/agent-protocol.ts";
 import { createAgentProjectFiles } from "@galacean/engine-ai-chat/ai-chat/agent-project-files.ts";
+import { toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values.ts";
 import { AgentNativeFiles } from "@galacean/engine-ai-chat/ai-chat/agent-native-files.ts";
 import { composeAgentConfiguration } from "@galacean/engine-ai-chat/ai-chat/agent-extensions.ts";
 import { createFarmingComponentExtension } from "@galacean/engine-runtime-editor/farming/FarmingComponentEditor.ts";
@@ -101,9 +102,11 @@ describe("Seed World LLM Skill & Declare Static Audit", () => {
       {
         catalog: () => ({ summary: { scope: "all-matches", unit: "model-type", total: 0, speciesCount: 0, appearanceCount: 0, returned: 0, hasMore: false }, entries: [], matchedCount: 0, offset: 0 }),
         spawn: async () => ({ requestId: "1", status: "rejected" as const }),
+        deleteAnimal: ({ id, requestId }) => ({ id, requestId, status: "rejected" }),
+        updateAnimal: ({ id, requestId }) => ({ id, requestId, status: "rejected" }),
         query: () => ({ enabled: true, animals: [], matchedCount: 0, offset: 0 }),
         describe: () => ({ id: "a", available: false, skills: [], targets: [] }),
-        command: async () => ({ id: "a", requestId: "1", status: "rejected" as const }),
+        command: () => ({ id: "a", requestId: "1", status: "rejected" as const }),
         receipt: () => ({ id: "a", requestId: "1", status: "not_found" as const })
       }
     );
@@ -124,7 +127,7 @@ describe("Seed World LLM Skill & Declare Static Audit", () => {
 
     // Test whether exact SeedWorldDemo composition succeeds or throws!
     let seedWorldDemoCompositionError: string | null = null;
-    let config;
+    let config: ReturnType<typeof createSeedWorldChatAgentConfiguration>;
     try {
       config = createSeedWorldChatAgentConfiguration({
         application,
@@ -141,7 +144,6 @@ describe("Seed World LLM Skill & Declare Static Audit", () => {
     } catch (err) {
       seedWorldDemoCompositionError = err instanceof Error ? err.message : String(err);
       // Fallback: inspect waterAgentKnowledge conflict by deduplicating shared common/ modules for the rest of the audit
-      const baseTools = [...application ? [] : []];
       const waterPkg = createNativeWaterAgentPackage(
         { editor: nativeEditor, project, system: () => undefined, hostTerrain: true, oceanDatum: 0 },
         waterAgentKnowledge()
@@ -176,7 +178,7 @@ describe("Seed World LLM Skill & Declare Static Audit", () => {
       taskId: "audit-task",
       userInput: "建造一座房子",
       inputSource: "text",
-      worldThumbnail: application.getWorldThumbnail()
+      worldThumbnail: toAgentValue(application.getWorldThumbnail())
     });
 
     const enc = new TextEncoder();
@@ -246,7 +248,6 @@ describe("Seed World LLM Skill & Declare Static Audit", () => {
       (p.endsWith("index.d.ts") || p.endsWith("Script.d.ts") || p.endsWith("Entity.d.ts") || p.endsWith("Transform.d.ts") || p.endsWith("Vector3.d.ts") || p.endsWith("European.d.ts") || p.endsWith("ProfileParameters.d.ts"))
     );
 
-    const moduleById = new Map(config.definition.scriptApi.modules.map(m => [m.id, m]));
     const modulePathForId = (id: string) => `declare/editor/${id.replace(/^declare\//, "")}`;
     const moduleByPath = new Map(config.definition.scriptApi.modules.map(m => [modulePathForId(m.id), m]));
 

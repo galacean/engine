@@ -537,6 +537,8 @@ export interface TerrainEnvironmentTransition {
   captureTarget(): { ready: boolean; clouds: VolumetricCloudMaterial };
   restoreSourceLighting(): void;
   advance(progress: number): void;
+  /** Progress of the weather and season inputs captured in the IBL target. */
+  getLightingProgress?(): number;
   release(completed: boolean): void;
 }
 
@@ -632,13 +634,20 @@ export class TerrainLightingRuntime {
   private _environmentTransitionFactory?: (duration: number) => TerrainEnvironmentTransition;
   private _environmentTransition: TerrainEnvironmentTransition | null = null;
   private _environmentBakePending = false;
-  private readonly _timeTransition = new TerrainTimeTransition((hours, finished, progress) => {
+  private readonly _timeTransition = new TerrainTimeTransition(this._applyTimeTransition.bind(this));
+
+  private _applyTimeTransition(hours: number, finished: boolean, progress: number, clockProgress: number): void {
     this.system.clock.paused = true;
     this.system.setTimeHours(hours);
     this._environmentTransition?.advance(progress);
-    if (this._timeIBLTransition) this._iblBaker.blendTransition(progress);
-    else if (finished) this._requestProceduralSkyBake(true);
-  });
+    if (this._timeIBLTransition) {
+      // Both endpoints are shared. Wind, precipitation and lightning do not extend the sky blend.
+      const skyProgress = this._environmentTransition?.getLightingProgress?.() ?? progress;
+      this._iblBaker.blendTransition(Math.min(clockProgress, skyProgress));
+    } else if (finished) {
+      this._requestProceduralSkyBake(true);
+    }
+  }
 
   /**
    * Captures the Project-loaded daylight state and installs a paused reproducible clock.
@@ -1513,12 +1522,13 @@ export class TerrainLightingRuntime {
     }
   }
 
-  /** Moves forward to the target hour over real seconds; resolves at arrival, rejects on interruption. */
+  /** Move the clock over its own interval, keeping the IBL endpoints locked for the full environment blend. */
   async transitionTime(
     timeHours: number,
     durationSeconds: number,
     signal: AbortSignal,
-    fromTimeHours?: number
+    fromTimeHours?: number,
+    environmentDuration = durationSeconds
   ): Promise<void> {
     this._assertAlive();
     if (signal.aborted) throw new Error("World time transition cancelled");
@@ -1528,7 +1538,9 @@ export class TerrainLightingRuntime {
       ) ||
       !Number.isFinite(durationSeconds) ||
       durationSeconds < 0 ||
-      durationSeconds > 60
+      !Number.isFinite(environmentDuration) ||
+      environmentDuration < durationSeconds ||
+      environmentDuration > 60
     ) {
       throw new RangeError("Time must be 0–24 hours and transition duration 0–60 seconds");
     }
@@ -1561,9 +1573,9 @@ export class TerrainLightingRuntime {
     const forwardAbort = () => controller.abort();
     signal.addEventListener("abort", forwardAbort, { once: true });
     controller.signal.addEventListener("abort", onAbort, { once: true });
-    const timeout = setTimeout(forwardAbort, 70_000 + durationSeconds * 1000);
+    const timeout = setTimeout(forwardAbort, 70_000 + environmentDuration * 1000);
     try {
-      participant = this._environmentTransitionFactory?.(durationSeconds);
+      participant = this._environmentTransitionFactory?.(environmentDuration);
       this._environmentTransition = participant ?? null;
       await this._iblBaker.prepareTransition(
         () => {
@@ -1587,7 +1599,8 @@ export class TerrainLightingRuntime {
         durationSeconds,
         controller.signal,
         undefined,
-        !!participant
+        !!participant,
+        participant ? environmentDuration : durationSeconds
       );
       this._iblBaker.finishTransition();
       completed = true;

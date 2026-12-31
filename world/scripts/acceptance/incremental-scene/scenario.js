@@ -107,7 +107,8 @@
         modes: state.modes,
         plans: state.plans,
         guards: state.guards,
-        assets: state.assets,
+        assets: state.assets.map((entry) => entry.paths),
+        assetPhases: state.assets.map((entry) => entry.phase),
         frames: state.frames,
         long: state.long.filter((task) => task.start >= start),
         lifecycle: Object.fromEntries(Object.keys(counters).map((key) => [key, counters[key] - before[key]]))

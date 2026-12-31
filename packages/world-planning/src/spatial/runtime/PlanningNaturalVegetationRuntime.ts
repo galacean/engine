@@ -1322,22 +1322,34 @@ export class PlanningNaturalVegetationRuntime {
     };
     const created: Plant[] = [];
     nextPlanner.setGroundExclusions([...this.groundExclusions.values()].flat());
+    // Coverage belongs to the edit. The resident set can change between preparation and commit.
+    const affectedCells = new Set<string>();
+    const cellSize = SEED_WORLD_POPULATION_RUNTIME_PROFILE.cellMetres;
+    const markCells = (minX: number, minZ: number, maxX: number, maxZ: number) => {
+      // Include both cells when a bound touches a cell edge.
+      const firstX = Math.max(0, Math.ceil(minX / cellSize) - 1);
+      const firstZ = Math.max(0, Math.ceil(minZ / cellSize) - 1);
+      const lastX = Math.min(Math.ceil(plan.parameters.width / cellSize) - 1, Math.floor(maxX / cellSize));
+      const lastZ = Math.min(Math.ceil(plan.parameters.depth / cellSize) - 1, Math.floor(maxZ / cellSize));
+      for (let z = firstZ; z <= lastZ; z++) {
+        for (let x = firstX; x <= lastX; x++) affectedCells.add(`${x}/${z}`);
+      }
+    };
     const oldAnchors = new Map(this.planner.anchors.map((anchor) => [anchor.id, anchor]));
     const newAnchors = new Map(nextPlanner.anchors.map((anchor) => [anchor.id, anchor]));
-    const affected = [...new Set([...oldAnchors.keys(), ...newAnchors.keys()])].flatMap((id) => {
+    for (const id of new Set([...oldAnchors.keys(), ...newAnchors.keys()])) {
       const before = oldAnchors.get(id),
         after = newAnchors.get(id);
-      if (sameCompanionAnchor(before, after)) return [];
-      return [before, after]
-        .filter((anchor): anchor is VegetationCompanionAnchor => !!anchor)
-        .map((anchor) => {
-          const reach = companionAnchorReach(anchor.radius, NATURAL_VEGETATION_COMPANION_PATCHES);
-          return { x: anchor.position[0], z: anchor.position[2], reach };
-        });
-    });
+      if (sameCompanionAnchor(before, after)) continue;
+      for (const anchor of [before, after]) {
+        if (!anchor) continue;
+        const reach = companionAnchorReach(anchor.radius, NATURAL_VEGETATION_COMPANION_PATCHES);
+        const [x, , z] = anchor.position;
+        markCells(x - reach, z - reach, x + reach, z + reach);
+      }
+    }
     const oldFlowers = new Map((this.plan.flowerRegions ?? []).map((region) => [region.id, region]));
     const newFlowers = new Map((plan.flowerRegions ?? []).map((region) => [region.id, region]));
-    const affectedFlowerBounds: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
     for (const id of new Set([...oldFlowers.keys(), ...newFlowers.keys()])) {
       const beforeFlower = oldFlowers.get(id);
       const afterFlower = newFlowers.get(id);
@@ -1355,12 +1367,7 @@ export class PlanningNaturalVegetationRuntime {
           if (pt.z > maxZ) maxZ = pt.z;
         }
         const margin = 2;
-        affectedFlowerBounds.push({
-          minX: minX - margin,
-          maxX: maxX + margin,
-          minZ: minZ - margin,
-          maxZ: maxZ + margin
-        });
+        markCells(minX - margin, minZ - margin, maxX + margin, maxZ + margin);
       }
     }
     const replacements = new Map<string, Cell>();
@@ -1470,26 +1477,9 @@ export class PlanningNaturalVegetationRuntime {
           await frameBudget.yieldIfNeeded(signal);
         }
       }
-      const size = SEED_WORLD_POPULATION_RUNTIME_PROFILE.cellMetres;
-      for (const key of this.cells.keys()) {
+      for (const key of affectedCells) {
+        if (!this.cells.has(key)) continue;
         const [x, z] = key.split("/").map(Number);
-        const cellMinX = x * size,
-          cellMaxX = (x + 1) * size,
-          cellMinZ = z * size,
-          cellMaxZ = (z + 1) * size;
-        const touchedByAnchor = affected.some(
-          (a) =>
-            a.x + a.reach >= cellMinX &&
-            a.x - a.reach <= cellMaxX &&
-            a.z + a.reach >= cellMinZ &&
-            a.z - a.reach <= cellMaxZ
-        );
-        const touchedByFlower =
-          !touchedByAnchor &&
-          affectedFlowerBounds.some(
-            (b) => b.maxX >= cellMinX && b.minX <= cellMaxX && b.maxZ >= cellMinZ && b.minZ <= cellMaxZ
-          );
-        if (!touchedByAnchor && !touchedByFlower) continue;
         signal?.throwIfAborted();
         const cell = await this.compileAndBuildCellStaged(
           nextPlanner,
@@ -1588,7 +1578,7 @@ export class PlanningNaturalVegetationRuntime {
             if (oldPlant) {
               this.abortPlantEffect(oldPlant);
               this.exitingPlants.delete(oldPlant);
-              destroyTree(oldPlant.root);
+              this.destroyPlant(oldPlant);
               this.treePool.delete(instance.id);
             }
             if (instancedEffect) {
@@ -1617,7 +1607,7 @@ export class PlanningNaturalVegetationRuntime {
           if (old && old !== plant) {
             this.abortPlantEffect(old);
             this.exitingPlants.delete(old);
-            destroyTree(old.root);
+            this.destroyPlant(old);
           }
           const wasShown = plant === old && plant.root.isActive && !this.exitingPlants.has(plant);
           const isNewOrRevealed = !wasShown;
@@ -1664,13 +1654,17 @@ export class PlanningNaturalVegetationRuntime {
         this.planner = nextPlanner;
         this.lodMembershipDirty = true;
         this.streamX = NaN;
+        // A late cell was built by the previous planner. Let normal streaming refill it.
+        for (const key of affectedCells) {
+          if (replacements.has(key)) continue;
+          const late = this.cells.get(key);
+          if (late) this.evictDetailCell(key, late);
+        }
         for (const [key, cell] of replacements) {
           const previous = this.cells.get(key);
           this.detailRoot.addChild(cell.root);
-          this.cells.set(key, cell);
-          this.instancedUnderstory?.setCell(key, cell.instancedRecords ?? []);
-          this.notifyStoneObstacles(key, cell);
-          if (previous) destroyTree(previous.root);
+          this.publishDetailCell(key, cell);
+          if (previous) this.destroyDetailCell(previous);
         }
         this.treeRegions = undefined;
         this.foliageColors = undefined;
@@ -2618,13 +2612,7 @@ export class PlanningNaturalVegetationRuntime {
             const plantIndex = cell.plants.indexOf(retired);
             if (plantIndex >= 0) cell.plants.splice(plantIndex, 1);
             this.foliageColors = undefined;
-            if (!this.lodMembershipDirty) {
-              const lodEntry = this.plantLodEntries.get(retired);
-              if (lodEntry && !this.pendingAddedLodEntries.delete(lodEntry)) {
-                this.pendingRemovedLodEntries.add(lodEntry);
-              }
-            }
-            destroyTree(retired.root);
+            this.destroyPlant(retired);
             if (performance.now() >= deadline) {
               this.materializePendingMore = true;
               return;
@@ -2997,27 +2985,27 @@ export class PlanningNaturalVegetationRuntime {
         this.lodEnabled ? SEED_WORLD_POPULATION_RUNTIME_PROFILE.detail.materialFade.maximumDistanceMetres : Infinity
       );
     }
-    if (this.lodMembershipDirty) {
-      if (
-        this.blockingPresentationDrain ||
+    if (
+      this.lodMembershipDirty &&
+      (this.blockingPresentationDrain ||
         !this.materializePendingMore ||
-        this.time - this.lastLodMembershipRebuildTime >= 0.25
-      ) {
-        this.pendingAddedLodEntries?.clear();
-        this.pendingRemovedLodEntries?.clear();
-        const entries = this.trees.map((tree) => this.plantLodEntry(tree, false));
-        for (const cell of this.cells.values())
-          for (const plant of cell.plants) entries.push(this.plantLodEntry(plant, true));
-        this.lodCells?.replaceEntries(entries);
-        this.lodMembershipDirty = false;
-        this.lastLodMembershipRebuildTime = this.time;
-      }
+        this.time - this.lastLodMembershipRebuildTime >= 0.25)
+    ) {
+      const entries = this.trees.map((tree) => this.plantLodEntry(tree, false));
+      for (const cell of this.cells.values())
+        for (const plant of cell.plants) entries.push(this.plantLodEntry(plant, true));
+      this.lodCells?.replaceEntries(entries);
+      this.pendingAddedLodEntries?.clear();
+      this.pendingRemovedLodEntries?.clear();
+      this.lodMembershipDirty = false;
+      this.lastLodMembershipRebuildTime = this.time;
     } else {
+      // Even a deferred rebuild must drop destroyed renderers before advancing live LOD transitions.
       if (this.pendingRemovedLodEntries?.size > 0) {
         this.lodCells?.removeEntries(this.pendingRemovedLodEntries);
         this.pendingRemovedLodEntries.clear();
       }
-      if (this.pendingAddedLodEntries?.size > 0) {
+      if (!this.lodMembershipDirty && this.pendingAddedLodEntries?.size > 0) {
         this.lodCells?.addEntries([...this.pendingAddedLodEntries]);
         this.pendingAddedLodEntries.clear();
       }
@@ -3189,10 +3177,7 @@ export class PlanningNaturalVegetationRuntime {
               decorations: result.diagnostics.decorations,
               visibilityRejected: result.diagnostics.rejected.visibility ?? 0
             };
-            this.cells.set(key, cell);
-            this.instancedUnderstory?.setCell(key, instancedRecords);
-            this.notifyStoneObstacles(key, cell);
-            this.foliageColors = undefined;
+            this.publishDetailCell(key, cell);
             if (!this.lodMembershipDirty && plants.length > 0) {
               for (const plant of plants) {
                 const lodEntry = this.plantLodEntry(plant, true);
@@ -3273,23 +3258,41 @@ export class PlanningNaturalVegetationRuntime {
       const zMin = z * cellSize;
       const dx = xMin > px ? xMin - px : px > xMin + cellSize ? px - (xMin + cellSize) : 0;
       const dz = zMin > pz ? zMin - pz : pz > zMin + cellSize ? pz - (zMin + cellSize) : 0;
-      if (dx * dx + dz * dz > retainSq) {
-        if (!this.lodMembershipDirty) {
-          for (const plant of cell.plants) {
-            const entry = this.plantLodEntries.get(plant);
-            if (entry && !this.pendingAddedLodEntries.delete(entry)) {
-              this.pendingRemovedLodEntries.add(entry);
-            }
-          }
-        }
-        destroyTree(cell.root);
-        this.cells.delete(key);
-        this.instancedUnderstory?.removeCell(key);
-        this.notifyStoneObstacles(key, undefined);
-        this.foliageColors = undefined;
-      }
+      if (dx * dx + dz * dz > retainSq) this.evictDetailCell(key, cell);
     }
     this.pendingCells = pending;
+  }
+
+  private retirePlantLodEntry(plant: Plant): void {
+    const entry = this.plantLodEntries.get(plant);
+    if (entry && !this.pendingAddedLodEntries.delete(entry)) this.pendingRemovedLodEntries.add(entry);
+  }
+
+  private destroyPlant(plant: Plant): void {
+    this.retirePlantLodEntry(plant);
+    destroyTree(plant.root);
+  }
+
+  private destroyDetailCell(cell: Cell): void {
+    for (const plant of cell.plants) this.retirePlantLodEntry(plant);
+    destroyTree(cell.root);
+  }
+
+  private evictDetailCell(key: string, cell: Cell): void {
+    this.destroyDetailCell(cell);
+    this.publishDetailCell(key, undefined);
+  }
+
+  private publishDetailCell(key: string, cell: Cell | undefined): void {
+    if (cell) {
+      this.cells.set(key, cell);
+      this.instancedUnderstory?.setCell(key, cell.instancedRecords ?? []);
+    } else {
+      this.cells.delete(key);
+      this.instancedUnderstory?.removeCell(key);
+    }
+    this.notifyStoneObstacles(key, cell);
+    this.foliageColors = undefined;
   }
 
   /** Detached replacements for changed woody plants and affected resident/visible understory cells. */
@@ -3315,7 +3318,7 @@ export class PlanningNaturalVegetationRuntime {
       pool: new Map(this.treePool),
       treeRecords: [...this.treeRecords],
       treeRecordPool: new Map(this.treeRecordPool),
-      cells: new Map(this.cells)
+      cells: new Map<string, Cell | undefined>()
     };
     const rockSupport = rocks ? rockFormationGround(rocks.plan, rocks.formations) : this.rockGround;
     const liveCatalog = await loadPlantJSON<typeof PLANT_SPECIES_CATALOG>(
@@ -3372,11 +3375,6 @@ export class PlanningNaturalVegetationRuntime {
     nextPlanner.setGroundExclusions([...this.groundExclusions.values()].flat());
     const stage = this.owner.createChild("Prepared water vegetation");
     stage.isActive = false;
-    const inside = (x: number, z: number, margin = 0) =>
-      x >= bounds.minimumX - margin &&
-      x <= bounds.maximumX + margin &&
-      z >= bounds.minimumZ - margin &&
-      z <= bounds.maximumZ + margin;
     const nextTrees: Plant[] = [],
       nextTreeRecords: InstancedUnderstoryRecord[] = [],
       created: Plant[] = [],
@@ -3384,6 +3382,34 @@ export class PlanningNaturalVegetationRuntime {
       effectPreviewInstances: Array<{ instance: LandscapePlantInstance; isTree: boolean }> = [];
     const replacements = new Map<string, Cell>();
     const cellSize = SEED_WORLD_POPULATION_RUNTIME_PROFILE.cellMetres;
+    const affectedCellKeys = () => {
+      const keys = new Set(this.cells.keys());
+      const position = this.camera.entity.transform.worldPosition;
+      const distance = SEED_WORLD_POPULATION_RUNTIME_PROFILE.detail.materialFade.maximumDistanceMetres;
+      for (
+        let z = Math.max(0, Math.floor((position.z - distance) / cellSize));
+        z <= Math.min(Math.ceil(plan.parameters.depth / cellSize) - 1, Math.floor((position.z + distance) / cellSize));
+        z++
+      )
+        for (
+          let x = Math.max(0, Math.floor((position.x - distance) / cellSize));
+          x <=
+          Math.min(Math.ceil(plan.parameters.width / cellSize) - 1, Math.floor((position.x + distance) / cellSize));
+          x++
+        )
+          keys.add(`${x}/${z}`);
+      for (const key of keys) {
+        const [x, z] = key.split("/").map(Number);
+        if (
+          x * cellSize > bounds.maximumX ||
+          (x + 1) * cellSize < bounds.minimumX ||
+          z * cellSize > bounds.maximumZ ||
+          (z + 1) * cellSize < bounds.minimumZ
+        )
+          keys.delete(key);
+      }
+      return keys;
+    };
     try {
       for (let i = 0; i < desired.length; i++) {
         const instance = desired[i]!;
@@ -3419,24 +3445,8 @@ export class PlanningNaturalVegetationRuntime {
           await frameBudget.yieldIfNeeded(signal);
         }
       }
-      const keys = new Set(this.cells.keys());
-      const position = this.camera.entity.transform.worldPosition;
-      const distance = SEED_WORLD_POPULATION_RUNTIME_PROFILE.detail.materialFade.maximumDistanceMetres;
-      for (
-        let z = Math.max(0, Math.floor((position.z - distance) / cellSize));
-        z <= Math.min(Math.ceil(plan.parameters.depth / cellSize) - 1, Math.floor((position.z + distance) / cellSize));
-        z++
-      )
-        for (
-          let x = Math.max(0, Math.floor((position.x - distance) / cellSize));
-          x <=
-          Math.min(Math.ceil(plan.parameters.width / cellSize) - 1, Math.floor((position.x + distance) / cellSize));
-          x++
-        )
-          keys.add(`${x}/${z}`);
-      for (const key of keys) {
+      for (const key of affectedCellKeys()) {
         const [x, z] = key.split("/").map(Number);
-        if (!inside((x + 0.5) * cellSize, (z + 0.5) * cellSize, cellSize / 2)) continue;
         signal.throwIfAborted();
         const cell = await this.compileAndBuildCellStaged(
           nextPlanner,
@@ -3471,13 +3481,7 @@ export class PlanningNaturalVegetationRuntime {
     }
     let state: "prepared" | "committed" | "finished" = "prepared";
     const retiredTrees = previous.trees.filter((tree) => !nextTrees.includes(tree));
-    const oldActivity = new Map(
-      [
-        ...retiredTrees.map((t) => t.root),
-        ...nextTrees.filter((t) => !t.root.isActive).map((t) => t.root),
-        ...[...replacements.keys()].flatMap((k) => previous.cells.get(k)?.root ?? [])
-      ].map((root) => [root, root.isActive])
-    );
+    const oldActivity = new Map<Entity, boolean>();
     const resetDiagnostics = () => {
       this.lodMembershipDirty = true;
       this.streamX = NaN;
@@ -3510,18 +3514,10 @@ export class PlanningNaturalVegetationRuntime {
       for (const [id, rec] of previous.treeRecordPool) this.treeRecordPool.set(id, rec);
       for (const rec of this.treeRecords) rec.excluded = this.groundExcluded(rec.instance);
       this.instancedTrees?.setCell("trees", this.treeRecords);
-      for (const key of replacements.keys()) {
-        const old = previous.cells.get(key);
-        if (old) {
-          this.cells.set(key, old);
-          this.instancedUnderstory?.setCell(key, old.instancedRecords ?? []);
-          this.notifyStoneObstacles(key, old);
-        } else {
-          this.cells.delete(key);
-          this.instancedUnderstory?.removeCell(key);
-          this.notifyStoneObstacles(key, undefined);
-        }
-      }
+      for (const cell of replacements.values()) if (cell.root.parent === this.detailRoot) stage.addChild(cell.root);
+      for (const [key, old] of previous.cells) this.publishDetailCell(key, old);
+      previous.cells.clear();
+      oldActivity.clear();
       this.plan = previous.plan;
       this.rockGround = previous.rockGround;
       this.height = previous.height;
@@ -3534,12 +3530,7 @@ export class PlanningNaturalVegetationRuntime {
     };
     return {
       commit: () => {
-        if (
-          state !== "prepared" ||
-          this.disposed ||
-          this.plan !== previous.plan ||
-          [...replacements.keys()].some((k) => this.cells.get(k) !== previous.cells.get(k))
-        )
+        if (state !== "prepared" || this.disposed || this.plan !== previous.plan || this.planner !== previous.planner)
           throw Error("Stale water vegetation");
         signal.throwIfAborted();
         this.abortAllInstancedTreeEffects(true);
@@ -3547,6 +3538,16 @@ export class PlanningNaturalVegetationRuntime {
         const prevPlantIds = new Set(previous.trees.map((tree) => tree.instance.id));
         const nextRecIds = new Set(nextTreeRecords.map((rec) => rec.instance.id));
         const nextPlantIds = new Set(nextTrees.map((tree) => tree.instance.id));
+        // Streaming is independent of planning. Snapshot the owners at the synchronous swap,
+        // including old-planner cells that arrived after staging. Never restore an evicted root.
+        for (const tree of retiredTrees) oldActivity.set(tree.root, tree.root.isActive);
+        for (const tree of nextTrees) if (!tree.root.isActive) oldActivity.set(tree.root, false);
+        for (const key of affectedCellKeys()) {
+          const old = this.cells.get(key);
+          if (!old && !replacements.has(key)) continue;
+          previous.cells.set(key, old);
+          if (old) oldActivity.set(old.root, old.root.isActive);
+        }
         state = "committed";
         try {
           for (const root of oldActivity.keys()) root.isActive = false;
@@ -3554,12 +3555,14 @@ export class PlanningNaturalVegetationRuntime {
             this.treeRoot.addChild(plant.root);
             plant.root.isActive = true;
           }
-          for (const [key, cell] of replacements) {
-            this.detailRoot.addChild(cell.root);
-            cell.root.isActive = true;
-            this.cells.set(key, cell);
-            this.instancedUnderstory?.setCell(key, cell.instancedRecords ?? []);
-            this.notifyStoneObstacles(key, cell);
+          for (const key of previous.cells.keys()) {
+            const cell = replacements.get(key);
+            if (cell) {
+              this.detailRoot.addChild(cell.root);
+              cell.root.isActive = true;
+            }
+            // Newly visible cells outside the staged set must stream again under the new planner.
+            this.publishDetailCell(key, cell);
           }
           for (const tree of nextTrees) if (!tree.root.isActive) tree.root.isActive = true;
           this.trees.splice(0, this.trees.length, ...nextTrees);
@@ -3661,20 +3664,20 @@ export class PlanningNaturalVegetationRuntime {
         for (const tree of retiredTrees) {
           this.abortPlantEffect(tree);
           this.exitingPlants.delete(tree);
-          destroyTree(tree.root);
+          this.destroyPlant(tree);
         }
-        for (const key of replacements.keys()) {
-          const old = previous.cells.get(key);
+        for (const old of previous.cells.values()) {
           if (old) {
             for (const plant of old.plants) {
               this.abortPlantEffect(plant);
               this.exitingPlants.delete(plant);
             }
-            destroyTree(old.root);
+            this.destroyDetailCell(old);
           }
         }
         destroyTree(stage);
         previous.cells.clear();
+        oldActivity.clear();
         previous.pool.clear();
         previous.treeRecordPool.clear();
         previous.trees.length = 0;
@@ -3687,10 +3690,11 @@ export class PlanningNaturalVegetationRuntime {
         if (state === "finished") return;
         rollback();
         state = "finished";
-        for (const tree of created) destroyTree(tree.root);
-        for (const cell of replacements.values()) destroyTree(cell.root);
+        for (const tree of created) this.destroyPlant(tree);
+        for (const cell of replacements.values()) this.destroyDetailCell(cell);
         destroyTree(stage);
         previous.cells.clear();
+        oldActivity.clear();
         previous.pool.clear();
         previous.treeRecordPool.clear();
         previous.trees.length = 0;
@@ -4334,6 +4338,8 @@ export class PlanningNaturalVegetationRuntime {
     this.treeRecordPool?.clear();
     if (this.pendingCells) this.pendingCells.length = 0;
     this.lodCells?.replaceEntries([]);
+    this.pendingAddedLodEntries.clear();
+    this.pendingRemovedLodEntries.clear();
     this.groundExclusions.clear();
     this.metadataSources.clear();
     this.loadedProceduralIds.clear();

@@ -8,6 +8,20 @@ import type {
 type File = RuntimeProjectManifest["files"][number];
 type Content = string | Uint8Array | undefined;
 
+/** A template needs all script classes in its nested templates and resource references. */
+export function scriptDependentPrefabs(files: readonly File[], affected?: ReadonlySet<string>): Set<string> {
+  const scripts = files
+    .filter((file) => file.type.toLowerCase() === "script" && (!affected || affected.has(file.virtualPath)))
+    .map((file) => file.virtualPath);
+  const prefabs = new Set<string>();
+  if (scripts.length) {
+    const consumers = affectedProjectAssets(files, scripts);
+    for (const file of files)
+      if (file.type.toLowerCase() === "prefab" && consumers.has(file.virtualPath)) prefabs.add(file.virtualPath);
+  }
+  return prefabs;
+}
+
 /** Dependency metadata is derived; URL, loader type and parameters identify the resource. */
 export function resourceSignature(file: File | undefined): string | undefined {
   if (!file) return undefined;
@@ -28,6 +42,10 @@ export class RuntimeAssetChanges {
     if (pack) this.accept(pack);
   }
 
+  filePath(path: string): string | undefined {
+    return this.files.get(path)?.path;
+  }
+
   recordRead(file: File, content: Exclude<Content, undefined>): void {
     this.reads.set(file.virtualPath, { signature: resourceSignature(file)!, content });
   }
@@ -38,19 +56,37 @@ export class RuntimeAssetChanges {
     return read?.signature === resourceSignature(file) ? read?.content : undefined;
   }
 
-  affected(pack: RuntimeProjectPackage): Set<string> {
+  private matches(
+    previous: File | undefined,
+    contents: RuntimeProjectPackage["contents"],
+    file: File,
+    pack: RuntimeProjectPackage
+  ): boolean {
+    return (
+      (previous === file || resourceSignature(previous) === resourceSignature(file)) &&
+      sameResourceContent(
+        contents[file.virtualPath] ?? this.read(previous),
+        pack.contents[file.virtualPath] ?? this.read(file)
+      )
+    );
+  }
+
+  /** Check the ordered compiler inputs without replacing the last successfully projected baseline. */
+  matchesSnapshot(snapshot: RuntimeProjectPackage, current: RuntimeProjectPackage): boolean {
+    const files = snapshot.project.files;
+    return (
+      files.length === current.project.files.length &&
+      current.project.files.every((file, i) => this.matches(files[i], snapshot.contents, file, current))
+    );
+  }
+
+  // Class registration can change independently of source bytes. Include
+  // those roots before computing the closure so nested consumers agree.
+  affected(pack: RuntimeProjectPackage, bindingChanges?: Iterable<string>): Set<string> {
     const changed = pack.project.files
-      .filter((file) => {
-        const previous = this.files.get(file.virtualPath);
-        return (
-          resourceSignature(previous) !== resourceSignature(file) ||
-          !sameResourceContent(
-            this.contents[file.virtualPath] ?? this.read(previous),
-            pack.contents[file.virtualPath] ?? this.read(file)
-          )
-        );
-      })
+      .filter((file) => !this.matches(this.files.get(file.virtualPath), this.contents, file, pack))
       .map((file) => file.virtualPath);
+    if (bindingChanges) changed.push(...bindingChanges);
     return affectedProjectAssets(pack.project.files, changed);
   }
 

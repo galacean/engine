@@ -251,7 +251,25 @@ function hasDuplicateStrings(items: readonly string[]): boolean {
   return new Set(items).size !== len;
 }
 
-function validateRuntimeProjectInternal(value: RuntimeProjectPackage): Set<string> {
+/** A description replacing an asset's generated metadata does not occupy a new path. */
+export function hasRuntimeProjectPath(pack: RuntimeProjectPackage, path: string): boolean {
+  const asset = path.endsWith(".meta") ? path.slice(0, -5) : path;
+  return (
+    (pack.documents !== undefined && Object.hasOwn(pack.documents, path)) ||
+    !!pack.project.directories?.includes(path) ||
+    pack.project.files.some((file) => file.virtualPath === asset)
+  );
+}
+
+function hasDirectoryEntries(pack: RuntimeProjectPackage, directory: string, except?: RuntimeProjectPackage): boolean {
+  const prefix = directory + "/";
+  const matches = (path: string) => path.startsWith(prefix) && (!except || !hasRuntimeProjectPath(except, path));
+  for (const file of pack.project.files) if (matches(file.virtualPath)) return true;
+  for (const path in pack.documents) if (Object.hasOwn(pack.documents, path) && matches(path)) return true;
+  return !!pack.project.directories?.some(matches);
+}
+
+function validateRuntimeProjectInternal(value: RuntimeProjectPackage, published?: RuntimeProjectPackage): Set<string> {
   if (
     value?.version !== RUNTIME_PROJECT_SAVE_VERSION ||
     !value.project ||
@@ -341,6 +359,18 @@ function validateRuntimeProjectInternal(value: RuntimeProjectPackage): Set<strin
     if (paths.has(dir) || (documents !== undefined && Object.hasOwn(documents, dir))) {
       throw new ProjectPathConflictError(dir, dir, "file");
     }
+    // Owner writes and direct publications can add assets without an authored sidecar.
+    // Check the generated file too, but keep existing saves open for partial or atomic repair.
+    if (published && dir.endsWith(".meta")) {
+      const target = dir.slice(0, -5);
+      if (
+        paths.has(target) &&
+        (!published.project.files.some((file) => file.virtualPath === target) ||
+          hasDirectoryEntries(value, dir, published))
+      ) {
+        throw new ProjectPathConflictError(target, dir, "directory");
+      }
+    }
   }
   const contents = value.contents;
   for (const path in contents) {
@@ -417,7 +447,18 @@ export function assetMetadata(path: string, type: string, description?: { summar
 
 /** Enumerate metadata identities without serializing every description during directory discovery. */
 function projectMetadataTargets(pack: RuntimeProjectPackage): Map<string, string> {
-  return new Map(pack.project.files.map((file) => [file.virtualPath, file.type]));
+  const targets = new Map(pack.project.files.map((file) => [file.virtualPath, file.type]));
+  // Old packages may have actual children where a generated sidecar would go.
+  // Keep those children accessible until cleanup, then the derived file reappears.
+  const preserveDirectories = (path: string) => {
+    for (let i = path.indexOf(".meta/"); i !== -1; i = path.indexOf(".meta/", i + 6)) {
+      targets.delete(path.slice(0, i));
+    }
+  };
+  for (const file of pack.project.files) preserveDirectories(file.virtualPath);
+  for (const path in pack.documents) if (Object.hasOwn(pack.documents, path)) preserveDirectories(path);
+  pack.project.directories?.forEach(preserveDirectories);
+  return targets;
 }
 
 function projectMetadata(pack: RuntimeProjectPackage, path: string, type: string): string {
@@ -453,7 +494,9 @@ export function runtimeProjectFiles(getPackage: () => RuntimeProjectPackage): Pr
       if (path.endsWith(".meta")) {
         const target = path.slice(0, -5);
         const type = pack.project.files.find((file) => file.virtualPath === target)?.type;
-        if (type) return projectMetadata(pack, target, type);
+        if (type && (pack.documents?.[path] !== undefined || !hasDirectoryEntries(pack, path))) {
+          return projectMetadata(pack, target, type);
+        }
       }
       if (Object.hasOwn(pack.documents ?? {}, path)) return pack.documents![path];
       if (!pack.project.files.some((file) => file.virtualPath === path)) return undefined;
@@ -495,8 +538,9 @@ export class RuntimeProjectSnapshot {
     snapshotPacks.set(this, pack);
   }
 
-  static create(value: RuntimeProjectPackage): RuntimeProjectSnapshot {
-    const paths = validateRuntimeProjectInternal(value);
+  /** Supply the accepted package when publishing an edit, including owner and history writes. */
+  static create(value: RuntimeProjectPackage, published?: RuntimeProjectPackage): RuntimeProjectSnapshot {
+    const paths = validateRuntimeProjectInternal(value, published);
     validateProjectDependenciesWithPaths(value, paths);
     return new RuntimeProjectSnapshot(cloneRuntimeProjectPackage(value), paths);
   }

@@ -16,7 +16,7 @@ import { Loader } from "@galacean/engine";
 import "@galacean/engine-world-planning/runtime/script-registry";
 import { registerNativeFarming } from "@galacean/engine-farming/farming/native/index";
 import { registerPlanningFarmingAssets } from "./src/planning/spatial/farming/PlanningFarmingAssets.ts";
-import { SEED_WORLD_EDITOR_PATH, seedWorldProjectFormats } from "./SeedWorldProjectFormats.ts";
+import { SEED_WORLD_EDITOR_PATH, seedWorldProjectFormats, validateSeedWorldEditorAsset, registerSeedWorldEditorValidator } from "./SeedWorldProjectFormats.ts";
 import { seedWorldScriptModules } from "./systems/SeedWorldScriptModules.ts";
 import { RuntimeProjectSession } from "@galacean/engine-runtime-editor/project/runtime-project-session";
 import { RuntimeProjectStorage, type RuntimeProjectBackend, type RuntimeProjectManifest } from "@galacean/engine-project/runtime-editor/project/runtime-project";
@@ -193,8 +193,8 @@ export async function openSeedWorldProject(
     try {
       if (published && project.isPersistent && project.canSave) project.observeAssetReads((file, content) => published.recordRead(file, content));
       project.registerAssetFormats(seedWorldProjectFormats);
-      const savedEditor = project.projectPackage.contents[SEED_WORLD_EDITOR_PATH];
-      if (savedEditor !== undefined) seedWorldProjectFormats.get("SeedWorldEditor")!.validate(savedEditor);
+      validateSeedWorldEditorAsset(project.projectPackage, project.restoredFromStorage ? project.projectPackage : undefined);
+      registerSeedWorldEditorValidator(project);
       await seedWorldBootTrace.span("openSeedWorldProject.migrateBuildingAssetPaths", () =>
         migrateBuildingAssetPaths(project, initialProject, projectUrl, prefetchedTextAssets)
       );

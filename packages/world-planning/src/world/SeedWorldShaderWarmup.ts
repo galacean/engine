@@ -518,11 +518,7 @@ export async function warmupSeedWorldShaderVariants(
   const yieldFrame = async () => {
     reportProgress();
     const beforeYield = performance.now();
-    if (useTimerPoll) {
-      await nextTimerTick(pollIntervalMilliseconds);
-    } else {
-      await nextAnimationFrame();
-    }
+    await waitForShaderPoll(useTimerPoll ? pollIntervalMilliseconds : 0, options.signal);
     options.signal?.throwIfAborted();
     const now = performance.now();
     const frameInterval = now - beforeYield;
@@ -2797,10 +2793,23 @@ function enableMeshVertexMacros(renderer: RuntimeMeshRenderer, macros: ShaderMac
   }
 }
 
-function nextAnimationFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-function nextTimerTick(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+// Frame-based cooldowns need a real frame, but cancellation must also work in a suspended tab.
+function waitForShaderPoll(intervalMs: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    let frame: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (frame !== undefined && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+      reject(signal!.reason);
+    };
+    const finish = () => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (intervalMs > 0) timer = setTimeout(finish, intervalMs);
+    else frame = requestAnimationFrame(finish);
+  });
 }

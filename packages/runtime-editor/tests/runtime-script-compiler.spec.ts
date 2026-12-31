@@ -41,6 +41,30 @@ export const local = assetUrl("./Unrelated.mesh");`
     expect(checked.sources["Pkg/use.ts"]).toContain('url("Pkg/Mesh.mesh")');
     expect(checked.sources["Pkg/use.ts"]).toContain('assetUrl("./Unrelated.mesh")');
   });
+  it("reports statically known engine loads without changing JavaScript calls or treating methods as initializers", () => {
+    const source = `import { type ResourceManager } from "@galacean/engine";
+import { assetUrl as url } from "@galacean/editor-assets";
+declare const manager: ResourceManager;
+const method = "load";
+const path = "direct.prefab";
+await manager[method](path);
+class Actor {
+  static templates = manager.load([{ url: url("./nested.prefab") }, { "url": "other.prefab" }]);
+  instance = manager.load("field.prefab");
+  onAwake() { return manager.load("lifecycle.prefab"); }
+}
+const store = { load(path: string) { return path; } };
+store.load("business.prefab");`;
+    const script = "Pkg/main.ts";
+    const checked = checkRuntimeScripts({ [script]: source }, { ...declarations, ...hostDeclarations }, libraries);
+    expect(checked.initialLoads).toEqual([
+      { script, asset: "direct.prefab" },
+      { script, asset: "Pkg/nested.prefab" },
+      { script, asset: "other.prefab" }
+    ]);
+    expect(checked.sources[script]).toBe(source.replace('"./nested.prefab"', '"Pkg/nested.prefab"'));
+  });
+
   it("checks ESM top-level await and import.meta without executing user code", () => {
     const checked = checkRuntimeScripts({ "Rotate.ts": `import { Script } from '@galacean/engine';
 await Promise.resolve(); const url = import.meta.url;

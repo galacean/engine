@@ -4,12 +4,15 @@ import { nativeAssetFormats } from "@galacean/engine-runtime-editor/project/runt
 import { nativeProjectTools } from "@galacean/engine-runtime-editor/runtime-editor-agent/runtime-native-tools";
 import {
   createWaterMaterialDefaults,
+  resolveWaterMaterialFileLook,
   waterMaterialProperties,
   waterMaterialShaderSource
 } from "@galacean/engine-water/water/native/WaterMaterialFile";
 import { OCEAN_MATERIAL_VISIBLE_PROPERTIES } from "@galacean/engine-water/water/native/OceanMaterialPropertyUI";
 import { WATER_BUILTIN_SHADER_SOURCES } from "@galacean/engine-water/water/native/WaterBuiltinShaderSources";
 import { WATER_MATERIAL_TEXTURE_SLOTS } from "@galacean/engine-water/water/native/WaterMaterialTextureSlots";
+import riverMaterial from "../../water/src/water/native/assets/Water/Materials/river.mat?raw";
+import waterSkill from "../../water/src/skills/water/SKILL.md?raw";
 import { WATER_QUERY_CONTRACTS } from "../src/spatial/runtime/WaterQueryContract";
 import { editTestWaterSource, publicCall } from "./WaterTestClient";
 
@@ -43,6 +46,22 @@ it.each(["lake", "river", "ocean"] as const)(
     expect(file.shaderData[vector.name].value).not.toEqual(vector.value);
   }
 );
+it("documents a river caustics control that can reach zero with the optics pass disabled", () => {
+  const file = JSON.parse(riverMaterial);
+  const intensity = "material_Water_appearance_appearance_caustics_intensity";
+  expect(waterSkill).toContain(intensity);
+  expect(waterMaterialProperties(file).find((property) => property.name === intensity)).toMatchObject({
+    type: "Float",
+    hidden: false,
+    range: [0, 100, 0.01]
+  });
+  expect(resolveWaterMaterialFileLook(file).appearance.appearance.caustics?.intensity).toBeGreaterThan(0);
+  file.shaderData[intensity].value = 0;
+  const look = resolveWaterMaterialFileLook(file);
+  expect(look.optics.caustics).toBe(false);
+  expect(look.appearance.appearance.caustics?.intensity).toBe(0);
+});
+
 it("exposes only validated read operations with finite world coordinates and source identities", () => {
   expect(WATER_QUERY_CONTRACTS.map((item) => item.name)).toEqual([
     "water.capabilities",

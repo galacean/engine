@@ -84,7 +84,7 @@ function fixture(seed = 20261110) {
 async function prepareRemoval(draft: RuntimeProjectEdit, before: ReturnType<RuntimeProjectEdit["preview"]>) {
   await preparePlanningWaterSource(() => before)({
     run: async (run) => run({ draft, edited() {} } as Parameters<typeof run>[0])
-  } as Parameters<ReturnType<typeof preparePlanningWaterSource>>[0]);
+  } as Parameters<ReturnType<typeof preparePlanningWaterSource>>[0], new AbortController().signal);
 }
 
 it("preserves archived lake parameters without publishing another active water body", async () => {
@@ -146,6 +146,82 @@ it("installs water assets when a fresh planning project first applies a template
       .toBeDefined();
   } finally { fetch.mockRestore(); }
 });
+
+it.each(["default", "custom", "other path", "unavailable"])(
+  "preserves lake material ownership across a restored oil-paint save (%s)",
+  async mode => {
+    const { RuntimeProjectSession } = await import("@galacean/engine-runtime-editor/project/runtime-project-session");
+    const { createWaterMaterialDefaults } = await import("@galacean/engine-water/water/native/WaterMaterialFile");
+    const { draft, scene, plan } = fixture(1);
+    const stock = "Water/Materials/lake.mat";
+    const template = "Water/Materials/template-oil-paint-lake.mat";
+    const file = createWaterMaterialDefaults("lake");
+    if (mode === "custom") file.shaderData.material_AppearanceV2DepthDistance.value = 24;
+    const text = JSON.stringify(file);
+    draft.update(stock, text);
+    const document = initializePlanningWater(draft, createTemplatePlanningDocument(1, "oil-paint"), plan);
+    writePlanningProjectSource(draft, path, document);
+    expect(draft.hasContent(template)).toBe(true);
+    const lake = scene.queryComponents({ type: "WaterBodyComponent" }).find(body =>
+      (scene.readComponent(body.id).props!.authoring as any).shape.kind === "lake")!;
+    const material = mode === "other path" ? "Water/Materials/river.mat" : stock;
+    const authoring = scene.readComponent(lake.id).props!.authoring as Record<string, unknown>;
+    scene.updateComponent(lake.id, { authoring: { ...authoring, material: { $ref: material } } });
+    const binding = (pack: RuntimeProjectPackage) => {
+      const edit = new RuntimeProjectEdit(pack, nativeAssetFormats(() => ({})));
+      const source = new RuntimeSceneEdit(edit, path);
+      return (source.readComponent(lake.id).props!.authoring as any).material.$ref;
+    };
+
+    // Published files remain in the manifest but have no resident bytes after reopening.
+    let saved = draft.finish();
+    const url = "https://example.test/lake.mat";
+    saved.project.files.find(item => item.virtualPath === stock)!.path = url;
+    const open = () => RuntimeProjectSession.open("lake", saved.project, "https://example.test/", {
+      storage: {
+        async load() {
+          const restored = structuredClone(saved);
+          delete restored.contents[stock];
+          return restored;
+        },
+        async save(_, pack) { saved = structuredClone(pack); },
+        close() {}
+      },
+      prefetchedTextAssets: new Map([[url, text]])
+    });
+    const session = await open();
+    try {
+      expect(session.projectPackage.contents[stock]).toBeUndefined();
+      expect(binding(session.projectPackage)).toBe(material);
+      const provider = session.fileProvider();
+      const prepare = vi.fn(provider.prepare!);
+      vi.spyOn(session, "fileProvider").mockReturnValue({
+        ...provider,
+        prepare: mode === "unavailable" ? undefined : prepare
+      });
+      const store = new PlanningProjectStorage(session);
+      const edited = (await store.load(1))!;
+      edited.entities.world.components.lighting.values.timeHours = 19.5;
+      await store.save(edited);
+      await store.save((await store.load(1))!);
+      await session.flush();
+      expect(binding(session.projectPackage)).toBe(mode === "default" ? template : material);
+      const shouldRead = mode === "default" || mode === "custom";
+      expect(prepare.mock.calls.map(([asset]) => asset)).toEqual(shouldRead ? [stock] : []);
+      expect(session.projectPackage.contents[stock]).toBe(shouldRead ? text : undefined);
+    } finally {
+      session.dispose();
+    }
+    const restored = await open();
+    try {
+      expect(planningSourceDocument(restored.projectPackage)!.entities.world.components.lighting.values.timeHours).toBe(19.5);
+      expect(binding(restored.projectPackage)).toBe(mode === "default" ? template : material);
+    } finally {
+      restored.dispose();
+    }
+  },
+  60000
+);
 
 it("replaces saved water with the selected template without changing unrelated Scene authoring", async () => {
   const { draft, scene } = fixture(1);

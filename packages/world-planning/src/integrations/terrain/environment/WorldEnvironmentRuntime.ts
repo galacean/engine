@@ -817,11 +817,7 @@ export class WorldEnvironmentRuntime {
     }
     this._weatherTime += deltaTime;
     this._synchronizeWindFieldCenter();
-    if (!this._timeDrivenTransition) this.weatherSystem.update(transitionDeltaTime);
-    if (!this._timeDrivenTransition && this._advanceSeason(transitionDeltaTime)) {
-      this._publishSeasonState();
-      this._lighting.applySeasonLighting(this._seasonVector);
-    }
+    if (!this._timeDrivenTransition) this._advanceTransitions(transitionDeltaTime);
     const weather = this.weatherSystem.state;
     const hydrology = this._ground.getPuddleHydrology?.();
     this._wind.applyWeatherForcing(weather.wind);
@@ -1134,7 +1130,15 @@ export class WorldEnvironmentRuntime {
     this._cloudProfileIblSynchronized = false;
   }
 
-  /** Freeze A while a complete B is prepared, then drive weather/season from the clock's progress. */
+  private _advanceTransitions(deltaTime: number): void {
+    this.weatherSystem.update(deltaTime);
+    if (this._advanceSeason(deltaTime)) {
+      this._publishSeasonState();
+      this._lighting.applySeasonLighting(this._seasonVector);
+    }
+  }
+
+  /** Freeze A while B is prepared. Share elapsed time, preserving each channel's own transition. */
   private _beginTimeTransition(duration: number): TerrainEnvironmentTransition {
     this._assertAlive();
     if (this._timeDrivenTransition) throw new Error("Environment transition already active");
@@ -1153,14 +1157,11 @@ export class WorldEnvironmentRuntime {
           Math.max(sourceWeights.x, sourceWeights.y, sourceWeights.z, sourceWeights.w)
         )
       ];
-    this.weatherSystem.setState(targetWeather, duration);
-    this._seasonFrom[0] = sourceWeights.x;
-    this._seasonFrom[1] = sourceWeights.y;
-    this._seasonFrom[2] = sourceWeights.z;
-    this._seasonFrom[3] = sourceWeights.w;
-    this._seasonTransitionElapsed = 0;
-    this._seasonTransitionDuration = duration;
+    let elapsed = 0;
     this._timeDrivenTransition = true;
+    // The shared bake already includes both targets. Subsequent edits can mark them dirty again.
+    this._weatherIblSynchronized = true;
+    this._seasonIblSynchronized = true;
     let endpoint: VolumetricCloudMaterial | undefined;
     let released = false;
     const applyLighting = (weather: WeatherState, weights: Vector4) => {
@@ -1187,19 +1188,17 @@ export class WorldEnvironmentRuntime {
         // The IBL target no longer reads the cloud cache once preparation resolves.
         endpoint?.destroy();
         endpoint = undefined;
-        this.weatherSystem.setTransitionProgress(progress);
-        this._seasonTransitionElapsed = duration * progress;
-        const weight = smoothTransitionProgress(progress);
-        this._seasonVector.set(
-          lerp(sourceWeights.x, targetWeights.x, weight),
-          lerp(sourceWeights.y, targetWeights.y, weight),
-          lerp(sourceWeights.z, targetWeights.z, weight),
-          lerp(sourceWeights.w, targetWeights.w, weight)
-        );
-        this._publishSeasonState();
-        this._lighting.applySeasonLighting(this._seasonVector);
+        const next = duration * progress;
+        this._advanceTransitions(next - elapsed);
+        elapsed = next;
         this._applyComposedState(0);
       },
+      getLightingProgress: () =>
+        Math.min(
+          this.weatherSystem.getTransitionProgress("skyLighting"),
+          this.weatherSystem.getTransitionProgress("cloud"),
+          this._getSeasonTransitionProgress()
+        ),
       release: (completed) => {
         if (released) return;
         released = true;

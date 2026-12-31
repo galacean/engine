@@ -26,6 +26,7 @@ await editor.component.add({ scene, entityId, type: "Script", script: { $ref: pa
 - 编辑器创建/修改/挂载脚本接口：[原生编辑 API](declare/editor/native/api.d.ts)（所有列表/查询返回 `{ items }`）。
 - 运行时 `Script` 基类声明：[Script.d.ts](declare/engine/node_modules/@galacean/engine-core/types/Script.d.ts)（`declare/engine/` 不自动内联依赖，需要 `Transform`、`Entity` 等类型时按路径按需读取，无需用 `glob` 全量扫描 `declare/`）。
 - Script 用 ESM 从 `@galacean/engine` 或其他脚本资产的相对路径导入，支持顶层 await。
+- 带脚本的 Prefab（包括通过其他 Prefab 间接依赖脚本的模板）要等脚本类注册后再加载。优先用 `$ref` 注入，或在 `onAwake` 及后续方法里调用 `resourceManager.load(...)`。模块初始化期间不支持这类预载，包括通过辅助函数间接加载。编辑器会在提交前拒绝能静态识别的直接调用。
 - 动态 import 的目标必须是能在项目中解析的字符串字面量；`import.meta.url` 是生成模块的 Blob URL，不是虚拟资产路径。
 - Script 生命周期方法在游戏中运行；`execute` 在 Worker 中运行，只能访问声明的工具。
 

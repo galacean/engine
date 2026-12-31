@@ -1,6 +1,8 @@
 import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { completeAgentEdit } from "./agent-edit-completion";
 import { activateCommittedEdit } from "./agent-edit-activation";
+import type { ComponentDeclarationQuery, ComponentDeclarations } from "./agent-component-declarations";
+import type { AgentScriptChecker } from "./agent-worker-checker";
 import * as z from "zod";
 import {
   assertProjectPath,
@@ -196,7 +198,8 @@ export class AgentNativeFiles {
     private readonly save: (content: string) => string,
     private readonly timeoutMs = 60_000,
     private readonly claimedDeclarations?: () => Set<string>,
-    private readonly activeReadContents?: () => ReadonlyMap<string, string>
+    private readonly activeReadContents?: () => ReadonlyMap<string, string>,
+    private readonly checker?: Pick<AgentScriptChecker, "componentDeclarations">
   ) {}
 
   async execute(
@@ -340,7 +343,7 @@ export class AgentNativeFiles {
         return this.success(result, body + partial);
       }
       if (name === "lookup_execute_api") {
-        return this.executeLookupExecuteApi(input.apis as string[]);
+        return await this.executeLookupExecuteApi(input.apis as string[], signal);
       }
       const transaction = await this.definition().beginEdit?.(id, signal);
       if (!transaction) throw new Error("Host does not support ordinary file editing");
@@ -472,7 +475,13 @@ export class AgentNativeFiles {
     snapshot: ProjectFileSnapshot,
     rootPath: string,
     primaryContent: string,
-    options: { paginated?: boolean; rootSourceFallback?: string; claimRoot?: boolean; maxResponseBytes?: number } = {}
+    options: {
+      paginated?: boolean;
+      rootSourceFallback?: string;
+      claimRoot?: boolean;
+      maxResponseBytes?: number;
+      sourceOf?: (module: AgentApiDeclarationModule) => string;
+    } = {}
   ): { blocks: string[]; paths: string[]; omitted: OmittedDependency[] } {
     const paginated = Boolean(options.paginated);
     const claimRoot = options.claimRoot ?? true;
@@ -505,7 +514,8 @@ export class AgentNativeFiles {
         activeBody !== undefined && depSource.length <= MAX_SINGLE_DEPENDENCY_BYTES
           ? formatNumberedFile(depSource)
           : undefined;
-      if (activeBody !== undefined && activeBody === numbered) return false;
+      // An unchanged import may itself depend on a modified or evicted declaration.
+      if (activeBody !== undefined && activeBody === numbered) return true;
       const rawBytes = encoder.encode(depSource).byteLength;
       if (paginated) {
         omitted.push({ path: depPath, bytes: rawBytes, reason: "paginated" });
@@ -542,8 +552,9 @@ export class AgentNativeFiles {
         const depModule = byId.get(depId);
         const depPath = pathById.get(depId);
         if (!depModule || !depPath) continue;
-        const inlined = pushDependency(depPath, readDeclarationText(snapshot, depPath) ?? depModule.source);
-        if (inlined && !isBarrelDeclarationPath(depPath) && visitedIds.size < MAX_DEPENDENCY_SCAN) {
+        const source = options.sourceOf?.(depModule) ?? readDeclarationText(snapshot, depPath) ?? depModule.source;
+        const traversable = pushDependency(depPath, source);
+        if (traversable && !isBarrelDeclarationPath(depPath) && visitedIds.size < MAX_DEPENDENCY_SCAN) {
           for (const childId of depModule.imports) {
             if (!visitedIds.has(childId)) {
               visitedIds.add(childId);
@@ -568,8 +579,8 @@ export class AgentNativeFiles {
       const depPath = queue.shift()!;
       const depSource = readDeclarationText(snapshot, depPath);
       if (depSource === undefined) continue;
-      const inlined = pushDependency(depPath, depSource);
-      if (inlined && !isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
+      const traversable = pushDependency(depPath, depSource);
+      if (traversable && !isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
         for (const childPath of resolveRelativeDeclarationImports(files, snapshot, depPath, depSource)) {
           if (!visitedPaths.has(childPath)) {
             visitedPaths.add(childPath);
@@ -581,10 +592,29 @@ export class AgentNativeFiles {
     return { blocks, paths, omitted };
   }
 
-  private executeLookupExecuteApi(rawApis: readonly string[]): NativeFileOutcome {
+  private async componentDeclarations(input: ComponentDeclarationQuery, signal: AbortSignal) {
+    try {
+      // Headless hosts run in Node. Browser builds keep the entire TS implementation off the UI thread.
+      if (import.meta.env.SSR) {
+        // Keep this Node-only import out of the browser module graph. Vite 4 emits even
+        // unreachable literal imports as separate chunks, duplicating the compiler.
+        const modulePath = "./agent-component-declarations";
+        const declarations: typeof import("./agent-component-declarations") = await import(
+          /* @vite-ignore */ modulePath
+        );
+        return declarations.projectComponentDeclarations(input);
+      }
+      return await this.checker?.componentDeclarations?.(input, signal);
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
+  }
+
+  private async executeLookupExecuteApi(rawApis: readonly string[], signal: AbortSignal): Promise<NativeFileOutcome> {
     const files = this.files();
     const snapshot = files.snapshot();
-    const scriptApi = this.definition().scriptApi;
+    const { scriptApi, editorComponents = [], toolNames } = this.definition();
     const byId = new Map<string, AgentApiDeclarationModule>();
     const pathById = new Map<string, string>();
     const byLookupKey = new Map<string, AgentApiDeclarationModule[]>();
@@ -661,29 +691,124 @@ export class AgentNativeFiles {
     }
     const componentExtensionsByType = new Map<string, AgentApiDeclarationModule>();
     const emittedExtensionSymbols = new Map<string, Set<string>>();
-    for (const mods of editorExtensionsByKey.values()) {
-      for (const extMod of mods) {
-        for (const compType of extractRegisteredComponentTypes(extMod.source)) {
-          if (!componentExtensionsByType.has(compType)) {
-            componentExtensionsByType.set(compType, extMod);
+    const expandedApis = [...new Set(rawApis.flatMap(expandLookupApiSpec))];
+    const requested = expandedApis.slice(0, MAX_LOOKUP_EXPANDED_APIS);
+    const projections = new Map<string, ComponentDeclarations>();
+    // The VFS providers stay live across reads. Use the same source for binding,
+    // context comparison and delivery within one lookup, including after Worker awaits.
+    const sources = new Map<string, string>();
+    const sourceOf = (module: AgentApiDeclarationModule) => {
+      const path = pathById.get(module.id)!;
+      const source = sources.get(path) ?? readDeclarationText(snapshot, path) ?? module.source;
+      sources.set(path, source);
+      return source;
+    };
+    // Binding and full-module reuse must inspect the same graph. A missing edge or
+    // scan cutoff cannot certify an exact slice. Barrels are read as leaves, not expanded.
+    const closures = new Map<string, { dependencies: AgentApiDeclarationModule[]; complete: boolean }>();
+    const declarationClosure = (root: AgentApiDeclarationModule) => {
+      const prior = closures.get(root.id);
+      if (prior) return prior;
+      const modules = new Set([root]);
+      let complete = true;
+      scan: for (const mod of modules) {
+        if (mod !== root && isBarrelDeclarationPath(pathById.get(mod.id)!)) continue;
+        for (const id of mod.imports) {
+          const dep = byId.get(id);
+          if (dep && modules.has(dep)) continue;
+          if (!dep || modules.size >= MAX_DEPENDENCY_SCAN) {
+            complete = false;
+            break scan;
           }
-          if (!byLookupKey.has(compType)) {
-            addModuleToMap(byLookupKey, compType, extMod);
-          }
+          modules.add(dep);
+        }
+      }
+      const closure = { dependencies: [...modules].slice(1), complete };
+      closures.set(root.id, closure);
+      return closure;
+    };
+
+    const overview = requested.includes("editor.component") || requested.includes("editor.component.query");
+    const bindings = new Map(editorComponents.map((binding) => [binding.type, binding]));
+    const componentKeys = new Map<string, { type: string; method?: string; owner?: string }>();
+    const methods = new Set<string>();
+    for (const api of requested) {
+      const match = /^([A-Za-z]\w*)(?:\.([a-zA-Z_]\w*))?$/.exec(api);
+      if (!match) continue;
+      const [, type, method] = match;
+      const binding = bindings.get(type) ?? bindings.get(type.replace(/Editor$/, ""));
+      // Keep PascalCase discovery for declaration-only hosts. Registered lower-case names
+      // extend the lookup space without taking over an existing independent tool or native key.
+      if (!/^[A-Z]/.test(type)) {
+        if (!binding || type === "editor") continue;
+        if (byLookupKey.get(api)?.every((mod) => !mod.toolNames?.includes(binding.queryTool))) continue;
+      }
+      componentKeys.set(api, { type, method, owner: binding?.queryTool });
+      if (method) methods.add(method);
+    }
+    if (overview || componentKeys.size) {
+      const extensions = new Set([...editorExtensionsByKey.values()].flat());
+      const published = new Set([...extensions].flatMap((mod) => mod.toolNames ?? []));
+      const requestedOwners = [...componentKeys.values()].map(({ owner }) => owner);
+      for (const extMod of extensions) {
+        if (
+          !overview &&
+          requestedOwners.every((tool) => tool && published.has(tool) && !extMod.toolNames?.includes(tool))
+        )
+          continue;
+        const path = pathById.get(extMod.id)!;
+        const owners = editorComponents.filter((binding) => extMod.toolNames?.includes(binding.queryTool));
+        // Cover declarative overloads as well as registered runtime bindings. The
+        // Worker reads the registry and proxy types from the same TypeScript AST.
+        const components = owners.map((binding) => binding.type);
+        const { dependencies, complete } = declarationClosure(extMod);
+        const incomplete =
+          !complete || dependencies.some((dep) => dep.imports.length && isBarrelDeclarationPath(pathById.get(dep.id)!));
+        const result = await this.componentDeclarations(
+          {
+            source: sourceOf(extMod),
+            dependencies: incomplete ? [] : dependencies.map(sourceOf),
+            incomplete,
+            components,
+            methods: [...methods]
+          },
+          signal
+        );
+        signal.throwIfAborted();
+        if (result) projections.set(path, result);
+        for (const type of result?.components ?? components) {
+          const binding = bindings.get(type);
+          if (binding && !owners.includes(binding) && published.has(binding.queryTool)) continue;
+          if (!componentExtensionsByType.has(type)) componentExtensionsByType.set(type, extMod);
+          if (!byLookupKey.has(type)) addModuleToMap(byLookupKey, type, extMod);
         }
       }
     }
-
     const nativeApiPath = nativeApiModule ? pathById.get(nativeApiModule.id) : undefined;
-    const nativeApiSource = nativeApiModule
-      ? ((nativeApiPath ? readDeclarationText(snapshot, nativeApiPath) : undefined) ?? nativeApiModule.source)
-      : undefined;
+    const nativeApiSource = nativeApiModule && sourceOf(nativeApiModule);
 
     const claimed = this.claimedDeclarations?.() ?? this.#defaultClaimed;
     const activeContents = this.activeReadContents?.();
+    const retained = new Map<string, Map<string, string>>();
+    for (const [path, body] of activeContents ?? []) {
+      const modulePath = path.slice(0, path.lastIndexOf("#"));
+      if (!projections.has(modulePath) || !body.startsWith("1: // Exact slice: ")) continue;
+      const parts = retained.get(modulePath) ?? new Map<string, string>();
+      parts.set(path, "\n\n" + body.replace(/^\d+: /gm, "") + "\n\n");
+      retained.set(modulePath, parts);
+    }
+    const covered = (path: string, source: string) =>
+      claimed.has(path) || (activeContents?.has(path) && activeContents.get(path) === formatNumberedFile(source));
+    const moduleCovered = (root: AgentApiDeclarationModule) => {
+      if (claimed.has(pathById.get(root.id)!)) return true;
+      if (!covered(pathById.get(root.id)!, sourceOf(root))) return false;
+      const { dependencies, complete } = declarationClosure(root);
+      return complete && dependencies.every((mod) => covered(pathById.get(mod.id)!, sourceOf(mod)));
+    };
     const encoder = new TextEncoder();
-    const maxBytes = MAX_READ_RESULT_BYTES - 1024;
-    let totalBytes = LOOKUP_HEADER.length + LOOKUP_END.length;
+    // Reserve the wrapper even for a single result so an oversized slice never suggests retrying.
+    const maxBytes = MAX_READ_RESULT_BYTES - 1024 - LOOKUP_HEADER.length - LOOKUP_END.length;
+    let totalBytes = 0;
 
     type EmittedEntry = {
       api: string;
@@ -691,78 +816,97 @@ export class AgentNativeFiles {
       numbered: string;
       source: string;
       isNativeSlice: boolean;
+      componentSliceOf?: string;
     };
     const emitted: EmittedEntry[] = [];
     const alreadyPresent: string[] = [];
     const notFound: string[] = [];
     const budgetOmittedApis: string[] = [];
+    const headerDependentApis: string[] = [];
     const omitted: OmittedDependency[] = [];
-    const blockSize = (api: string, path: string, numbered: string) => {
-      const headerSize = emitted.some((entry) => entry.api === api)
-        ? 0
-        : encoder.encode(api).byteLength + (emitted.length ? 2 : 0);
-      return headerSize + encoder.encode(declarationBlock(path, numbered)).byteLength;
-    };
-
-    const emitSlice = (
-      apiLabel: string,
-      slicePath: string,
-      sliceSource: string,
-      trackAlreadyPresent: boolean
+    const pendingOmissions: Array<() => void> = [];
+    const blockBytes = (path: string, numbered: string) => encoder.encode(declarationBlock(path, numbered)).byteLength;
+    const emit = (
+      entry: Omit<EmittedEntry, "numbered">,
+      primary: boolean,
+      retrySlice?: () => { source: string; withSiblingHeader?: () => string },
+      replaces: EmittedEntry[] = []
     ): boolean => {
-      const numbered = formatNumberedFile(sliceSource);
-      if (claimed.has(slicePath) || activeContents?.get(slicePath) === numbered) {
-        if (trackAlreadyPresent) alreadyPresent.push(apiLabel);
+      const { api, path, source, isNativeSlice } = entry;
+      const numbered = formatNumberedFile(source);
+      if (claimed.has(path) || (isNativeSlice && activeContents?.get(path) === numbered)) {
+        if (primary) alreadyPresent.push(api);
         return false;
       }
-      const blockBytes = blockSize(apiLabel, slicePath, numbered);
-      if (blockBytes > maxBytes) {
-        omitted.push({ path: slicePath.split("#")[0]!, bytes: encoder.encode(sliceSource).byteLength, reason: "size" });
-        return false;
-      }
-      if (totalBytes + blockBytes > maxBytes) {
-        if (trackAlreadyPresent) budgetOmittedApis.push(apiLabel);
-        else
-          omitted.push({
-            path: slicePath.split("#")[0]!,
-            bytes: encoder.encode(sliceSource).byteLength,
-            reason: "budget"
-          });
-        return false;
-      }
-      claimed.add(slicePath);
-      totalBytes += blockBytes;
-      emitted.push({ api: apiLabel, path: slicePath, numbered, source: sliceSource, isNativeSlice: true });
-      return true;
-    };
-
-    const tryEmitModule = (apiLabel: string, mod: AgentApiDeclarationModule, trackAlreadyPresent: boolean): boolean => {
-      const modPath = pathById.get(mod.id)!;
-      const modSource = readDeclarationText(snapshot, modPath) ?? mod.source;
-      const numbered = formatNumberedFile(modSource);
-      if (claimed.has(modPath) || activeContents?.get(modPath) === numbered) {
-        if (trackAlreadyPresent) alreadyPresent.push(apiLabel);
-        return false;
-      }
-      const rawBytes = encoder.encode(modSource).byteLength;
-      const blockBytes = blockSize(apiLabel, modPath, numbered);
-      if (blockBytes > maxBytes || totalBytes + blockBytes > maxBytes) {
-        const summarySlice = extractComponentExtensionSlice(modSource, modPath);
-        if (summarySlice) {
-          return emitSlice(apiLabel, summarySlice.slicePath, summarySlice.source, trackAlreadyPresent);
+      const apiBytes = encoder.encode(api).byteLength;
+      const payload = blockBytes(path, numbered);
+      const header = emitted.some((item) => item.api === api) ? 0 : apiBytes + (emitted.length ? 2 : 0);
+      // Each exact component slice owns one distinct requested API and its separator
+      // from the incoming module. Only retire them once the replacement fits.
+      const reclaimed = replaces.reduce(
+        (bytes, item) => bytes + blockBytes(item.path, item.numbered) + encoder.encode(item.api).byteLength + 2,
+        0
+      );
+      const nextBytes = totalBytes + header + payload - reclaimed;
+      if (nextBytes > maxBytes) {
+        // Only a component overview may stand in for a full module. An exact
+        // type or method still needs its definitions or a path to read them.
+        if (!isNativeSlice && (api.startsWith("editor.") || componentExtensionsByType.has(api))) {
+          const projection = projections.get(path);
+          if (projection?.summary) {
+            const hints = projection.components.map((name) => `"${name}.<method>"`).join(", ");
+            const overview = `// Summary slice of ${path}. Query specific method input/output & domain types via lookup_execute_api({ apis: [${hints}] }).\n\n${projection.summary}`;
+            return emit({ api, path: path + "#summary", source: overview, isNativeSlice: true }, primary);
+          }
         }
-        omitted.push({ path: modPath, bytes: rawBytes, reason: blockBytes > maxBytes ? "size" : "budget" });
+        // A later method may still supply the proxy header. Classify retries after the batch is complete.
+        pendingOmissions.push(() => {
+          const slice = retrySlice?.();
+          const retry = slice?.source ?? source;
+          const bytes = retry === source ? payload : blockBytes(path, formatNumberedFile(retry));
+          const reason = apiBytes + bytes > maxBytes ? "size" : "budget";
+          if (reason === "budget" && isNativeSlice && primary) {
+            budgetOmittedApis.push(api);
+          } else {
+            const file = isNativeSlice ? path.split("#")[0]! : path;
+            const size = encoder.encode(file === nativeApiPath ? nativeApiSource : retry).byteLength;
+            omitted.push({ path: file, bytes: size, reason });
+            // Sibling calls see the same pre-batch context. Only suggest a conditional retry
+            // when the proxy header alone makes the difference on the next turn.
+            if (reason === "size" && slice?.withSiblingHeader) {
+              const shared = blockBytes(path, formatNumberedFile(slice.withSiblingHeader()));
+              if (apiBytes + shared <= maxBytes) headerDependentApis.push(api);
+            }
+          }
+        });
         return false;
       }
-      claimed.add(modPath);
-      totalBytes += blockBytes;
-      emitted.push({ api: apiLabel, path: modPath, numbered, source: modSource, isNativeSlice: false });
+      for (const item of replaces) {
+        emitted.splice(emitted.indexOf(item), 1);
+        claimed.delete(item.path);
+        alreadyPresent.push(item.api);
+      }
+      claimed.add(path);
+      totalBytes = nextBytes;
+      emitted.push({ ...entry, numbered });
       return true;
     };
 
-    const expandedApis = [...new Set(rawApis.flatMap(expandLookupApiSpec))];
+    const tryEmitModule = (api: string, mod: AgentApiDeclarationModule, primary: boolean) => {
+      if (moduleCovered(mod)) {
+        if (primary) alreadyPresent.push(api);
+        return false;
+      }
+      const path = pathById.get(mod.id)!;
+      const source = sourceOf(mod);
+      // A self-contained declaration supersedes earlier projections of the same
+      // module. Imported modules may still need separate reads for dependencies.
+      const replaces = mod.imports.length ? [] : emitted.filter((item) => item.componentSliceOf === path);
+      return emit({ api, path, source, isNativeSlice: false }, primary, undefined, replaces);
+    };
+
     const overflow = Math.max(0, expandedApis.length - MAX_LOOKUP_EXPANDED_APIS);
-    for (const apiName of expandedApis.slice(0, MAX_LOOKUP_EXPANDED_APIS)) {
+    for (const apiName of requested) {
       const nativeMatch = apiName.match(/^editor\.([a-zA-Z_][a-zA-Z0-9_]*)(?:\.([a-zA-Z_][a-zA-Z0-9_]*))?$/);
       if (nativeMatch) {
         const [, ns, method] = nativeMatch;
@@ -777,27 +921,13 @@ export class AgentNativeFiles {
         }
         const slicePath = method ? `${nativeApiPath}#editor.${ns}.${method}` : `${nativeApiPath}#editor.${ns}`;
         const nsPath = `${nativeApiPath}#editor.${ns}`;
-        const numbered = formatNumberedFile(sliced);
         const alreadyCovered =
-          claimed.has(nativeApiPath) ||
-          activeContents?.has(nativeApiPath) ||
-          claimed.has(slicePath) ||
-          activeContents?.get(slicePath) === numbered ||
-          Boolean(method && (claimed.has(nsPath) || activeContents?.has(nsPath)));
-        if (alreadyCovered) {
-          alreadyPresent.push(apiName);
-        } else {
-          const blockBytes = blockSize(apiName, slicePath, numbered);
-          if (blockBytes > maxBytes) {
-            omitted.push({ path: nativeApiPath, bytes: encoder.encode(nativeApiSource).byteLength, reason: "size" });
-          } else if (totalBytes + blockBytes > maxBytes) {
-            budgetOmittedApis.push(apiName);
-          } else {
-            claimed.add(slicePath);
-            totalBytes += blockBytes;
-            emitted.push({ api: apiName, path: slicePath, numbered, source: sliced, isNativeSlice: true });
-          }
-        }
+          covered(nativeApiPath, nativeApiSource) ||
+          (method &&
+            (claimed.has(nsPath) ||
+              (activeContents?.has(nsPath) && covered(nsPath, extractNativeApiSlice(nativeApiSource, ns!) ?? ""))));
+        if (alreadyCovered) alreadyPresent.push(apiName);
+        else emit({ api: apiName, path: slicePath, source: sliced, isNativeSlice: true }, true);
         // Attach any mounted extension modules registered under this public editor.* entrypoint
         // (e.g. FarmingComponentEditor registering farming/FarmingSystem.d.ts for editor.component.query).
         const extensionModules: AgentApiDeclarationModule[] = [];
@@ -819,60 +949,112 @@ export class AgentNativeFiles {
         continue;
       }
 
-      const compMethodMatch = apiName.match(/^([A-Z][A-Za-z0-9_]*)\.([a-zA-Z_][A-Za-z0-9_]*)$/);
-      if (compMethodMatch) {
-        const [, rawCompType, compMethod] = compMethodMatch;
-        const normalizedCompType = rawCompType!.replace(/Editor$/, "");
-        const extMod = componentExtensionsByType.get(rawCompType!) ?? componentExtensionsByType.get(normalizedCompType);
-        if (extMod) {
+      let mods = byLookupKey.get(apiName);
+      const component = componentKeys.get(apiName);
+      if (component?.method) {
+        const { type, method: compMethod } = component;
+        const normalizedCompType = componentExtensionsByType.has(type) ? type : type.replace(/Editor$/, "");
+        const extMod = componentExtensionsByType.get(normalizedCompType);
+        const binding = bindings.get(normalizedCompType);
+        if (extMod && binding && !Object.hasOwn(binding.methods, compMethod)) {
+          // A public type can share the component's module without being callable.
+          // Hide forwarding names and unbound commands, not unrelated exact entries.
+          if (mods?.includes(extMod)) {
+            const forwarded = editorComponents.some(
+              (item) => item.queryTool === apiName || Object.values(item.methods).includes(apiName)
+            );
+            if (
+              forwarded ||
+              (!toolNames.includes(apiName) && projections.get(pathById.get(extMod.id)!)?.commands.has(compMethod))
+            ) {
+              mods = mods.filter((mod) => mod !== extMod);
+            }
+          }
+        } else if (extMod) {
           const modPath = pathById.get(extMod.id)!;
-          const modSource = readDeclarationText(snapshot, modPath) ?? extMod.source;
-          if (claimed.has(modPath) || activeContents?.has(modPath)) {
+          const projection = projections.get(modPath);
+          const method = projection?.methods.get(`${normalizedCompType}.${compMethod}`);
+          if (method && moduleCovered(extMod)) {
             alreadyPresent.push(apiName);
             continue;
           }
           const targetSlicePath = `${modPath}#${normalizedCompType}.${compMethod}`;
-          if (claimed.has(targetSlicePath) || activeContents?.has(targetSlicePath)) {
+          if (claimed.has(targetSlicePath)) {
             alreadyPresent.push(apiName);
             continue;
           }
-          let sharedSymbols = emittedExtensionSymbols.get(modPath);
-          if (!sharedSymbols) {
-            sharedSymbols = new Set<string>();
-            emittedExtensionSymbols.set(modPath, sharedSymbols);
+          if (method === null || (method === undefined && binding)) {
+            tryEmitModule(apiName, extMod, true);
+            continue;
           }
-          const headerKey = `__header__:${normalizedCompType}`;
-          if (!sharedSymbols.has(headerKey) && activeContents) {
-            const slicePrefix = `${modPath}#`;
-            const summaryKey = `${modPath}#summary`;
-            for (const [activeKey, activeBody] of activeContents.entries()) {
-              if (
-                activeKey.startsWith(slicePrefix) &&
-                activeKey !== summaryKey &&
-                componentExtensionSliceCarriesHeader(modSource, normalizedCompType, activeBody)
-              ) {
-                sharedSymbols.add(headerKey);
-                break;
+          if (method) {
+            // Stage the header and transitive symbols until this entire method fits in the response.
+            const sharedSymbols = new Set(emittedExtensionSymbols.get(modPath));
+            const headerKey = `__header__:${normalizedCompType}`;
+            const extract = (symbols: Set<string>) => {
+              const blocks = [`// Exact slice: ${normalizedCompType}.${compMethod}`];
+              if (!symbols.has(headerKey)) blocks.push(method.header);
+              symbols.add(headerKey);
+              blocks.push(method.members);
+              for (const [name, declaration] of method.dependencies) {
+                if (!symbols.has(name)) blocks.push(declaration);
+                symbols.add(name);
+              }
+              return blocks.join("\n\n");
+            };
+            // Reconstruct the current method, allowing omitted blocks only
+            // when another live slice of this module still supplies them.
+            const previous = activeContents?.get(targetSlicePath);
+            const coveredSymbols = new Set(sharedSymbols);
+            const siblings = retained.get(modPath);
+            const shared = (name: string, source: string) => {
+              if (!siblings) return;
+              const block = "\n\n" + source.replace(/\r\n/g, "\n") + "\n\n";
+              for (const [path, body] of siblings) {
+                if (path !== targetSlicePath && body.includes(block)) {
+                  if (name === headerKey) sharedSymbols.add(name);
+                  if (!siblings.get(targetSlicePath)?.includes(block)) coveredSymbols.add(name);
+                  break;
+                }
+              }
+            };
+            shared(headerKey, method.header);
+            if (previous) {
+              for (const [name, declaration] of method.dependencies) shared(name, declaration);
+              if (previous === formatNumberedFile(extract(coveredSymbols))) {
+                alreadyPresent.push(apiName);
+                continue;
               }
             }
-          }
-          const methodSlice = extractComponentExtensionSlice(
-            modSource,
-            modPath,
-            compMethod,
-            normalizedCompType,
-            sharedSymbols,
-            (slicePath, candidateSource) =>
-              totalBytes + blockSize(apiName, slicePath, formatNumberedFile(candidateSource)) <= maxBytes
-          );
-          if (methodSlice) {
-            emitSlice(apiName, methodSlice.slicePath, methodSlice.source, true);
+            const hasHeader = sharedSymbols.has(headerKey);
+            const methodSource = extract(sharedSymbols);
+            const entry = {
+              api: apiName,
+              path: targetSlicePath,
+              source: methodSource,
+              isNativeSlice: true,
+              componentSliceOf: modPath
+            };
+            const retrySlice = () => {
+              // Only the proxy header can be reused across lookup calls.
+              const batch = emittedExtensionSymbols.get(modPath);
+              const reuseHeader = activeContents && (hasHeader || batch?.has(headerKey));
+              return {
+                source: batch ? extract(new Set(reuseHeader ? [headerKey] : [])) : methodSource,
+                withSiblingHeader:
+                  activeContents && !reuseHeader && (!binding || Object.keys(binding.methods).length > 1)
+                    ? () => extract(new Set([headerKey]))
+                    : undefined
+              };
+            };
+            if (emit(entry, true, retrySlice)) {
+              emittedExtensionSymbols.set(modPath, sharedSymbols);
+            }
             continue;
           }
         }
       }
 
-      const mods = byLookupKey.get(apiName);
       if (!mods || !mods.length) {
         notFound.push(apiName);
         continue;
@@ -881,6 +1063,8 @@ export class AgentNativeFiles {
         tryEmitModule(apiName, mods[i]!, i === 0);
       }
     }
+
+    for (const classify of pendingOmissions) classify();
 
     let content = "";
     const inlinedDependencies: string[] = [];
@@ -904,6 +1088,7 @@ export class AgentNativeFiles {
             inlinedNativeDeps = true;
             const deps = this.collectInlineDependencies(files, snapshot, nativeApiPath, content, {
               rootSourceFallback: nativeApiSource,
+              sourceOf,
               claimRoot: false,
               maxResponseBytes: inlineBudgetLimit
             });
@@ -921,6 +1106,7 @@ export class AgentNativeFiles {
         const entry = nonNativeEntries[0]!;
         const deps = this.collectInlineDependencies(files, snapshot, entry.path, content, {
           rootSourceFallback: entry.source,
+          sourceOf,
           maxResponseBytes: inlineBudgetLimit
         });
         if (deps.blocks.length) {
@@ -979,7 +1165,7 @@ export class AgentNativeFiles {
             if (!depPath) continue;
             progressed = true;
             const depModule = byPath.get(depPath);
-            const depSource = readDeclarationText(snapshot, depPath) ?? depModule?.source;
+            const depSource = depModule ? sourceOf(depModule) : readDeclarationText(snapshot, depPath);
             if (depSource === undefined) continue;
             if (claimed.has(depPath)) continue;
             const activeBody = activeContents?.get(depPath);
@@ -987,7 +1173,22 @@ export class AgentNativeFiles {
               activeBody !== undefined && depSource.length <= MAX_SINGLE_DEPENDENCY_BYTES
                 ? formatNumberedFile(depSource)
                 : undefined;
-            if (activeBody !== undefined && activeBody === numbered) continue;
+            const includeChildren = () => {
+              if (!isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
+                const childPaths = depModule
+                  ? depModule.imports.map((childId) => pathById.get(childId)).filter((p): p is string => Boolean(p))
+                  : resolveRelativeDeclarationImports(files, snapshot, depPath, depSource);
+                for (const childPath of childPaths) {
+                  if (!visitedPaths.has(childPath)) {
+                    slot.queue.push(childPath);
+                  }
+                }
+              }
+            };
+            if (activeBody !== undefined && activeBody === numbered) {
+              includeChildren();
+              continue;
+            }
             const rawBytes = encoder.encode(depSource).byteLength;
             const block = `\n<dependency path="${depPath}">\n${numbered ?? formatNumberedFile(depSource)}\n</dependency>`;
             const blockBytes = encoder.encode(block).byteLength;
@@ -1013,16 +1214,7 @@ export class AgentNativeFiles {
             totalResponseBytes += blockBytes;
             content += block;
             inlinedDependencies.push(depPath);
-            if (!isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
-              const childPaths = depModule
-                ? depModule.imports.map((childId) => pathById.get(childId)).filter((p): p is string => Boolean(p))
-                : resolveRelativeDeclarationImports(files, snapshot, depPath, depSource);
-              for (const childPath of childPaths) {
-                if (!visitedPaths.has(childPath)) {
-                  slot.queue.push(childPath);
-                }
-              }
-            }
+            includeChildren();
           }
         }
       }
@@ -1038,6 +1230,11 @@ export class AgentNativeFiles {
     if (overflow) notes.push(`${overflow} API names omitted after expanding groups. Re-query in smaller batches.`);
     if (budgetOmittedApis.length) {
       notes.push(`Omitted due to response budget (re-query with lookup_execute_api): ${budgetOmittedApis.join(", ")}`);
+    }
+    if (headerDependentApis.length) {
+      notes.push(
+        `If another lookup supplied the same component's editor declaration, retry each method separately with lookup_execute_api: ${headerDependentApis.join(", ")}`
+      );
     }
     if (alreadyPresent.length) {
       notes.push(`Already present in context (reuse existing copy): ${alreadyPresent.join(", ")}`);
@@ -1120,300 +1317,6 @@ function extractNamedTypeBlock(source: string, kind: "interface" | "type", name:
   const openIdx = source.indexOf("{", match.index);
   const body = extractBraceBlock(source, openIdx);
   return body ? `interface ${match[1]!.trim()} ${body}` : null;
-}
-
-function extractRegisteredComponentTypes(source: string): string[] {
-  const types = new Set<string>();
-  for (const regMatch of source.matchAll(/\binterface\s+RegisteredComponentEditors\s*\{/g)) {
-    if (regMatch.index === undefined) continue;
-    const brace = extractBraceBlock(source, source.indexOf("{", regMatch.index));
-    if (!brace) continue;
-    for (const keyMatch of brace
-      .slice(1, -1)
-      .matchAll(/^[ \t]*(?:readonly\s+)?(?:"([A-Z][A-Za-z0-9_]*)"|([A-Z][A-Za-z0-9_]*))\s*:/gm)) {
-      const name = keyMatch[1] ?? keyMatch[2];
-      if (name) types.add(name);
-    }
-  }
-  if (types.size === 0) {
-    for (const m of source.matchAll(/\bfunction\s+query\s*\([^)]*\btype\s*:\s*"([A-Z][A-Za-z0-9_]*)"/g)) {
-      types.add(m[1]!);
-    }
-  }
-  return [...types];
-}
-
-function extractPropertyDeclaration(blockBody: string, propName: string): string | null {
-  const lines = blockBody.split("\n");
-  const propRe = new RegExp(`^(?:readonly\\s+)?(?:"${propName}"|${propName})\\??\\s*:`);
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i]!.trim();
-    if (!propRe.test(trimmed)) continue;
-    let docStart = i;
-    if (i > 0 && lines[i - 1]!.trim().endsWith("*/")) {
-      let k = i - 1;
-      while (k >= 0) {
-        if (lines[k]!.trim().startsWith("/**")) {
-          docStart = k;
-          break;
-        }
-        k--;
-      }
-    }
-    let braceDepth = 0;
-    let parenDepth = 0;
-    let bracketDepth = 0;
-    let j = i;
-    while (j < lines.length) {
-      const line = lines[j]!;
-      for (const ch of line) {
-        if (ch === "{") braceDepth++;
-        else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
-        else if (ch === "(") parenDepth++;
-        else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
-        else if (ch === "[") bracketDepth++;
-        else if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1);
-      }
-      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && line.trim().endsWith(";")) break;
-      j++;
-    }
-    return lines.slice(docStart, j + 1).join("\n");
-  }
-  return null;
-}
-
-function extractTopLevelDeclaration(source: string, symbolName: string): string | null {
-  const iface = extractNamedTypeBlock(source, "interface", symbolName);
-  if (iface) return `export ${iface}`;
-  const enumMatch = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?enum\\s+${symbolName}\\s*\\{`, "m"));
-  if (enumMatch && enumMatch.index !== undefined) {
-    const openIdx = source.indexOf("{", enumMatch.index);
-    const body = extractBraceBlock(source, openIdx);
-    if (body) return `export enum ${symbolName} ${body}`;
-  }
-  const stmtMatch = source.match(
-    new RegExp(`^[ \\t]*(?:export\\s+)?(?:(?:declare\\s+)?const|type)\\s+${symbolName}\\b`, "m")
-  );
-  if (stmtMatch && stmtMatch.index !== undefined) {
-    const lines = source.slice(stmtMatch.index).split("\n");
-    let braceDepth = 0;
-    let parenDepth = 0;
-    let bracketDepth = 0;
-    const out: string[] = [];
-    for (const line of lines) {
-      out.push(line);
-      for (const ch of line) {
-        if (ch === "{") braceDepth++;
-        else if (ch === "}") braceDepth = Math.max(0, braceDepth - 1);
-        else if (ch === "(") parenDepth++;
-        else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
-        else if (ch === "[") bracketDepth++;
-        else if (ch === "]") bracketDepth = Math.max(0, bracketDepth - 1);
-      }
-      if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && line.trim().endsWith(";")) break;
-    }
-    return out.join("\n").trim();
-  }
-  return null;
-}
-
-function resolveComponentProxyEditorName(source: string, compType: string, prefix: string): string {
-  for (const regMatch of source.matchAll(/\binterface\s+RegisteredComponentEditors\s*\{/g)) {
-    if (regMatch.index === undefined) continue;
-    const brace = extractBraceBlock(source, source.indexOf("{", regMatch.index));
-    if (!brace) continue;
-    const mapped = brace
-      .slice(1, -1)
-      .match(new RegExp(`^[ \\t]*(?:readonly\\s+)?(?:"${compType}"|${compType})\\s*:\\s*([A-Z][A-Za-z0-9_]*)`, "m"));
-    if (mapped?.[1]) return mapped[1];
-  }
-  const queryMapped = source.match(
-    new RegExp(
-      `\\bfunction\\s+query\\s*\\([^)]*\\btype\\s*:\\s*"${compType}"[^)]*\\)\\s*:\\s*Promise<\\s*\\{\\s*items\\s*:\\s*([A-Z][A-Za-z0-9_]*)\\[\\]`
-    )
-  );
-  if (queryMapped?.[1]) return queryMapped[1];
-  if (extractTopLevelDeclaration(source, `${compType}Editor`)) return `${compType}Editor`;
-  return `${prefix}SystemEditor`;
-}
-
-function collectEditorDeclarations(source: string, proxyNames: readonly string[], prefix: string): string[] {
-  const helperDecls: string[] = [];
-  const proxyDecls: string[] = [];
-  const seenHelpers = new Set<string>();
-  const seenProxies = new Set<string>();
-  for (const proxyName of proxyNames) {
-    if (!proxyName || seenProxies.has(proxyName)) continue;
-    seenProxies.add(proxyName);
-    const decl = extractTopLevelDeclaration(source, proxyName);
-    if (!decl) continue;
-    proxyDecls.push(decl);
-    for (const helperMatch of decl.matchAll(new RegExp(`\\b(${prefix}[A-Za-z0-9_]*Method)\\b`, "g"))) {
-      const helperName = helperMatch[1]!;
-      if (seenHelpers.has(helperName)) continue;
-      seenHelpers.add(helperName);
-      const helperDecl = extractTopLevelDeclaration(source, helperName);
-      if (helperDecl) helperDecls.push(helperDecl);
-    }
-  }
-  return [...helperDecls, ...proxyDecls];
-}
-
-function componentExtensionSliceCarriesHeader(
-  source: string,
-  componentLabel: string,
-  activeSliceBody: string
-): boolean {
-  const commandsHeader = source.match(/^[ \t]*(?:export\s+)?interface\s+([A-Z][A-Za-z0-9_]*)Commands\s*\{/m);
-  const prefix = commandsHeader?.[1];
-  if (!prefix) return false;
-  const compType = componentLabel || extractRegisteredComponentTypes(source)[0] || `${prefix}System`;
-  const proxyName = resolveComponentProxyEditorName(source, compType, prefix);
-  const editorType = extractTopLevelDeclaration(source, proxyName) ?? "";
-  const resultType = extractTopLevelDeclaration(source, `${prefix}Result`) ?? "";
-  const editorFirstLine = editorType.split("\n")[0]?.trim();
-  const resultFirstLine = resultType.split("\n")[0]?.trim().split("|")[0]?.trim();
-  if (editorFirstLine && !activeSliceBody.includes(editorFirstLine)) return false;
-  if (resultFirstLine && !activeSliceBody.includes(resultFirstLine)) return false;
-  return Boolean(editorFirstLine || resultFirstLine);
-}
-
-function extractComponentExtensionSlice(
-  source: string,
-  modPath: string,
-  method?: string,
-  componentLabel?: string,
-  sharedEmittedSymbols?: Set<string>,
-  fitsBudget?: (slicePath: string, candidateSource: string) => boolean
-): { slicePath: string; source: string } | null {
-  const commandsHeader = source.match(/^[ \t]*(?:export\s+)?interface\s+([A-Z][A-Za-z0-9_]*)Commands\s*\{/m);
-  if (!commandsHeader || commandsHeader.index === undefined) return null;
-  const prefix = commandsHeader[1]!;
-  const commandsBrace = extractBraceBlock(source, source.indexOf("{", commandsHeader.index));
-  if (!commandsBrace) return null;
-
-  const registeredTypes = extractRegisteredComponentTypes(source);
-  const compType = componentLabel ?? registeredTypes[0] ?? `${prefix}System`;
-  const globalMatch = source.match(/declare\s+global\s*\{/);
-  const globalBlock =
-    globalMatch && globalMatch.index !== undefined
-      ? `declare global ${extractBraceBlock(source, source.indexOf("{", globalMatch.index)) ?? "{}"}`
-      : "";
-  const writeOptionsType = extractTopLevelDeclaration(source, `${prefix}WriteOptions`) ?? "";
-
-  if (!method) {
-    const summaryTypes = registeredTypes.length > 0 ? registeredTypes : [compType];
-    const proxyNames = summaryTypes.map((typeName) => resolveComponentProxyEditorName(source, typeName, prefix));
-    const summaryEditors = collectEditorDeclarations(source, proxyNames, prefix).join("\n\n");
-    const apiHints = summaryTypes.map((typeName) => `"${typeName}.<method>"`).join(", ");
-    const parts = [
-      `// Summary slice of ${modPath}. Query specific method input/output & domain types via lookup_execute_api({ apis: [${apiHints}] }).`,
-      summaryEditors,
-      globalBlock,
-      writeOptionsType,
-      `export interface ${prefix}Commands ${commandsBrace}`
-    ].filter(Boolean);
-    return { slicePath: `${modPath}#summary`, source: parts.join("\n\n") };
-  }
-
-  const proxyName = resolveComponentProxyEditorName(source, compType, prefix);
-  const editorDecls = collectEditorDeclarations(source, [proxyName], prefix);
-  const editorType = editorDecls.join("\n\n");
-  if (
-    editorType.startsWith("export interface ") &&
-    !editorType.includes(`keyof ${prefix}Commands`) &&
-    !new RegExp(`\\b${method}\\s*\\(`).test(editorType)
-  ) {
-    return null;
-  }
-
-  const slicePath = `${modPath}#${compType}.${method}`;
-  let commandKey = method;
-  let cmdProp = extractPropertyDeclaration(commandsBrace.slice(1, -1), commandKey);
-  if (!cmdProp && method === "read" && /K\s+extends\s+"get"\s*\?\s*"read"\s*:\s*K/.test(editorType)) {
-    commandKey = "get";
-    cmdProp = extractPropertyDeclaration(commandsBrace.slice(1, -1), commandKey);
-  }
-  if (!cmdProp) return null;
-  const outputsHeader = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?interface\\s+${prefix}Outputs\\s*\\{`, "m"));
-  const outputsBrace =
-    outputsHeader && outputsHeader.index !== undefined
-      ? extractBraceBlock(source, source.indexOf("{", outputsHeader.index))
-      : null;
-  const outProp = outputsBrace ? extractPropertyDeclaration(outputsBrace.slice(1, -1), commandKey) : null;
-  const rawResultType = extractTopLevelDeclaration(source, `${prefix}Result`) ?? "";
-  const narrowsOkTrue = new RegExp(`Extract<\\s*${prefix}Result<[^>]+>\\s*,\\s*\\{[^}]*\\bok\\s*:\\s*true\\b`).test(
-    editorType
-  );
-  const okFalseSplitIdx = narrowsOkTrue ? rawResultType.search(/\|\s*\{\s*(?:readonly\s+)?ok\s*:\s*false\b/) : -1;
-  const resultType = okFalseSplitIdx > 0 ? `${rawResultType.slice(0, okFalseSplitIdx).trimEnd()};` : rawResultType;
-  const mutationType = extractTopLevelDeclaration(source, `${prefix}Mutation`) ?? "";
-
-  const headerKey = `__header__:${compType}`;
-  const headerInstalled = sharedEmittedSymbols?.has(headerKey) ?? false;
-  const blocks: string[] = [
-    `// Exact slice: ${compType}.${method}`,
-    ...(!headerInstalled ? [editorType, mutationType, writeOptionsType, resultType] : []),
-    `export interface ${prefix}Commands {\n${cmdProp}\n}`,
-    ...(outProp ? [`export interface ${prefix}Outputs {\n${outProp}\n}`] : [])
-  ].filter(Boolean);
-
-  const baseSource = blocks.join("\n\n");
-  if (fitsBudget && !fitsBudget(slicePath, baseSource)) {
-    return { slicePath, source: baseSource };
-  }
-  sharedEmittedSymbols?.add(headerKey);
-
-  const visited = new Set<string>([
-    proxyName,
-    `${compType}Editor`,
-    `${prefix}SystemEditor`,
-    `${prefix}EditorMethod`,
-    `${prefix}Mutation`,
-    `${prefix}WriteOptions`,
-    `${prefix}Result`,
-    `${prefix}Commands`,
-    `${prefix}Outputs`,
-    "Promise",
-    "Record",
-    "Readonly",
-    "ReadonlyArray",
-    "Array",
-    "Partial",
-    "Pick",
-    "Omit",
-    "Extract",
-    "Exclude"
-  ]);
-  const queue: string[] = [];
-  const enqueueRefs = (text: string) => {
-    for (const m of text.matchAll(/\b([A-Z][A-Za-z0-9_]*)\b/g)) {
-      const sym = m[1]!;
-      if (!visited.has(sym)) {
-        visited.add(sym);
-        queue.push(sym);
-      }
-    }
-  };
-  enqueueRefs(cmdProp);
-  if (outProp) enqueueRefs(outProp);
-  if (!headerInstalled) {
-    if (writeOptionsType) enqueueRefs(writeOptionsType);
-    if (resultType) enqueueRefs(resultType);
-  }
-
-  while (queue.length > 0) {
-    const sym = queue.shift()!;
-    if (sharedEmittedSymbols?.has(sym)) continue;
-    const decl = extractTopLevelDeclaration(source, sym);
-    if (!decl) continue;
-    const candidateSource = [...blocks, decl].join("\n\n");
-    if (fitsBudget && !fitsBudget(slicePath, candidateSource)) continue;
-    blocks.push(decl);
-    sharedEmittedSymbols?.add(sym);
-    enqueueRefs(decl);
-  }
-  return { slicePath, source: blocks.join("\n\n") };
 }
 
 function extractMethodDeclarations(blockBody: string, method: string): string[] {

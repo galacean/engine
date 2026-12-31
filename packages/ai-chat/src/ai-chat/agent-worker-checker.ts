@@ -1,3 +1,4 @@
+import type { ComponentDeclarationQuery, ComponentDeclarations } from "./agent-component-declarations";
 import type { AgentApiDeclarationModule, AgentScriptError } from "./agent-types";
 
 export interface AgentCheckRequest {
@@ -28,6 +29,10 @@ export interface AgentScriptChecker {
     declarations: AgentCheckRequest["declarations"],
     signal: AbortSignal
   ): Promise<AgentScriptCheckResult>;
+  componentDeclarations?(
+    query: ComponentDeclarationQuery,
+    signal: AbortSignal
+  ): Promise<ComponentDeclarations | undefined>;
   prewarm?(declarations: AgentCheckRequest["declarations"]): void;
   dispose?(): void;
 }
@@ -36,6 +41,7 @@ export interface AgentScriptChecker {
 export class WorkerAgentScriptChecker implements AgentScriptChecker {
   private worker?: Worker;
   private serial = 0;
+  private readonly queries = new Set<() => void>();
   private active?: (result: AgentScriptCheckResult) => void;
   private warmingId?: number;
   private ackedDeclarations?: readonly { readonly id: string; readonly source: string }[];
@@ -55,8 +61,9 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
     return true;
   }
 
-  private recordAckedDeclarations(declarations: AgentCheckRequest["declarations"]): void {
-    this.ackedDeclarations = declarations.map((module) => ({ id: module.id, source: module.source }));
+  // The Worker clones the message on send. A reply can only acknowledge that version.
+  private snapshotDeclarations(declarations: AgentCheckRequest["declarations"]): AgentCheckRequest["declarations"] {
+    return declarations.map(({ id, source }) => ({ id, source }));
   }
 
   prewarm(declarations: AgentCheckRequest["declarations"]): void {
@@ -70,11 +77,12 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
     try {
       this.worker ??= this.createWorker();
       const id = ++this.serial;
+      const snapshot = this.snapshotDeclarations(declarations);
       this.warmingId = id;
       this.worker.onmessage = ({ data }: MessageEvent<AgentScriptCheckResult & { id: number }>) => {
         if (data?.id !== id) return;
         if (this.warmingId === id) this.warmingId = undefined;
-        if (!data.error) this.recordAckedDeclarations(declarations);
+        if (!data.error) this.ackedDeclarations = snapshot;
         else if (!this.active) this.stopWorker();
       };
       this.worker.onerror = () => {
@@ -91,13 +99,47 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
       this.worker.postMessage({
         id,
         source: "",
-        declarations,
+        declarations: snapshot,
         warmup: true
       } satisfies AgentCheckRequest);
     } catch {
       this.warmingId = undefined;
       if (!this.active) this.stopWorker();
     }
+  }
+
+  /** Independent read-only queries can overlap warmup, compilation and sibling lookups. */
+  async componentDeclarations(
+    query: ComponentDeclarationQuery,
+    signal: AbortSignal
+  ): Promise<ComponentDeclarations | undefined> {
+    signal.throwIfAborted();
+    const worker = (this.worker ??= this.createWorker());
+    return new Promise((resolve) => {
+      const id = ++this.serial;
+      const done = (result?: ComponentDeclarations) => {
+        worker.removeEventListener("message", receive);
+        worker.removeEventListener("error", cancel);
+        worker.removeEventListener("messageerror", cancel);
+        signal.removeEventListener("abort", cancel);
+        this.queries.delete(cancel);
+        resolve(result);
+      };
+      const cancel = () => done();
+      const receive = ({ data }: MessageEvent<{ id: number; projection?: ComponentDeclarations }>) => {
+        if (data?.id === id) done(data.projection);
+      };
+      worker.addEventListener("message", receive);
+      worker.addEventListener("error", cancel);
+      worker.addEventListener("messageerror", cancel);
+      signal.addEventListener("abort", cancel, { once: true });
+      this.queries.add(cancel);
+      try {
+        worker.postMessage({ id, componentQuery: query });
+      } catch {
+        cancel();
+      }
+    });
   }
 
   async check(
@@ -145,15 +187,17 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
       timer = setTimeout(() => fail("Agent Script checker exceeded 30000ms"), 30_000);
       try {
         this.warmingId = undefined;
-        const declarationsCached = this.canUseCachedDeclarations(request.declarations);
+        const snapshot = this.canUseCachedDeclarations(request.declarations)
+          ? undefined
+          : this.snapshotDeclarations(request.declarations);
         this.worker ??= this.createWorker();
         this.worker.onmessage = ({ data }: MessageEvent<AgentScriptCheckResult & { id: number }>) => {
           const { id: responseId, ...result } = data;
           if (responseId === id) {
             if (result.error?.code === "SCRIPT_CHECK_UNAVAILABLE") {
               this.stopWorker();
-            } else {
-              this.recordAckedDeclarations(request.declarations);
+            } else if (snapshot) {
+              this.ackedDeclarations = snapshot;
             }
             finish(result);
           }
@@ -163,11 +207,11 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
           fail(event.message || "Agent checker Worker failed");
         };
         this.worker.onmessageerror = () => fail("Invalid checker Worker message");
-        if (!declarationsCached) this.ackedDeclarations = undefined;
+        if (snapshot) this.ackedDeclarations = undefined;
         this.worker.postMessage(
-          declarationsCached
-            ? ({ id, source: request.source, declarations: [], declarationsCached: true } satisfies AgentCheckRequest)
-            : ({ ...request, id } satisfies AgentCheckRequest)
+          snapshot
+            ? ({ id, source: request.source, declarations: snapshot } satisfies AgentCheckRequest)
+            : ({ id, source: request.source, declarations: [], declarationsCached: true } satisfies AgentCheckRequest)
         );
       } catch (error) {
         fail(error instanceof Error ? error.message : String(error));
@@ -180,6 +224,7 @@ export class WorkerAgentScriptChecker implements AgentScriptChecker {
     this.active?.({ error: { code: "SCRIPT_CANCELLED", phase: "cancelled", message: "Agent checker disposed" } });
   }
   private stopWorker(): void {
+    for (const cancel of this.queries) cancel();
     this.worker?.terminate();
     this.worker = undefined;
     this.warmingId = undefined;
