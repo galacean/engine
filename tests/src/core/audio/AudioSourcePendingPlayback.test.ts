@@ -132,6 +132,7 @@ function resetAudioManagerState(): void {
   (AudioManager as any)._interruptionRecoveryPending = false;
   (AudioManager as any)._suspendedByCaller = false;
   (AudioManager as any)._recovering = false;
+  (AudioManager as any)._hasRun = false;
   (AudioManager as any)._playingCount = 0;
 }
 
@@ -1836,6 +1837,85 @@ describe("AudioSource playback lifecycle", () => {
 
     expect(resumeSpy).toHaveBeenCalledTimes(1);
     expect(context.state).to.equal("running");
+  });
+
+  it.each(["resume()", "autoplay"])("recovers a silent context unlocked by %s after a hide/show", async (unlock) => {
+    vi.useFakeTimers();
+    const context = AudioManager.getContext() as unknown as MockAudioContext;
+    if (unlock === "resume()") {
+      await AudioManager.resume();
+    } else {
+      context.state = "running";
+    }
+    const resumeSpy = vi.spyOn(context, "resume");
+
+    const documentHidden = mockDocumentHidden(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(context.state).to.equal("suspended");
+    documentHidden.set(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(100);
+    await flushAsync();
+    documentHidden.restore();
+
+    expect((AudioManager as any)._playingCount).to.equal(0);
+    expect(resumeSpy).toHaveBeenCalledTimes(1);
+    expect(context.state).to.equal("running");
+  });
+
+  // the context is already suspended at the second hide, so its state alone cannot tell that it ran before
+  it("recovers a silent context hidden again while the recovery resume is pending", async () => {
+    vi.useFakeTimers();
+    const context = AudioManager.getContext() as unknown as MockAudioContext;
+    await AudioManager.resume();
+
+    const documentHidden = mockDocumentHidden(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    documentHidden.set(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    let resolveResume: () => void;
+    MockAudioContext.resumeResultQueue = [
+      new Promise<void>((resolve) => {
+        resolveResume = resolve;
+      })
+    ];
+    vi.advanceTimersByTime(100);
+
+    documentHidden.set(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    resolveResume!();
+    await (AudioManager as any)._resumePromise;
+    // the native suspend requested by the second hide settles last
+    context.state = "suspended";
+
+    documentHidden.set(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(100);
+    await flushAsync();
+    documentHidden.restore();
+
+    expect(context.state).to.equal("running");
+  });
+
+  it.each(["cold", "caller-suspended"])("does not resume a silent %s context after a hide/show", async (state) => {
+    vi.useFakeTimers();
+    const context = AudioManager.getContext() as unknown as MockAudioContext;
+    if (state === "caller-suspended") {
+      await AudioManager.resume();
+      await AudioManager.suspend();
+    }
+    const resumeSpy = vi.spyOn(context, "resume");
+
+    const documentHidden = mockDocumentHidden(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    documentHidden.set(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    vi.advanceTimersByTime(100);
+    await flushAsync();
+    documentHidden.restore();
+
+    expect(resumeSpy).not.toHaveBeenCalled();
+    expect(context.state).to.equal("suspended");
   });
 
   // staleness guard: hidden again during the 100ms recovery delay must not resume on a backgrounded page
