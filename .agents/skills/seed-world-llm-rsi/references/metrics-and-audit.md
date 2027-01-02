@@ -94,4 +94,4 @@ FIVE_EVAL_CSV_PATH="$CSV_PATH" FIVE_EVAL_OUT_DIR="$OUT_DIR/five" \
 
 CSV 应保留五个模板标题、种子及每组 1–20 轮的原始列顺序。每组独立启动，组内连续执行。仅传入语音转写文字，手柄操作、相机移动和照片标注不会自动执行。无头模式不提供截图和拾取，`missingPhotoTurns` 标出缺少标注的轮次。换模型、输入或评测代码时使用新输出目录。
 
-`completedTurns` 仅统计正常返回。`successfulScripts` 包含只读脚本，`committedTransactions` 按执行 ID 去重，`acceptedOnlyTurns` 记录仅受理且无事务提交的轮次。状态采样 `sampledStateChanged` 不覆盖全部编辑。这些指标不能单独作为玩家任务通过率。89 题和五模板都使用 `metricsVersion=5`。启用断点续跑时，缺少版本、版本不匹配或逐请求模型校验失败的记录会重新执行。五模板的预期模型可用 `BENCH_EXPECTED_MODEL` 指定。
+`completedTurns` 仅统计正常返回。`successfulScripts` 包含只读脚本。`committedTransactions` 合并脚本、任务结果和任务失败事件中的提交回执，按执行 ID 去重。任务最终失败时，已提交的文档修改仍计入事务数和只读违规检查。`acceptedOnlyTurns` 记录仅受理且无事务提交的轮次。状态采样 `sampledStateChanged` 不覆盖全部编辑。这些指标不能单独作为玩家任务通过率。89 题和五模板都使用 `metricsVersion=6`。启用断点续跑时，缺少版本、版本不匹配或逐请求模型校验失败的记录会重新执行。五模板的预期模型可用 `BENCH_EXPECTED_MODEL` 指定。

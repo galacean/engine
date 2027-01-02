@@ -3,6 +3,7 @@ import { requestAsapChat, type AsapChatResult } from "@galacean/engine-ai-chat/a
 import { SEED_WORLD_MODEL } from "../../../demos/seed-world/assistant/SeedWorldModel.ts";
 import { BENCHMARK_CASES, extractCaseTelemetry } from "./benchmark-cases.ts";
 import { createHeadlessSeedWorldFixture } from "./seed-world-headless-fixture.ts";
+import { summarizeExecution } from "./turn-evidence.ts";
 
 vi.mock("@galacean/engine-ai-chat/ai-chat/asap-chat", () => ({ requestAsapChat: vi.fn() }));
 
@@ -79,6 +80,29 @@ it.each([
   expect(checks.find((check) => check.name === "scope_strictly_zero_mutations")?.pass).toBe(pass);
 });
 
+it.each([true, false])("counts a committed document write against read-only scope (task completed: %s)", async (completed) => {
+  const def = BENCHMARK_CASES.find((entry) => entry.id.startsWith("85_"))!;
+  const fixture = await createHeadlessSeedWorldFixture({ caseId: def.id });
+  try {
+    const args = JSON.stringify({ file_path: "notes.md", content: "saved" });
+    vi.mocked(requestAsapChat).mockReset()
+      .mockResolvedValueOnce({
+        content: "", finishReason: "tool_calls",
+        toolCalls: [{ id: "write", type: "function", function: { name: "write", arguments: args } }]
+      })
+      .mockResolvedValue({ content: completed ? "完成" : "", finishReason: "stop", toolCalls: [] });
+    const turn = await fixture.runTurn(def.turns[0]!);
+    expect(fixture.project.projectPackage.documents?.["notes.md"]).toBe("saved");
+    expect(summarizeExecution(turn)).toMatchObject({
+      taskStatus: completed ? "completed" : "error", committedScripts: 0, committedTransactions: 1
+    });
+    const checks = await def.verify(fixture, [turn]);
+    expect(checks.find((check) => check.name === "scope_strictly_zero_mutations")?.pass).toBe(false);
+  } finally {
+    await fixture.dispose();
+  }
+});
+
 it.each([true, false])("requires a successful read of the latest undo entry (valid ID: %s)", async (valid) => {
   const { checks, script, calls } = await evaluate("67", `
     const page = await editor.history.query({ direction: "undo", limit: 5 });
@@ -110,6 +134,7 @@ it.each([
       [1, 1, firstModel], [1, 2, SEED_WORLD_MODEL]
     ]);
     expect(metrics.taskCompleted).toBe(completed);
+    expect(summarizeExecution(turn).committedTransactions).toBe(0);
     expect(metrics.modelVerified).toBe(verified);
     expect(metrics.usageSummary).toMatchObject({
       reportedRequests: firstModel ? 2 : 1, totalTokens: firstModel ? 36 : null

@@ -4,7 +4,7 @@ import type { HeadlessSeedWorldFixture, TurnExecutionRecord } from "./seed-world
 import { SEED_WORLD_MODEL } from "../../../demos/seed-world/assistant/SeedWorldModel.ts";
 
 // Changes to scoring or telemetry invalidate cached verdicts, even with the same prompts.
-export const METRICS_VERSION = 5;
+export const METRICS_VERSION = 6;
 
 // modelsSeen is for display. Its distinct, known names cannot establish coverage of every request.
 export function verifiedModelTurn(turn: TurnExecutionRecord, expectedModel: string = SEED_WORLD_MODEL): boolean {
@@ -12,13 +12,14 @@ export function verifiedModelTurn(turn: TurnExecutionRecord, expectedModel: stri
   return Array.isArray(requests) && requests.length > 0 && requests.every((r) => r?.modelName === expectedModel);
 }
 
-// A script receipt is also surfaced in the task outcome. Document edits can appear only in the latter.
 export function executionReceipts(turn: TurnExecutionRecord): AgentExecutionReceipt[] {
   const receipts = new Map<string, AgentExecutionReceipt>();
   for (const { result } of turn.scripts) {
     if (result?.receipt) receipts.set(result.receipt.executionId, result.receipt);
   }
-  for (const receipt of turn.taskResult?.result.executions ?? []) receipts.set(receipt.executionId, receipt);
+  // When completion rejects, the failure event still carries the task's script and document receipts.
+  const outcome = turn.taskResult?.result ?? turn.events.findLast((event) => event.type === "task_failed")?.failure.result;
+  for (const receipt of outcome?.executions ?? []) receipts.set(receipt.executionId, receipt);
   return [...receipts.values()];
 }
 
