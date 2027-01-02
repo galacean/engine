@@ -268,4 +268,185 @@ describe("webgl engine test", () => {
 
     engine.destroy();
   });
+
+  it("syncs initial auto resolution on a mounted CSS-sized canvas before create() resolves (#3401)", async () => {
+    for (const waitFramesBeforeScript of [false, true]) {
+      const canvas = document.createElement("canvas");
+      canvas.style.cssText = "display:block;width:390px;height:670px";
+      document.body.appendChild(canvas);
+      const engine = await WebGLEngine.create({ canvas });
+
+      try {
+        if (waitFramesBeforeScript) {
+          for (let i = 0; i < 3; i++) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+          }
+        }
+
+        const expectedWidth = Math.round(390 * window.devicePixelRatio);
+        const expectedHeight = Math.round(670 * window.devicePixelRatio);
+        const expectedAspect = expectedWidth / expectedHeight;
+
+        const entity = engine.sceneManager.activeScene.createRootEntity("Camera");
+        const camera = entity.addComponent(Camera);
+        camera.isOrthographic = true;
+
+        const stages: Array<{ stage: string; width: number; height: number; aspect: number; visibleWidth: number }> =
+          [];
+        const record = (stage: string) => {
+          stages.push({
+            stage,
+            width: engine.canvas.width,
+            height: engine.canvas.height,
+            aspect: camera.aspectRatio,
+            visibleWidth: 2 * camera.orthographicSize * camera.aspectRatio
+          });
+        };
+
+        class FitWidth extends Script {
+          override onAwake(): void {
+            camera.orthographicSize = 5 / camera.aspectRatio;
+            record("onAwake");
+          }
+          override onEnable(): void {
+            record("onEnable");
+          }
+          override onStart(): void {
+            record("onStart");
+          }
+        }
+
+        entity.addComponent(FitWidth);
+        engine.update();
+        record("afterUpdate");
+
+        expect(stages.map((s) => s.stage)).toEqual(["onAwake", "onEnable", "onStart", "afterUpdate"]);
+        for (const s of stages) {
+          expect(s.width).toBe(expectedWidth);
+          expect(s.height).toBe(expectedHeight);
+          expect(s.aspect).toBeCloseTo(expectedAspect, 5);
+          expect(s.visibleWidth).toBeCloseTo(10, 5);
+        }
+      } finally {
+        engine.destroy();
+        canvas.remove();
+      }
+    }
+  });
+
+  it("applies devicePixelRatio during initial sync when devicePixelContentBoxSize is unavailable (#3401)", async () => {
+    const originalDpr = Object.getOwnPropertyDescriptor(window, "devicePixelRatio");
+    const OriginalRO = globalThis.ResizeObserver;
+    Object.defineProperty(window, "devicePixelRatio", { value: 2, configurable: true });
+    // Simulate Safari / pending observer where devicePixelContentBoxSize is absent on ResizeObserverEntry.
+    (globalThis as any).ResizeObserver = class {
+      private _inner: ResizeObserver;
+      constructor(cb: ResizeObserverCallback) {
+        this._inner = new OriginalRO((entries, obs) => {
+          cb(
+            entries.map(
+              (e) =>
+                ({
+                  target: e.target,
+                  contentRect: e.contentRect,
+                  borderBoxSize: e.borderBoxSize,
+                  contentBoxSize: e.contentBoxSize,
+                  devicePixelContentBoxSize: undefined
+                }) as unknown as ResizeObserverEntry
+            ),
+            obs
+          );
+        });
+      }
+      observe(target: Element): void {
+        this._inner.observe(target);
+      }
+      unobserve(target: Element): void {
+        this._inner.unobserve(target);
+      }
+      disconnect(): void {
+        this._inner.disconnect();
+      }
+    };
+
+    const canvas = document.createElement("canvas");
+    canvas.style.cssText = "display:block;width:390px;height:670px";
+    document.body.appendChild(canvas);
+
+    try {
+      const engine = await WebGLEngine.create({ canvas });
+      try {
+        expect(engine.canvas.width).toBe(780);
+        expect(engine.canvas.height).toBe(1340);
+      } finally {
+        engine.destroy();
+      }
+    } finally {
+      canvas.remove();
+      globalThis.ResizeObserver = OriginalRO;
+      if (originalDpr) {
+        Object.defineProperty(window, "devicePixelRatio", originalDpr);
+      } else {
+        delete (window as any).devicePixelRatio;
+      }
+    }
+  });
+
+  it("defers runtime CSS resize from 390x670 to 390x844 until engine.update() (#3401)", async () => {
+    const container = document.createElement("div");
+    container.style.cssText = "width:390px;height:670px";
+    const canvas = document.createElement("canvas");
+    canvas.style.cssText = "display:block;width:100%;height:100%";
+    container.appendChild(canvas);
+    document.body.appendChild(container);
+
+    const engine = await WebGLEngine.create({ canvas });
+    try {
+      const dpr = window.devicePixelRatio;
+      expect(engine.canvas.width).toBe(Math.round(390 * dpr));
+      expect(engine.canvas.height).toBe(Math.round(670 * dpr));
+      engine.update();
+
+      // Resize container at runtime: ResizeObserver records pending size without clearing buffer mid-frame.
+      container.style.height = "844px";
+      for (let i = 0; i < 3; i++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      expect(engine.canvas.height).toBe(Math.round(670 * dpr));
+
+      engine.update();
+      expect(engine.canvas.width).toBe(Math.round(390 * dpr));
+      expect(engine.canvas.height).toBe(Math.round(844 * dpr));
+    } finally {
+      engine.destroy();
+      container.remove();
+    }
+  });
+
+  it("waits for a valid layout size when canvas starts hidden and sizes once shown (#3401)", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.style.cssText = "display:none;width:390px;height:670px";
+    document.body.appendChild(canvas);
+
+    const engine = await WebGLEngine.create({ canvas });
+    try {
+      // Hidden canvas has 0x0 client size: keep default 300x150 buffer and active observer.
+      expect(engine.canvas.width).toBe(300);
+      expect(engine.canvas.height).toBe(150);
+      expect((engine.canvas as any)._resizeObserver).toBeDefined();
+
+      canvas.style.display = "block";
+      for (let i = 0; i < 3; i++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      engine.update();
+
+      const dpr = window.devicePixelRatio;
+      expect(engine.canvas.width).toBe(Math.round(390 * dpr));
+      expect(engine.canvas.height).toBe(Math.round(670 * dpr));
+    } finally {
+      engine.destroy();
+      canvas.remove();
+    }
+  });
 });

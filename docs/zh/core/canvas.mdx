@@ -93,7 +93,7 @@ flowchart TD
 - **`devicePixelContentBoxSize`（Chrome/Edge/Firefox）**：已直接表示设备像素，只需乘以 `scale`
 - **`clientWidth × devicePixelRatio`（Safari 降级方案）**：CSS 像素先乘以设备像素比，再乘以 `scale`
 
-尺寸更新推迟到下一帧（`engine.update()` 时）执行，避免画面撕裂。
+若画布在创建引擎时已挂载且具有有效的 CSS 宽高，`WebGLEngine.create()` 会在返回前完成一次初始尺寸同步；运行期间的后续尺寸变化则推迟到下一帧（`engine.update()` 时）执行，避免清空已绘制的缓冲区或造成画面撕裂。
 
 ### 节能模式
 

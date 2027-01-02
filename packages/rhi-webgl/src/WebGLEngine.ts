@@ -17,7 +17,10 @@ export class WebGLEngine extends Engine {
     const webGLGraphicDevice = new WebGLGraphicDevice(configuration.graphicDeviceOptions);
     const engine = new WebGLEngine(webCanvas, webGLGraphicDevice, configuration);
     webCanvas.setAutoResolution();
-    return engine._initialize(configuration);
+    return engine._initialize(configuration).then((initializedEngine) => {
+      webCanvas._syncInitialResolution();
+      return initializedEngine;
+    });
   }
 
   /**
