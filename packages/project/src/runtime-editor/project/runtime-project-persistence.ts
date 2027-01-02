@@ -1,7 +1,8 @@
 export interface RuntimeProjectPersistenceOptions {
-  /** Quiet period before saving. Continuous edits are bounded by maxWaitMs. */
+  /** Quiet period after the last commit. Restarts when autosave resumes. Defaults to 250 ms. */
   debounceMs?: number;
-  /** Maximum unpaused delay before starting a save, unless another save is still in flight. */
+  /** Maximum wait from the first unsaved commit, excluding pauses. Defaults to 2000 ms.
+   * A save already in progress can delay the next one. */
   maxWaitMs?: number;
   /** Retry a failed checkpoint at this interval until the first successful save. */
   initialRetryIntervalMs?: number;
