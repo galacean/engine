@@ -1,0 +1,31 @@
+packages/ai-chat/src/ai-chat/agent-component-declarations.ts
+  s_1998a2850ed742::t_483bda51c9dc29 414-420
+  s_1998a2850ed742::t_d7e3a951189d96 421-422,455
+packages/ai-chat/tests/agent-native-files.spec.ts
+  s_1998a2850ed742::t_a45d718dff8b3a 1075-1097
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "59609605362c8f8c42b7a562ab7e914e41b794ae",
+  "prompts": {},
+  "sessions": {
+    "s_1998a2850ed742": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-ceb6-7a40-97b9-3f1b0db85558",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2b44fd0cdf22c6": 192,
+    "t_3a62079400a15c": 5,
+    "t_483bda51c9dc29": 192,
+    "t_52f3ac38bdd960": 5,
+    "t_78979698bed511": 192,
+    "t_a45d718dff8b3a": 192,
+    "t_bcd2648e30c944": 5
+  }
+}
