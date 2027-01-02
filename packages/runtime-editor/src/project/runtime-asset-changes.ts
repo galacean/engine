@@ -9,9 +9,9 @@ type File = RuntimeProjectManifest["files"][number];
 type Content = string | Uint8Array | undefined;
 
 /** A template needs all script classes in its nested templates and resource references. */
-export function scriptDependentPrefabs(files: readonly File[], affected?: ReadonlySet<string>): Set<string> {
+export function scriptDependentPrefabs(files: readonly File[], scriptRoots?: ReadonlySet<string>): Set<string> {
   const scripts = files
-    .filter((file) => file.type.toLowerCase() === "script" && (!affected || affected.has(file.virtualPath)))
+    .filter((file) => file.type.toLowerCase() === "script" && (!scriptRoots || scriptRoots.has(file.virtualPath)))
     .map((file) => file.virtualPath);
   const prefabs = new Set<string>();
   if (scripts.length) {

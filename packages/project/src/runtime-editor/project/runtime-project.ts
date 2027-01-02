@@ -261,15 +261,29 @@ export function hasRuntimeProjectPath(pack: RuntimeProjectPackage, path: string)
   );
 }
 
-function hasDirectoryEntries(pack: RuntimeProjectPackage, directory: string, except?: RuntimeProjectPackage): boolean {
+export type RestoredMetadataPaths = ReadonlyMap<string, ReadonlySet<string>>;
+
+function hasDirectoryEntries(
+  pack: RuntimeProjectPackage,
+  directory: string,
+  except?: RuntimeProjectPackage,
+  restored?: ReadonlySet<string>
+): boolean {
   const prefix = directory + "/";
-  const matches = (path: string) => path.startsWith(prefix) && (!except || !hasRuntimeProjectPath(except, path));
+  const matches = (path: string) =>
+    path.startsWith(prefix) &&
+    !restored?.has(path.endsWith(".meta") ? path.slice(0, -5) : path) &&
+    (!except || !hasRuntimeProjectPath(except, path));
   for (const file of pack.project.files) if (matches(file.virtualPath)) return true;
   for (const path in pack.documents) if (Object.hasOwn(pack.documents, path) && matches(path)) return true;
   return !!pack.project.directories?.some(matches);
 }
 
-function validateRuntimeProjectInternal(value: RuntimeProjectPackage, published?: RuntimeProjectPackage): Set<string> {
+function validateRuntimeProjectInternal(
+  value: RuntimeProjectPackage,
+  published?: RuntimeProjectPackage,
+  restored?: RestoredMetadataPaths
+): Set<string> {
   if (
     value?.version !== RUNTIME_PROJECT_SAVE_VERSION ||
     !value.project ||
@@ -365,8 +379,12 @@ function validateRuntimeProjectInternal(value: RuntimeProjectPackage, published?
       const target = dir.slice(0, -5);
       if (
         paths.has(target) &&
-        (!published.project.files.some((file) => file.virtualPath === target) ||
-          hasDirectoryEntries(value, dir, published))
+        hasDirectoryEntries(
+          value,
+          dir,
+          published.project.files.some((file) => file.virtualPath === target) ? published : undefined,
+          restored?.get(target)
+        )
       ) {
         throw new ProjectPathConflictError(target, dir, "directory");
       }
@@ -539,8 +557,12 @@ export class RuntimeProjectSnapshot {
   }
 
   /** Supply the accepted package when publishing an edit, including owner and history writes. */
-  static create(value: RuntimeProjectPackage, published?: RuntimeProjectPackage): RuntimeProjectSnapshot {
-    const paths = validateRuntimeProjectInternal(value, published);
+  static create(
+    value: RuntimeProjectPackage,
+    published?: RuntimeProjectPackage,
+    restored?: RestoredMetadataPaths
+  ): RuntimeProjectSnapshot {
+    const paths = validateRuntimeProjectInternal(value, published, restored);
     validateProjectDependenciesWithPaths(value, paths);
     return new RuntimeProjectSnapshot(cloneRuntimeProjectPackage(value), paths);
   }

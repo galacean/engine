@@ -6,11 +6,12 @@ import { RuntimeProjectStorage, RUNTIME_PROJECT_SAVE_VERSION, type RuntimeProjec
 import { RuntimeScriptWorker } from "../src/runtime-editor/scripts/runtime-script-worker";
 import type { RuntimeAssetFormat } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit.ts";
 
-export async function historyFixture(formats: ReadonlyMap<string, RuntimeAssetFormat> = new Map()) {
+export async function historyFixture(formats: ReadonlyMap<string, RuntimeAssetFormat> = new Map(), documents?: Record<string, string>) {
   const source = {asset: {version: "2.0"}, scene: {rootEntities: [], background: {mode: 0, color: {r: 0, g: 0, b: 0, a: 1}}}, entities: [], components: []};
   const pack: RuntimeProjectPackage = {version: RUNTIME_PROJECT_SAVE_VERSION, project: {scene: "main.scene", files: [
     {virtualPath: "main.scene", path: "main.scene", type: "Scene", dependencies: []}
   ]}, contents: {"main.scene": JSON.stringify(source)}};
+  if (documents) pack.documents = documents;
   const save = vi.fn(async () => {});
   vi.spyOn(RuntimeProjectStorage, "open").mockResolvedValue({load: async () => structuredClone(pack), save, close() {}} as any);
   vi.spyOn(RuntimeScriptWorker.prototype, "compile").mockResolvedValue({entries: {}, files: {}, dependencies: {}} as any);

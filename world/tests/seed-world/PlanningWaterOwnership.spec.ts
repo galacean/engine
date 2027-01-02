@@ -490,6 +490,34 @@ it("initializes an Ocean on the handed-off identity in a fresh template project 
   expect(planningSourceDocument(draft.finish())!.entities["planning-ocean"]).toBeDefined();
 }, 60000);
 
+it.each([0, 37])("round-trips a new lake under translated ancestors with %i degrees of yaw", (yaw) => {
+  const { draft, scene } = fixture();
+  const ocean = scene
+    .queryComponents({ type: "PlanningEntityAuthoring" })
+    .find((record) => scene.readComponent(record.id).props?.planningId === "planning-ocean")!;
+  scene.delete(ocean.entityId);
+  const root = scene.queryComponents({ type: "PlanningProjectAuthoring" })[0].entityId;
+  const parent = scene.create({ name: "Parent", position: [20, 3, 10], rotation: [0, yaw, 0] });
+  scene.reparent(root, parent.id, false);
+  scene.update(root, { position: [5, 1, 0] });
+  const document = planningSourceDocument(draft.preview())!;
+  const id = "lake:authored:pond";
+  const pond = { ...structuredClone(document.entities["lake:0"]), id };
+  const shoreline = [
+    { id: "a", ring: "shore", x: 451, z: 451 },
+    { id: "b", ring: "shore", x: 457, z: 451 },
+    { id: "c", ring: "shore", x: 454, z: 457 }
+  ];
+  Object.assign(pond.components.lakes.values, { referenceLevel: 8, shoreline });
+  document.entities[id] = pond;
+  writePlanningProjectSource(draft, path, document);
+  const saved = planningSourceDocument(draft.finish())!.entities[id].components.lakes.values;
+  expect(saved.referenceLevel).toBe(8);
+  expect(saved.shoreline).toEqual(
+    shoreline.map(({ x, z, ...point }) => ({ ...point, x: expect.closeTo(x, 9), z: expect.closeTo(z, 9) }))
+  );
+});
+
 it("keeps native water identities, transforms and authoring when planning is replaced", () => {
   const { draft, document, scene, plan } = fixture();
   initializePlanningOcean(draft, plan);

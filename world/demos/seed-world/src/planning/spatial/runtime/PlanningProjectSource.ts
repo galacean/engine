@@ -794,36 +794,30 @@ export function writePlanningProjectSource(draft: RuntimeProjectEdit, path: stri
       }
       if (current && component.type === "PlanningEntityAuthoring" && current.id.startsWith("@instance:"))
         props = { ...props, planningId: scene.readComponent(current.id).props!.planningId! };
-      if (current && component.type === WATER_COMPONENT) {
-        const previous = scene.readComponent(current.id).props?.authoring as GalaceanSourceValueRecord | undefined;
-        const previousMatRef = (previous?.material as { $ref?: string } | undefined)?.$ref;
-        const resolvedMat = templateMaterial && lakeMaterial.canReplace(previousMatRef)
+      if (component.type === WATER_COMPONENT) {
+        const previousProps = current ? scene.readComponent(current.id).props : undefined;
+        const previous = previousProps?.authoring as unknown as WaterSourceAuthoring | undefined;
+        const input = props.authoring as unknown as WaterSourceAuthoring;
+        const frame = planningWaterFrame(scene, id);
+        // Planning uses world coordinates. Both new and existing Water components store local shapes.
+        const shape =
+          previous && JSON.stringify(transformPlanningWater(previous.shape, frame)) === JSON.stringify(input.shape)
+            ? previous.shape
+            : transformPlanningWater(input.shape, frame, true);
+        const material = previous && templateMaterial && lakeMaterial.canReplace(previous.material?.$ref)
           ? { $ref: templateMaterial }
           : previous?.material;
-        props = {
-          ...props,
-          authoring: {
-            ...previous,
-            ...(props.authoring as GalaceanSourceValueRecord),
-            ...(previous?.quality ? { quality: previous.quality } : {}),
-            ...(resolvedMat ? { material: resolvedMat } : {})
-          }
-        };
-        const input = props.authoring as unknown as WaterSourceAuthoring;
-        const frame = planningWaterFrame(scene, id),
-          previousInput = previous as unknown as WaterSourceAuthoring;
-        const shape =
-          JSON.stringify(transformPlanningWater(previousInput.shape, frame)) === JSON.stringify(input.shape)
-            ? previousInput.shape
-            : transformPlanningWater(input.shape, frame, true);
         props.authoring = {
+          ...previous,
           ...input,
+          ...(previous?.quality ? { quality: previous.quality } : {}),
+          ...(material ? { material } : {}),
           shape:
-            shape.kind === "river" && previousInput.shape.kind === "river"
-              ? { ...shape, course: { ...shape.course, id: previousInput.shape.course.id } }
+            shape.kind === "river" && previous?.shape.kind === "river"
+              ? { ...shape, course: { ...shape.course, id: previous.shape.course.id } }
               : shape
         } as unknown as GalaceanSourceValueRecord;
-        if (!frame.active) props.enabled = scene.readComponent(current.id).props?.enabled ?? true;
+        if (current && !frame.active) props.enabled = previousProps?.enabled ?? true;
       }
       if (!current) scene.addComponent(id, { type: component.type, props });
       else scene.reconcileComponent(current.id, props, ownedProperties.get(component.type)!);

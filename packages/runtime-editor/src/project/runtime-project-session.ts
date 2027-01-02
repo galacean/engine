@@ -41,6 +41,7 @@ import {
   RuntimeProjectStorageUnavailableError,
   runtimeProjectFiles,
   validateRuntimeProject,
+  type RestoredMetadataPaths,
   type RuntimeProjectBackend,
   type RuntimeProjectManifest,
   type RuntimeProjectPackage
@@ -116,6 +117,13 @@ type ResourceTarget = (
   published: ReadonlySet<string>,
   removed: ReadonlyMap<string, string>
 ) => void;
+
+interface PublicationHistory {
+  transactionId: string;
+  move?: HistoryMove;
+  sceneChanges?: Record<string, RuntimeSceneChangeSet>;
+  restoredMetadataPaths?: RestoredMetadataPaths;
+}
 
 /** Owns project restoration and the lifetime of resource URLs in one game session. */
 export class RuntimeProjectSession {
@@ -825,7 +833,7 @@ export class RuntimeProjectSession {
         // script-dependent templates must be hydrated before registration.
         const initial =
           !this.hasProjectedResources && installation
-            ? scriptDependentPrefabs(this.projectPackage.project.files, preSnapshotAffected)
+            ? scriptDependentPrefabs(this.projectPackage.project.files)
             : undefined;
         const pendingDependentFiles =
           this.hasProjectedResources || initial
@@ -881,12 +889,18 @@ export class RuntimeProjectSession {
         )
           continue;
         if (installation?.classes) this.assertScriptInputs(installation.snapshot!, snapshot);
-        // Before evaluation, publish ordinary assets only. Both assetUrl and the
-        // manager keep the previous template until its new classes are ready.
-        const pending =
-          installation && !installation.classes
-            ? scriptDependentPrefabs(snapshot.project.files, affected)
-            : new Set<string>();
+        // A changed Prefab can make an unchanged script a component entry for the first time.
+        // Intersect changed resources with all script consumers so nested templates wait too.
+        const pending = new Set<string>();
+        if (
+          installation &&
+          !installation.classes &&
+          snapshot.project.files.some((file) => affected.has(file.virtualPath) && file.type.toLowerCase() === "prefab")
+        ) {
+          for (const path of scriptDependentPrefabs(snapshot.project.files)) {
+            if (affected.has(path)) pending.add(path);
+          }
+        }
         const published = new Set<string>();
         const resources: RuntimeProjectManifest["files"] = [];
         // Nested Prefabs can start reading after their URL has been retired.
@@ -1290,7 +1304,7 @@ export class RuntimeProjectSession {
     candidate: RuntimeProjectPackage,
     expectedRevision = this.publicationRevision,
     deletedAssets: readonly string[] = [],
-    history?: { transactionId: string; move?: HistoryMove; sceneChanges?: Record<string, RuntimeSceneChangeSet> },
+    history?: PublicationHistory,
     options?: { userEdit?: boolean; detachedCandidate?: boolean }
   ): Promise<RuntimeProjectUndo> {
     const snapshot = options?.detachedCandidate ? candidate : cloneRuntimeProjectPackage(candidate),
@@ -1526,7 +1540,7 @@ export class RuntimeProjectSession {
   private async commitPackage(
     candidate: RuntimeProjectPackage,
     runtimeWrite?: string,
-    history?: { transactionId: string; move?: HistoryMove; sceneChanges?: Record<string, RuntimeSceneChangeSet> },
+    history?: PublicationHistory,
     explicitRuntimeEdit?: { path: string; finalizeContent?: () => string | Uint8Array },
     recordHistory = true,
     preservedRemoteDependencies?: ReadonlyMap<string, readonly string[]>,
@@ -1575,7 +1589,7 @@ export class RuntimeProjectSession {
     );
     await checkpoint(this.lifetime.signal);
     candidate = await this.withDependencies(candidate, true);
-    let snapshot = RuntimeProjectSnapshot.create(candidate, this.projectPackage);
+    let snapshot = RuntimeProjectSnapshot.create(candidate, this.projectPackage, history?.restoredMetadataPaths);
     await checkpoint(this.lifetime.signal);
     this.lifetime.signal.throwIfAborted();
     if (explicitRuntimeEdit?.finalizeContent) {

@@ -14,6 +14,15 @@ const api = 'import { Script, type PrefabResource } from "@galacean/engine";';
 const manager = 'import { hub } from "./Hub"; const manager = hub.engine!.resourceManager;';
 const actor = (revision: number) => `${api} export default class Actor extends Script { revision = ${revision}; }`;
 
+function templateSource(script: string) {
+  return JSON.stringify({
+    asset: { version: "2.0" },
+    root: "e",
+    entities: [{ id: "e", name: "Template", components: ["s"] }],
+    components: [{ id: "s", type: "Script", script: { $ref: script } }]
+  });
+}
+
 function attach(draft: RuntimeProjectEdit, path: string, source: string) {
   draft.create({ virtualPath: path, path, type: "script" }, source);
   const scene = new RuntimeSceneEdit(draft, "main.scene");
@@ -66,15 +75,7 @@ async function setup() {
     return value;
   }
   const actorId = await edit("seed", (draft) => {
-    draft.create(
-      { virtualPath: "hot.prefab", path: "hot.prefab", type: "Prefab" },
-      JSON.stringify({
-        asset: { version: "2.0" },
-        root: "e",
-        entities: [{ id: "e", name: "Template", components: ["s"] }],
-        components: [{ id: "s", type: "Script", script: { $ref: "Actor.ts" } }]
-      })
-    );
+    draft.create({ virtualPath: "hot.prefab", path: "hot.prefab", type: "Prefab" }, templateSource("Actor.ts"));
     attach(
       draft,
       "Hub.ts",
@@ -181,6 +182,28 @@ const paths = [
   { path: "virtual", request: '"hot.prefab"' },
   { path: "assetUrl", request: '{ url: assetUrl("hot.prefab"), type: "Prefab" }' }
 ];
+
+it("keeps the published Prefab when first binding a stored script is cancelled, then switches on retry", async () => {
+  const { engine, edit, begin, published, signal } = await setup();
+  await edit("store unused script", (draft) => {
+    draft.create(
+      { virtualPath: "Next.ts", path: "Next.ts", type: "script" },
+      `import { hub } from "./Hub";
+      hub.engine!.dispatch("evaluating");
+      ${actor(2)}`
+    );
+  });
+  const previous = await published(1);
+  const { tx } = await begin("switch reference", (draft) => draft.update("hot.prefab", templateSource("Next.ts")));
+  await tx.prepare(signal);
+  await tx.commit();
+  const cancel = new AbortController();
+  engine.once("evaluating", () => cancel.abort(new Error("cancel registration")));
+  await expect(tx.activate(cancel.signal)).rejects.toThrow("cancel registration");
+  expect((await published(1)) === previous).toBe(true);
+  await tx.activate(signal);
+  expect((await published(2)) !== previous).toBe(true);
+});
 
 it.each(paths)(
   "keeps the old scene's $path Prefab live through cancellation, then publishes on retry",

@@ -227,12 +227,22 @@ it.each(["success", "prepare", "commit", "activate", "discard"] as const)(
     const result = await f.call("delete", {file_path: "notes.md"});
     expect(owned).toBe(false);
     expect(complete).toHaveBeenCalledOnce();
-    expect(result.receipt?.status).toBe(phase === "commit" ? "publication_failed"
-      : phase === "prepare" || phase === "discard" ? "aborted" : "committed");
+    expect(result.receipt?.status).toBe(phase === "commit" || phase === "discard" ? "publication_failed"
+      : phase === "prepare" ? "aborted" : "committed");
     if (phase === "activate") expect(result.receipt?.runtimeErrors).toEqual(["activate failed"]);
     if (phase === "discard") expect(result.content).toContain("prepare failed; Edit discard failed: discard failed");
   }
 );
+
+it("keeps a clean draft distinct from uncertain changes when discard fails", async () => {
+  const f = fixture("before", {
+    hasChanges: () => false,
+    async discard() { throw Error("discard failed"); }
+  });
+  const result = await f.call("delete", { file_path: "missing.md" });
+  expect(result.receipt).toEqual({ executionId: "call", status: "aborted", draftRolledBack: false });
+  expect(result.content).toContain("Unknown document 'missing.md'; Edit discard failed: discard failed");
+});
 
 it("reports cleanup failure without concealing activation failure or losing a commit", async () => {
   const f = fixture("before", {

@@ -434,6 +434,7 @@ export class RuntimeEditor {
             const history = {
               transactionId: executionId,
               move: historyMove,
+              restoredMetadataPaths: draft?.restoredMetadataPaths,
               sceneChanges
             };
             committedUndo =

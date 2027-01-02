@@ -60,6 +60,33 @@ describe("project write boundary", () => {
     expect(new VirtualProjectFiles([runtimeProjectFiles(() => fixed)]).kind(meta)).toBe("file");
   });
 
+  it.each(["owner", "children"])("restores legacy asset and directory paths after removing %s", (side) => {
+    const owner = "config.json";
+    const child = "config.json.meta/item.json";
+    const old = project({ [child + ".meta"]: '{"summary":"item"}' });
+    old.project.directories = ["config.json.meta/empty"];
+    for (const path of [owner, child]) {
+      old.project.files.push({ virtualPath: path, path, type: "JSON", dependencies: [] });
+      old.contents[path] = "{}";
+    }
+    const repaired = structuredClone(old);
+    const removed = side === "owner" ? owner : child;
+    repaired.project.files = repaired.project.files.filter((file) => file.virtualPath !== removed);
+    delete repaired.contents[removed];
+    if (side === "children") {
+      repaired.documents = {};
+      repaired.project.directories = [];
+    }
+    const patch = new RuntimeProjectEdit(repaired, new Map()).captureUndo(old);
+    const draft = new RuntimeProjectEdit(repaired, new Map([["JSON", { validate: () => {}, references: () => [] }]]));
+    draft.restore(patch);
+    const restored = draft.finish();
+    expect(() => RuntimeProjectSnapshot.create(restored, repaired)).toThrow(owner + ".meta");
+    expect(() => RuntimeProjectSnapshot.create(restored, repaired, draft.restoredMetadataPaths)).not.toThrow();
+    restored.documents![owner + ".meta"] = '{"summary":"real sidecar"}';
+    expect(() => RuntimeProjectSnapshot.create(restored, repaired, draft.restoredMetadataPaths)).toThrow(owner + ".meta");
+  });
+
   it("allows describing an existing child without occupying a new path in a legacy directory", () => {
     const owner = "main.scene.meta/legacy.json";
     const old = project();

@@ -398,15 +398,21 @@ export class AgentNativeFiles {
               : `${before === undefined ? "Created" : "Updated"} file: ${path}`;
         outcome = this.success(value, content);
       } catch (error) {
-        receipt ??= publishing
-          ? { executionId: id, status: "publication_failed" }
-          : { executionId: id, status: "aborted", draftRolledBack: Boolean(transaction.hasChanges()) };
         failure = error;
-        try {
-          if (!publishing) await transaction.discard();
-        } catch (discardError) {
-          failure = new Error(`${message(error)}; Edit discard failed: ${message(discardError)}`);
+        const hadChanges = !publishing && transaction.hasChanges();
+        let discarded = false;
+        if (!publishing) {
+          try {
+            await transaction.discard();
+            discarded = true;
+          } catch (discardError) {
+            failure = new Error(`${message(error)}; Edit discard failed: ${message(discardError)}`);
+          }
         }
+        receipt ??=
+          publishing || (hadChanges && !discarded)
+            ? { executionId: id, status: "publication_failed" }
+            : { executionId: id, status: "aborted", draftRolledBack: hadChanges };
         throw failure;
       } finally {
         const cleanupError = await completeAgentEdit(transaction);

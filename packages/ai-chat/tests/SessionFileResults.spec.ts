@@ -50,7 +50,7 @@ it("publishes parallel file results before the next model response and scopes re
   } finally { gate.resolve(final); await running.catch(() => undefined); session.dispose(); }
 });
 
-it.each(["completed", "failed", "cancelled", "aborted", "publication_failed"] as const)(
+it.each(["completed", "failed", "cancelled", "aborted", "publication_failed", "discard_failed"] as const)(
   "retains the actual file receipt when the task is %s", async mode => {
     const files: Record<string, string> = {};
     const commit = vi.fn((id: string, draft: Record<string, string>) => {
@@ -69,8 +69,9 @@ it.each(["completed", "failed", "cancelled", "aborted", "publication_failed"] as
             write: async (path, content) => { draft[path] = content; },
             delete: async path => { delete draft[path]; }
           },
-          prepare() { if (mode === "aborted") throw new Error("prepare rejected"); },
-          commit: () => commit(id, draft), discard() {}
+          prepare() { if (mode === "aborted" || mode === "discard_failed") throw new Error("prepare rejected"); },
+          commit: () => commit(id, draft),
+          async discard() { if (mode === "discard_failed") throw new Error("discard failed"); }
         };
       }
     } });
@@ -96,7 +97,8 @@ it.each(["completed", "failed", "cancelled", "aborted", "publication_failed"] as
       const outcome: AgentTaskResult | NonNullable<ReturnType<typeof getAgentTaskFailure>> = await session.run("save", { debugMode: true })
         .catch(error => { const failure = getAgentTaskFailure(error); if (!failure) throw error; return failure; });
       const saved = session.snapshot.current!.debug!.steps[0].scriptResult;
-      const status = mode === "aborted" || mode === "publication_failed" ? mode : "committed";
+      const uncertain = mode === "publication_failed" || mode === "discard_failed";
+      const status = uncertain ? "publication_failed" : mode === "aborted" ? "aborted" : "committed";
       expect(saved?.receipt?.status).toBe(status);
       expect(liveReceipt).toEqual(eventReceipt);
       expect(liveReceipt?.status).toBe(status);
@@ -109,14 +111,22 @@ it.each(["completed", "failed", "cancelled", "aborted", "publication_failed"] as
         expect(commit).toHaveBeenCalledOnce();
       } else expect(files["saved.md"]).toBeUndefined();
       expect(session.snapshot.current?.outcome?.status).toBe(
-        mode === "cancelled" ? "stopped" : mode === "failed" || mode === "publication_failed" ? "failed" : "completed"
+        mode === "cancelled" ? "stopped" : mode === "failed" || uncertain ? "failed" : "completed"
       );
       if (mode === "cancelled") {
         expect(files["later.md"]).toBeUndefined();
         expect(outcome.steps).toHaveLength(1);
         expect(request).toHaveBeenCalledOnce();
       }
-      if (mode === "publication_failed") expect(session.continuationBlocked).toBe(true);
+      if (uncertain) {
+        expect(session.continuationBlocked).toBe(true);
+        expect(request).toHaveBeenCalledOnce();
+        expect(eventReceipt).not.toHaveProperty("draftRolledBack");
+        expect(outcome).toMatchObject({
+          executionSummary: { rolledBack: [], uncertain: [eventReceipt!.executionId] }
+        });
+        if (mode === "discard_failed") expect(commit).not.toHaveBeenCalled();
+      }
     } finally { session.dispose(); }
   }
 );

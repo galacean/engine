@@ -14,6 +14,7 @@ import {
   lookupRuntimeProjectTextAsset,
   runtimeProjectFiles,
   validateRuntimeProject,
+  type RestoredMetadataPaths,
   type RuntimeProjectManifest,
   type RuntimeProjectPackage
 } from "./runtime-project";
@@ -155,11 +156,46 @@ export interface RuntimeSceneChangeSet {
 export interface RuntimeSceneUndoChanges extends RuntimeSceneMutation {
   fromContent: string;
 }
-export type RuntimeProjectUndo = (
+type UndoEntry = (
   | { directories: string[] | undefined }
   | { path: string; file?: AssetFile; content?: Content; document?: never; sceneChanges?: RuntimeSceneUndoChanges }
   | { document: string; content?: string }
-)[];
+) & { legacyMetadataPaths?: [asset: string, child: string][] };
+export type RuntimeProjectUndo = UndoEntry[];
+
+function restoredEntryPaths(item: UndoEntry): string[] {
+  if ("directories" in item) return item.directories ?? [];
+  if (item.document !== undefined) return item.content === undefined ? [] : [item.document];
+  return item.file?.virtualPath === item.path ? [item.path] : [];
+}
+
+/** Only the snapshot being captured can establish that both paths coexisted.
+ * Keep evidence on the affected endpoints so compacting a batch keeps its final state. */
+export function captureLegacyMetadataPaths(pack: RuntimeProjectPackage, patch: RuntimeProjectUndo): RuntimeProjectUndo {
+  if (!patch.length) return patch;
+  let assets: Set<string> | undefined;
+  let entries: Map<string, UndoEntry> | undefined;
+  function visit(child: string): void {
+    for (let i = child.indexOf(".meta/"); i >= 0; i = child.indexOf(".meta/", i + 6)) {
+      const asset = child.slice(0, i);
+      assets ??= new Set(pack.project.files.map((file) => file.virtualPath));
+      if (!assets.has(asset)) continue;
+      if (!entries) {
+        entries = new Map();
+        for (const item of patch) for (const path of restoredEntryPaths(item)) entries.set(path, item);
+      }
+      for (const path of [asset, child]) {
+        const item = entries.get(path);
+        if (item) (item.legacyMetadataPaths ??= []).push([asset, child]);
+      }
+    }
+  }
+  for (const file of pack.project.files) visit(file.virtualPath);
+  for (const path in pack.documents) if (Object.hasOwn(pack.documents, path) && !path.endsWith(".meta")) visit(path);
+  for (const dir of pack.project.directories ?? []) visit(dir);
+  return patch;
+}
+
 export interface RuntimeProjectUndoParticipant {
   hasEdits(): boolean;
   /** Detached copy of the complete accepted authoring undo. Call after commit,
@@ -625,11 +661,26 @@ export class RuntimeProjectEdit {
     return this.draft;
   }
 
+  private restoredPaths?: Map<string, Set<string>>;
+  get restoredMetadataPaths(): RestoredMetadataPaths | undefined {
+    return this.restoredPaths;
+  }
+
   /** Restores host-owned history into this draft; normal finish validation still applies. */
   restore(patch: RuntimeProjectUndo): void {
     this.assertOpen();
     this.viewRevision++;
     for (const entry of patch) {
+      if (entry.legacyMetadataPaths?.length) {
+        const endpoints = new Set(restoredEntryPaths(entry));
+        this.restoredPaths ??= new Map();
+        for (const [asset, child] of entry.legacyMetadataPaths) {
+          if (!endpoints.has(asset) && !endpoints.has(child)) continue;
+          const children = this.restoredPaths.get(asset) ?? new Set<string>();
+          children.add(child);
+          this.restoredPaths.set(asset, children);
+        }
+      }
       if ("directories" in entry) {
         if (entry.directories === undefined) delete this.draft.project.directories;
         else this.draft.project.directories = [...entry.directories];
@@ -700,7 +751,7 @@ export class RuntimeProjectEdit {
     for (const path of documents)
       if (before.documents?.[path] !== this.draft.documents?.[path])
         result.push({ document: path, content: before.documents?.[path] });
-    return result;
+    return captureLegacyMetadataPaths(before, result);
   }
 
   discard(): void {
