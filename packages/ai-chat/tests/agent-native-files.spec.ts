@@ -1072,6 +1072,29 @@ it("preserves a method type supplied by a side-effect import", async () => {
   expect((await lookup.query("Inventory.list")).content).toContain("interface Catalog { units: number }");
 });
 
+it("includes required fields added to a local input by a module augmentation", async () => {
+  const addon = { id: "ext/addon.d.ts", source: 'import "./Inventory";', imports: ["ext/Inventory.d.ts"] };
+  const lookup = componentLookup(
+    [
+      'import "./addon";',
+      "export interface Filter { limit?: number }",
+      "export interface InventoryCommands { list: Filter }",
+      "export type InventoryEditor = { [K in keyof InventoryCommands]: (input: InventoryCommands[K]) => void };"
+    ].join("\n"),
+    { list: "inventory.list" },
+    { entries: [], modules: [addon] },
+    { imports: [addon.id], toolNames: ["inventory.query"] }
+  );
+  const first = await lookup.query("Inventory.list");
+  expect(first.content).toContain("Exact slice: Inventory.list");
+  lookup.nextRound(first.content);
+  addon.source += '\ndeclare module "./Inventory" { interface Filter { tenant: string } }';
+  const refreshed = await lookup.query("Inventory.list");
+  expect(refreshed.content).toContain("tenant: string");
+  expect(refreshed.content).toContain("limit?: number");
+  expect(refreshed.content).not.toContain("Exact slice");
+});
+
 it("follows local header dependencies once per batch and restores them after compaction", async () => {
   const source = [
     "declare global { namespace editor { namespace component { interface RegisteredComponentEditors { Inventory: InventoryEditor; } } } }",

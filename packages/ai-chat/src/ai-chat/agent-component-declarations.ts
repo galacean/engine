@@ -411,6 +411,15 @@ export function projectComponentDeclarations(query: ComponentDeclarationQuery): 
     }
     return projection;
   }
+  // Synthetic file names cannot bind module augmentations. Still discover public method
+  // names (including remapped keys), but keep the original module and its imports together.
+  const hasModuleAugmentation = program
+    .getSourceFiles()
+    .some(
+      (source) =>
+        ts.isExternalModule(source) &&
+        source.statements.some((stmt) => ts.isModuleDeclaration(stmt) && ts.isStringLiteral(stmt.name))
+    );
   const selectedTables = new Map<ts.Statement, Map<string, ts.TypeElement>>([[table, commands]]);
   if (output && outputs) selectedTables.set(output, outputs);
   const mutation = declarations.get(prefix + "Mutation");
@@ -443,7 +452,7 @@ export function projectComponentDeclarations(query: ComponentDeclarationQuery): 
       } else if (!checker.getTypeAtLocation(proxy).getProperty(method)) continue;
       const api = type + "." + method;
       projection.methods.set(api, null);
-      if (!row) continue;
+      if (!row || hasModuleAugmentation) continue;
       const input = commands.get(row.command);
       const out = outputs?.get(row.command);
       if (!input || !ts.isPropertySignature(input) || (output && (!out || !ts.isPropertySignature(out)))) continue;
