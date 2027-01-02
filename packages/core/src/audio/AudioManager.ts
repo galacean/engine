@@ -12,6 +12,7 @@ export class AudioManager {
   private static _interruptionRecoveryPending = false;
   private static _suspendedByCaller = false;
   private static _recovering = false;
+  private static _hasRun = false;
 
   /**
    * Suspend the audio context.
@@ -87,6 +88,7 @@ export class AudioManager {
     const resumePromise = AudioManager.getContext()
       .resume()
       .then(() => {
+        AudioManager._hasRun = true;
         if (AudioManager._resumePromise === resumePromise) {
           AudioManager._interruptionRecoveryPending = false;
         }
@@ -115,8 +117,13 @@ export class AudioManager {
 
   private static _onVisibilityChange(): void {
     if (document.hidden) {
+      const context = AudioManager._context;
+      // A context allowed to autoplay runs without resume()
+      if (context?.state === "running") {
+        AudioManager._hasRun = true;
+      }
       // Some platforms keep background audio running
-      AudioManager._context?.suspend().catch(() => {});
+      context?.suspend().catch(() => {});
     } else {
       AudioManager._recoverPlaybackContext();
     }
@@ -129,7 +136,8 @@ export class AudioManager {
       AudioManager._recovering ||
       document.hidden ||
       AudioManager._suspendedByCaller ||
-      AudioManager._playingCount <= 0 ||
+      // Recover between sounds too, but never unlock a cold context
+      (AudioManager._playingCount <= 0 && !AudioManager._hasRun) ||
       AudioManager.isAudioContextRunning()
     ) {
       return;
