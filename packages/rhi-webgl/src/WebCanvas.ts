@@ -89,6 +89,25 @@ export class WebCanvas extends Canvas {
   _syncInitialResolution(): void {
     if (!this._resizeObserver || this._isOffscreenCanvas()) return;
     if (!this._webCanvas.isConnected) return;
+    if (this._pendingDevicePixelWidth > 0 && this._pendingDevicePixelHeight > 0 && typeof window !== "undefined") {
+      const webCanvas = this._webCanvas as HTMLCanvasElement;
+      const dpr = window.devicePixelRatio || 1;
+      const style = typeof window.getComputedStyle === "function" ? window.getComputedStyle(webCanvas) : null;
+      const padX = style ? (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) : 0;
+      const padY = style ? (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0) : 0;
+      const contentWidth = Math.max(0, webCanvas.clientWidth - padX) * dpr;
+      const contentHeight = Math.max(0, webCanvas.clientHeight - padY) * dpr;
+      if (contentWidth > 0 && contentHeight > 0) {
+        const tol = Math.max(2, Math.ceil(dpr));
+        if (
+          Math.abs(this._pendingDevicePixelWidth - contentWidth) > tol ||
+          Math.abs(this._pendingDevicePixelHeight - contentHeight) > tol
+        ) {
+          this._pendingDevicePixelWidth = 0;
+          this._pendingDevicePixelHeight = 0;
+        }
+      }
+    }
     this._pumpPendingResolution();
   }
 
