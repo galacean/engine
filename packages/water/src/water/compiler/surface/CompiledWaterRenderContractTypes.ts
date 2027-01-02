@@ -20,6 +20,7 @@ export const COMPILED_WATER_RENDER_CONTRACT_SCHEMA_VERSION = 1 as const;
 export interface WaterRenderOpticsSourceV1 {
   readonly id: string;
   readonly profile: WaterOpticalProfileV1;
+  readonly caustics?: boolean;
 }
 
 export interface WaterRenderReflectionIntentSourceV1 {
@@ -44,6 +45,7 @@ export interface ResolvedWaterOpticalProfileV1 {
   readonly sourceId: string;
   readonly contentHash: string;
   readonly profile: WaterOpticalProfileV1;
+  readonly caustics?: boolean;
 }
 
 export interface CompiledWaterReflectionPolicyV1 {

@@ -1,4 +1,5 @@
 import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
+import { isSeedWorldVisibleBrowserFrameAvailable, yieldSeedWorldFrame } from "../world/SeedWorldPreparationTask";
 import { samePlanningRenderState } from "./PlanningRenderState";
 import { initializePlanningPopulation } from "./PlanningPopulationInitialization";
 import { PLANNING_FARMING_PROJECT_PATH } from "./farming/PlanningFarmInitialization";
@@ -181,7 +182,20 @@ export class PlanningSession {
         ownsLock = false;
       }
     };
-    const changed = () => JSON.stringify(draft.document) !== JSON.stringify(original);
+    let originalSerialized: string | undefined;
+    let cachedCheckedDoc: PlanningDocument | undefined;
+    let cachedCheckedRevision = -1;
+    let cachedChanged = false;
+    const changed = () => {
+      const current = draft.document;
+      if (current === original) return false;
+      if (current === cachedCheckedDoc && current.revision === cachedCheckedRevision) return cachedChanged;
+      originalSerialized ??= JSON.stringify(original);
+      cachedCheckedDoc = current;
+      cachedCheckedRevision = current.revision;
+      cachedChanged = JSON.stringify(current) !== originalSerialized;
+      return cachedChanged;
+    };
     return {
       session: draft,
       invalidateResources: () => {
@@ -197,8 +211,9 @@ export class PlanningSession {
         draft.projectEditPending = true;
         this.projectEditPending = this.pending = ownsLock = true;
         try {
-          needsPublication = changed() || baseline.outOfSync;
-          if (changed()) acceptAuthoring = this.prepareAuthoring(draft.document, draft.result!);
+          const hasDocChanges = changed();
+          needsPublication = hasDocChanges || baseline.outOfSync;
+          if (hasDocChanges) acceptAuthoring = this.prepareAuthoring(draft.document, draft.result!);
           signal.throwIfAborted();
           if (phase !== "preparing") throw new Error("Planning project edit was discarded");
           phase = "prepared";
@@ -244,6 +259,9 @@ export class PlanningSession {
           signal.throwIfAborted();
           publication?.commit();
           this.projectionOutOfSync = false;
+          if (publication?.afterCommit && !signal.aborted && isSeedWorldVisibleBrowserFrameAvailable()) {
+            await yieldSeedWorldFrame();
+          }
           await publication?.afterCommit?.();
         } catch (error) {
           this.projectionOutOfSync = true;
@@ -307,8 +325,12 @@ export class PlanningSession {
     await this.notifyPublication(publication);
   }
   private async notifyPublication(publication?: PlanningPublication): Promise<string | undefined> {
+    if (!publication?.afterCommit) return undefined;
     try {
-      await publication?.afterCommit?.();
+      if (isSeedWorldVisibleBrowserFrameAvailable()) {
+        await yieldSeedWorldFrame();
+      }
+      await publication.afterCommit();
     } catch (error) {
       const message = `场景已发布，但发布后同步失败：${String(error)}`;
       console.error(message);
@@ -383,9 +405,12 @@ export class PlanningSession {
       baseline.result.plan.spatialLayout?.landscapeBase?.signature ===
         result.plan.spatialLayout?.landscapeBase?.signature &&
       (!projectTransaction ||
-        (JSON.stringify(baseline.result.plan.parameters) === JSON.stringify(result.plan.parameters) &&
-          JSON.stringify(baseline.result.plan.routes) === JSON.stringify(result.plan.routes) &&
-          JSON.stringify(baseline.result.plan.buildings) === JSON.stringify(result.plan.buildings)))
+        ((baseline.result.plan.parameters === result.plan.parameters ||
+          JSON.stringify(baseline.result.plan.parameters) === JSON.stringify(result.plan.parameters)) &&
+          (baseline.result.plan.routes === result.plan.routes ||
+            JSON.stringify(baseline.result.plan.routes) === JSON.stringify(result.plan.routes)) &&
+          (baseline.result.plan.buildings === result.plan.buildings ||
+            JSON.stringify(baseline.result.plan.buildings) === JSON.stringify(result.plan.buildings))))
     )
       return this.options.preparePublication(structuredClone(document), result, {
         previousDocument: baseline.document,
@@ -1008,11 +1033,11 @@ export class PlanningSession {
       const runtimeChanged = PLANNING_COMPONENTS.some(
         (definition) =>
           definition.runtime &&
-          Object.keys({ ...this.document.entities, ...draft.entities }).some(
-            (id) =>
-              JSON.stringify(this.document.entities[id]?.components[definition.type]) !==
-              JSON.stringify(draft.entities[id]?.components[definition.type])
-          )
+          Object.keys({ ...this.document.entities, ...draft.entities }).some((id) => {
+            const beforeComp = this.document.entities[id]?.components[definition.type];
+            const afterComp = draft.entities[id]?.components[definition.type];
+            return beforeComp !== afterComp && JSON.stringify(beforeComp) !== JSON.stringify(afterComp);
+          })
       );
       const content =
         !forceFullWaterBatch && !waterEdit?.result && !rockOnly && this.result
@@ -1063,7 +1088,9 @@ export class PlanningSession {
           ...new Set([
             ...result.changedIds,
             ...[...dataChanged].filter(
-              (id) => JSON.stringify(this.document.entities[id]) !== JSON.stringify(draft.entities[id])
+              (id) =>
+                this.document.entities[id] !== draft.entities[id] &&
+                JSON.stringify(this.document.entities[id]) !== JSON.stringify(draft.entities[id])
             )
           ])
         ];

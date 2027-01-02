@@ -569,6 +569,91 @@ export interface SeedWorldPointQueryFilter {
   readonly water?: boolean;
 }
 
+export interface SeedWorldPointSpatialFilter {
+  readonly anchor: Readonly<{
+    position: readonly [x: number, y: number, z: number];
+    forward: readonly [x: number, y: number, z: number];
+    bounds?: Readonly<SeedWorldBounds>;
+  }>;
+  readonly relation: "at" | "near" | "in-front-of" | "behind" | "left" | "right" | "inside" | "around";
+  readonly minDistanceMetres?: number;
+  readonly maxDistanceMetres?: number;
+  readonly maxViewAngleDegrees?: number;
+}
+
+export function seedWorldPointSpatialBounds(
+  originX: number,
+  originZ: number,
+  sizeMetres: number,
+  spatial?: Readonly<SeedWorldPointSpatialFilter>
+): Readonly<{ minX: number; maxX: number; minZ: number; maxZ: number }> {
+  let minX = originX;
+  let maxX = originX + sizeMetres;
+  let minZ = originZ;
+  let maxZ = originZ + sizeMetres;
+  if (!spatial) return Object.freeze({ minX, maxX, minZ, maxZ });
+
+  if (spatial.relation === "inside" && spatial.anchor.bounds) {
+    minX = Math.max(minX, spatial.anchor.bounds.minimum[0]);
+    maxX = Math.min(maxX, spatial.anchor.bounds.maximum[0]);
+    minZ = Math.max(minZ, spatial.anchor.bounds.minimum[2]);
+    maxZ = Math.min(maxZ, spatial.anchor.bounds.maximum[2]);
+  }
+  const radius = spatial.maxDistanceMetres ?? (spatial.relation === "at" ? 1 : undefined);
+  if (radius !== undefined) {
+    const [ax, , az] = spatial.anchor.position;
+    minX = Math.max(minX, ax - radius);
+    maxX = Math.min(maxX, ax + radius);
+    minZ = Math.max(minZ, az - radius);
+    maxZ = Math.min(maxZ, az + radius);
+  }
+  return Object.freeze({ minX, maxX, minZ, maxZ });
+}
+
+export function matchesSeedWorldPointSpatialFilter(
+  x: number,
+  z: number,
+  spatial: Readonly<SeedWorldPointSpatialFilter>
+): boolean {
+  if (spatial.relation === "inside") {
+    const bounds = spatial.anchor.bounds;
+    if (!bounds || x < bounds.minimum[0] || x > bounds.maximum[0] || z < bounds.minimum[2] || z > bounds.maximum[2]) {
+      return false;
+    }
+  }
+  const dx = x - spatial.anchor.position[0];
+  const dz = z - spatial.anchor.position[2];
+  const distance = Math.hypot(dx, dz);
+  if (spatial.minDistanceMetres !== undefined && distance < spatial.minDistanceMetres) return false;
+  if (spatial.maxDistanceMetres !== undefined && distance > spatial.maxDistanceMetres) return false;
+
+  const forwardLength = Math.hypot(spatial.anchor.forward[0], spatial.anchor.forward[2]);
+  const fx = forwardLength <= 1e-6 ? 0 : spatial.anchor.forward[0] / forwardLength;
+  const fz = forwardLength <= 1e-6 ? -1 : spatial.anchor.forward[2] / forwardLength;
+  const signedForward = dx * fx + dz * fz;
+  const signedRight = -dx * fz + dz * fx;
+  const clampedCos = distance <= 1e-6 ? 1 : Math.min(1, Math.max(-1, signedForward / distance));
+  const viewAngle = distance <= 1e-6 ? 0 : (Math.acos(clampedCos) * 180) / Math.PI;
+  const maxAngle = spatial.maxViewAngleDegrees ?? 45;
+
+  switch (spatial.relation) {
+    case "at":
+      return distance <= (spatial.maxDistanceMetres ?? 1);
+    case "near":
+    case "around":
+    case "inside":
+      return true;
+    case "in-front-of":
+      return signedForward >= 0 && viewAngle <= maxAngle;
+    case "behind":
+      return signedForward < 0;
+    case "left":
+      return signedRight < 0;
+    case "right":
+      return signedRight > 0;
+  }
+}
+
 export type SeedWorldPointQueryInput =
   | Readonly<{
       mode: "sample";
@@ -578,6 +663,7 @@ export type SeedWorldPointQueryInput =
   | Readonly<{
       mode: "search";
       where: Readonly<SeedWorldPointQueryFilter>;
+      spatial?: Readonly<SeedWorldPointSpatialFilter>;
       nearestTo?: Readonly<SeedWorldQueryPosition>;
       orderBy: readonly Readonly<{ field: SeedWorldPointOrderField; direction: "asc" | "desc" }>[];
       limit: number;

@@ -17,6 +17,39 @@ function worker() {
     terminate: vi.fn()
   };
 }
+it.each(["prewarm", "compile", "cache hit"])("acknowledges the declarations sent before a %s reply", async (phase) => {
+  const w = worker();
+  const checker = new WorkerAgentScriptChecker(() => w as unknown as Worker);
+  const signal = new AbortController().signal;
+  const module = { id: "tools.d.ts", source: "declare const before: number;" };
+  const sent: AgentCheckRequest[] = [];
+  w.postMessage.mockImplementation((message) => {
+    sent.push(structuredClone(message));
+  });
+  const acknowledge = () => {
+    const request = sent[sent.length - 1]!;
+    w.onmessage({ data: { id: request.id } });
+    return request;
+  };
+  if (phase === "cache hit") {
+    checker.prewarm([module]);
+    acknowledge();
+  }
+  const pending = phase === "prewarm" ? checker.prewarm([module]) : checker.check("return before;", [module], signal);
+  module.source = "declare const after: number;";
+  const first = acknowledge();
+  await pending;
+  expect(first.declarationsCached === true).toBe(phase === "cache hit");
+
+  const changed = checker.check("return after;", [module], signal);
+  const second = acknowledge();
+  await changed;
+  expect(second.declarations).toEqual([module]);
+  const unchanged = checker.check("return after;", [module], signal);
+  expect(acknowledge()).toMatchObject({ declarations: [], declarationsCached: true });
+  await unchanged;
+  checker.dispose();
+});
 it("reuses one Worker across type checks and rejects stale responses", async () => {
   const w = worker(),
     create = vi.fn(() => w as unknown as Worker),
@@ -130,4 +163,49 @@ it("forwards compiled JavaScript and its map from the checker Worker", async () 
   w.onmessage({ data: { id: req.id, ...compiled } });
   expect(await pending).toEqual(compiled);
   workerChecker.dispose();
+});
+
+it("routes independent component lookups while a script is being checked without changing the acknowledged snapshot", async () => {
+  const w = Object.assign(new EventTarget(), worker());
+  const checker = new WorkerAgentScriptChecker(() => w as unknown as Worker);
+  const declarations = [{ id: "api.d.ts", source: "declare const current: number;" }];
+  const signal = new AbortController().signal;
+  const query = { components: ["Inventory"], methods: ["list"], source: "export {};", dependencies: [] };
+  const check = checker.check("return current;", declarations, signal);
+  const first = checker.componentDeclarations(query, signal);
+  const second = checker.componentDeclarations(query, signal);
+  const [checkId, firstId, secondId] = w.postMessage.mock.calls.map(([request]) => request.id);
+  const reply = (id: number, projection?: unknown) => {
+    const event = new MessageEvent("message", { data: { id, projection } });
+    w.onmessage(event);
+    w.dispatchEvent(event);
+  };
+  const answer = { methods: new Map(), commands: new Set(["list"]) };
+  reply(secondId, answer);
+  reply(checkId);
+  reply(firstId);
+  expect(await first).toBeUndefined();
+  expect(await second).toEqual(answer);
+  expect(await check).toBeUndefined();
+  const next = checker.check("return current;", declarations, signal);
+  const [request] = w.postMessage.mock.calls.at(-1)!;
+  expect(request.declarationsCached).toBe(true);
+  reply(request.id);
+  expect(await next).toBeUndefined();
+  checker.dispose();
+});
+
+it("releases pending component queries on cancellation and Worker shutdown", async () => {
+  const w = Object.assign(new EventTarget(), worker());
+  const checker = new WorkerAgentScriptChecker(() => w as unknown as Worker);
+  const controller = new AbortController();
+  const query = { components: ["Inventory"], methods: ["list"], source: "export {};", dependencies: [] };
+  const pending = checker.componentDeclarations(query, controller.signal);
+  const sibling = checker.componentDeclarations(query, new AbortController().signal);
+  controller.abort();
+  expect(await pending).toBeUndefined();
+  expect(w.terminate).not.toHaveBeenCalled();
+  checker.dispose();
+  expect(await sibling).toBeUndefined();
+  expect(w.terminate).toHaveBeenCalledOnce();
 });

@@ -5,7 +5,12 @@ description: 耕种、播种、浇水、收获、管理农场道具和库存，�
 
 # 农场组件 Editor API
 
-先读[方法索引](declare/editor/farming/methods/README.md)，按下一步操作进入对应方法的输入和返回类型。需要时再读 `declare/editor/farming/FarmingSystem.d.ts` 完整声明。read 返回 `next` 表示还有后续内容，声明还没读全。
+优先用 `lookup_execute_api({ apis: ["FarmingSystem.<method>"] })`（如 `["FarmingSystem.queryPlots", "FarmingSystem.plant", "FarmingSystem.irrigate", "FarmingSystem.verify"]`）精确按需获取方法输入、返回类型与依赖声明，无需逐个连读十几个 `declare/editor/farming/methods/*.md` 文件。若需浏览全部方法目录，再读[方法索引](declare/editor/farming/methods/README.md)或 `declare/editor/farming/FarmingSystem.d.ts`。
+
+常用高频方法速查（业务方法首参均含 `farmId`，写操作可选第二参 `options?: { commandId?, expectedRevision?, expectedGroundRevision? }`，返回 `{ ok: true, value }`）：
+- 发现与目录：`system.list()` → 区域数组；`system.get({ farmId })` → 区域状态；`system.getCatalog({ farmId })` → `{ seeds, crops, storage }`；`system.queryPlots({ farmId, query? })` → `PlotView[]`（含 `plotId, groundId, cellX, cellZ, soil, crop, ground`）。
+- 地块与开垦：播种时从 `queryPlots` 选择可用空地（`!crop && ground.availability === "available"`）。浇水可选已有作物的地块，空地能否浇水由农场策略决定。对目标地块查 `getAvailableActions`，确认 `irrigate` 已启用。仅当用户明确要求开垦或新建地块时，使用 `system.inspectCultivation({ farmId, target: { groundId, cellX, cellZ } })`、`system.hoe({ farmId, target, expectedCropInstanceId: null })` 或 `system.createPlot({ farmId, target })`。`groundId` 是宿主运行时地面网格标识（并非项目资产文件或 Scene 节点字段，无需在 VFS 中 `glob` / `grep` 搜索），可从 `getTarget`、已有 `queryPlots` 获取，或把已知 `groundId` 直接传给 `inspectCultivation` 由宿主校验可耕作性。`system.getAvailableActions({ farmId, target })` 支持传 `plotId` 或 `{ groundId, cellX, cellZ }`；删除地块用 `system.deletePlot({ farmId, plotId, cascadeCrop? })`。
+- 耕作与核验：`system.plant({ farmId, plotId, seedId })`；`system.irrigate({ farmId, plotId })`；`system.harvest({ farmId, plotId, cropInstanceId })`；`system.damageCrop({ farmId, plotId, cropInstanceId, damagePermille, source })`（健康归零时自动清理死株并恢复空耕地）；`system.verify({ farmId, commandId })`（`verified.value.receipt` 含 `committedRevision`）。
 
 | 任务 | 文档 |
 | --- | --- |
@@ -16,7 +21,7 @@ description: 耕种、播种、浇水、收获、管理农场道具和库存，�
 
 ## 组件代理
 
-`editor.component.query({type:"FarmingSystem", scene?, entityId?, id?})` 返回 `{ items }`（接口见[原生编辑 API](declare/editor/native/api.d.ts)），每个元素为真实场景组件的异步代理，身份是 scene、entityId、id、type。
+`editor.component.query({type:"FarmingSystem", scene?, entityId?, id?})` 返回 `{ items }`（按需用 `lookup_execute_api` 查 `editor.*` 签名，无需整本读[原生编辑 API](declare/editor/native/api.d.ts)），每个元素为真实场景组件的异步代理，身份是 scene、entityId、id、type。
 
 - 代理不是 Engine 实例，所有方法都要 await。组件删除后，旧代理失效。
 - farmId、plotId、cropInstanceId 是系统内的业务身份，不是 Entity 或 Component ID。
@@ -28,7 +33,8 @@ description: 耕种、播种、浇水、收获、管理农场道具和库存，�
 
 - 区域未初始化时，用 `system.getDiagnostics()` 查看 placement、access、runtime、presentation 的事实。查询诊断不会重试初始化。
 - 组件不存在时，检查 Scene，不要虚构农场。
-- 用户说“这里”时，用 getTarget 获取目标。缺少目标能力时不能猜测。
+- 用户说“这里”时，用 `const hit = (await system.getTarget({farmId})).value` 获取目标。令 `const target = hit.plotId ?? hit.ground`，为空时停止，否则传给 `system.getAvailableActions({farmId, target})`。
+- `(await system.getPlot({farmId, plotId})).value` 可能为 `null`，确认地块存在后再读取作物或土壤。
 
 ```js
 const { items: systems } = await editor.component.query({type:"FarmingSystem"});
@@ -45,9 +51,9 @@ return await Promise.all(systems.map(async system => ({
 
 查询成功表示读取成功；写操作成功表示操作已完成，结果已提交到当前状态，不代表工程后台保存完成。后台保存状态由宿主管理。
 
-写操作的即时回执在 `result.value.receipt`，版本字段是 `revision`。verify 的已提交回执也在 `result.value.receipt`，版本字段是 `committedRevision`。未提供 commandId 时回执为 null；指定 commandId 未找到时返回 NOT_FOUND。两者结构不同。
+写命令独立提交。需要幂等或版本校验时，选项放在第二个参数，例如 `system.irrigate({farmId, plotId}, {commandId})`。省略 commandId 时系统自动生成。即时回执 `result.value.receipt` 包含 `commandId` 和 `revision`。
 
-写命令独立提交。传入 `{commandId, expectedRevision?, expectedGroundRevision?}` 可以做幂等重试和版本校验。
+用即时回执的 commandId 调用 `system.verify({farmId, commandId})`，读取 `result.value.receipt.committedRevision`。仅查询 `system.verify({farmId})` 时回执为 null。指定的 commandId 不存在时返回 NOT_FOUND。
 
 - 多个命令不构成原子事务。后续失败不会撤销之前成功的农场操作，普通 Scene 草稿撤销也不会回滚它们。
 - 处理返回值时抛出异常，不代表操作没有执行。结果未知时，先用原 commandId 查询回执，不要重放整批指令。
@@ -79,10 +85,10 @@ return {plotId, commandId: receipt.commandId, revision: receipt.revision,
 
 能力都在声明中：
 
-- 读取：list、get、capabilities、getDiagnostics、getCatalog、getTarget
+- 读取：list、get、capabilities、getDiagnostics、getCatalog、getTarget、getEnvironment
 - 地块：queryPlots、getPlot、inspectCultivation、getAvailableActions、createPlot、updatePlot、deletePlot、hoe
-- 种植：plant、irrigate、harvest、getFieldValues
-- 库存：getInventory、getContainers、setContainerCount、withdrawInventory
+- 种植：plant、irrigate、harvest、damageCrop、getFieldValues
+- 库存：getInventory、getContainers、setContainerCount、withdrawInventory、consumeBasket
 - 道具：queryItems、getCarry、getItemTotals、generateItems、pickupItem、placeItem、useCarriedItem、unloadBasket
 - 验证：verify
 

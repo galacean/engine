@@ -199,7 +199,7 @@ it("clears only accepted attachment versions and keeps a failed export available
   });
   const panel = Object.assign(Object.create(SeedWorldVoiceHudController.prototype), {
     application: { getViewerSnapshot: () => ({}), viewSnapshots: views },
-    _activity: session, _state: { kind: "agent" }, _traceStore: { enabled: false },
+    session, _activity: session, _state: { kind: "agent" }, _traceStore: { enabled: false },
     _clearResultTimer() {}, async _waitForAsrCleanup() {}
   });
   try {

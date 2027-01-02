@@ -5,13 +5,32 @@ import { RuntimeScriptPreparationError } from "./runtime-script-errors";
 export interface CompiledRuntimeScripts {
   resolutions?: Record<string, Record<string, string>>;
   dependencies: Record<string, string[]>;
+  initialLoads?: CheckedRuntimeScripts["initialLoads"];
   entries: Record<string, string>;
   files: Record<string, { code: string; imports: { start: number; end: number; path: string }[] }>;
 }
 export interface CheckedRuntimeScripts {
   sources: Record<string, string>;
   dependencies: Record<string, string[]>;
+  initialLoads?: { script: string; asset: string }[];
   resolutions: Record<string, Record<string, string>>;
+}
+
+// Diagnose only direct module-scope calls to the engine API. No rewriting or
+// interprocedural inference: callbacks and instance fields run in their own lifetimes.
+function isInitialLoad(node: ts.CallExpression, checker: ts.TypeChecker): boolean {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (ts.isFunctionLike(parent)) return false;
+    if (ts.isPropertyDeclaration(parent) && !(ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Static))
+      return false;
+  }
+  const declaration = checker.getResolvedSignature(node)?.declaration;
+  return (
+    !!declaration &&
+    ts.isMethodDeclaration(declaration) &&
+    declaration.name.getText() === "load" &&
+    declaration.getSourceFile().fileName.endsWith("/@galacean/engine-core/types/asset/ResourceManager.d.ts")
+  );
 }
 
 /** Typecheck project modules first, then prepare ESM build inputs. This function does not execute them. */
@@ -75,6 +94,7 @@ export function checkRuntimeScripts(
     host
   );
   const dependencies: Record<string, string[]> = {};
+  const initialLoads: NonNullable<CheckedRuntimeScripts["initialLoads"]> = [];
   const transformedSources: Record<string, string> = {};
   const checker = program.getTypeChecker();
   const resolutions: CheckedRuntimeScripts["resolutions"] = {};
@@ -126,6 +146,28 @@ export function checkRuntimeScripts(
         ts.isIdentifier(node.expression) &&
         node.name.text === "assetUrl" &&
         namespaces.has(bindingSymbol(node.expression)!));
+    const assetPath = (value: string) =>
+      resolveAssetPath(value, path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+    const recordLoad = (argument: ts.Expression) => {
+      if (ts.isArrayLiteralExpression(argument)) {
+        argument.elements.forEach(recordLoad);
+      } else if (ts.isObjectLiteralExpression(argument)) {
+        for (const property of argument.properties) {
+          if (
+            ts.isPropertyAssignment(property) &&
+            (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+            property.name.text === "url"
+          )
+            recordLoad(property.initializer);
+        }
+      } else if (ts.isCallExpression(argument) && isAssetFunction(argument.expression)) {
+        const literal = argument.arguments[0];
+        if (literal && ts.isStringLiteral(literal)) initialLoads.push({ script: path, asset: assetPath(literal.text) });
+      } else {
+        const type = checker.getTypeAtLocation(argument);
+        if (type.isStringLiteral()) initialLoads.push({ script: path, asset: type.value });
+      }
+    };
     const replacements: { start: number; end: number; text: string }[] = [];
     const assetImportError = () =>
       new Error(
@@ -162,11 +204,13 @@ export function checkRuntimeScripts(
       ) {
         throw new Error(`assetUrl in '${path}' must be called directly with a literal virtual path`);
       }
+      if (!analyzeOnly && ts.isCallExpression(node) && node.arguments.length && isInitialLoad(node, checker))
+        recordLoad(node.arguments[0]);
       if (ts.isCallExpression(node) && isAssetFunction(node.expression)) {
         if (node.arguments.length !== 1 || !ts.isStringLiteral(node.arguments[0]))
           throw new Error(`assetUrl in '${path}' requires one literal virtual path`);
         const argument = node.arguments[0],
-          target = resolveAssetPath(argument.text, path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+          target = assetPath(argument.text);
         references.push(target);
         replacements.push({ start: argument.getStart(ast), end: argument.end, text: JSON.stringify(target) });
       } else if (
@@ -207,6 +251,7 @@ export function checkRuntimeScripts(
       Object.entries(transformedSources).filter(([path]) => program.getSourceFile("/project/assets/" + path))
     ),
     dependencies,
+    ...(initialLoads.length && { initialLoads }),
     resolutions
   };
 }

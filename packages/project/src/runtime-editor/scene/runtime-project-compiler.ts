@@ -45,14 +45,17 @@ export function compileProjectResources(pack: RuntimeProjectPackage, unavailable
 /** The detached caller controls scheduling and cancellation between resource checks. */
 export async function compileProjectResourcesAsync(
   pack: RuntimeProjectPackage,
-  checkpoint: () => Promise<void> | undefined
+  checkpoint: () => Promise<void> | undefined,
+  unavailableScript?: (path: string) => boolean
 ) {
-  const compile = projectCompiler(pack);
+  const compile = projectCompiler(pack, unavailableScript);
+  const results: (string | Uint8Array | undefined)[] = [];
   for (const file of pack.project.files) {
-    compile(file.virtualPath);
+    results.push(compile(file.virtualPath));
     const pending = checkpoint();
     if (pending) await pending;
   }
+  return results;
 }
 
 function projectCompiler(pack: RuntimeProjectPackage, unavailableScript?: (path: string) => boolean) {
@@ -276,11 +279,18 @@ export async function prepareProjectSources(
   let complete = true;
   async function visit(path: string, required = false): Promise<void> {
     if (visited.has(path)) return;
+    // An unhydrated root can still be required by another hierarchy. Track its
+    // absence for cache invalidation without claiming the dependency traversal.
+    if (!required && pack.contents[path] === undefined) {
+      inputs.contents.set(path, undefined);
+      return;
+    }
+    // Claim the work before yielding so concurrent referrers share one load.
     visited.add(path);
+    if (required) await load(path);
     const content = pack.contents[path];
     if (typeof content !== "string") {
-      // Binary hierarchy inputs are not accepted compilation inputs; retry them.
-      if (required || content !== undefined) complete = false;
+      complete = false;
       inputs.contents.set(path, content);
       return;
     }
@@ -306,16 +316,7 @@ export async function prepareProjectSources(
       }
       pending.push(...Object.values(value));
     }
-    if (prefabRefs.length) {
-      const unique = [...new Set(prefabRefs)];
-      await Promise.all(
-        unique.map(async (virtualPath) => {
-          if (visited.has(virtualPath)) return;
-          await load(virtualPath);
-          await visit(virtualPath, true);
-        })
-      );
-    }
+    if (prefabRefs.length) await Promise.all([...new Set(prefabRefs)].map((ref) => visit(ref, true)));
   }
   const hierarchyFiles = pack.project.files.filter((file) => /^(Scene|Prefab)$/i.test(file.type));
   for (const file of hierarchyFiles) {

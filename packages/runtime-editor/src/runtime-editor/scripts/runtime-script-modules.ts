@@ -11,6 +11,7 @@ type ModuleFile = {
   url: string;
   dependencies: ModuleFile[];
   pending?: Promise<unknown>;
+  entryClass?: object;
 };
 
 /** Native ESM only; unchanged output plus dependency URLs retains module identity. */
@@ -19,6 +20,7 @@ export class RuntimeScriptModules {
   private retired = new Set<ModuleFile>();
   // Published namespaces may perform dynamic imports long after load() returns.
   private roots = new Map<string, ModuleFile>();
+  private projecting?: Set<ModuleFile>;
   private readonly errors: { id: string; occurredAt: string; message: string }[] = [];
   private readonly onError = (event: ErrorEvent) =>
     this.recordError(event.error ?? `${event.message}\n${event.filename}:${event.lineno}:${event.colno}`);
@@ -52,18 +54,47 @@ export class RuntimeScriptModules {
     }
   }
 
+  /** Existing components may import from onDisable or survive a failed projection. */
+  beginProjection(): void {
+    // A cancelled initializer can update roots without ever reaching the scene.
+    // Snapshot the last projected graph once across those retries.
+    this.projecting ??= new Set(this.roots.values());
+  }
+
+  projectionFailed(liveClasses: Iterable<object>): void {
+    // Projection may fail after replacing just some components. Keep exactly
+    // their old and new entries, not the history of failed installations.
+    const entries = new Set([...(this.projecting ?? []), ...this.roots.values()]);
+    if (!entries.size) return;
+    const live = new Set(liveClasses);
+    // Re-exporting the same constructor from a new entry does not create
+    // another live class. Its latest graph already owns the shared module.
+    const owners = new Map<object, ModuleFile>();
+    for (const file of entries) {
+      if (file.entryClass && live.has(file.entryClass)) owners.set(file.entryClass, file);
+    }
+    this.projecting = new Set(owners.values());
+    this.releaseRetired();
+  }
+
+  projectionComplete(): void {
+    this.projecting = undefined;
+    this.releaseRetired();
+  }
+
   update(compiled: CompiledRuntimeScripts, externals: Readonly<Record<string, unknown>>): void {
     if (this.disposed) throw new Error("Runtime script modules disposed");
     const externalChanged =
       Object.keys(this.externals).length !== Object.keys(externals).length ||
       Object.keys(this.externals).some((key) => this.externals[key] !== externals[key]);
-    this.compiled = compiled;
-    this.externals = externals;
-    for (const path of this.roots.keys()) if (!compiled.entries[path]) this.roots.delete(path);
     if (externalChanged) {
       for (const file of this.cache.values()) this.retired.add(file);
       this.cache.clear();
     }
+    if (this.compiled === compiled && !externalChanged) return;
+    this.compiled = compiled;
+    this.externals = externals;
+    for (const path of this.roots.keys()) if (!compiled.entries[path]) this.roots.delete(path);
     // Reconcile existing outputs so unchanged chunks keep their URLs. Changed
     // dependency URLs propagate naturally through every importing module.
     for (const path of [...this.cache.keys()]) {
@@ -81,9 +112,14 @@ export class RuntimeScriptModules {
     if (!source) throw new Error(`Unknown output module '${path}'`);
     let code = source.code;
     const dependencies: ModuleFile[] = [];
+    const linked = new Map<string, ModuleFile>();
     for (const reference of [...source.imports].sort((a, b) => b.start - a.start)) {
-      const dependency = this.file(reference.path);
-      dependencies.push(dependency);
+      let dependency = linked.get(reference.path);
+      if (!dependency) {
+        dependency = this.file(reference.path);
+        linked.set(reference.path, dependency);
+        dependencies.push(dependency);
+      }
       const url = dependency.url;
       code = code.slice(0, reference.start) + JSON.stringify(url) + code.slice(reference.end);
     }
@@ -118,6 +154,8 @@ export class RuntimeScriptModules {
     try {
       const result = await (file.pending ??= import(/* @vite-ignore */ file.url));
       if (this.disposed) throw new Error("Runtime script modules disposed");
+      const type = (result as { default?: unknown }).default;
+      if (typeof type === "function") file.entryClass = type;
       this.roots.set(path, file);
       return result;
     } catch (error) {
@@ -161,8 +199,8 @@ export class RuntimeScriptModules {
   }
 
   private releaseRetired(): void {
-    if (this.loading) return;
-    const retained = this.reachable([...this.roots.values(), ...this.cache.values()]);
+    if (this.loading || !this.retired.size) return;
+    const retained = this.reachable([...this.roots.values(), ...(this.projecting ?? []), ...this.cache.values()]);
     for (const file of this.retired) {
       if (retained.has(file)) continue;
       hosts().delete(file.url);
@@ -181,6 +219,7 @@ export class RuntimeScriptModules {
     for (const file of this.cache.values()) this.retired.add(file);
     this.cache.clear();
     this.roots.clear();
+    this.projecting = undefined;
     // Pending user awaits may never settle; release our references on disposal.
     this.loading = 0;
     this.releaseRetired();

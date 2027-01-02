@@ -238,7 +238,7 @@
     },
     {
       "virtualPath": "Shader/Water/ocean-near-detailed.shaderc",
-      "path": "public/Shader/Water/ocean-near-detailed.54bc4bacebe144bf6979c086ed1d85e95a524212348edfbb4d870f4eff58dbb2.shaderc",
+      "path": "public/Shader/Water/ocean-near-detailed.27fdf1d0f85fcf84f87bec178f219a89c3631cdcebb0987cbffaafc335f6ae1f.shaderc",
       "type": "Shader",
       "dependencies": []
     },
@@ -250,7 +250,7 @@
     },
     {
       "virtualPath": "Shader/Water/WaterAotManifest.json",
-      "path": "public/Shader/Water/WaterAotManifest.4b47ef7efcc4326ebcd29731abfcb0b9314270c9cae70570b014367b9b6d8dc1.json",
+      "path": "public/Shader/Water/WaterAotManifest.0d2d966a4af40a18c742999f1843e0195822252881cb60aca7e7c4e2fa721e9f.json",
       "type": "JSON",
       "dependencies": [
         "Shader/Water/lake-heightfield-high-hybrid-v2.shaderc",

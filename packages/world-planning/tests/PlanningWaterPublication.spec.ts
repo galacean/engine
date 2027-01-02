@@ -4,6 +4,8 @@ import { exportPlanningRecipe } from "../src/spatial/PlanningDocument";
 import { PlanningSession } from "../src/spatial/PlanningSession";
 import { planningHeightmap } from "../src/semantic-study/PlanningHeightmap";
 import { planningAlphamap } from "../src/semantic-study/PlanningAlphamap";
+import { createPlanningRingQuery } from "../src/semantic-study/WorldPlanningTerrain";
+import { planningLakeCollarMinHeight } from "../src/spatial/hydrology/LakeRegions";
 import {
   compilePlanningSeedWorldData,
   planningSeedWorldDataSnapshot,
@@ -259,5 +261,113 @@ describe("PlanningWaterPublication & PlanningSeedWorldData root-cause invariants
         true
       )
     ).toBe("mixed-non-surface-intent");
+  }, 120000);
+
+  it("keeps water.digLake on local-native gate after generated-water materialization and Main.scene component key permutation", async () => {
+    const doc = createSeedPlanningDocument(1);
+    const session = new PlanningSession(exportPlanningRecipe(doc), undefined, doc);
+    await session.initialize();
+    const beforeDoc = session.export();
+    // Simulate legacy retired visual component on pre-roundtrip document
+    (beforeDoc.entities.world.components as Record<string, unknown>).buildingAppearance = { values: {} };
+    const beforePlan = session.result!.plan;
+    const beforeCompiled = compilePlanningSeedWorldData(beforePlan, {
+      height: planningHeightmap(beforePlan),
+      alpha: planningAlphamap(beforePlan)
+    });
+    const fakePrevious = {
+      plan: beforePlan,
+      data: stripPlanningTerrainNormalSamples(beforeCompiled),
+      revision: beforeDoc.revision,
+      vegetation: {},
+      world: { exactPrefabs: { exactInstances: [] }, applyAuthoringHeightPatch: () => {} },
+      masonry: { terrainEditPending: false }
+    } as any;
+
+    const lakeId = "lake:authored:dig-lake-roundtrip";
+    const hmap = planningHeightmap(beforePlan);
+    const landQueries = [beforePlan.land, ...beforePlan.islands].map((o) => createPlanningRingQuery(o));
+    const waterQueries = beforePlan.waters.map((w) => createPlanningRingQuery(w.outline));
+    let shoreline: { id: string; ring: string; x: number; z: number }[] | undefined;
+    let refLevel = 0;
+    for (let radiusOffset = 18; radiusOffset <= 120 && !shoreline; radiusOffset += 12) {
+      for (let dir = 0; dir < 8; dir++) {
+        const theta = (dir / 8) * Math.PI * 2;
+        const cx = beforePlan.spawn.x + Math.cos(theta) * radiusOffset;
+        const cz = beforePlan.spawn.z + Math.sin(theta) * radiusOffset;
+        const candidateRing = Array.from({ length: 8 }, (_, idx) => {
+          const angle = (idx / 8) * Math.PI * 2;
+          return {
+            id: `${lakeId}:shore:0:${idx}`,
+            ring: "shore",
+            x: cx + Math.cos(angle) * 8,
+            z: cz + Math.sin(angle) * 8
+          };
+        });
+        if (!landQueries.some((land) => land.containsPolygon(candidateRing))) continue;
+        if (waterQueries.some((water) => water.overlapsPolygon(candidateRing))) continue;
+        const collarMin = planningLakeCollarMinHeight(beforePlan, candidateRing, (p) => hmap.sample(p));
+        if (collarMin > 0.5) {
+          shoreline = candidateRing;
+          refLevel = Math.fround(collarMin - 0.15);
+          break;
+        }
+      }
+    }
+    expect(shoreline).toBeDefined();
+    const createReceipt = await session.createWater({
+      kind: "lake",
+      id: lakeId,
+      parameters: {
+        referenceLevel: refLevel,
+        levelOffsetM: 0,
+        depthM: 2.2,
+        bankWidthM: 3.0,
+        allowCarving: true,
+        shoreline: shoreline!
+      }
+    });
+    expect(createReceipt.status).toBe("accepted");
+    const afterResult = session.result!;
+    const roundTripped = session.export();
+
+    // 1. Materialize unmaterialized generated waters (as initializePlanningWater does before saving Main.scene)
+    for (const water of beforePlan.waters) {
+      if (water.kind !== "lake" && water.kind !== "river") continue;
+      if (roundTripped.entities[water.id]) continue;
+      const comp = water.kind === "lake" ? "lakes" : "rivers";
+      roundTripped.entities[water.id] = {
+        id: water.id,
+        name: water.label,
+        // Exercise both explicit "world" parent and omitted parent shell
+        ...(water.kind === "lake" ? { parent: "world" } : {}),
+        origin: "generated",
+        components: {
+          [comp]: {
+            base: { entity: "world", component: comp },
+            values: { enabled: true }
+          }
+        }
+      };
+    }
+
+    // 2. Permute world.components & nested component.values insertion order + inject undefined keys
+    // (reproducing writePlanningProjectSource -> readPlanningProjectSource -> restorePlanningEntity)
+    const worldEntity = roundTripped.entities.world!;
+    const reversedCompEntries = Object.entries(worldEntity.components)
+      .reverse()
+      .map(([compKey, compVal]) => [
+        compKey,
+        {
+          ...compVal,
+          base: compVal.base ?? undefined,
+          values: Object.fromEntries([...Object.entries(compVal.values).reverse(), ["__transientUndefined", undefined]])
+        }
+      ]);
+    worldEntity.components = Object.fromEntries(reversedCompEntries) as typeof worldEntity.components;
+
+    expect(
+      planningSurfacePublicationGate(fakePrevious, beforeDoc, roundTripped, afterResult, false, undefined, true)
+    ).toBeUndefined();
   }, 120000);
 });

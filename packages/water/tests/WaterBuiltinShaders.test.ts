@@ -74,9 +74,14 @@ it.each(["lake", "river", "ocean"] as const)(
     const source = WATER_BUILTIN_SHADER_SOURCES[profile];
     expect(await digestSha256Hex(new TextEncoder().encode(source))).toBe(sourceHashes[profile]);
     expect(source.match(/,\s*Texture2D\)/g)).toHaveLength(WATER_MATERIAL_TEXTURE_SLOTS[profile].length);
-    expect(source.match(/Header\(/g)).toHaveLength(
-      new Set(WATER_MATERIAL_TEXTURE_SLOTS[profile].map((slot) => slot.group)).size
-    );
+    if (profile === "ocean") {
+      expect(source.match(/Header\(/g)).toHaveLength(1);
+      expect(source.match(/Collapsible\(/g)).toHaveLength(6);
+    } else {
+      expect(source.match(/Header\(/g)).toHaveLength(
+        new Set(WATER_MATERIAL_TEXTURE_SLOTS[profile].map((slot) => slot.group)).size
+      );
+    }
     expect(source).not.toContain("material_WaterRiverDrops(");
     expect(source).not.toContain("material_Water_look_riverDrops_");
     expect(source).toMatch(/sampler2D\s+/);

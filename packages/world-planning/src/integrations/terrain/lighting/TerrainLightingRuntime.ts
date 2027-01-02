@@ -537,6 +537,8 @@ export interface TerrainEnvironmentTransition {
   captureTarget(): { ready: boolean; clouds: VolumetricCloudMaterial };
   restoreSourceLighting(): void;
   advance(progress: number): void;
+  /** Progress of the weather and season inputs captured in the IBL target. */
+  getLightingProgress?(): number;
   release(completed: boolean): void;
 }
 
@@ -551,6 +553,7 @@ export class TerrainLightingRuntime {
   private readonly _scene: Scene;
   private readonly _directLight: DirectLight;
   private readonly _postProcess: TerrainPostProcessRuntime;
+  private _dayPostProcessBaseline: Readonly<TerrainPostProcessPreset> = TERRAIN_DAY_POST_PROCESS_PRESET;
   private readonly _environmentAdapter: DayNightEnvironmentAdapter;
   private readonly _moonLighting: DayNightMoonLighting;
   private readonly _proceduralSky: DayNightProceduralSky;
@@ -631,13 +634,20 @@ export class TerrainLightingRuntime {
   private _environmentTransitionFactory?: (duration: number) => TerrainEnvironmentTransition;
   private _environmentTransition: TerrainEnvironmentTransition | null = null;
   private _environmentBakePending = false;
-  private readonly _timeTransition = new TerrainTimeTransition((hours, finished, progress) => {
+  private readonly _timeTransition = new TerrainTimeTransition(this._applyTimeTransition.bind(this));
+
+  private _applyTimeTransition(hours: number, finished: boolean, progress: number, clockProgress: number): void {
     this.system.clock.paused = true;
     this.system.setTimeHours(hours);
     this._environmentTransition?.advance(progress);
-    if (this._timeIBLTransition) this._iblBaker.blendTransition(progress);
-    else if (finished) this._requestProceduralSkyBake(true);
-  });
+    if (this._timeIBLTransition) {
+      // Both endpoints are shared. Wind, precipitation and lightning do not extend the sky blend.
+      const skyProgress = this._environmentTransition?.getLightingProgress?.() ?? progress;
+      this._iblBaker.blendTransition(Math.min(clockProgress, skyProgress));
+    } else if (finished) {
+      this._requestProceduralSkyBake(true);
+    }
+  }
 
   /**
    * Captures the Project-loaded daylight state and installs a paused reproducible clock.
@@ -1512,12 +1522,13 @@ export class TerrainLightingRuntime {
     }
   }
 
-  /** Moves forward to the target hour over real seconds; resolves at arrival, rejects on interruption. */
+  /** Move the clock over its own interval, keeping the IBL endpoints locked for the full environment blend. */
   async transitionTime(
     timeHours: number,
     durationSeconds: number,
     signal: AbortSignal,
-    fromTimeHours?: number
+    fromTimeHours?: number,
+    environmentDuration = durationSeconds
   ): Promise<void> {
     this._assertAlive();
     if (signal.aborted) throw new Error("World time transition cancelled");
@@ -1527,7 +1538,9 @@ export class TerrainLightingRuntime {
       ) ||
       !Number.isFinite(durationSeconds) ||
       durationSeconds < 0 ||
-      durationSeconds > 60
+      !Number.isFinite(environmentDuration) ||
+      environmentDuration < durationSeconds ||
+      environmentDuration > 60
     ) {
       throw new RangeError("Time must be 0–24 hours and transition duration 0–60 seconds");
     }
@@ -1560,9 +1573,9 @@ export class TerrainLightingRuntime {
     const forwardAbort = () => controller.abort();
     signal.addEventListener("abort", forwardAbort, { once: true });
     controller.signal.addEventListener("abort", onAbort, { once: true });
-    const timeout = setTimeout(forwardAbort, 70_000 + durationSeconds * 1000);
+    const timeout = setTimeout(forwardAbort, 70_000 + environmentDuration * 1000);
     try {
-      participant = this._environmentTransitionFactory?.(durationSeconds);
+      participant = this._environmentTransitionFactory?.(environmentDuration);
       this._environmentTransition = participant ?? null;
       await this._iblBaker.prepareTransition(
         () => {
@@ -1586,7 +1599,8 @@ export class TerrainLightingRuntime {
         durationSeconds,
         controller.signal,
         undefined,
-        !!participant
+        !!participant,
+        participant ? environmentDuration : durationSeconds
       );
       this._iblBaker.finishTransition();
       completed = true;
@@ -1907,10 +1921,52 @@ export class TerrainLightingRuntime {
     );
   }
 
+  /** Updates the authored post-process baseline (`postExposure` acts as additive EV compensation over night dark-adaptation). */
+  setDayPostProcessBaseline(patch?: Partial<TerrainPostProcessPreset>): void {
+    this._assertAlive();
+    this._dayPostProcessPatch =
+      patch && Object.keys(patch).length > 0
+        ? Object.freeze({
+            ...patch,
+            ...(patch.bloomTint ? { bloomTint: Object.freeze([...patch.bloomTint] as const) } : {})
+          })
+        : undefined;
+    this._dayPostProcessBaseline = this._dayPostProcessPatch
+      ? Object.freeze({
+          ...TERRAIN_DAY_POST_PROCESS_PRESET,
+          ...this._dayPostProcessPatch,
+          bloomTint: this._dayPostProcessPatch.bloomTint ?? TERRAIN_DAY_POST_PROCESS_PRESET.bloomTint
+        })
+      : TERRAIN_DAY_POST_PROCESS_PRESET;
+    this._applyWeatherPostProcess();
+  }
+
+  private _dayPostProcessPatch?: Readonly<Partial<TerrainPostProcessPreset>>;
+
   private _applyWeatherPostProcess(): void {
+    const patch = this._dayPostProcessPatch;
+    const dayBaseline = this._dayPostProcessBaseline;
+    const nightPreset = !patch
+      ? TERRAIN_NIGHT_POST_PROCESS_PRESET
+      : {
+          ...TERRAIN_NIGHT_POST_PROCESS_PRESET,
+          // `postExposure` is EV exposure compensation (default 0 EV): preserve additive +1.0 EV night dark-adaptation
+          // and monotonic response at any hour when the user adjusts exposure during day or night.
+          ...(patch.postExposure !== undefined
+            ? { postExposure: patch.postExposure + TERRAIN_NIGHT_POST_PROCESS_PRESET.postExposure }
+            : {}),
+          ...(patch.temperature !== undefined ? { temperature: patch.temperature } : {}),
+          ...(patch.tint !== undefined ? { tint: patch.tint } : {}),
+          ...(patch.contrast !== undefined ? { contrast: patch.contrast } : {}),
+          ...(patch.saturation !== undefined ? { saturation: patch.saturation } : {}),
+          ...(patch.bloomTint !== undefined ? { bloomTint: patch.bloomTint } : {}),
+          ...(patch.bloomThreshold !== undefined ? { bloomThreshold: patch.bloomThreshold } : {}),
+          ...(patch.bloomIntensity !== undefined ? { bloomIntensity: patch.bloomIntensity } : {}),
+          ...(patch.bloomScatter !== undefined ? { bloomScatter: patch.bloomScatter } : {})
+        };
     this._postProcess.applyBlendedPreset(
-      TERRAIN_DAY_POST_PROCESS_PRESET,
-      TERRAIN_NIGHT_POST_PROCESS_PRESET,
+      dayBaseline,
+      nightPreset,
       this.system.state.nightFactor,
       this._weatherExposureOffset
     );

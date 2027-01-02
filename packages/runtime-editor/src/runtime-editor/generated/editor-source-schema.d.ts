@@ -140,7 +140,7 @@ declare global {
    *
    * 默认值省略规则：
    * - position: [0,0,0], rotation: [0,0,0], scale: [1,1,1]
-   * - isActive: true, layer: 0, isLocked: false
+   * - isActive: true, layer: 1 (Layer.Layer0), isLocked: false
    * - children: [], components: []
    */
   interface GalaceanEntitySchema {
@@ -159,7 +159,7 @@ declare global {
     components?: SourceComponentId[];
     /** 省略 = true */
     isActive?: boolean;
-    /** Layer bitmask，省略 = 0 (Layer.Nothing) */
+    /** Layer bitmask，省略 = 1 (Layer.Layer0，默认可见渲染层) */
     layer?: number;
     /** 省略 = false */
     isLocked?: boolean;

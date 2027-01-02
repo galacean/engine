@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 import { vi } from "vitest";
 import { AssetPromise, AssetType, Scene, Shader, Texture2D, Texture2DArray, Vector3, type Engine, type Entity } from "@galacean/engine";
+import { ImageDecoder } from "../../../../packages/loader/src/ImageDecoder.ts";
 import { KTX2Container } from "../../../../packages/loader/src/ktx2/KTX2Container.ts";
 import { KTX2Loader } from "../../../../packages/loader/src/ktx2/KTX2Loader.ts";
 import { ProjectRegexScanner } from "@galacean/engine-project/project-files/project-regex-scanner.ts";
@@ -43,6 +44,9 @@ import type {
 import { toAgentValue } from "@galacean/engine-ai-chat/ai-chat/agent-values.ts";
 import { agentTypecheckLibraries } from "@galacean/engine-ai-chat/script-checking/typecheck-libraries.ts";
 import type { RetrievalClient } from "@galacean/engine-retrieval/retrieval/index.ts";
+import retrievalCatalogJson from "../../../../packages/retrieval/src/retrieval/catalog.json";
+import { RetrievalLibrary } from "@galacean/engine-retrieval/retrieval/src/library.ts";
+import { createHttpStorage, type ResourceStorage } from "@galacean/engine-retrieval/retrieval/src/storage.ts";
 import type {
   AssetCandidate,
   AssetResourceSet,
@@ -80,22 +84,47 @@ import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/
 import * as planningHeightmaps from "@galacean/engine-world-planning/semantic-study/PlanningHeightmap";
 import { createNativeWaterAgentPackage } from "@galacean/engine-world-planning/spatial/runtime/NativeWaterAgent.ts";
 import { WATER_QUERY_CONTRACTS } from "@galacean/engine-world-planning/spatial/runtime/WaterQueryContract.ts";
-import type {
-  SeedWorldAuthoringResource,
-  SeedWorldEnginePort,
-  SeedWorldLiveState,
-  SeedWorldObject,
-  SeedWorldPointOrderField,
-  SeedWorldResolvedSpatialTarget,
-  SeedWorldResourceMutation,
-  SeedWorldSpatialTarget
+import { worldTemplate } from "@galacean/engine-world-planning/spatial/WorldTemplateCatalog.ts";
+import { worldTemplateEcology } from "@galacean/engine-world-planning/spatial/WorldTemplateEcology.ts";
+import { naturalVegetationDensity } from "@galacean/engine-world-planning/planning-data/NaturalVegetationProfile.ts";
+import { defaultPoiLayout } from "@galacean/engine-world-planning/semantic-study/PoiDistribution.ts";
+import { worldTemplatePaletteValues } from "@galacean/engine-world-planning/spatial/WorldTemplateAuthoring.ts";
+import { WORLD_TEMPLATE_ART } from "@galacean/engine-world-planning/spatial/WorldTemplateArtDirection.ts";
+import { resolveWorldTemplateScene, resolveWorldTemplateView } from "@galacean/engine-world-planning/spatial/WorldTemplateView.ts";
+import {
+  placeTemplatePlants,
+  templateProceduralPlants,
+  templateVegetationAssets
+} from "@galacean/engine-world-planning/spatial/WorldTemplateVegetation.ts";
+import { compileAuthoredVegetation } from "@galacean/engine-world-planning/spatial/ecology/AuthoredVegetation.ts";
+import type { PlanningResource } from "@galacean/engine-world-planning/spatial/PlanningResources.ts";
+import { querySeedAnimalCatalog } from "../../../demos/seed-world/src/planning/spatial/runtime/PlanningAnimalCatalog.ts";
+import {
+  matchesSeedWorldPointSpatialFilter,
+  seedWorldPointSpatialBounds,
+  type SeedWorldAuthoringResource,
+  type SeedWorldEnginePort,
+  type SeedWorldEnvironmentUpdateInput,
+  type SeedWorldLiveState,
+  type SeedWorldObject,
+  type SeedWorldPointOrderField,
+  type SeedWorldResolvedSpatialTarget,
+  type SeedWorldResourceMutation,
+  type SeedWorldSpatialTarget
 } from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort.ts";
 import { SeedWorldAgentApplication } from "../../../demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts";
 import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../../../demos/seed-world/agent-adapter/SeedWorldEngineDraft.ts";
 import { createSeedWorldWaterAgentKnowledge } from "../../../demos/seed-world/agent-adapter/SeedWorldKnowledge.ts";
 import * as planningResources from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningResources.ts";
 import type { SeedWorldPlanningService } from "../../../demos/seed-world/agent-adapter/SeedWorldPlanningService.ts";
-import type { SeedWorldAnimalService } from "../../../demos/seed-world/agent-adapter/ports/SeedWorldAnimalService.ts";
+import type {
+  SeedWorldAnimalCommand,
+  SeedWorldAnimalDeleteReceipt,
+  SeedWorldAnimalService,
+  SeedWorldAnimalSpawn,
+  SeedWorldAnimalSpawnReceipt,
+  SeedWorldAnimalUpdateReceipt
+} from "../../../demos/seed-world/agent-adapter/ports/SeedWorldAnimalService.ts";
 import type { SeedWorldParameterAuthoring } from "../../../demos/seed-world/agent-adapter/tools/parameter-tools.ts";
 import { createSeedWorldChatAgentConfiguration } from "../../../demos/seed-world/assistant/SeedWorldChatAgentRuntime.ts";
 import { seedWorldProjectFormats } from "../../../demos/seed-world/SeedWorldProjectFormats.ts";
@@ -251,6 +280,60 @@ const HELICOPTER_CANDIDATE: AssetCandidate = {
   usageExcerpt: "使用 editor.asset.import 导入 helicopter.glb 后通过 Prefab/Entity 放置到场景中。"
 };
 
+const CACHED_HTTP_BYTES = new Map<string, Uint8Array>();
+const CACHED_RETRIEVAL_STORAGE: ResourceStorage = {
+  async read(url, options) {
+    const cached = CACHED_HTTP_BYTES.get(url);
+    if (cached) {
+      if (options?.maxBytes !== undefined && cached.byteLength > options.maxBytes) {
+        throw new RangeError(`Resource exceeds budget (${cached.byteLength} > ${options.maxBytes}): ${url}`);
+      }
+      return cached;
+    }
+    const bytes = await createHttpStorage().read(url, options);
+    if (bytes.byteLength <= 8 * 1024 * 1024) {
+      CACHED_HTTP_BYTES.set(url, bytes);
+    }
+    return bytes;
+  }
+};
+
+let sharedRetrievalLibraryPromise: Promise<RetrievalLibrary | null> | undefined;
+function getSharedRetrievalLibrary(): Promise<RetrievalLibrary | null> {
+  if (!sharedRetrievalLibraryPromise) {
+    const manifestUrl = (retrievalCatalogJson as { manifestUrl?: string | null }).manifestUrl;
+    sharedRetrievalLibraryPromise = manifestUrl
+      ? RetrievalLibrary.open(manifestUrl, { storage: CACHED_RETRIEVAL_STORAGE, summaryCacheBlocks: 64 }).catch(() => {
+          sharedRetrievalLibraryPromise = undefined;
+          return null;
+        })
+      : Promise.resolve(null);
+  }
+  return sharedRetrievalLibraryPromise;
+}
+
+function parseImageDimensions(data: ArrayBuffer | ArrayBufferView): { width: number; height: number } {
+  const bytes =
+    data instanceof Uint8Array
+      ? data
+      : ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : new Uint8Array(data);
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  return { width: 1, height: 1 };
+}
+
 const SHARED_TYPECHECK_LIBRARIES = {
   ...agentTypecheckLibraries,
   "/lib.dom.d.ts": LIB_DOM_TEXT,
@@ -403,14 +486,15 @@ export interface HeadlessSeedWorldFixture {
   readonly farmingArea: FarmingAreaComponent;
   readonly state: {
     getLiveState(): SeedWorldLiveState;
+    getPlanningDocument(): { plan: IslandPlan; authoredResources: (SeedWorldAuthoringResource | VegetationColorResource)[] };
     getResources(): readonly SeedWorldAuthoringResource[];
     getObjects(): readonly SeedWorldObject[];
     getRemovedIds(): readonly string[];
     getEnvironmentMutations(): readonly Record<string, unknown>[];
     getRiversCreated(): readonly PlanningWaterCreation[];
     getParameterState(): { activationDistance: number; versionToken: string; applyCalls: unknown[]; plantMaterialOverrides: Record<string, number> };
-    getAnimalSpawns(): readonly Record<string, unknown>[];
-    getAnimalCommands(): readonly Record<string, unknown>[];
+    getAnimalSpawns(): readonly SeedWorldAnimalSpawn[];
+    getAnimalCommands(): readonly SeedWorldAnimalCommand[];
     getAnimalReceipts(): readonly Record<string, unknown>[];
     getTeleports(): readonly Record<string, unknown>[];
     getAgentConfiguration(): AgentConfiguration;
@@ -427,8 +511,35 @@ export interface HeadlessSeedWorldFixture {
 function waterAgentKnowledge() {
   return createSeedWorldWaterAgentKnowledge(
     WATER_QUERY_CONTRACTS.map((item) => item.name),
-    { includeDigRiver: true }
+    { includeDigRiver: true, includeDigLake: true }
   );
+}
+
+function polygonShoreDistance(
+  shoreline: readonly { ring?: string; x: number; z: number }[] | undefined,
+  x: number,
+  z: number
+): { inside: boolean; distanceToEdge: number } | undefined {
+  if (!Array.isArray(shoreline)) return undefined;
+  const ring = shoreline.filter((pt) => !pt.ring || pt.ring === "shore");
+  if (ring.length < 3) return undefined;
+  let inside = false;
+  let minEdgeDist = Number.POSITIVE_INFINITY;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i]!.x,
+      zi = ring[i]!.z;
+    const xj = ring[j]!.x,
+      zj = ring[j]!.z;
+    const intersects = zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi;
+    if (intersects) inside = !inside;
+    const dx = xj - xi,
+      dz = zj - zi;
+    const lenSq = dx * dx + dz * dz;
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / lenSq)) : 0;
+    const dist = Math.hypot(x - (xi + t * dx), z - (zi + t * dz));
+    if (dist < minEdgeDist) minEdgeDist = dist;
+  }
+  return { inside, distanceToEdge: minEdgeDist };
 }
 
 function hash64(seed: number): string {
@@ -436,8 +547,7 @@ function hash64(seed: number): string {
 }
 
 function createViewSnapshotsMock() {
-  const headlessUnavailableError = () =>
-    new Error("View snapshots are unavailable in this headless environment; rely on scene, asset, and runtime inspection tools to verify.");
+  const headlessUnavailableError = () => new Error("View snapshots are unavailable");
   const budget = {
     limit: 64 * 1024 * 1024,
     stats: { total: 0, image: 0, identity: 0, temporary: 0 },
@@ -542,6 +652,8 @@ function installLocalWorkerShim(): () => void {
 
 export async function createHeadlessSeedWorldFixture(options: {
   caseId: string;
+  templateId?: string;
+  seed?: number;
   transformConfiguration?: (base: AgentConfiguration) => AgentConfiguration;
 } = { caseId: "default" }): Promise<HeadlessSeedWorldFixture> {
   ensureEngineLoadersRegistered();
@@ -560,6 +672,17 @@ export async function createHeadlessSeedWorldFixture(options: {
       return Shader.find("blinn-phong") ?? Shader.find("unlit");
     }
   }) as typeof Shader.create);
+
+  const imageDecodeSpy = vi.spyOn(ImageDecoder, "_decode").mockImplementation((data) => {
+    const { width, height } = parseImageDimensions(data);
+    return AssetPromise.resolve({
+      width,
+      height,
+      naturalWidth: width,
+      naturalHeight: height,
+      complete: true
+    } as unknown as HTMLImageElement);
+  });
 
   const ktx2LoadSpy = vi.spyOn(KTX2Loader.prototype, "load").mockImplementation(function (item, resourceManager) {
     return new AssetPromise<Texture2D | Texture2DArray>(async (resolve) => {
@@ -593,19 +716,57 @@ export async function createHeadlessSeedWorldFixture(options: {
     configurable: true
   });
 
+  const rootSeed = options.seed ?? 42;
+  const isTemplateEval = Boolean(options.templateId);
+  const authoredTemplate =
+    options.templateId && options.templateId !== "original" ? worldTemplate(options.templateId) : undefined;
+  if (options.templateId && options.templateId !== "original" && !authoredTemplate) {
+    throw new Error(`Unknown world template '${options.templateId}'`);
+  }
+  const authoredTemplateArt = authoredTemplate ? WORLD_TEMPLATE_ART[authoredTemplate.id] : undefined;
+  const isAuthoredTemplate = Boolean(authoredTemplate);
+  // Mirror production composition order: art.landscape + art.initialLandscape are authored into the layout first,
+  // then worldTemplateEcology fills habitat defaults beneath authored values; only per-layer densities gate natural plants.
+  // Templates whose effective natural layer keeps trees/shrubs retain population-sourced woody objects; others start bare.
+  const templateHasNativeWoodyVegetation = (() => {
+    if (!authoredTemplate) return true;
+    const art = authoredTemplateArt as unknown as
+      | { landscape?: Record<string, number>; initialLandscape?: Record<string, number> }
+      | undefined;
+    const authoredValues: Record<string, number> = { ...art?.landscape, ...art?.initialLandscape };
+    const authoredVegetation = Object.fromEntries(
+      Object.entries(authoredValues)
+        .filter(([key]) => key.startsWith("vegetation."))
+        .map(([key, value]) => [key.slice("vegetation.".length), value])
+    );
+    const base = defaultPoiLayout();
+    const baseLandscape = base.landscape as unknown as { vegetation?: Record<string, number> };
+    const authoredLayout = {
+      ...base,
+      landscape: { ...base.landscape, vegetation: { ...baseLandscape.vegetation, ...authoredVegetation } }
+    } as typeof base;
+    const effective = worldTemplateEcology(authoredTemplate.id, authoredLayout);
+    const density = naturalVegetationDensity(
+      (effective.landscape as unknown as { vegetation?: Record<string, number> }).vegetation
+    );
+    return (density.trees ?? 0) > 0 || (density.shrubs ?? 0) > 0;
+  })();
+  const clearsNativeWoodyVegetation = isAuthoredTemplate && !templateHasNativeWoodyVegetation;
+  const hasInitialLake =
+    !authoredTemplate || Boolean(authoredTemplateArt?.water?.length || authoredTemplateArt?.resolveWater);
+  const initialViewerPos: [number, number, number] = isTemplateEval ? [0, 2, 12] : [0, 2, 0];
   let revision = 3;
   let resourceSerial = 0;
   let liveState: SeedWorldLiveState = {
-    world: { rootSeed: 42, sizeMetres: 1024, origin: [-512, -512] },
-    camera: { mode: "roam", position: [0, 2, 0], forward: [0, 0, -1] },
-    plan: { summitCount: 1, riverReachCount: 0, roadCount: 0, poiCount: 0 },
+    world: { rootSeed, sizeMetres: 1024, origin: [-512, -512] },
+    camera: { mode: "roam", position: initialViewerPos, forward: [0, 0, -1] },
+    plan: { summitCount: isAuthoredTemplate ? 0 : 1, riverReachCount: 0, roadCount: 0, poiCount: 0 },
     population: {
       residentCellCount: 1,
-      residentAcceptedCounts: { tree: 3, shrub: 0, flower: 0, grass: 0 },
-      submittedCounts: { tree: 3, shrub: 0, flower: 0, grass: 0 }
+      residentAcceptedCounts: { tree: clearsNativeWoodyVegetation ? 0 : 3, shrub: 0, flower: 0, grass: 0 },
+      submittedCounts: { tree: clearsNativeWoodyVegetation ? 0 : 3, shrub: 0, flower: 0, grass: 0 }
     },
-    decorations: { rocks: 1, mushrooms: 0, lotus: 0 },
-    water: { ready: true, visible: true, bodyCount: 1, chunkCount: 4, hostRevision: 1 },
+    decorations: { rocks: isTemplateEval ? 0 : 1, mushrooms: 0, lotus: 0 },
     lighting: {
       timeHours: 10.5,
       phase: "day",
@@ -633,26 +794,9 @@ export async function createHeadlessSeedWorldFixture(options: {
     }
   };
 
-  const resources: SeedWorldAuthoringResource[] = [
-    {
-      resourceType: "water-body",
-      resourceId: "authored-lake-1",
-      contentHash: hash64(3),
-      properties: {
-        kind: "lake",
-        x: 4,
-        z: 4,
-        radiusMetres: 4,
-        depthMetres: 2,
-        shorelineIrregularity: 0.2,
-        canonicalWaterLevelMetres: 0.5,
-        minimumWaterLevelMetres: -1.5,
-        maximumWaterLevelMetres: 1.5,
-        waterLevelMetres: 0.5,
-        seed: 1
-      }
-    }
-  ];
+  // The native lake is a scene component. Only planning edits belong in authored resources.
+  const resources: SeedWorldAuthoringResource[] = [];
+  let waterRevision = 1;
   const vegetationColors: VegetationColorResource[] = [];
 
   const createDefaultTreeShape = () => ({
@@ -669,48 +813,54 @@ export async function createHeadlessSeedWorldFixture(options: {
     barkColorRgb: [108, 84, 62] as [number, number, number]
   });
 
-  const objects: SeedWorldObject[] = [
-    {
-      worldId: "seed-world-42",
-      objectId: "tree-pine-near",
-      objectKind: "tree",
-      worldRevision: 3,
-      position: [6, 0, -9],
-      footprintMetres: [2, 2],
-      source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "pine", treeRecipeId: "pine", treeEffectIndex: 1, yawRadians: 0, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
-    },
-    {
-      worldId: "seed-world-42",
-      objectId: "tree-oak-mid",
-      objectKind: "tree",
-      worldRevision: 3,
-      position: [14, 0, -20],
-      footprintMetres: [2, 2],
-      source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "oak", treeRecipeId: "oak", treeEffectIndex: 2, yawRadians: 0.5, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
-    },
-    {
-      worldId: "seed-world-42",
-      objectId: "tree-birch-far",
-      objectKind: "tree",
-      worldRevision: 3,
-      position: [-25, 0, 22],
-      footprintMetres: [2, 2],
-      source: { kind: "population", sourceId: "natural-forest" },
-      properties: { treeSpeciesProfileKey: "birch", treeRecipeId: "birch", treeEffectIndex: 3, yawRadians: 1.2, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
-    },
-    {
-      worldId: "seed-world-42",
-      objectId: "rock-north",
-      objectKind: "rock",
-      worldRevision: 3,
-      position: [0, 8, -45],
-      footprintMetres: [24, 24],
-      source: { kind: "authoring", sourceId: "initial-hill-1" },
-      properties: { elevationMetres: 8, radiusMetres: 12 }
-    }
-  ];
+  const objects: SeedWorldObject[] = clearsNativeWoodyVegetation
+    ? []
+    : [
+        {
+          worldId: "seed-world-42",
+          objectId: "tree-pine-near",
+          objectKind: "tree",
+          worldRevision: 3,
+          position: [6, 0, -9],
+          footprintMetres: [2, 2],
+          source: { kind: "population", sourceId: "natural-forest" },
+          properties: { treeSpeciesProfileKey: "pine", treeRecipeId: "pine", treeEffectIndex: 1, yawRadians: 0, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
+        },
+        {
+          worldId: "seed-world-42",
+          objectId: "tree-oak-mid",
+          objectKind: "tree",
+          worldRevision: 3,
+          position: [14, 0, -20],
+          footprintMetres: [2, 2],
+          source: { kind: "population", sourceId: "natural-forest" },
+          properties: { treeSpeciesProfileKey: "oak", treeRecipeId: "oak", treeEffectIndex: 2, yawRadians: 0.5, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
+        },
+        {
+          worldId: "seed-world-42",
+          objectId: "tree-birch-far",
+          objectKind: "tree",
+          worldRevision: 3,
+          position: [-25, 0, 22],
+          footprintMetres: [2, 2],
+          source: { kind: "population", sourceId: "natural-forest" },
+          properties: { treeSpeciesProfileKey: "birch", treeRecipeId: "birch", treeEffectIndex: 3, yawRadians: 1.2, scale: [1, 1, 1], treeShape: createDefaultTreeShape() }
+        },
+        ...(options.templateId
+          ? []
+          : [
+              {
+                worldId: "seed-world-42",
+                objectId: "rock-north",
+                objectKind: "rock" as const,
+                worldRevision: 3,
+                position: [0, 8, -45] as const,
+                footprintMetres: [24, 24] as [number, number],
+                source: { kind: "authoring" as const, sourceId: "initial-hill-1" },
+                properties: { elevationMetres: 8, radiusMetres: 12 }
+              }
+            ])
+      ];
 
   const removedIds = new Set<string>();
   const environmentMutations: Record<string, unknown>[] = [];
@@ -719,14 +869,16 @@ export async function createHeadlessSeedWorldFixture(options: {
   const lakeCenter = { x: 4, z: 4 };
   const waterSurfaceElevation = 0.5;
   const teleports: Record<string, unknown>[] = [];
-  const animalSpawns: Record<string, unknown>[] = [];
-  const animalCommands: Record<string, unknown>[] = [];
+  const animalCommands: SeedWorldAnimalCommand[] = [];
   const animalReceipts: Record<string, unknown>[] = [];
   let activationDistance = 256;
   let paramVersionToken = "v1";
   let paramVersionCounter = 1;
   const paramApplyCalls: unknown[] = [];
-  const plantMaterialOverrides: Record<string, number> = {};
+  const templatePlantPalette = authoredTemplate
+    ? (worldTemplatePaletteValues(authoredTemplate.id, rootSeed).plantMaterial ?? {})
+    : {};
+  const plantMaterialOverrides: Record<string, number> = { ...templatePlantPalette };
   const plantMaterialDefaults: Record<string, number> = {};
   const plantMaterialFields: Array<Record<string, unknown>> = [];
   for (const slot of PLANT_MATERIAL_SLOTS) {
@@ -749,9 +901,52 @@ export async function createHeadlessSeedWorldFixture(options: {
     });
   }
 
-  const applyEnvironmentPatch = (input: Record<string, unknown>) => {
-    environmentMutations.push(structuredClone(input));
-    const environment = { ...liveState.environment };
+  // The editor restores only keys present in the target settings. Defaults and edits use
+  // the same channel values, including both members of an atomic precipitation update.
+  const environmentTargets = (
+    { lighting, environment: next }: SeedWorldLiveState,
+    edit?: { input: SeedWorldEnvironmentUpdateInput; previous: SeedWorldLiveState["environment"] }
+  ): SeedWorldEnvironmentUpdateInput => {
+    const { input, previous } = edit ?? {};
+    // Presets can change multiple channels. Record the resolved values so an undo
+    // can restore one channel without replaying the preset over other edits.
+    const precipitation = input?.precipitation ||
+      previous?.rainIntensity !== next.rainIntensity || previous?.snowIntensity !== next.snowIntensity;
+    const lightning = input?.lightning ||
+      previous?.lightningFrequency !== next.lightningFrequency || previous?.lightningIntensity !== next.lightningIntensity;
+    const atmosphere = {
+      ...input?.atmosphere,
+      ...(!edit && { skyColorRgb: next.skyColorRgb ?? null }),
+      ...(previous?.cloudCoverage !== next.cloudCoverage && { cloudiness: next.cloudCoverage }),
+      ...(previous?.fogIntensity !== next.fogIntensity && { fogIntensity: next.fogIntensity })
+    };
+    return {
+      transitionDuration: input?.transitionDuration ?? 0,
+      waitForIbl: input?.waitForIbl ?? false,
+      ...(input?.fromTimeHours !== undefined && { fromTimeHours: input.fromTimeHours }),
+      ...((!edit || input?.timeHours !== undefined) && { timeHours: lighting.timeHours }),
+      ...((!edit || input?.season !== undefined) && { season: next.season }),
+      ...(Object.keys(atmosphere).length > 0 && { atmosphere }),
+      ...((!edit || input?.wind) && {
+        wind: {
+          speedMetresPerSecond: next.windSpeed,
+          directionDegrees: next.windDirectionDegrees,
+          gustiness: next.windGustiness,
+          turbulence: next.windTurbulence
+        }
+      }),
+      ...(precipitation && {
+        precipitation: { rainIntensity: next.rainIntensity, snowIntensity: next.snowIntensity }
+      }),
+      ...(lightning && {
+        lightning: { frequency: next.lightningFrequency, intensity: next.lightningIntensity }
+      })
+    };
+  };
+
+  // Opening an edit also projects retained settings. Only activation writes to the live world.
+  const projectEnvironment = (current: SeedWorldLiveState, input: Record<string, unknown>): SeedWorldLiveState => {
+    const environment = { ...current.environment };
     if (typeof input.season === "string") environment.season = input.season as typeof environment.season;
     const preset = input.weatherPreset as string | undefined;
     if (preset === "clear") {
@@ -789,7 +984,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       });
     }
     let explicitPrecipKind = false;
-    let touchedPrecipChannels = false;
+    let touchedPrecipChannels = preset !== undefined;
     if (typeof input.precipitation === "string") {
       environment.precipitation = input.precipitation as typeof environment.precipitation;
       explicitPrecipKind = true;
@@ -895,7 +1090,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       if (typeof wind.gustiness === "number") environment.windGustiness = wind.gustiness;
       if (typeof wind.turbulence === "number") environment.windTurbulence = wind.turbulence;
     }
-    const timeHours = typeof input.timeHours === "number" ? input.timeHours : liveState.lighting.timeHours;
+    const timeHours = typeof input.timeHours === "number" ? input.timeHours : current.lighting.timeHours;
     const phase =
       timeHours >= 5 && timeHours < 7
         ? "dawn"
@@ -904,15 +1099,18 @@ export async function createHeadlessSeedWorldFixture(options: {
           : timeHours >= 17 && timeHours < 19.5
             ? "dusk"
             : "night";
-    liveState = {
-      ...liveState,
-      lighting: { ...liveState.lighting, timeHours, phase },
+    return {
+      ...current,
+      lighting: { ...current.lighting, timeHours, phase },
       environment
     };
   };
 
+  const baseHeightAt = (x: number, z: number): number => (isAuthoredTemplate ? 0 : syntheticHeightAt(x, z));
+  const baseSlopeAt = (x: number, z: number): number => (isAuthoredTemplate ? 0.05 : syntheticSlopeAt(x, z));
+
   const effectiveHeightAt = (x: number, z: number): number => {
-    let h = syntheticHeightAt(x, z);
+    let h = baseHeightAt(x, z);
     for (const r of resources) {
       const p = r.properties as Record<string, any> | undefined;
       if (!p) continue;
@@ -982,27 +1180,58 @@ export async function createHeadlessSeedWorldFixture(options: {
   };
 
   const realizeVegetation = (resourceId: string, val: any): number => {
+    const worldSize = 1024;
+    const brushResource: PlanningResource = {
+      resourceType: "vegetation-brush",
+      resourceId,
+      properties: {
+        category: val.category,
+        plantKind: val.plantKind ?? val.category,
+        distributionKind: val.distributionKind ?? "single",
+        x: Math.max(0, Math.min(worldSize, Number(val.x ?? 0) + worldSize * 0.5)),
+        z: Math.max(0, Math.min(worldSize, Number(val.z ?? 0) + worldSize * 0.5)),
+        radiusMetres: Number(val.radiusMetres ?? 1),
+        densityScale: Number(val.densityScale ?? 1),
+        ...(val.requestedPlantCount !== undefined ? { requestedPlantCount: Number(val.requestedPlantCount) } : {}),
+        ...(val.seed !== undefined ? { seed: Number(val.seed) } : {})
+      }
+    };
+    const realized = compileAuthoredVegetation(
+      [brushResource],
+      worldSize,
+      rootSeed,
+      [],
+      (inst) => {
+        const wx = inst.normalizedPosition.x * worldSize - worldSize * 0.5;
+        const wz = inst.normalizedPosition.y * worldSize - worldSize * 0.5;
+        return waterIdAt(wx, wz) === undefined && baseSlopeAt(wx, wz) <= 0.65;
+      }
+    );
     removeRealizedVegetation(resourceId);
-    const count = val.requestedPlantCount ?? (val.distributionKind === "area" ? 10 : 1);
-    for (let i = 0; i < count; i++) {
-      const px = count === 1 ? val.x : val.x + (i % 4) - 1.5;
-      const pz = count === 1 ? val.z : val.z + Math.floor(i / 4) - 1.5;
+    for (let i = 0; i < realized.length; i++) {
+      const inst = realized[i]!;
+      const px = inst.normalizedPosition.x * worldSize - worldSize * 0.5;
+      const pz = inst.normalizedPosition.y * worldSize - worldSize * 0.5;
       objects.push({
         worldId: "seed-world-42",
         objectId: `pop:${resourceId}:${val.category}:${i}`,
         objectKind: val.category,
         worldRevision: revision,
         position: [px, effectiveHeightAt(px, pz), pz],
-        footprintMetres: [1.5, 1.5],
+        footprintMetres: [inst.footprintMetres[0], inst.footprintMetres[1]],
         source: { kind: "authoring", sourceId: resourceId },
         properties: {
-          ...(val.category === "tree" ? { treeSpeciesProfileKey: val.species ?? "pine" } : {}),
-          yawRadians: 0,
-          scale: [1, 1, 1]
+          ...(val.category === "tree"
+            ? {
+                treeSpeciesProfileKey: val.species ?? inst.treeSpeciesProfileKey ?? "pine"
+              }
+            : {}),
+          yawRadians: inst.yawRadians,
+          scale: [...inst.scale] as [number, number, number]
         }
       });
     }
-    return count;
+    return realized.length;
   };
 
   const mutateResources = async (mutations: readonly Readonly<SeedWorldResourceMutation>[]) => {
@@ -1052,11 +1281,11 @@ export async function createHeadlessSeedWorldFixture(options: {
           contentHash: hash64(revision),
           properties: { ...mutation.value }
         } as SeedWorldAuthoringResource;
-        resources.push(resource);
         let realizedPlantCount: number | undefined;
         if (mutation.resourceType === "vegetation-brush" && (mutation.value.category === "tree" || mutation.value.category === "shrub")) {
           realizedPlantCount = realizeVegetation(resourceId, mutation.value);
         }
+        resources.push(resource);
         return {
           action: mutation.action,
           resourceType: mutation.resourceType,
@@ -1077,7 +1306,6 @@ export async function createHeadlessSeedWorldFixture(options: {
         contentHash: hash64(revision),
         properties: { ...resources[idx]!.properties, ...mutation.patch }
       } as SeedWorldAuthoringResource;
-      resources[idx] = updated;
       let realizedPlantCount: number | undefined;
       if (
         updated.resourceType === "vegetation-brush" &&
@@ -1085,6 +1313,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       ) {
         realizedPlantCount = realizeVegetation(mutation.resourceId, updated.properties);
       }
+      resources[idx] = updated;
       return {
         action: mutation.action,
         resourceType: mutation.resourceType,
@@ -1101,16 +1330,92 @@ export async function createHeadlessSeedWorldFixture(options: {
     };
   };
 
+  const templatePickAssets = (() => {
+    if (!options.templateId) return [];
+    const tpl = worldTemplate(options.templateId);
+    if (!tpl) return [];
+    const art = WORLD_TEMPLATE_ART[tpl.id];
+    if (!art) return [];
+    const planShell = {
+      buildings: [],
+      bridges: [],
+      courtyards: [],
+      fences: [],
+      roadApproaches: [],
+      rocks: [],
+      waters: [],
+      routes: [],
+      mountains: [],
+      landscapes: [],
+      raster: { heightSamples: 1024, alphaSamples: 1024, spacing: 1 },
+      parameters: {
+        seed: rootSeed,
+        width: 1024,
+        depth: 1024,
+        worldTemplate: { id: tpl.id }
+      },
+      worldTemplateSite: {
+        templateId: tpl.id,
+        center: { x: 512, z: 512 },
+        footprints: []
+      }
+    } as unknown as IslandPlan;
+    const flatGround = () => 0;
+    const rawScene = resolveWorldTemplateScene(planShell, flatGround);
+    if (!rawScene) return [];
+    const { pose } = resolveWorldTemplateView(rawScene, 16 / 9, 50, 1.8, flatGround);
+    const vx = pose.target[0] - pose.eye[0];
+    const vz = pose.target[2] - pose.eye[2];
+    const vLen = Math.hypot(vx, vz) || 1;
+    const fx = vx / vLen;
+    const fz = vz / vLen;
+    const rx = -fz;
+    const rz = fx;
+    const toViewerXZ = (wx: number, wz: number): [number, number] => {
+      const dx = wx - pose.eye[0];
+      const dz = wz - pose.eye[2];
+      return [initialViewerPos[0] + dx * rx + dz * rz, initialViewerPos[2] - (dx * fx + dz * fz)];
+    };
+    const mappedNodes = rawScene.nodes.map((entry) => {
+      const [nx, nz] = toViewerXZ(entry.position[0], entry.position[2]);
+      const halfW = (entry.bounds.max[0] - entry.bounds.min[0]) * 0.5;
+      const halfD = (entry.bounds.max[2] - entry.bounds.min[2]) * 0.5;
+      const height = entry.bounds.max[1] - entry.bounds.min[1];
+      const groundY = effectiveHeightAt(nx, nz);
+      return {
+        ...entry,
+        position: [nx, groundY + height * 0.5, nz] as [number, number, number],
+        bounds: {
+          min: [nx - halfW, groundY, nz - halfD] as [number, number, number],
+          max: [nx + halfW, groundY + height, nz + halfD] as [number, number, number]
+        }
+      };
+    });
+    const rawPlants = placeTemplatePlants(
+      templateProceduralPlants(art, rootSeed),
+      { x: rawScene.anchor[0], y: rawScene.anchor[1], z: rawScene.anchor[2] },
+      flatGround
+    );
+    const mappedPlants = rawPlants.map((p) => {
+      if (!p.sample) return p;
+      const [px, pz] = toViewerXZ(p.sample.position[0], p.sample.position[2]);
+      const py = effectiveHeightAt(px, pz);
+      return {
+        ...p,
+        sample: { ...p.sample, position: [px, py, pz] as [number, number, number] }
+      };
+    });
+    return templateVegetationAssets(mappedNodes, mappedPlants);
+  })();
+
+  const readActiveTemplatePickAssets = () => templatePickAssets.filter((item) => !removedIds.has(item.ref.id));
+
   const port: SeedWorldEnginePort = {
     readWorldState: () => structuredClone(liveState),
     readEditorDefaults: () => ({
       waterColors: [],
       camera: structuredClone(liveState.camera),
-      environment: {
-        timeHours: liveState.lighting.timeHours,
-        transitionDuration: 0,
-        waitForIbl: false
-      }
+      environment: environmentTargets(liveState)
     }),
     readAuthoringSnapshot: () => ({
       activeRevision: revision,
@@ -1121,54 +1426,93 @@ export async function createHeadlessSeedWorldFixture(options: {
       removedObjectIds: [...removedIds]
     }),
     queryWorldPoints: (input) => {
+      const distanceToRiversOrLakes = (x: number, z: number): number => {
+        let best = Number.POSITIVE_INFINITY;
+        // Initial lake [1..7, 1..7]
+        const dxLake = x < 1 ? 1 - x : x > 7 ? x - 7 : 0;
+        const dzLake = z < 1 ? 1 - z : z > 7 ? z - 7 : 0;
+        if (waterIdAt(4, 4) !== undefined) {
+          best = Math.min(best, Math.hypot(dxLake, dzLake));
+        }
+        for (const item of riversCreated) {
+          if (item.kind === "river") {
+            const pts = (item.parameters as { points?: readonly { x: number; z: number; width?: number }[] })?.points ?? [];
+            if (pts.length === 1) {
+              const halfW = (pts[0]!.width ?? 6) * 0.5;
+              best = Math.min(best, Math.max(0, Math.hypot(x - pts[0]!.x, z - pts[0]!.z) - halfW));
+            } else {
+              for (let i = 0; i < pts.length - 1; i++) {
+                const a = pts[i]!;
+                const b = pts[i + 1]!;
+                const dx = b.x - a.x;
+                const dz = b.z - a.z;
+                const lenSq = dx * dx + dz * dz;
+                const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
+                const dist = Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
+                const halfW = ((a.width ?? 6) * (1 - t) + (b.width ?? 6) * t) * 0.5;
+                best = Math.min(best, Math.max(0, dist - halfW));
+              }
+            }
+          } else if (item.kind === "lake") {
+            const params = item.parameters as {
+              shoreline?: readonly { ring?: string; x: number; z: number }[];
+              x?: number;
+              z?: number;
+              radiusM?: number;
+              radiusMetres?: number;
+            };
+            const poly = polygonShoreDistance(params.shoreline, x, z);
+            if (poly) {
+              best = Math.min(best, poly.inside ? 0 : poly.distanceToEdge);
+            } else if (typeof params.x === "number" && typeof params.z === "number") {
+              const radius = params.radiusM ?? params.radiusMetres ?? 6;
+              best = Math.min(best, Math.max(0, Math.hypot(x - params.x, z - params.z) - radius));
+            }
+          }
+        }
+        return Number.isFinite(best) ? best : 50;
+      };
+
       const pointAt = (x: number, z: number) => {
         const height = effectiveHeightAt(x, z);
         const water = waterIdAt(x, z) !== undefined;
         const elevation = water ? waterSurfaceElevation : height;
+        const riverDist = water ? 0 : distanceToRiversOrLakes(x, z);
         return {
+          x,
+          z,
           insideWorld: Math.abs(x) <= 512 && Math.abs(z) <= 512,
           position: [x, elevation, z] as const,
           height,
           elevation,
-          slope: syntheticSlopeAt(x, z),
+          slope: baseSlopeAt(x, z),
           water,
           ...(water ? { waterSurfaceElevationMetres: waterSurfaceElevation } : {}),
-          moisture: water ? 1 : 0.4,
-          riverDistanceMetres: water ? 0 : 20,
+          moisture: water ? 1 : Math.max(0.25, Math.min(0.95, 0.75 - riverDist * 0.015)),
+          riverDistanceMetres: riverDist,
           roadDistanceMetres: 20,
-          landCover: water ? "wetland" : "grassland"
+          landCover: water ? "wetland" : "grassland",
+          distanceMetres: input.mode === "search" && input.nearestTo ? Math.hypot(x - input.nearestTo.x, z - input.nearestTo.z) : undefined
         };
       };
       if (input.mode === "sample") {
         return { samples: input.positions.map(({ x, z }) => pointAt(x, z)) };
       }
 
-      // The fixture uses a small deterministic set of sites and the live water sources.
-      const sites = [
-        { x: 30, z: -35 },
-        { x: 28, z: -33 },
-        lakeCenter,
-        ...riversCreated.flatMap((river) => (river.kind === "river" ? river.parameters.points : []))
-      ];
-      if (input.nearestTo) sites.push(input.nearestTo);
-      const distinctSites = new Map(sites.map((site) => [`${site.x},${site.z}`, site]));
       const { where, nearestTo } = input;
-      const matches = [...distinctSites.values()]
-        .map(({ x, z }) => pointAt(x, z))
-        .filter(
-          (point) =>
-            point.insideWorld &&
-            (where.water === undefined || point.water === where.water) &&
-            point.elevation >= (where.minimumElevation ?? -Infinity) &&
-            point.elevation <= (where.maximumElevation ?? Infinity) &&
-            point.slope >= (where.minimumSlope ?? -Infinity) &&
-            point.slope <= (where.maximumSlope ?? Infinity) &&
-            point.moisture >= (where.minimumMoisture ?? -Infinity) &&
-            point.moisture <= (where.maximumMoisture ?? Infinity) &&
-            point.riverDistanceMetres <= (where.maximumRiverDistance ?? Infinity) &&
-            point.roadDistanceMetres <= (where.maximumRoadDistance ?? Infinity) &&
-            (where.landCover === undefined || where.landCover.includes(point.landCover))
-        );
+      const matchesFilter = (point: ReturnType<typeof pointAt>) =>
+        point.insideWorld &&
+        (where.water === undefined || point.water === where.water) &&
+        point.elevation >= (where.minimumElevation ?? -Infinity) &&
+        point.elevation <= (where.maximumElevation ?? Infinity) &&
+        point.slope >= (where.minimumSlope ?? -Infinity) &&
+        point.slope <= (where.maximumSlope ?? Infinity) &&
+        point.moisture >= (where.minimumMoisture ?? -Infinity) &&
+        point.moisture <= (where.maximumMoisture ?? Infinity) &&
+        point.riverDistanceMetres <= (where.maximumRiverDistance ?? Infinity) &&
+        point.roadDistanceMetres <= (where.maximumRoadDistance ?? Infinity) &&
+        (where.landCover === undefined || where.landCover.includes(point.landCover));
+
       const orderValue = (point: ReturnType<typeof pointAt>, field: SeedWorldPointOrderField): number =>
         ({
           elevation: point.elevation,
@@ -1176,38 +1520,101 @@ export async function createHeadlessSeedWorldFixture(options: {
           moisture: point.moisture,
           riverDistance: point.riverDistanceMetres,
           roadDistance: point.roadDistanceMetres,
-          distance: nearestTo ? Math.hypot(point.position[0] - nearestTo.x, point.position[2] - nearestTo.z) : 0
+          distance: point.distanceMetres ?? (nearestTo ? Math.hypot(point.position[0] - nearestTo.x, point.position[2] - nearestTo.z) : 0)
         })[field];
-      matches.sort((left, right) => {
+      const compareMatches = (left: ReturnType<typeof pointAt>, right: ReturnType<typeof pointAt>): number => {
         for (const { field, direction } of input.orderBy) {
           const difference = orderValue(left, field) - orderValue(right, field);
           if (difference !== 0) return direction === "asc" ? difference : -difference;
         }
         return left.position[0] - right.position[0] || left.position[2] - right.position[2];
-      });
-      const points: ReturnType<typeof pointAt>[] = [];
-      for (const point of matches) {
-        const [x, , z] = point.position;
-        if (points.every(({ position }) => Math.hypot(position[0] - x, position[2] - z) >= input.spacingMetres)) {
-          points.push(point);
+      };
+
+      const originX = -512;
+      const originZ = -512;
+      const worldSize = 1024;
+      const bounds = seedWorldPointSpatialBounds(originX, originZ, worldSize, input.spatial);
+      const spanMetres = Math.max(0, bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+      const coarseSpacingMetres = Math.max(input.spacingMetres, spanMetres / 255);
+      let inspectedPointCount = 0;
+
+      const scanGrid = (
+        windowBounds: Readonly<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+        spacing: number
+      ): Array<ReturnType<typeof pointAt>> => {
+        const startX = originX + Math.max(0, Math.ceil((windowBounds.minX - originX) / spacing - 1e-9)) * spacing;
+        const startZ = originZ + Math.max(0, Math.ceil((windowBounds.minZ - originZ) / spacing - 1e-9)) * spacing;
+        const endX = Math.min(originX + worldSize, windowBounds.maxX + 1e-9);
+        const endZ = Math.min(originZ + worldSize, windowBounds.maxZ + 1e-9);
+        const out: Array<ReturnType<typeof pointAt>> = [];
+        for (let z = startZ; z <= endZ; z += spacing) {
+          for (let x = startX; x <= endX; x += spacing) {
+            if (input.spatial && !matchesSeedWorldPointSpatialFilter(x, z, input.spatial)) continue;
+            inspectedPointCount++;
+            const pt = pointAt(x, z);
+            if (matchesFilter(pt)) out.push(pt);
+          }
+        }
+        return out;
+      };
+
+      let localDiskPoints: Array<ReturnType<typeof pointAt>> | undefined;
+      let localRadius = 0;
+      if (
+        nearestTo &&
+        input.orderBy[0]?.field === "distance" &&
+        input.orderBy[0]?.direction === "asc" &&
+        coarseSpacingMetres > input.spacingMetres + 1e-9
+      ) {
+        localRadius = 127.5 * input.spacingMetres;
+        const candidateWindow = {
+          minX: Math.max(bounds.minX, nearestTo.x - localRadius),
+          maxX: Math.min(bounds.maxX, nearestTo.x + localRadius),
+          minZ: Math.max(bounds.minZ, nearestTo.z - localRadius),
+          maxZ: Math.min(bounds.maxZ, nearestTo.z + localRadius)
+        };
+        if (candidateWindow.minX <= candidateWindow.maxX && candidateWindow.minZ <= candidateWindow.maxZ) {
+          const localMatches = scanGrid(candidateWindow, input.spacingMetres).filter(
+            (pt) => (pt.distanceMetres ?? Number.POSITIVE_INFINITY) <= localRadius
+          );
+          localMatches.sort(compareMatches);
+          if (localMatches.length >= input.limit) {
+            return {
+              inspectedPointCount,
+              matchedPointCount: localMatches.length,
+              effectiveSpacingMetres: input.spacingMetres,
+              points: localMatches.slice(0, input.limit)
+            };
+          }
+          localDiskPoints = localMatches;
         }
       }
+
+      const coarseMatches = scanGrid(bounds, coarseSpacingMetres).filter((pt) => {
+        if (!localDiskPoints || !nearestTo) return true;
+        if ((pt.distanceMetres ?? Number.POSITIVE_INFINITY) <= localRadius) return false;
+        return localDiskPoints.every(
+          (existing) => Math.hypot(existing.position[0] - pt.position[0], existing.position[2] - pt.position[2]) >= input.spacingMetres - 1e-6
+        );
+      });
+      const matches = [...(localDiskPoints ?? []), ...coarseMatches];
+      matches.sort(compareMatches);
       return {
-        inspectedPointCount: distinctSites.size,
-        matchedPointCount: points.length,
-        effectiveSpacingMetres: input.spacingMetres,
-        points: points.slice(0, input.limit)
+        inspectedPointCount,
+        matchedPointCount: matches.length,
+        effectiveSpacingMetres: coarseSpacingMetres,
+        points: matches.slice(0, input.limit)
       };
     },
     queryWorldRegions: (kind) => {
-      if (kind === "summit") return { features: [{ id: "summit-1", position: [30, 12, -35], elevation: 12 }] };
-      if (kind === "plateau") return { features: [{ id: "plateau-1", position: [30, 12, -35], elevation: 12 }] };
+      // The synthetic (30, -35) plateau exists only in the default fixture ground; authored templates use flat base ground.
+      if (kind === "summit") return { features: isAuthoredTemplate ? [] : [{ id: "summit-1", position: [30, 12, -35], elevation: 12 }] };
       if (kind === "river") {
         return {
           features: riversCreated
             .filter((item) => item.kind === "river")
             .map((item) => {
-              const first = item.parameters.points[0] ?? { x: 0, z: 0 };
+              const first = item.parameters.points?.[0] ?? { x: 0, z: 0 };
               return { id: item.id, position: [first.x, 0, first.z] };
             })
         };
@@ -1242,8 +1649,8 @@ export async function createHeadlessSeedWorldFixture(options: {
           ? [target.anchor.x, target.anchor.z]
           : target.anchor.kind === "viewer"
             ? [
-                liveState.camera.position[0] + liveState.camera.forward[0] * (target.relation.kind === "inFront" ? target.relation.distanceMetres : 0),
-                liveState.camera.position[2] + liveState.camera.forward[2] * (target.relation.kind === "inFront" ? target.relation.distanceMetres : 0)
+                liveState.camera.position[0] + liveState.camera.forward[0] * (target.relation.kind === "in-front-of" ? target.relation.distanceMetres : 0),
+                liveState.camera.position[2] + liveState.camera.forward[2] * (target.relation.kind === "in-front-of" ? target.relation.distanceMetres : 0)
               ]
             : [0, 0];
       const [x, z] = anchorPos;
@@ -1267,7 +1674,9 @@ export async function createHeadlessSeedWorldFixture(options: {
       return projected;
     },
     updateEnvironment: async (input) => {
-      applyEnvironmentPatch(input as Record<string, unknown>);
+      const patch = structuredClone({ ...input });
+      liveState = projectEnvironment(liveState, patch);
+      environmentMutations.push(patch);
       return { requested: { ...input }, state: structuredClone(liveState) };
     },
     mutateWorldResource: (mutation) => mutateResources([mutation]),
@@ -1280,11 +1689,11 @@ export async function createHeadlessSeedWorldFixture(options: {
       port,
       {
         environment: (current, input) => {
-          applyEnvironmentPatch(input as Record<string, unknown>);
+          const state = projectEnvironment(current, { ...input });
           return {
-            state: structuredClone(liveState),
-            forward: input,
-            previous: { timeHours: current.lighting.timeHours, transitionDuration: 0, waitForIbl: false }
+            state,
+            forward: environmentTargets(state, { input, previous: current.environment }),
+            previous: environmentTargets(current)
           };
         },
         teleport: (input, camera, ground) =>
@@ -1303,7 +1712,7 @@ export async function createHeadlessSeedWorldFixture(options: {
     .mockImplementation(
       () =>
         ({
-          sample: ({ x, z }: { x: number; z: number }) => syntheticHeightAt(x, z)
+          sample: ({ x, z }: { x: number; z: number }) => baseHeightAt(x, z)
         }) as unknown as planningHeightmaps.PlanningHeightmap
     );
 
@@ -1367,10 +1776,18 @@ export async function createHeadlessSeedWorldFixture(options: {
     rivers: structuredClone(riversCreated)
   });
   let planningDocState = makePlanningDoc();
+  const makeLakePlacementPlanner = () => ({
+    fitsPlan: () => true,
+    referenceLevel: (outline: readonly { x: number; z: number }[]) => {
+      const minH = outline.length > 0 ? Math.min(...outline.map((pt) => effectiveHeightAt(pt.x, pt.z))) : 0;
+      return Math.fround(Math.max(0.5, minH - 0.1));
+    }
+  });
   const planningService = {
     invalidateAssets: () => false,
     document: () => structuredClone(planningDocState),
     riverPlacementTest: () => () => true,
+    lakePlacementPlanner: makeLakePlacementPlanner,
     async createWater(input: PlanningWaterCreation) {
       riversCreated.push(structuredClone(input));
       revision += 1;
@@ -1380,9 +1797,9 @@ export async function createHeadlessSeedWorldFixture(options: {
         plan: {
           ...liveState.plan,
           riverReachCount: riversCreated.filter((item) => item.kind === "river").length
-        },
-        water: { ...liveState.water, bodyCount: liveState.water.bodyCount + 1, hostRevision: liveState.water.hostRevision + 1 }
+        }
       };
+      waterRevision++;
       return { status: "accepted", id: input.id };
     },
     beginEdit() {
@@ -1394,6 +1811,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       const snapshotRivers = structuredClone(riversCreated);
       const snapshotRevision = revision;
       const snapshotLiveState = structuredClone(liveState);
+      const snapshotWaterRevision = waterRevision;
       let edited = false;
       const sessionObj: Record<string, unknown> = {
         get result() {
@@ -1409,11 +1827,11 @@ export async function createHeadlessSeedWorldFixture(options: {
         load: async (doc?: Record<string, unknown>) => {
           if (doc) {
             if (Array.isArray(doc.authoredResources)) {
-              const authored = structuredClone(doc.authoredResources) as Array<Record<string, unknown>>;
+              const authored: typeof planningDocState.authoredResources = structuredClone(doc.authoredResources);
               vegetationColors.splice(
                 0,
                 vegetationColors.length,
-                ...(authored.filter((item) => item.resourceType === "vegetation-color") as VegetationColorResource[])
+                ...authored.filter((item) => item.resourceType === "vegetation-color")
               );
               for (const resource of resources) {
                 if (resource.resourceType === "vegetation-brush") removeRealizedVegetation(resource.resourceId);
@@ -1421,7 +1839,7 @@ export async function createHeadlessSeedWorldFixture(options: {
               resources.splice(
                 0,
                 resources.length,
-                ...(authored.filter((item) => item.resourceType !== "vegetation-color") as SeedWorldAuthoringResource[])
+                ...authored.filter((item) => item.resourceType !== "vegetation-color")
               );
               for (const resource of resources) {
                 if (resource.resourceType !== "vegetation-brush") continue;
@@ -1437,6 +1855,7 @@ export async function createHeadlessSeedWorldFixture(options: {
                 ? (doc.plan as { waters: unknown[] }).waters
                 : undefined;
             if (loadedRivers) {
+              if (JSON.stringify(loadedRivers) !== JSON.stringify(riversCreated)) waterRevision++;
               riversCreated.splice(
                 0,
                 riversCreated.length,
@@ -1460,6 +1879,7 @@ export async function createHeadlessSeedWorldFixture(options: {
         invalidateAssets: () => false,
         document: () => structuredClone(planningDocState),
         riverPlacementTest: () => () => true,
+        lakePlacementPlanner: makeLakePlacementPlanner,
         async createWater(input: PlanningWaterCreation) {
           edited = true;
           return planningService.createWater(input);
@@ -1497,6 +1917,7 @@ export async function createHeadlessSeedWorldFixture(options: {
           riversCreated.splice(0, riversCreated.length, ...snapshotRivers);
           revision = snapshotRevision;
           liveState = snapshotLiveState;
+          waterRevision = snapshotWaterRevision;
           planningDocState = snapshotDoc;
         }
       };
@@ -1562,7 +1983,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       const pmValues: Record<string, number> = { ...plantMaterialDefaults, ...plantMaterialOverrides };
       const pmSources: Record<string, string[]> = {};
       for (const k of Object.keys(plantMaterialDefaults)) {
-        pmSources[k] = k in plantMaterialOverrides ? ["world"] : ["default"];
+        pmSources[k] = k in plantMaterialOverrides ? ["world"] : [];
       }
       return {
         id: "world",
@@ -1641,6 +2062,9 @@ export async function createHeadlessSeedWorldFixture(options: {
     loaded: boolean;
     visible: boolean;
     position: [number, number, number];
+    appearanceId: string;
+    scale?: number;
+    heading?: number;
   }> = [];
 
   const dogCatalogEntry = {
@@ -1653,10 +2077,32 @@ export async function createHeadlessSeedWorldFixture(options: {
     appearances: [{ id: "brown", label: "棕色", modelUrl: "https://cdn.example.test/animals/cute_zoo_dog_brown.glb" }]
   };
 
+  const lookupFixtureAnimalEntry = (typeId: string) => {
+    const catalogPool = options.templateId
+      ? querySeedAnimalCatalog({ search: typeId, limit: 200 }).entries
+      : [dogCatalogEntry];
+    return catalogPool.find((entry) => entry.typeId === typeId);
+  };
+
+  // Command receipts belong to this world, independent of script retries and editor undo.
+  const animalSpawns = new Map<string, { input: SeedWorldAnimalSpawn; receipt: SeedWorldAnimalSpawnReceipt }>();
+  const spawnKey = (input: SeedWorldAnimalSpawn) => JSON.stringify([
+    input.typeId, input.appearanceId ?? null, input.position?.x ?? null, input.position?.z ?? null
+  ]);
+  const animalDeletes = new Map<string, SeedWorldAnimalDeleteReceipt>();
+  const animalUpdates = new Map<string, { key: string; receipt: SeedWorldAnimalUpdateReceipt }>();
   const animalService: SeedWorldAnimalService = {
     catalog: (query) => {
+      if (options.templateId) {
+        return querySeedAnimalCatalog(query);
+      }
       const q = (query.search ?? "").trim().toLowerCase();
-      const matched = !q || dogCatalogEntry.aliases.some((a) => a.toLowerCase().includes(q) || q.includes(a.toLowerCase())) || dogCatalogEntry.label.toLowerCase().includes(q);
+      const packOk = !query.pack || query.pack === dogCatalogEntry.pack;
+      const matched =
+        packOk &&
+        (!q ||
+          dogCatalogEntry.aliases.some((a) => a.toLowerCase().includes(q) || q.includes(a.toLowerCase())) ||
+          dogCatalogEntry.label.toLowerCase().includes(q));
       const entries = matched ? [dogCatalogEntry] : [];
       return {
         summary: {
@@ -1674,25 +2120,98 @@ export async function createHeadlessSeedWorldFixture(options: {
       };
     },
     spawn: async (input) => {
-      animalSpawns.push(structuredClone(input));
-      const id = `animal-dog-${++spawnedAnimalCounter}`;
-      const pos: [number, number, number] = [input.position?.x ?? 0, 0, input.position?.z ?? -10];
+      const previous = animalSpawns.get(input.requestId);
+      if (previous) {
+        return spawnKey(previous.input) === spawnKey(input)
+          ? { ...previous.receipt }
+          : { requestId: input.requestId, status: "rejected", reason: "request_id_conflict" };
+      }
+      // PlanningAnimalRuntime also records terminal catalog rejections for spawn.
+      const record = (receipt: SeedWorldAnimalSpawnReceipt) => {
+        animalSpawns.set(input.requestId, { input: structuredClone(input), receipt });
+        return { ...receipt };
+      };
+      const matchedEntry = lookupFixtureAnimalEntry(input.typeId);
+      if (
+        !matchedEntry ||
+        (input.appearanceId !== undefined && !matchedEntry.appearances.some((a) => a.id === input.appearanceId))
+      ) {
+        return record({ requestId: input.requestId, status: "rejected", reason: "unknown_type_or_appearance" });
+      }
+      const speciesId = matchedEntry.speciesId;
+      const label = matchedEntry.label;
+      const defaultAppearance = matchedEntry.appearances[0]?.id ?? "default";
+      const id = `animal-${speciesId}-${++spawnedAnimalCounter}`;
+      const spawnX = input.position?.x ?? 0;
+      const spawnZ = input.position?.z ?? -10;
+      const pos: [number, number, number] = [spawnX, effectiveHeightAt(spawnX, spawnZ), spawnZ];
+      const appearanceId = input.appearanceId ?? defaultAppearance;
       spawnedAnimalsList.push({
-        speciesId: "dog",
+        speciesId,
         id,
         typeId: input.typeId,
-        label: dogCatalogEntry.label,
+        label,
         loaded: true,
         visible: true,
-        position: pos
+        position: pos,
+        appearanceId
       });
-      return {
+      return record({ requestId: input.requestId, status: "accepted", id, typeId: input.typeId, appearanceId });
+    },
+    deleteAnimal: async ({ id, requestId }) => {
+      const previous = animalDeletes.get(requestId);
+      if (previous) {
+        return previous.id === id
+          ? { ...previous }
+          : { id, requestId, status: "rejected", reason: "request_id_conflict" };
+      }
+      const idx = spawnedAnimalsList.findIndex((a) => a.id === id);
+      if (idx < 0) return { id, requestId, status: "rejected", reason: "not_found" };
+      spawnedAnimalsList.splice(idx, 1);
+      const receipt: SeedWorldAnimalDeleteReceipt = { id, requestId, status: "accepted" };
+      animalDeletes.set(requestId, receipt);
+      return { ...receipt };
+    },
+    updateAnimal: async (input) => {
+      // Match PlanningAnimalRuntime.updateAndSave regardless of JS object property order.
+      const key = JSON.stringify([
+        input.id, input.appearanceId ?? null, input.scale ?? null,
+        input.position?.x ?? null, input.position?.z ?? null, input.heading ?? null
+      ]);
+      const previous = animalUpdates.get(input.requestId);
+      if (previous) {
+        return previous.key === key
+          ? structuredClone(previous.receipt)
+          : { id: input.id, requestId: input.requestId, status: "rejected", reason: "request_id_conflict" };
+      }
+      const found = spawnedAnimalsList.find((a) => a.id === input.id);
+      if (!found) return { id: input.id, requestId: input.requestId, status: "rejected", reason: "not_found" };
+      if (typeof input.appearanceId === "string") {
+        const matchedEntry = lookupFixtureAnimalEntry(found.typeId);
+        if (matchedEntry && !matchedEntry.appearances.some((a) => a.id === input.appearanceId)) {
+          return {
+            id: input.id,
+            requestId: input.requestId,
+            status: "rejected",
+            reason: "unknown_type_or_appearance"
+          };
+        }
+        found.appearanceId = input.appearanceId;
+      }
+      if (input.position) found.position = [input.position.x, effectiveHeightAt(input.position.x, input.position.z), input.position.z];
+      if (typeof input.scale === "number") found.scale = input.scale;
+      if (typeof input.heading === "number") found.heading = input.heading;
+      const receipt: SeedWorldAnimalUpdateReceipt = {
+        id: input.id,
         requestId: input.requestId,
         status: "accepted",
-        id,
-        typeId: input.typeId,
-        appearanceId: input.appearanceId ?? "brown"
+        typeId: found.typeId,
+        appearanceId: found.appearanceId,
+        ...(found.scale !== undefined ? { scale: found.scale } : {}),
+        position: [...found.position]
       };
+      animalUpdates.set(input.requestId, { key, receipt });
+      return structuredClone(receipt);
     },
     query: (input) => {
       const filtered = spawnedAnimalsList.filter((a) => !input.typeId || a.typeId === input.typeId);
@@ -1752,18 +2271,25 @@ export async function createHeadlessSeedWorldFixture(options: {
   const mainSceneContent = {
     asset: { version: "2.0" },
     scene: {
-      rootEntities: ["building-host", "farm-owner", "lake-root", "lantern-root"],
+      rootEntities: [
+        "building-host",
+        "farm-owner",
+        ...(hasInitialLake ? ["lake-root"] : []),
+        ...(isTemplateEval ? [] : ["lantern-root"])
+      ],
       background: { mode: 0, color: { r: 0.1, g: 0.2, b: 0.3, a: 1 } }
     },
     entities: [
       { id: "building-host", name: "BuildingHost", position: [0, 0, 0], components: [] },
       { id: "farm-owner", name: "FarmRoot", position: [0, 0, 0], components: ["farm-system"] },
-      { id: "lake-root", name: "LakeWater", position: [0, 0, 0], components: [initialLakeComponentId] },
-      { id: "lantern-root", name: "Lantern", position: [3, 1, -4], components: [] }
+      ...(hasInitialLake
+        ? [{ id: "lake-root", name: "LakeWater", position: [0, 0, 0], components: [initialLakeComponentId] }]
+        : []),
+      ...(isTemplateEval ? [] : [{ id: "lantern-root", name: "Lantern", position: [3, 1, -4], components: [] }])
     ],
     components: [
       { id: "farm-system", type: "FarmingSystem", props: {} },
-      { id: initialLakeComponentId, type: "WaterBodyComponent", props: lakeComponentProps }
+      ...(hasInitialLake ? [{ id: initialLakeComponentId, type: "WaterBodyComponent", props: lakeComponentProps }] : [])
     ]
   };
 
@@ -1772,7 +2298,9 @@ export async function createHeadlessSeedWorldFixture(options: {
       virtualPath: "Scenes/Main.scene",
       path: "Scenes/Main.scene",
       type: "Scene",
-      dependencies: ["Water/Materials/lake.mat", "Water/Terrain/manual-bed.json", "Water/Terrain/manual-bed.bin"]
+      dependencies: hasInitialLake
+        ? ["Water/Materials/lake.mat", "Water/Terrain/manual-bed.json", "Water/Terrain/manual-bed.bin"]
+        : []
     },
     {
       virtualPath: "Water/Materials/lake.mat",
@@ -1798,7 +2326,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       .map((f) => ({ ...f, dependencies: f.dependencies ?? [] })),
     ...builtinWaterDefaultFiles
       .filter((f) => !existingVPaths.has(f.virtualPath) && f.virtualPath !== "Water/Materials/lake.mat")
-      .map((f) => ({ ...f, dependencies: f.dependencies ?? [] }))
+      .map((f) => ({ dependencies: [], ...f }))
   ];
 
   const initialPack: RuntimeProjectPackage = {
@@ -1894,54 +2422,185 @@ export async function createHeadlessSeedWorldFixture(options: {
   });
   engine.sceneManager.activeScene = scene;
 
-  // Retrieval stub (Case 15)
-  const CORPUS_HASH = "a".repeat(64);
+  // Real published RetrievalLibrary (13,778+ assets) with synthetic Helicopter fallback for offline/Case 15
+  const FALLBACK_CORPUS_HASH = "a".repeat(64);
+  const HELICOPTER_EXACT_TOKENS = new Set(["helicopter", "chopper", "rotorcraft", "aircraft", "直升机"]);
+  const matchesHelicopterFixture = (input: SearchInput): boolean => {
+    if (input.type !== undefined && input.type !== "model") return false;
+    const normalized = input.query.normalize("NFKC").toLowerCase().trim();
+    if (!normalized) return false;
+    if (normalized.includes("直升机") || normalized.includes("螺旋桨飞机")) return true;
+    const tokens = normalized.split(/[\s,，、/]+/).filter(Boolean);
+    return tokens.some((tok) => HELICOPTER_EXACT_TOKENS.has(tok));
+  };
+  const helicopterDescriptionRecord = {
+    descriptionPath: HELICOPTER_DESC_PATH,
+    metadata: {
+      name: HELICOPTER_CANDIDATE.name,
+      assetType: "model",
+      dimensionsMetres: { width: 3.4, height: 2.8, length: 9.2 },
+      usage: HELICOPTER_CANDIDATE.usageExcerpt,
+      mainAssetPath: HELICOPTER_GLB_PATH
+    }
+  };
   const retrievalStub: Pick<RetrievalClient, "searchAssets" | "readAssetDescriptions" | "readText" | "resourceSet"> = {
     async searchAssets(input: SearchInput): Promise<SearchResult> {
-      const q = input.query.toLowerCase();
-      const matches = /直升机|helicopter|aircraft|飞行|plane/.test(q) ? [HELICOPTER_CANDIDATE] : [];
+      const realLib = await getSharedRetrievalLibrary();
+      if (realLib) {
+        const normalizedInput = {
+          ...input,
+          ...(input.corpusHash === FALLBACK_CORPUS_HASH ? { corpusHash: realLib.corpusHash } : {})
+        };
+        if (!matchesHelicopterFixture(input)) {
+          return realLib.searchAssets(normalizedInput);
+        }
+        const offset = input.offset ?? 0;
+        const maxResults = input.maxResults ?? 10;
+        const probeFirst = await realLib.searchAssets({ ...normalizedInput, offset: 0, maxResults: 20 });
+        if (probeFirst.matches.some((m) => m.descriptionPath === HELICOPTER_DESC_PATH)) {
+          return offset === 0 && maxResults === 20 ? probeFirst : realLib.searchAssets(normalizedInput);
+        }
+        const totalMatched = probeFirst.matchedCount + 1;
+        if (offset === 0) {
+          const page0 = maxResults <= 20 ? probeFirst : await realLib.searchAssets({ ...normalizedInput, offset: 0, maxResults });
+          const sliced = [HELICOPTER_CANDIDATE, ...page0.matches].slice(0, maxResults);
+          const hasMore = sliced.length < totalMatched;
+          return {
+            matches: sliced,
+            scanned: page0.scanned + 1,
+            matchedCount: totalMatched,
+            truncated: hasMore,
+            nextOffset: hasMore ? sliced.length : null,
+            corpusHash: page0.corpusHash
+          };
+        }
+        if (offset > totalMatched) {
+          throw new RangeError("Search offset exceeds the matching candidates");
+        }
+        const shifted = await realLib.searchAssets({ ...normalizedInput, offset: offset - 1, maxResults });
+        const hasMore = offset + shifted.matches.length < totalMatched;
+        return {
+          matches: shifted.matches,
+          scanned: shifted.scanned + 1,
+          matchedCount: totalMatched,
+          truncated: hasMore,
+          nextOffset: hasMore ? offset + shifted.matches.length : null,
+          corpusHash: shifted.corpusHash
+        };
+      }
+      const allMatches = matchesHelicopterFixture(input) ? [HELICOPTER_CANDIDATE] : [];
+      const offset = input.offset ?? 0;
+      if (offset > allMatches.length) throw new RangeError("Search offset exceeds the matching candidates");
+      const maxResults = input.maxResults ?? 10;
+      const sliced = allMatches.slice(offset, offset + maxResults);
+      const hasMore = offset + sliced.length < allMatches.length;
       return {
-        matches,
+        matches: sliced,
         scanned: 1,
-        matchedCount: matches.length,
-        truncated: false,
-        nextOffset: null,
-        corpusHash: CORPUS_HASH
+        matchedCount: allMatches.length,
+        truncated: hasMore,
+        nextOffset: hasMore ? offset + sliced.length : null,
+        corpusHash: FALLBACK_CORPUS_HASH
       };
     },
     async readAssetDescriptions(input: DescriptionsInput): Promise<DescriptionsResult> {
-      const matches = input.descriptionPaths
-        .filter((p) => p === HELICOPTER_DESC_PATH)
-        .map((descriptionPath) => ({
-          descriptionPath,
-          metadata: {
-            name: HELICOPTER_CANDIDATE.name,
-            assetType: "model",
-            dimensionsMetres: { width: 3.4, height: 2.8, length: 9.2 },
-            usage: HELICOPTER_CANDIDATE.usageExcerpt,
-            mainAssetPath: HELICOPTER_GLB_PATH
-          }
-        }));
-      return { matches, nextOffset: null, corpusHash: CORPUS_HASH };
-    },
-    async readText() {
-      return "# 直升机模型\n使用 editor.asset.import 导入 `/oss/assets/model/vehicle/helicopter/helicopter.glb`。";
-    },
-    async resourceSet(source: string): Promise<AssetResourceSet> {
+      const realLib = await getSharedRetrievalLibrary();
+      const corpusHash = realLib?.corpusHash ?? FALLBACK_CORPUS_HASH;
+      const paths = [...new Set(input.descriptionPaths)];
+      const offset = input.offset ?? 0;
+      if (offset > paths.length) throw new RangeError("Description offset exceeds the requested paths");
+      const remaining = paths.slice(offset);
+      if (remaining.length === 0) return { matches: [], nextOffset: null, corpusHash };
+      const heliIndex = remaining.indexOf(HELICOPTER_DESC_PATH);
+      if (!realLib) {
+        const matches = remaining
+          .filter((p) => p === HELICOPTER_DESC_PATH)
+          .map(() => helicopterDescriptionRecord);
+        return { matches, nextOffset: null, corpusHash };
+      }
+      const normalizedCorpus = input.corpusHash === FALLBACK_CORPUS_HASH ? realLib.corpusHash : input.corpusHash;
+      if (heliIndex < 0) {
+        const realRes = await realLib.readAssetDescriptions({
+          ...input,
+          descriptionPaths: remaining,
+          offset: 0,
+          corpusHash: normalizedCorpus
+        });
+        return {
+          matches: realRes.matches,
+          nextOffset: realRes.nextOffset === null ? null : offset + realRes.nextOffset,
+          corpusHash: realRes.corpusHash
+        };
+      }
+      if (heliIndex === 0) {
+        const tail = remaining.slice(1);
+        if (tail.length === 0) {
+          return { matches: [helicopterDescriptionRecord], nextOffset: null, corpusHash };
+        }
+        const realRes = await realLib.readAssetDescriptions({
+          ...input,
+          descriptionPaths: tail,
+          offset: 0,
+          corpusHash: normalizedCorpus
+        });
+        return {
+          matches: [helicopterDescriptionRecord, ...realRes.matches],
+          nextOffset: realRes.nextOffset === null ? null : offset + 1 + realRes.nextOffset,
+          corpusHash: realRes.corpusHash
+        };
+      }
+      const prefix = remaining.slice(0, heliIndex);
+      const prefixRes = await realLib.readAssetDescriptions({
+        ...input,
+        descriptionPaths: prefix,
+        offset: 0,
+        corpusHash: normalizedCorpus
+      });
+      if (prefixRes.nextOffset !== null) {
+        return {
+          matches: prefixRes.matches,
+          nextOffset: offset + prefixRes.nextOffset,
+          corpusHash: prefixRes.corpusHash
+        };
+      }
+      const hasAfterHeli = heliIndex + 1 < remaining.length;
       return {
-        root: "/oss/assets/model/vehicle/helicopter",
-        candidate: HELICOPTER_CANDIDATE,
-        resources: [
-          { path: HELICOPTER_GLB_PATH, url: "https://cdn.example.test/helicopter/helicopter.glb" },
-          { path: HELICOPTER_DESC_PATH, url: "https://cdn.example.test/helicopter/describe.json" }
-        ].filter((r) => source === "/oss/assets/model/vehicle/helicopter" || r.path === source || r.path === HELICOPTER_DESC_PATH)
+        matches: [...prefixRes.matches, helicopterDescriptionRecord],
+        nextOffset: hasAfterHeli ? offset + heliIndex + 1 : null,
+        corpusHash: prefixRes.corpusHash
       };
+    },
+    async readText(sourcePath: string, options?: { signal?: AbortSignal; maxBytes?: number }) {
+      if (sourcePath.startsWith("/oss/assets/model/vehicle/helicopter")) {
+        return "# 直升机模型\n使用 editor.asset.import 导入 `/oss/assets/model/vehicle/helicopter/helicopter.glb`。";
+      }
+      const realLib = await getSharedRetrievalLibrary();
+      if (realLib) return realLib.readText(sourcePath, options);
+      throw new Error(`Resource is not declared by this catalog: ${sourcePath}`);
+    },
+    async resourceSet(source: string, options?: { signal?: AbortSignal }): Promise<AssetResourceSet> {
+      if (source.startsWith("/oss/assets/model/vehicle/helicopter")) {
+        return {
+          root: "/oss/assets/model/vehicle/helicopter",
+          candidate: HELICOPTER_CANDIDATE,
+          resources: [
+            { path: HELICOPTER_GLB_PATH, url: "https://cdn.example.test/helicopter/helicopter.glb" },
+            { path: HELICOPTER_DESC_PATH, url: "https://cdn.example.test/helicopter/describe.json" }
+          ].filter((r) => source === "/oss/assets/model/vehicle/helicopter" || r.path === source || r.path === HELICOPTER_DESC_PATH)
+        };
+      }
+      const realLib = await getSharedRetrievalLibrary();
+      if (realLib) return realLib.resourceSet(source, options);
+      throw new Error(`Resource is not declared by this catalog: ${source}`);
     }
   };
   const retrievalSource = createRetrievalAssetSource(retrievalStub as Pick<RetrievalClient, "resourceSet">, {
-    read: async (url) => {
-      if (url.endsWith(".glb")) return HELICOPTER_GLB_BYTES;
-      return new TextEncoder().encode(JSON.stringify({ name: HELICOPTER_CANDIDATE.name }));
+    read: async (url, options) => {
+      if (url.startsWith("https://cdn.example.test/helicopter/")) {
+        if (url.endsWith(".glb")) return HELICOPTER_GLB_BYTES;
+        return new TextEncoder().encode(JSON.stringify({ name: HELICOPTER_CANDIDATE.name }));
+      }
+      return CACHED_RETRIEVAL_STORAGE.read(url, options);
     }
   });
 
@@ -1977,91 +2636,126 @@ export async function createHeadlessSeedWorldFixture(options: {
   };
 
   // WaterSystem mock for Case 05 / 06 / 47 water.diagnostics + sample
-  const initialLakeEntity = scene.rootEntities.find((e) => e.name === "LakeWater");
-  const initialLakeBody = initialLakeEntity?.getComponent(WaterBodyComponent) as
-    | (WaterBodyComponent & { _configuration?: unknown })
-    | null
-    | undefined;
-  if (initialLakeBody && !initialLakeBody.configuration) {
-    initialLakeBody._configuration = { kind: "lake" };
-  }
-  const isPointInRiver = (river: PlanningWaterCreation, x: number, z: number): boolean => {
-    if (river.kind !== "river") return false;
-    const pts = (river.parameters as { points?: readonly { x: number; z: number; width?: number }[] })?.points;
-    if (!Array.isArray(pts) || pts.length === 0) return false;
-    if (pts.length === 1) {
-      const halfW = (pts[0].width ?? 6) * 0.5;
-      return Math.hypot(x - pts[0].x, z - pts[0].z) <= halfW;
+  const creationShoreMargin = (creation: PlanningWaterCreation, x: number, z: number): number | undefined => {
+    if (creation.kind === "river") {
+      const pts = (creation.parameters as { points?: readonly { x: number; z: number; width?: number }[] })?.points;
+      if (!Array.isArray(pts) || pts.length === 0) return undefined;
+      if (pts.length === 1) {
+        const halfW = (pts[0]!.width ?? 6) * 0.5;
+        const margin = halfW - Math.hypot(x - pts[0]!.x, z - pts[0]!.z);
+        return margin >= 0 ? margin : undefined;
+      }
+      let bestMargin = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i]!;
+        const b = pts[i + 1]!;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const lenSq = dx * dx + dz * dz;
+        const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
+        const dist = Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
+        const halfW = ((a.width ?? 6) * (1 - t) + (b.width ?? 6) * t) * 0.5;
+        bestMargin = Math.max(bestMargin, halfW - dist);
+      }
+      return bestMargin >= 0 ? bestMargin : undefined;
     }
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      const dx = b.x - a.x;
-      const dz = b.z - a.z;
-      const lenSq = dx * dx + dz * dz;
-      const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq)) : 0;
-      const dist = Math.hypot(x - (a.x + t * dx), z - (a.z + t * dz));
-      const halfW = Math.max(a.width ?? 6, b.width ?? 6) * 0.5;
-      if (dist <= halfW) return true;
+    if (creation.kind === "lake") {
+      const params = creation.parameters as {
+        shoreline?: readonly { ring?: string; x: number; z: number }[];
+        x?: number;
+        z?: number;
+        radiusM?: number;
+        radiusMetres?: number;
+      };
+      const poly = polygonShoreDistance(params.shoreline, x, z);
+      if (poly) {
+        return poly.inside ? poly.distanceToEdge : undefined;
+      }
+      if (typeof params.x === "number" && typeof params.z === "number") {
+        const radius = params.radiusM ?? params.radiusMetres ?? 6;
+        const margin = radius - Math.hypot(x - params.x, z - params.z);
+        return margin >= 0 ? margin : undefined;
+      }
     }
-    return false;
+    return undefined;
   };
-  function waterIdAt(x: number, z: number, waterId?: string): string | undefined {
-    const river = riversCreated.find(
-      (candidate) => (waterId === undefined || candidate.id === waterId) && isPointInRiver(candidate, x, z)
-    );
-    if (river) return river.id;
-    if (!isInsideInitialLake(x, z)) return undefined;
-
-    // Undo can restore the Source component as a new runtime water body.
+  function activeInitialLake(): WaterBodyComponent | undefined {
+    // Undo can restore the source component as a new runtime water body.
     const projection = nativeEditor.projection;
     const [identity] = projection.queryComponents({ id: initialLakeComponentId, type: "WaterBodyComponent" });
     const lake = identity && projection.resolveComponent(identity);
-    if (!(lake instanceof WaterBodyComponent) || !lake.enabled || !lake.entity.isActiveInHierarchy) return undefined;
-    return waterId === undefined || waterId === lake.waterId ? lake.waterId : undefined;
+    return lake instanceof WaterBodyComponent && lake.enabled && lake.entity.isActiveInHierarchy ? lake : undefined;
+  }
+  const waterBodyCount = () => riversCreated.length + (activeInitialLake() ? 1 : 0);
+  function resolveWaterSampleAt(x: number, z: number, waterId?: string): { id: string; shoreDistance: number } | undefined {
+    for (const candidate of riversCreated) {
+      if (waterId !== undefined && candidate.id !== waterId) continue;
+      const margin = creationShoreMargin(candidate, x, z);
+      if (margin !== undefined) return { id: candidate.id, shoreDistance: Number(margin.toFixed(3)) };
+    }
+    if (!isInsideInitialLake(x, z)) return undefined;
+
+    const lake = activeInitialLake();
+    if (!lake) return undefined;
+    if (waterId !== undefined && waterId !== lake.waterId) return undefined;
+    const lakeShoreDist = Math.max(0, Math.min(x - 1, 7 - x, z - 1, 7 - z));
+    return { id: lake.waterId, shoreDistance: Number(lakeShoreDist.toFixed(3)) };
+  }
+  function waterIdAt(x: number, z: number, waterId?: string): string | undefined {
+    return resolveWaterSampleAt(x, z, waterId)?.id;
   }
   const waterSystemMock = {
     destroyed: false,
     get revision() {
-      return liveState.water.hostRevision;
+      return waterRevision;
     },
     get runtimeState() {
-      return { phase: "ready" as const, ready: true, bodyCount: liveState.water.bodyCount };
+      return { phase: "ready" as const, ready: true, bodyCount: waterBodyCount() };
     },
     getBodyState: (waterId: string) => ({ active: true, ready: true, published: true, revision: 1, waterId }),
     sample: (x: number, z: number, waterId?: string) => {
-      const resolvedId = waterIdAt(x, z, waterId);
-      if (!resolvedId) {
+      const hit = resolveWaterSampleAt(x, z, waterId);
+      if (!hit) {
         return {
           water: false,
-          revision: liveState.water.hostRevision,
+          revision: waterRevision,
           status: "resolved" as const
         };
       }
       return {
         water: true,
-        revision: liveState.water.hostRevision,
+        revision: waterRevision,
         status: "resolved" as const,
-        id: resolvedId,
+        id: hit.id,
         surfaceElevationMetres: waterSurfaceElevation,
         surfaceModel: "planar",
         depth: { value: 1.8, quality: "actual" as const },
         bed: { value: -1.3, quality: "actual" as const },
-        shoreDistance: { value: 2.0, quality: "actual" as const },
+        shoreDistance: { value: hit.shoreDistance, quality: "actual" as const },
         velocity: { value: [0.2, 0.1], quality: "actual" as const }
       };
     },
-    sampleSurface: () => ({ waterDepth: 1.8, surfaceY: 0.5, bedY: -1.3, velocityX: 0.2, velocityZ: 0.1, shoreDistance: 2.0 }),
-    sampleDrops: () => ({ revision: liveState.water.hostRevision, drops: [] }),
-    getDiagnostics: () => ({ ready: true, bodyCount: liveState.water.bodyCount, errors: [] })
+    sampleSurface: (x = 4, z = 4) => {
+      const hit = resolveWaterSampleAt(x, z);
+      return {
+        waterDepth: 1.8,
+        surfaceY: 0.5,
+        bedY: -1.3,
+        velocityX: 0.2,
+        velocityZ: 0.1,
+        shoreDistance: hit?.shoreDistance ?? 0
+      };
+    },
+    sampleDrops: () => ({ revision: waterRevision, drops: [] }),
+    getDiagnostics: () => ({ ready: true, bodyCount: waterBodyCount(), errors: [] })
   } as unknown as WaterSystem;
 
   const application = new SeedWorldAgentApplication(
     port,
     planningService,
-    () => [],
+    readActiveTemplatePickAssets,
     parameterAuthoring,
-    undefined,
+    options.templateId ? { templateCatalog: () => readActiveTemplatePickAssets() } : undefined,
     animalService
   );
   const disposeProjectConnection = application.connectProject(project);
@@ -2188,20 +2882,21 @@ export async function createHeadlessSeedWorldFixture(options: {
           payloadBytes: Buffer.byteLength(JSON.stringify(event.messages), "utf8"),
           toolsCount: event.tools?.length ?? 0
         });
-      } else if (event.type === "model_finished") {
-        const lastAttempt = event.step.attempts[event.step.attempts.length - 1];
-        for (let i = modelRequests.length - 1; i >= 0; i--) {
-          if (modelRequests[i]!.step === event.step.step && !modelRequests[i]!.modelName) {
-            modelRequests[i]!.modelName = lastAttempt?.telemetry?.modelName ?? lastAttempt?.debug?.modelName;
-            modelRequests[i]!.requestedModel = lastAttempt?.debug?.requestedModel;
-            modelRequests[i]!.finishReason = lastAttempt?.finishReason;
-            modelRequests[i]!.durationMs = lastAttempt?.durationMilliseconds;
-            modelRequests[i]!.telemetry = lastAttempt?.telemetry;
-            modelRequests[i]!.validationStatus = lastAttempt?.debug?.validationStatus;
-            modelRequests[i]!.rawContent = lastAttempt?.rawContent;
-            modelRequests[i]!.error = lastAttempt?.error ?? undefined;
-            break;
-          }
+      } else if (event.type === "model_finished" || event.type === "model_failed") {
+        // The first call in a batch carries all protocol attempts. A terminal failure has no model_finished.
+        const step = event.type === "model_failed" ? event.step : event.step.modelStep ?? event.step.step;
+        const attempts = event.type === "model_failed" ? event.attempts : event.step.attempts;
+        for (const attempt of attempts) {
+          const request = modelRequests.findLast((r) => r.step === step && r.attempt === attempt.attempt);
+          if (!request) continue;
+          request.modelName = attempt.telemetry?.modelName ?? attempt.debug?.modelName;
+          request.requestedModel = attempt.debug?.requestedModel;
+          request.finishReason = attempt.finishReason;
+          request.durationMs = attempt.durationMilliseconds;
+          request.telemetry = attempt.telemetry;
+          request.validationStatus = attempt.debug?.validationStatus;
+          request.rawContent = attempt.rawContent;
+          request.error = attempt.error ?? undefined;
         }
       } else if (event.type === "tool_started") {
         const key = `${event.step}:${event.toolCallId ?? event.call ?? toolCalls.length}:${event.tool}`;
@@ -2346,6 +3041,7 @@ export async function createHeadlessSeedWorldFixture(options: {
     farmingArea,
     state: {
       getLiveState: () => structuredClone(liveState),
+      getPlanningDocument: () => structuredClone(planningDocState),
       getResources: () => structuredClone(resources),
       getObjects: () => structuredClone(objects),
       getRemovedIds: () => [...removedIds],
@@ -2357,7 +3053,9 @@ export async function createHeadlessSeedWorldFixture(options: {
         applyCalls: structuredClone(paramApplyCalls),
         plantMaterialOverrides: { ...plantMaterialOverrides }
       }),
-      getAnimalSpawns: () => structuredClone(animalSpawns),
+      getAnimalSpawns: () => [...animalSpawns.values()]
+        .filter(({ receipt }) => receipt.status === "accepted")
+        .map(({ input }) => structuredClone(input)),
       getAnimalCommands: () => structuredClone(animalCommands),
       getAnimalReceipts: () => structuredClone(animalReceipts),
       getTeleports: () => structuredClone(teleports),
@@ -2387,6 +3085,7 @@ export async function createHeadlessSeedWorldFixture(options: {
       scriptFileSpy.mockRestore();
       workerCompileSpy.mockRestore();
       storageSpy.mockRestore();
+      imageDecodeSpy.mockRestore();
       ktx2LoadSpy.mockRestore();
       shaderCreateSpy.mockRestore();
       asapShim.restore();

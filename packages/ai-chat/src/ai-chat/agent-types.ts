@@ -204,6 +204,8 @@ export type AgentCommandReceipt = AgentCommandIdentity &
 export type AgentExecutionReceipt = Readonly<{
   executionId: string;
   status: "rejected" | "aborted" | "committed" | "publication_failed" | "completed" | "interrupted";
+  /** For `aborted` receipts: true when uncommitted draft mutations were discarded; false when no draft changes occurred. */
+  draftRolledBack?: boolean;
   /** Independent calls retain their own outcomes; interrupted scripts never imply rollback. */
   commands?: readonly AgentCommandReceipt[];
   transactionId?: string;

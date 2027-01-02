@@ -81,17 +81,49 @@ export class PlanningRasterClient {
   }
   private inFlight = false;
   private idleReleaseTimer?: ReturnType<typeof setTimeout>;
+  private visibilityListener?: () => void;
+  static readonly IDLE_WORKER_RELEASE_MS = 45_000;
+  private releaseIdleWorkerNow(): void {
+    if (this.idleReleaseTimer !== undefined) {
+      clearTimeout(this.idleReleaseTimer);
+      this.idleReleaseTimer = undefined;
+    }
+    if (!this.inFlight && !this.queued && !this.active && this.worker) {
+      this.detachVisibilityListener();
+      this.worker.terminate();
+      this.worker = undefined;
+      this.rasters.clear();
+      this.baseId = undefined;
+    }
+  }
+  private attachVisibilityListener(): void {
+    if (this.visibilityListener || typeof document === "undefined" || typeof document.addEventListener !== "function") {
+      return;
+    }
+    this.visibilityListener = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        this.releaseIdleWorkerNow();
+      }
+    };
+    document.addEventListener("visibilitychange", this.visibilityListener);
+  }
+  private detachVisibilityListener(): void {
+    if (!this.visibilityListener) return;
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("visibilitychange", this.visibilityListener);
+    }
+    this.visibilityListener = undefined;
+  }
   private scheduleIdleRelease(): void {
     if (this.idleReleaseTimer !== undefined) clearTimeout(this.idleReleaseTimer);
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      this.releaseIdleWorkerNow();
+      return;
+    }
     this.idleReleaseTimer = setTimeout(() => {
       this.idleReleaseTimer = undefined;
-      if (!this.inFlight && !this.queued && !this.active && this.worker) {
-        this.worker.terminate();
-        this.worker = undefined;
-        this.rasters.clear();
-        this.baseId = undefined;
-      }
-    }, 400);
+      this.releaseIdleWorkerNow();
+    }, PlanningRasterClient.IDLE_WORKER_RELEASE_MS);
   }
   private queued?: {
     id: number;
@@ -191,6 +223,7 @@ export class PlanningRasterClient {
     };
     worker.onerror = (e) => this.fail(new Error(e.message || "地表编译线程失败"));
     this.worker = worker;
+    this.attachVisibilityListener();
     return worker;
   }
   private dispatch(): void {
@@ -216,6 +249,11 @@ export class PlanningRasterClient {
     }
   }
   private fail(error: Error): void {
+    if (this.idleReleaseTimer !== undefined) {
+      clearTimeout(this.idleReleaseTimer);
+      this.idleReleaseTimer = undefined;
+    }
+    this.detachVisibilityListener();
     this.worker?.terminate();
     this.worker = undefined;
     this.rasters.clear();
@@ -232,6 +270,7 @@ export class PlanningRasterClient {
       clearTimeout(this.idleReleaseTimer);
       this.idleReleaseTimer = undefined;
     }
+    this.detachVisibilityListener();
     this.nativeData = new WeakMap();
     this.surfaceRelief = new WeakMap();
     this.earlyHeights = new WeakMap();

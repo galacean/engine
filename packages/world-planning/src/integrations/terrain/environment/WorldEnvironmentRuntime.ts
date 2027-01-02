@@ -2,6 +2,7 @@ import {
   Camera,
   Color,
   Entity,
+  type ParticleRenderer,
   Scene,
   Script,
   ShaderMacro,
@@ -286,6 +287,24 @@ export class WorldEnvironmentRuntime {
     return this._precipitation ? this._precipitation.shaderWarmupWindRenderers : [];
   }
 
+  get shaderWarmupPrecipitationRenderers(): readonly ParticleRenderer[] {
+    return this._precipitation ? this._precipitation.shaderWarmupRenderers : [];
+  }
+
+  get hasPrecipitationVfx(): boolean {
+    return this._precipitation !== null;
+  }
+
+  get isSurfaceClimateDry(): boolean {
+    return (
+      this._surface.wetness <= 0 &&
+      this._surface.puddles <= 0 &&
+      this._surface.snowCover <= 0 &&
+      this.weatherSystem.state.precipitation.rainRate <= 0 &&
+      this._surfaceWater.puddleStorageBias <= 0
+    );
+  }
+
   /** Engine-owned independent weather channels consumed by the demo adapters. */
   readonly weatherSystem = new WeatherSystem();
   private readonly _scene: Scene;
@@ -298,6 +317,7 @@ export class WorldEnvironmentRuntime {
   private readonly _driver: WorldEnvironmentDriver;
   private _precipitation: TerrainPrecipitationVfx | null;
   private _precipitationLoading: Promise<void> | null = null;
+  private _holdingPreparedPrecipitationCount = 0;
   private readonly _clouds: VolumetricCloudSkyRuntime;
   private readonly _atmosphericWind = new TerrainP3AtmosphericWind();
   private readonly _lightningVfx: TerrainLightningVfx;
@@ -518,6 +538,9 @@ export class WorldEnvironmentRuntime {
   /** Transitions rain or snow without changing sky lighting, wind, or lightning. */
   setPrecipitation(state: Readonly<WeatherPrecipitationState>): void {
     this._assertAlive();
+    if (state.rainRate > 0 || state.snowRate > 0) {
+      this._precipitation?.setHidden(false);
+    }
     const transitionDuration = this._transitionDuration;
     this.weatherSystem.setPrecipitation(state, transitionDuration);
     this._applyPrecipitationSurfaceWaterState(state);
@@ -705,6 +728,9 @@ export class WorldEnvironmentRuntime {
   /** Applies an optional compound state while retaining independent channel ownership. */
   setWeatherState(state: Readonly<WeatherState>): void {
     this._assertAlive();
+    if (state.precipitation.rainRate > 0 || state.precipitation.snowRate > 0) {
+      this._precipitation?.setHidden(false);
+    }
     const transitionDuration = this._transitionDuration;
     this._weatherIblSynchronized = false;
     this.weatherSystem.setState(state, transitionDuration);
@@ -779,18 +805,19 @@ export class WorldEnvironmentRuntime {
   }
 
   /** Advances transitions, climate memory, wind forcing, lighting composition, and precipitation. */
-  update(deltaTime: number): void {
+  update(deltaTime: number, transitionDeltaTime = deltaTime): void {
     this._assertAlive();
-    if (!Number.isFinite(deltaTime) || deltaTime < 0) {
+    if (
+      !Number.isFinite(deltaTime) ||
+      deltaTime < 0 ||
+      !Number.isFinite(transitionDeltaTime) ||
+      transitionDeltaTime < 0
+    ) {
       throw new RangeError("Terrain world-environment delta time must be finite and non-negative");
     }
     this._weatherTime += deltaTime;
     this._synchronizeWindFieldCenter();
-    if (!this._timeDrivenTransition) this.weatherSystem.update(deltaTime);
-    if (!this._timeDrivenTransition && this._advanceSeason(deltaTime)) {
-      this._publishSeasonState();
-      this._lighting.applySeasonLighting(this._seasonVector);
-    }
+    if (!this._timeDrivenTransition) this._advanceTransitions(transitionDeltaTime);
     const weather = this.weatherSystem.state;
     const hydrology = this._ground.getPuddleHydrology?.();
     this._wind.applyWeatherForcing(weather.wind);
@@ -944,9 +971,60 @@ export class WorldEnvironmentRuntime {
     this._destroyed = true;
   }
 
-  private _ensurePrecipitation(): void {
-    if (this._destroyed || this._precipitation || this._precipitationLoading) return;
-    this._precipitationLoading = preloadTerrainPrecipitationShaders(this._scene.engine)
+  /**
+   * Preloads precipitation shaders/atlases and mounts the particle emitters with
+   * both scene and camera-parented roots inactive (`isActive = false`) so shader
+   * variants can be warmed asynchronously before any weather macro flips.
+   */
+  async preparePrecipitationForWarmup(signal?: AbortSignal): Promise<void> {
+    this._assertAlive();
+    signal?.throwIfAborted();
+    if (this._precipitation) return;
+    this._holdingPreparedPrecipitationCount++;
+    try {
+      const loading = this._startPrecipitationLoad();
+      if (!signal) {
+        await loading;
+        return;
+      }
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+        loading.then(
+          () => {
+            signal.removeEventListener("abort", onAbort);
+            if (signal.aborted) {
+              onAbort();
+              return;
+            }
+            resolve();
+          },
+          (error) => {
+            signal.removeEventListener("abort", onAbort);
+            reject(error);
+          }
+        );
+      });
+    } finally {
+      this._holdingPreparedPrecipitationCount = Math.max(0, this._holdingPreparedPrecipitationCount - 1);
+    }
+  }
+
+  /** Reveals any hidden precipitation VFX right as the target weather state commits. */
+  activatePreparedPrecipitation(): void {
+    this._assertAlive();
+    this._precipitation?.setHidden(false);
+  }
+
+  private _startPrecipitationLoad(): Promise<void> {
+    if (this._precipitationLoading) return this._precipitationLoading;
+    const task = preloadTerrainPrecipitationShaders(this._scene.engine)
       .then(() => {
         if (this._destroyed) return null;
         return TerrainPrecipitationVfx.create(
@@ -954,7 +1032,8 @@ export class WorldEnvironmentRuntime {
           this._root,
           this._camera,
           this._ground,
-          this._waterSurface
+          this._waterSurface,
+          { startHidden: true }
         );
       })
       .then((vfx) => {
@@ -964,13 +1043,27 @@ export class WorldEnvironmentRuntime {
           return;
         }
         this._precipitation = vfx;
-      })
-      .catch((error) => {
-        console.warn("[world-environment] lazy precipitation VFX initialization failed", error);
+        if (
+          this._holdingPreparedPrecipitationCount === 0 &&
+          (this.weatherSystem.state.precipitation.rainRate > 0 || this.weatherSystem.state.precipitation.snowRate > 0)
+        ) {
+          vfx.setHidden(false);
+        }
       })
       .finally(() => {
-        this._precipitationLoading = null;
+        if (this._precipitationLoading === task) {
+          this._precipitationLoading = null;
+        }
       });
+    this._precipitationLoading = task;
+    return task;
+  }
+
+  private _ensurePrecipitation(): void {
+    if (this._destroyed || this._precipitation || this._precipitationLoading) return;
+    void this._startPrecipitationLoad().catch((error) => {
+      console.warn("[world-environment] lazy precipitation VFX initialization failed", error);
+    });
   }
 
   private _applyComposedState(deltaTime: number, applyWindForcing = true): void {
@@ -1037,7 +1130,15 @@ export class WorldEnvironmentRuntime {
     this._cloudProfileIblSynchronized = false;
   }
 
-  /** Freeze A while a complete B is prepared, then drive weather/season from the clock's progress. */
+  private _advanceTransitions(deltaTime: number): void {
+    this.weatherSystem.update(deltaTime);
+    if (this._advanceSeason(deltaTime)) {
+      this._publishSeasonState();
+      this._lighting.applySeasonLighting(this._seasonVector);
+    }
+  }
+
+  /** Freeze A while B is prepared. Share elapsed time, preserving each channel's own transition. */
   private _beginTimeTransition(duration: number): TerrainEnvironmentTransition {
     this._assertAlive();
     if (this._timeDrivenTransition) throw new Error("Environment transition already active");
@@ -1056,14 +1157,11 @@ export class WorldEnvironmentRuntime {
           Math.max(sourceWeights.x, sourceWeights.y, sourceWeights.z, sourceWeights.w)
         )
       ];
-    this.weatherSystem.setState(targetWeather, duration);
-    this._seasonFrom[0] = sourceWeights.x;
-    this._seasonFrom[1] = sourceWeights.y;
-    this._seasonFrom[2] = sourceWeights.z;
-    this._seasonFrom[3] = sourceWeights.w;
-    this._seasonTransitionElapsed = 0;
-    this._seasonTransitionDuration = duration;
+    let elapsed = 0;
     this._timeDrivenTransition = true;
+    // The shared bake already includes both targets. Subsequent edits can mark them dirty again.
+    this._weatherIblSynchronized = true;
+    this._seasonIblSynchronized = true;
     let endpoint: VolumetricCloudMaterial | undefined;
     let released = false;
     const applyLighting = (weather: WeatherState, weights: Vector4) => {
@@ -1090,19 +1188,17 @@ export class WorldEnvironmentRuntime {
         // The IBL target no longer reads the cloud cache once preparation resolves.
         endpoint?.destroy();
         endpoint = undefined;
-        this.weatherSystem.setTransitionProgress(progress);
-        this._seasonTransitionElapsed = duration * progress;
-        const weight = smoothTransitionProgress(progress);
-        this._seasonVector.set(
-          lerp(sourceWeights.x, targetWeights.x, weight),
-          lerp(sourceWeights.y, targetWeights.y, weight),
-          lerp(sourceWeights.z, targetWeights.z, weight),
-          lerp(sourceWeights.w, targetWeights.w, weight)
-        );
-        this._publishSeasonState();
-        this._lighting.applySeasonLighting(this._seasonVector);
+        const next = duration * progress;
+        this._advanceTransitions(next - elapsed);
+        elapsed = next;
         this._applyComposedState(0);
       },
+      getLightingProgress: () =>
+        Math.min(
+          this.weatherSystem.getTransitionProgress("skyLighting"),
+          this.weatherSystem.getTransitionProgress("cloud"),
+          this._getSeasonTransitionProgress()
+        ),
       release: (completed) => {
         if (released) return;
         released = true;
@@ -1265,7 +1361,9 @@ class WorldEnvironmentDriver extends Script {
   runtime: WorldEnvironmentRuntime | null = null;
 
   override onUpdate(deltaTime: number): void {
-    this.runtime?.update(deltaTime);
+    const actual = this.engine?.time?.actualDeltaTime;
+    const wallDelta = typeof actual === "number" && actual > 0 ? actual : deltaTime;
+    this.runtime?.update(deltaTime, wallDelta);
   }
 }
 

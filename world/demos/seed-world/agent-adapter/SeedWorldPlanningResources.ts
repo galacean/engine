@@ -17,6 +17,8 @@ import type { SeedWorldAssetCandidate } from "@galacean/engine-world-planning/ag
 export interface PlanningResourcePortOptions {
   /** Mounted template placements include the height of the visible rock ledges. */
   templateCatalog?(plan: IslandPlan): readonly SeedWorldAssetCandidate[] | undefined;
+  /** Adopts published runtime heightmaps onto detached draft plans before authored tree area compilation. */
+  preparePlan?(plan: IslandPlan): void;
   nativeCatalog?(
     plan: IslandPlan,
     revision: number,
@@ -36,6 +38,7 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
   const readAuthoredTrees = (plan: IslandPlan) => {
     let instances = authoredTrees.get(plan);
     if (!instances) {
+      options.preparePlan?.(plan);
       instances = compilePlanningAuthoredTreeInstances(plan);
       authoredTrees.set(plan, instances);
     }
@@ -61,6 +64,17 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
     return nativeCatalog;
   };
   let treeProjection: { document: PlanningSession["document"]; result: PlanningSession["result"]; objects: readonly SeedWorldObject[] } | undefined;
+  let cachedObjects:
+    | {
+        document: PlanningSession["document"];
+        revision: number;
+        draftAuthoringHash: string;
+        result: PlanningSession["result"];
+        rootSeed: number;
+        liveAuthoringHash: string;
+        objects: SeedWorldObject[];
+      }
+    | undefined;
   const spatial = base.createSpatialQueryPort?.(readSpatial, () => session.document.revision);
   const snapshot = () => planningResourceSnapshot(session.document);
   const mutate = async (mutations: readonly Readonly<SeedWorldResourceMutation>[], signal: AbortSignal, edit?: WaterEditOptions) => {
@@ -181,19 +195,40 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
   const objects = (treePatch?: { recipeId: string; effectIndex: number; controls: import("@galacean/engine-vegetation/world/SeedWorldTreeShapeControls").SeedWorldTreeShapePatch }): SeedWorldObject[] => {
     const live = base.readWorldState();
     if (!live || !session.result) throw new Error("Planning world is not ready");
-    const published = base.queryWorldObjects({ kinds: ["tree", "shrub", "rock", "small-rock", "mushroom", "lotus"], orderBy: [], limit: Number.MAX_SAFE_INTEGER }).objects;
+    const liveAuthoring = base.readAuthoringSnapshot();
+    const draftSnap = snapshot();
+    if (
+      !treePatch &&
+      cachedObjects &&
+      cachedObjects.document === session.document &&
+      cachedObjects.revision === session.document.revision &&
+      cachedObjects.draftAuthoringHash === draftSnap.authoringStateHash &&
+      cachedObjects.result === session.result &&
+      cachedObjects.rootSeed === live.world.rootSeed &&
+      cachedObjects.liveAuthoringHash === liveAuthoring.authoringStateHash
+    ) {
+      return cachedObjects.objects;
+    }
+    const nativeProjection = readNative();
+    const hasNativePlanningPlants = Boolean(nativeProjection && nativeProjection.objects.length > 0);
+    const published = base.queryWorldObjects({
+      kinds: hasNativePlanningPlants
+        ? ["rock", "small-rock", "mushroom", "lotus"]
+        : ["tree", "shrub", "rock", "small-rock", "mushroom", "lotus"],
+      orderBy: [],
+      limit: Number.MAX_SAFE_INTEGER
+    }).objects;
     const solids = planningSolidObjects(session.result.plan, session.document.revision);
     // Membership belongs to the producer, not the intersection of old/new IDs.
     // Replanning may retire or introduce solids before the live scene publishes.
-    const nativeProjection = readNative();
     const native = nativeProjection !== undefined || base.readVegetationAssets?.() !== undefined;
     const natural = nativeProjection
       ? [...published.filter(object => object.source.kind !== "authoring" && object.catalogOwner !== "planning"),
           ...nativeProjection.objects.filter(object => object.source.kind !== "authoring")]
       : published.filter(object => object.source.kind !== "authoring" && (object.catalogOwner !== "planning" ||
           (native && (object.objectKind === "tree" || object.objectKind === "shrub"))));
-    const liveResources = new Map(base.readAuthoringSnapshot().resources.map(resource => [resource.resourceId, resource.contentHash]));
-    const unchanged = new Set(snapshot().resources.filter(resource => liveResources.get(resource.resourceId) === resource.contentHash).map(resource => resource.resourceId));
+    const liveResources = new Map(liveAuthoring.resources.map(resource => [resource.resourceId, resource.contentHash]));
+    const unchanged = new Set(draftSnap.resources.filter(resource => liveResources.get(resource.resourceId) === resource.contentHash).map(resource => resource.resourceId));
     const publishedById = new Map(published.map(object => [object.objectId, object]));
     let ground: ReturnType<typeof planningGroundSurface>["sample"] | undefined;
     const resources = session.document.authoredResources ?? [];
@@ -214,7 +249,7 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
           treeSpeciesProfileKey: instance.treeSpeciesProfileKey, scale: instance.scale, yawRadians: instance.yawRadians }
       };
     });
-    const removed = new Set(snapshot().removedObjectIds);
+    const removed = new Set(draftSnap.removedObjectIds);
     const projectTrees = () => !native ? base.projectPlanningTrees?.(readSpatial().population.treeInstances,
       (x, z) => (ground ??= planningGroundSurface(session.result!.plan).sample)({ x, z }), live.world.sizeMetres, session.document.revision,
       (recipeId, effectIndex) => {
@@ -230,11 +265,12 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
       projectedTrees = projectTrees();
       if (projectedTrees) treeProjection = { document: session.document, result: session.result, objects: projectedTrees };
     }
+    const fromNativeObjects = hasNativePlanningPlants ? new Set(nativeProjection!.objects) : undefined;
     const catalog = [...natural, ...solids, ...authored].filter(object => !projectedTrees || object.objectKind !== "tree");
     if (projectedTrees) catalog.push(...projectedTrees);
-    return catalog.filter(object => !removed.has(object.objectId)).map(object => {
+    const built = catalog.filter(object => !removed.has(object.objectId)).map(object => {
       if (projectedTrees && object.objectKind === "tree") return object;
-      if (object.objectKind === "tree" || object.objectKind === "shrub") {
+      if ((object.objectKind === "tree" || object.objectKind === "shrub") && !fromNativeObjects?.has(object)) {
         const [x, previousY, z] = object.position;
         const y = (ground ??= planningGroundSurface(session.result!.plan).sample)({ x, z });
         const bounds = object.properties.bounds as { minimum: readonly [number, number, number]; maximum: readonly [number, number, number] } | undefined;
@@ -249,6 +285,19 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
       if (!base.projectTreeVariationObject) throw new Error("Tree variation projection is unavailable");
       return base.projectTreeVariationObject(object, edit.properties.controls);
     });
+    built.sort((a, b) => a.objectId.localeCompare(b.objectId));
+    if (!treePatch) {
+      cachedObjects = {
+        document: session.document,
+        revision: session.document.revision,
+        draftAuthoringHash: draftSnap.authoringStateHash,
+        result: session.result,
+        rootSeed: live.world.rootSeed,
+        liveAuthoringHash: liveAuthoring.authoringStateHash,
+        objects: built
+      };
+    }
+    return built;
   };
   const overrides: Partial<SeedWorldEnginePort> = {
     ...spatial,
@@ -302,15 +351,17 @@ export function createPlanningResourcePort(base: SeedWorldEnginePort, session: P
         return [{ ...object, worldRevision: session.document.revision,
           ...(position ? { distanceMetres } : {}), ...(anchor?.kind === "viewer" ? { viewAngleDegrees } : {}) }];
       });
-      matches.sort((a, b) => {
-        for (const order of input.orderBy) {
-          const value = (object: typeof a) => order.field === "elevation" ? object.position[1]
-            : (order.field === "distance" ? object.distanceMetres : object.viewAngleDegrees) ?? Infinity;
-          const delta = value(a) - value(b);
-          if (delta && !Number.isNaN(delta)) return delta * (order.direction === "asc" ? 1 : -1);
-        }
-        return a.objectId.localeCompare(b.objectId);
-      });
+      if (input.orderBy.length > 0) {
+        matches.sort((a, b) => {
+          for (const order of input.orderBy) {
+            const value = (object: typeof a) => order.field === "elevation" ? object.position[1]
+              : (order.field === "distance" ? object.distanceMetres : object.viewAngleDegrees) ?? Infinity;
+            const delta = value(a) - value(b);
+            if (delta && !Number.isNaN(delta)) return delta * (order.direction === "asc" ? 1 : -1);
+          }
+          return a.objectId.localeCompare(b.objectId);
+        });
+      }
       return { worldId: `seed-world-${state.world.rootSeed}`, worldRevision: session.document.revision,
         inspectedObjectCount: catalog.length, objects: matches.slice(0, input.limit) };
     }

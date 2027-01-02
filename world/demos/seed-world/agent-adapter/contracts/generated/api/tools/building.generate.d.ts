@@ -8,13 +8,18 @@ declare global {
     interface BuildingApi {
       /**
        * 调用入口：await tools.building.generate(input)
-       * 调用建筑风格生成器，返回可持久化的平铺 BuildingPartComponent Prefab Source。不创建场景对象、不铺设或渲染。
-       * @param input - generator 对应 Building.European 的同名函数；parameters 使用该函数的原有参数，必须含 id。只有 buildHouses 接受参数数组。source.id 是 Prefab 根身份，assetLibrary 是项目中的建筑库虚拟路径。完整放置示例见 skills/building/references/planning.md。
+       * 调用建筑风格生成器，返回可持久化的平铺 BuildingPartComponent Prefab Source。支持单个生成器、同种生成器参数数组，或通过 items 将多种建筑构件（如房屋+围墙+高塔+台阶）合并生成为同一个 Prefab。不创建场景对象、不铺设或渲染。
+       * @param input - 单种生成传 generator 与 parameters（所有 European.* 生成器均支持单个参数对象或参数数组，每个对象必须含唯一 id）；多种构件组合进同一 Prefab 时传 items（省略顶层 generator 与 parameters）。source.id 是 Prefab 根身份，assetLibrary 是项目中的建筑库虚拟路径。完整放置示例见 skills/building/references/planning.md。
        * @returns content 是 Prefab JSON；在同一 execute 中交给 editor.asset.create({path,type:'Prefab',content})，再用 editor.entity.create({scene,prefab,position:[x,0,z]}) 实例化。样例中的 Y 是贴地建筑根节点的坐标，墙脚和地基根据该处的实际地形生成。execute 提交后才生成渲染结果。后续修改通过组件 Source 事务，勿持久化第二份生成器参数。
        */
       generate(input: {
-        generator: "European.buildHouses" | "European.buildTower" | "European.buildWall" | "European.buildFence" | "European.buildSteps";
-        parameters: JsonObject | Array<JsonObject>;
+        generator?: "European.buildHouses" | "European.buildTower" | "European.buildWall" | "European.buildFence" | "European.buildSteps";
+        parameters?: JsonObject | Array<JsonObject>;
+        /** 最少 1 个元素。 */
+        items?: Array<{
+            generator: "European.buildHouses" | "European.buildTower" | "European.buildWall" | "European.buildFence" | "European.buildSteps";
+            parameters: JsonObject | Array<JsonObject>;
+          }>;
         source: {
           /** 最少 1 个字符。 */
           id: string;

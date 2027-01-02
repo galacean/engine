@@ -84,7 +84,7 @@ function fixture(seed = 20261110) {
 async function prepareRemoval(draft: RuntimeProjectEdit, before: ReturnType<RuntimeProjectEdit["preview"]>) {
   await preparePlanningWaterSource(() => before)({
     run: async (run) => run({ draft, edited() {} } as Parameters<typeof run>[0])
-  } as Parameters<ReturnType<typeof preparePlanningWaterSource>>[0]);
+  } as Parameters<ReturnType<typeof preparePlanningWaterSource>>[0], new AbortController().signal);
 }
 
 it("preserves archived lake parameters without publishing another active water body", async () => {
@@ -146,6 +146,82 @@ it("installs water assets when a fresh planning project first applies a template
       .toBeDefined();
   } finally { fetch.mockRestore(); }
 });
+
+it.each(["default", "custom", "other path", "unavailable"])(
+  "preserves lake material ownership across a restored oil-paint save (%s)",
+  async mode => {
+    const { RuntimeProjectSession } = await import("@galacean/engine-runtime-editor/project/runtime-project-session");
+    const { createWaterMaterialDefaults } = await import("@galacean/engine-water/water/native/WaterMaterialFile");
+    const { draft, scene, plan } = fixture(1);
+    const stock = "Water/Materials/lake.mat";
+    const template = "Water/Materials/template-oil-paint-lake.mat";
+    const file = createWaterMaterialDefaults("lake");
+    if (mode === "custom") file.shaderData.material_AppearanceV2DepthDistance.value = 24;
+    const text = JSON.stringify(file);
+    draft.update(stock, text);
+    const document = initializePlanningWater(draft, createTemplatePlanningDocument(1, "oil-paint"), plan);
+    writePlanningProjectSource(draft, path, document);
+    expect(draft.hasContent(template)).toBe(true);
+    const lake = scene.queryComponents({ type: "WaterBodyComponent" }).find(body =>
+      (scene.readComponent(body.id).props!.authoring as any).shape.kind === "lake")!;
+    const material = mode === "other path" ? "Water/Materials/river.mat" : stock;
+    const authoring = scene.readComponent(lake.id).props!.authoring as Record<string, unknown>;
+    scene.updateComponent(lake.id, { authoring: { ...authoring, material: { $ref: material } } });
+    const binding = (pack: RuntimeProjectPackage) => {
+      const edit = new RuntimeProjectEdit(pack, nativeAssetFormats(() => ({})));
+      const source = new RuntimeSceneEdit(edit, path);
+      return (source.readComponent(lake.id).props!.authoring as any).material.$ref;
+    };
+
+    // Published files remain in the manifest but have no resident bytes after reopening.
+    let saved = draft.finish();
+    const url = "https://example.test/lake.mat";
+    saved.project.files.find(item => item.virtualPath === stock)!.path = url;
+    const open = () => RuntimeProjectSession.open("lake", saved.project, "https://example.test/", {
+      storage: {
+        async load() {
+          const restored = structuredClone(saved);
+          delete restored.contents[stock];
+          return restored;
+        },
+        async save(_, pack) { saved = structuredClone(pack); },
+        close() {}
+      },
+      prefetchedTextAssets: new Map([[url, text]])
+    });
+    const session = await open();
+    try {
+      expect(session.projectPackage.contents[stock]).toBeUndefined();
+      expect(binding(session.projectPackage)).toBe(material);
+      const provider = session.fileProvider();
+      const prepare = vi.fn(provider.prepare!);
+      vi.spyOn(session, "fileProvider").mockReturnValue({
+        ...provider,
+        prepare: mode === "unavailable" ? undefined : prepare
+      });
+      const store = new PlanningProjectStorage(session);
+      const edited = (await store.load(1))!;
+      edited.entities.world.components.lighting.values.timeHours = 19.5;
+      await store.save(edited);
+      await store.save((await store.load(1))!);
+      await session.flush();
+      expect(binding(session.projectPackage)).toBe(mode === "default" ? template : material);
+      const shouldRead = mode === "default" || mode === "custom";
+      expect(prepare.mock.calls.map(([asset]) => asset)).toEqual(shouldRead ? [stock] : []);
+      expect(session.projectPackage.contents[stock]).toBe(shouldRead ? text : undefined);
+    } finally {
+      session.dispose();
+    }
+    const restored = await open();
+    try {
+      expect(planningSourceDocument(restored.projectPackage)!.entities.world.components.lighting.values.timeHours).toBe(19.5);
+      expect(binding(restored.projectPackage)).toBe(mode === "default" ? template : material);
+    } finally {
+      restored.dispose();
+    }
+  },
+  60000
+);
 
 it("replaces saved water with the selected template without changing unrelated Scene authoring", async () => {
   const { draft, scene } = fixture(1);
@@ -413,6 +489,34 @@ it("initializes an Ocean on the handed-off identity in a fresh template project 
     .filter(id => id === "planning-ocean")).toHaveLength(1);
   expect(planningSourceDocument(draft.finish())!.entities["planning-ocean"]).toBeDefined();
 }, 60000);
+
+it.each([0, 37])("round-trips a new lake under translated ancestors with %i degrees of yaw", (yaw) => {
+  const { draft, scene } = fixture();
+  const ocean = scene
+    .queryComponents({ type: "PlanningEntityAuthoring" })
+    .find((record) => scene.readComponent(record.id).props?.planningId === "planning-ocean")!;
+  scene.delete(ocean.entityId);
+  const root = scene.queryComponents({ type: "PlanningProjectAuthoring" })[0].entityId;
+  const parent = scene.create({ name: "Parent", position: [20, 3, 10], rotation: [0, yaw, 0] });
+  scene.reparent(root, parent.id, false);
+  scene.update(root, { position: [5, 1, 0] });
+  const document = planningSourceDocument(draft.preview())!;
+  const id = "lake:authored:pond";
+  const pond = { ...structuredClone(document.entities["lake:0"]), id };
+  const shoreline = [
+    { id: "a", ring: "shore", x: 451, z: 451 },
+    { id: "b", ring: "shore", x: 457, z: 451 },
+    { id: "c", ring: "shore", x: 454, z: 457 }
+  ];
+  Object.assign(pond.components.lakes.values, { referenceLevel: 8, shoreline });
+  document.entities[id] = pond;
+  writePlanningProjectSource(draft, path, document);
+  const saved = planningSourceDocument(draft.finish())!.entities[id].components.lakes.values;
+  expect(saved.referenceLevel).toBe(8);
+  expect(saved.shoreline).toEqual(
+    shoreline.map(({ x, z, ...point }) => ({ ...point, x: expect.closeTo(x, 9), z: expect.closeTo(z, 9) }))
+  );
+});
 
 it("keeps native water identities, transforms and authoring when planning is replaced", () => {
   const { draft, document, scene, plan } = fixture();
@@ -791,3 +895,111 @@ it("accepts a removed authored lake without requiring its old shoreline", () => 
   expect(result.accepted).toBe(true);
   expect(result.plan.waters.some((water) => water.id === id)).toBe(false);
 }, 60000);
+
+it("preserves authored createWater shoreline point IDs and parameter shape in initializePlanningWater without triggering a second solve", async () => {
+  const { sameSeedWorldComparableJson } = await import(
+    "../../demos/seed-world/agent-adapter/SeedWorldAgentApplication"
+  );
+  const { draft, document, plan: basePlan } = fixture(1);
+  // Existing generated water `lake:0` was already initialized by fixture(1).
+  const initializedDoc = initializePlanningWater(draft, document, basePlan);
+
+  const lakeId = "lake:authored:dig-lake-test";
+  const riverId = "river:authored:dig-river-test";
+  const authoredDoc = structuredClone(initializedDoc);
+  authoredDoc.entities[lakeId] = {
+    id: lakeId,
+    name: "Authored dug lake",
+    parent: "world",
+    origin: "authored",
+    components: {
+      lakes: {
+        base: { entity: "world", component: "lakes" },
+        values: {
+          shoreline: [
+            { id: "s0", ring: "shore", x: 480, z: 480 },
+            { id: "s1", ring: "shore", x: 520, z: 480 },
+            { id: "s2", ring: "shore", x: 520, z: 520 },
+            { id: "s3", ring: "shore", x: 480, z: 520 }
+          ],
+          referenceLevel: 12,
+          levelOffsetM: 0,
+          depthM: 2.5,
+          bankWidthM: 6,
+          radiusM: 28,
+          allowCarving: true
+        }
+      }
+    }
+  };
+  authoredDoc.entities[riverId] = {
+    id: riverId,
+    name: "Authored dug river",
+    parent: "world",
+    origin: "authored",
+    components: {
+      rivers: {
+        base: { entity: "world", component: "rivers" },
+        values: {
+          levelMode: "minimum",
+          bankWidthM: 3,
+          points: [
+            { id: "p0", x: 400, z: 400, width: 6, depth: 0.8 },
+            { id: "p1", x: 440, z: 420, width: 6, depth: 0.8 }
+          ]
+        }
+      }
+    }
+  };
+
+  const planWithAuthoredWaters = {
+    ...basePlan,
+    waters: [
+      ...basePlan.waters,
+      {
+        id: lakeId,
+        label: "Authored dug lake",
+        kind: "lake",
+        bankWidthM: 6,
+        outline: [
+          { x: 480, z: 480 },
+          { x: 520, z: 480 },
+          { x: 520, z: 520 },
+          { x: 480, z: 520 }
+        ],
+        lake: {
+          center: { x: 500, z: 500 },
+          radiusM: 28,
+          referenceLevel: 12,
+          waterLevel: 12,
+          depthM: 2.5,
+          carved: true
+        }
+      },
+      {
+        id: riverId,
+        label: "Authored dug river",
+        kind: "river",
+        bankWidthM: 3,
+        flowSpeed: 1,
+        outline: [],
+        course: {
+          points: [
+            { id: "solver-0", x: 400, z: 400, elevation: 10, width: 6, depth: 0.8 },
+            { id: "solver-1", x: 440, z: 420, elevation: 9.5, width: 6, depth: 0.8 }
+          ],
+          sections: []
+        }
+      }
+    ]
+  } as unknown as IslandPlan;
+
+  const afterInitialize = initializePlanningWater(draft, authoredDoc, planWithAuthoredWaters);
+  expect(sameSeedWorldComparableJson(authoredDoc, afterInitialize)).toBe(true);
+  const shoreline = afterInitialize.entities[lakeId]?.components.lakes?.values.shoreline as Array<{ id: string }>;
+  expect(shoreline.map((pt) => pt.id)).toEqual(["s0", "s1", "s2", "s3"]);
+  expect(afterInitialize.entities[lakeId]?.components.lakes?.values.offsetX).toBeUndefined();
+  const riverPoints = afterInitialize.entities[riverId]?.components.rivers?.values.points as Array<{ id: string }>;
+  expect(riverPoints.map((pt) => pt.id)).toEqual(["p0", "p1"]);
+  expect(waterInitialization(draft.preview()).seeds["1"]).toEqual(expect.arrayContaining(["lake:0", lakeId, riverId]));
+});

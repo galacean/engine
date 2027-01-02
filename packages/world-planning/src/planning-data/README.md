@@ -66,7 +66,7 @@ Unity提取应保留：源场景/Prefab标识、层级与变换、单位换算�
 
 首次生成的叶色和树皮色在同一目录维护：顶层 `foliageVariation` / `barkVariation` 为共享规则，登记项的 `vegetation` 下同名字段可覆盖。曝光范围控制明暗，`regionalTint.colors` 的 RGB 端点控制冷暖色相，`influence` 控制素材色度混合，`plantInfluence` 控制同一区域内部的单株色相变化。叶色默认片区 -1.5 至 -0.1 档、单株 ±0.1 档；树皮默认片区 -1.5 至 -0.3 档、单株 ±0.1 档。先保留素材明暗细节混合色度，再应用曝光；不能只用统一 RGB 倍率冒充蓝绿/黄绿色相变化。物种组、片区和单株 ID 决定稳定结果，所有 LOD 共用。季节继续沿既有路径整体调色；显式 `plantMaterial` 通道（包括 0）优先，reset 恢复生成来源。草类仍共用 Terrain/Grass 色场。
 
-`natural-vegetation.json` 的 `defaults.speciesRegions` 与各层 `rule.speciesRegions` 配置片区名义间距 `sizeMetres` 和边缘混生带的全宽 `transitionMetres`，均为世界米，独立于原有参考树高单位。当前乔木为 192 m / 16 m，林下层默认 48 m / 4 m，过渡宽度 0 表示纯区域。这是默认配方，暂未增加界面参数。
+`natural-vegetation.json` 的 `defaults.speciesRegions` 与各层 `rule.speciesRegions` 配置片区名义间距 `sizeMetres` 和边缘混生带的全宽 `transitionMetres`，均为世界米，独立于原有参考树高单位。当前乔木为 192 m / 16 m，野花为 5 m / 3 m，其余林下层默认 48 m / 4 m，过渡宽度 0 表示纯区域。这是默认配方，暂未增加界面参数。
 
 同一 Seed 在世界坐标中确定不规则片区，内部只选择该物种的模型，边缘向相邻物种逐渐混生。区域位置不依赖相机、驻留分块、单株 ID 或树高；未启用局部形态混合时，单株 ID 只决定组内变体与边缘混生。乔木在占地规划前确定物种，普通树与地标树共同消费；林下层使用同一算法，花区的作者配比及显式 0 继续优先。区域结果由 Seed 和配方重建，不新增保存的生成快照；更换此配方后旧工程重新生成会使用新分布。
 

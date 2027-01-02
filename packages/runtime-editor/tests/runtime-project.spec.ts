@@ -1118,6 +1118,47 @@ it("propagates activation cancellation to remote Prefab source loading without c
   } finally { session.dispose(); fetching.mockRestore(); opening.mockRestore(); }
 });
 
+it.each([3, 4])("publishes resource URLs only after a stable compilation (%i overlapping writes)", async (writes) => {
+  const { RuntimeProjectSession } = await import("../src/project/runtime-project-session");
+  const compiler = await import("@galacean/engine-project/runtime-editor/scene/runtime-project-compiler");
+  const { resolveObjectURL } = await import("node:buffer");
+  const pack = project();
+  const file = { virtualPath: "version.json", path: "version.json", type: "JSON", dependencies: [] };
+  pack.project.files.push(file);
+  const content = (version: number) => JSON.stringify({ version });
+  pack.contents[file.virtualPath] = content(0);
+  const opening = vi.spyOn(RuntimeProjectStorage, "open").mockResolvedValue({
+    load: async () => pack, close() {}, save: async () => {}
+  } as any);
+  const session = await RuntimeProjectSession.open("resource-race", pack.project, "https://example.test/");
+  const owner = session.ownRuntimeAsset(file, "project");
+  const versionUrl = async () => (await session.resources()).find((f) => f.virtualPath === file.virtualPath)!.path;
+  const compile = compiler.compileProjectResourcesAsync;
+  const compiling = vi.spyOn(compiler, "compileProjectResourcesAsync");
+  try {
+    await session.initializeDependencies();
+    const original = await versionUrl();
+    let version = 0;
+    compiling.mockImplementation(async (...args) => {
+      const result = await compile(...args);
+      if (version < writes) await owner.update(() => ({ content: content(++version), value: undefined }));
+      return result;
+    });
+    if (writes === 4) {
+      await expect(versionUrl()).rejects.toThrow(/retry/i);
+      expect(await resolveObjectURL(original)!.text()).toBe(content(0));
+    }
+    const current = await versionUrl();
+    expect(await resolveObjectURL(current)!.text()).toBe(content(writes));
+    expect(resolveObjectURL(original)).toBeUndefined();
+  } finally {
+    compiling.mockRestore();
+    owner.dispose();
+    session.dispose();
+    opening.mockRestore();
+  }
+});
+
 it("keeps unedited dependent Materials out of pack.contents on initial resources() and reissues URLs after live dependency edits", async () => {
   const { RuntimeProjectSession } = await import("../src/project/runtime-project-session");
   const pack = project();

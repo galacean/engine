@@ -80,8 +80,8 @@ const DEFAULT_MAX_CONSECUTIVE_NO_PROGRESS_SCRIPTS = 2;
 const DEFAULT_MAX_TOOL_CALLS_PER_SCRIPT = 50;
 const DEFAULT_MAX_TOOL_CALLS_PER_TASK = 256;
 const DEFAULT_SCRIPT_TIMEOUT_MS = 30_000;
-const DEFAULT_SESSION_SOFT_TRIGGER_TOKENS = 64_000;
-const DEFAULT_SESSION_SOFT_TARGET_TOKENS = 24_000;
+const DEFAULT_SESSION_SOFT_TRIGGER_TOKENS = 88_000;
+const DEFAULT_SESSION_SOFT_TARGET_TOKENS = 40_000;
 const COMPACTION_STEP_UP_TOKENS = 24_000;
 const COMPACTION_STEP_UP_CAP_TOKENS = 160_000;
 
@@ -192,9 +192,9 @@ export class AgentLoop {
     );
   }
 
-  #refreshConfiguration(): boolean {
+  #refreshConfiguration(): void {
     const next = this.#getConfiguration?.();
-    if (!next || (next.definition === this.#definition && next.tools === this.#configuredTools)) return false;
+    if (!next || (next.definition === this.#definition && next.tools === this.#configuredTools)) return;
     const registry = new ToolRegistry(next.tools);
     const tools = registry.select(next.definition.toolNames);
     validateScriptApiCoverage(next.definition, tools);
@@ -202,7 +202,6 @@ export class AgentLoop {
     this.#configuredTools = next.tools;
     this.#toolRegistry = registry;
     this.#tools = tools;
-    return true;
   }
 
   get running(): boolean {
@@ -214,9 +213,16 @@ export class AgentLoop {
     return () => this.#listeners.delete(listener);
   }
 
+  /** Spawns and warms the reusable TypeScript checker Worker ahead of the first `execute` tool call. */
+  prewarm(): void {
+    // An active run owns configuration refresh so it can publish tool changes at the next model step.
+    if (this.running) return;
+    this.#refreshConfiguration();
+    this.#scriptChecker.prewarm?.(this.#definition.scriptApi.modules);
+  }
+
   cancel(): void {
     this.#controller?.abort();
-    this.#scriptChecker.dispose?.();
   }
 
   beginConversationTurn(turn: number): void {
@@ -227,6 +233,7 @@ export class AgentLoop {
   }
   dispose(): void {
     this.cancel();
+    this.#scriptChecker.dispose?.();
     this.#outputFiles.dispose();
   }
 
@@ -255,6 +262,7 @@ export class AgentLoop {
     const inputs: AgentUserInput[] = structuredClone(control?.continuation?.inputs ?? []);
     const steps: AgentStepRecord[] = [];
     this.#refreshConfiguration();
+    this.#scriptChecker.prewarm?.(this.#definition.scriptApi.modules);
     const sessionOwnedTranscript = Boolean(control?.sessionTranscript);
     const transcript = control?.sessionTranscript ?? new AgentContextTranscript();
     let activeReadContentsBeforeBatch = new Map<string, string>();
@@ -344,7 +352,6 @@ export class AgentLoop {
           read: (path) => (path === ".ai/execute.js" ? executeSource : undefined)
         }
       ]);
-    let modelTools = buildAgentToolDefinitions(this.#definition);
     let fileOutputOrdinal = 0;
     const fileTools = new AgentNativeFiles(
       () => makeProjectFiles(),
@@ -353,7 +360,8 @@ export class AgentLoop {
       (content) => outputFiles.save(`${taskId}:files:${++fileOutputOrdinal}`, content),
       undefined,
       () => batchClaimedDeclarations,
-      () => activeReadContentsBeforeBatch
+      () => activeReadContentsBeforeBatch,
+      this.#scriptChecker
     );
     let consecutiveScriptFailures = 0;
     let toolFailureRounds = 0;
@@ -365,6 +373,12 @@ export class AgentLoop {
     let consecutiveNoProgressScripts = 0;
     let hasCommittedMutation = false;
     let postCommitReadOnlyRounds = 0;
+    const visualTuning: VisualTuningState = {
+      lastSignature: null,
+      consecutiveCycles: 0,
+      pendingSignature: null
+    };
+    let roundsSinceUserInput = 0;
     const taskStaticReadPaths = new Set<string>();
     let repeatedStaticReadRounds = 0;
     this.#activeTaskId = taskId;
@@ -423,7 +437,9 @@ export class AgentLoop {
     try {
       if (!control?.continuation)
         visualReferences.push(...appendAttachments(options.attachments, control?.initialInputId));
-      modelTools = buildAgentToolDefinitions(this.#definition);
+      // Execution may refresh the registry before the model sees the new capabilities.
+      let modelRegistry = this.#toolRegistry;
+      let modelTools = buildAgentToolDefinitions(this.#definition);
       for (let stepNumber = control?.continuation?.nextStep ?? 1; ; stepNumber += 1) {
         throwIfAborted(controller.signal);
         const additions = (await control?.takeInputs()) ?? [];
@@ -437,11 +453,16 @@ export class AgentLoop {
         if (additions.length > 0) {
           hasCommittedMutation = false;
           postCommitReadOnlyRounds = 0;
+          resetVisualTuningState(visualTuning);
+          roundsSinceUserInput = 0;
           taskStaticReadPaths.clear();
           repeatedStaticReadRounds = 0;
         }
+        roundsSinceUserInput += 1;
         throwIfAborted(controller.signal);
-        if (this.#refreshConfiguration()) {
+        this.#refreshConfiguration();
+        if (modelRegistry !== this.#toolRegistry) {
+          modelRegistry = this.#toolRegistry;
           postCommitReadOnlyRounds = 0;
           taskStaticReadPaths.clear();
           repeatedStaticReadRounds = 0;
@@ -534,6 +555,7 @@ export class AgentLoop {
         let batchScriptSucceeded = false;
         let batchCommittedMutation = false;
         let batchHadWriteAttempt = false;
+        let batchCompletedVisualTuningCycle = false;
         const executeCall = async (
           call: (typeof calls)[number],
           callIndex: number
@@ -655,6 +677,7 @@ export class AgentLoop {
             step.scriptResult = structuredClone(result);
             if (isFileMutation && outcome.result.ok && outcome.receipt?.status === "committed") {
               batchCommittedMutation = true;
+              recordVisualTuningWrite(visualTuning, `file:${name}`);
             }
             if (outcome.receipt?.status === "publication_failed")
               throw new Error("File publication outcome is uncertain; inspect the receipt before retrying");
@@ -759,6 +782,9 @@ export class AgentLoop {
             throwIfAborted(controller.signal);
             if (fatalError) throw fatalError;
             if (outcome.result.ok && saved) {
+              if (capturing && recordVisualTuningSnapshot(visualTuning)) {
+                batchCompletedVisualTuningCycle = true;
+              }
               appendCallMessages({
                 role: "user",
                 content: formatSystemInjection(
@@ -818,7 +844,6 @@ export class AgentLoop {
           if (decisionResult.decision.type !== "execute") throw new Error("Unsupported legacy tool decision");
           this.#refreshConfiguration();
           const projectFiles = makeProjectFiles();
-          modelTools = buildAgentToolDefinitions(this.#definition);
           const availableTools = this.#tools;
           const availableRegistry = new ToolRegistry(availableTools);
           const script = decisionResult.decision;
@@ -839,13 +864,28 @@ export class AgentLoop {
           } else {
             this.#emit({ type: "script_started", taskId, step: stepNumber, code: script.code });
             let scriptInvokedWrite = false;
+            const scriptInvokedWriteTools = new Set<string>();
+            const scriptSucceededWriteTools = new Set<string>();
             const bindTools = (tools: readonly AgentTool[], registry: ToolRegistry) =>
               tools.map((tool) => ({
                 name: tool.name,
                 effect: tool.effect,
                 describeCommand: tool.describeCommand,
                 invoke: async (rawInput: AgentValue, signal: AbortSignal, call?: number) => {
-                  if (tool.effect !== "read") scriptInvokedWrite = true;
+                  const isPureCommandQuery =
+                    tool.effect === "command" &&
+                    (() => {
+                      try {
+                        return tool.describeCommand?.(rawInput) === null;
+                      } catch {
+                        return false;
+                      }
+                    })();
+                  const isWriteCall = tool.effect !== "read" && !isPureCommandQuery;
+                  if (isWriteCall) {
+                    scriptInvokedWrite = true;
+                    if (tool.effect !== "command") scriptInvokedWriteTools.add(tool.name);
+                  }
                   if (taskToolCalls >= this.#maxToolCallsPerTask) {
                     taskBudgetExceeded = true;
                     return {
@@ -864,6 +904,9 @@ export class AgentLoop {
                     signal,
                     async () => ({ result: await this.#executeTool(tool.name, rawInput, signal, registry) })
                   );
+                  if (isWriteCall && tool.effect !== "command" && outcome.result.ok) {
+                    scriptSucceededWriteTools.add(tool.name);
+                  }
                   return outcome.result;
                 }
               }));
@@ -909,15 +952,24 @@ export class AgentLoop {
                 : undefined
             );
             if (scriptInvokedWrite || !scriptResult.ok) batchHadWriteAttempt = true;
-            if (
-              scriptResult.ok &&
-              ((scriptResult.receipt?.status === "committed" && !scriptResult.receipt.runtimeErrors?.length) ||
-                Boolean(
-                  scriptResult.receipt?.commands?.some((command) => command.status === "settled" && command.ok === true)
-                ))
-            ) {
+            const draftCommitted =
+              scriptResult.receipt?.status === "committed" && !scriptResult.receipt.runtimeErrors?.length;
+            const settledCommands = (scriptResult.receipt?.commands ?? []).filter(
+              (command) => command.status === "settled" && command.ok === true
+            );
+            if (scriptResult.ok && (draftCommitted || settledCommands.length > 0)) {
               batchCommittedMutation = true;
               batchHadWriteAttempt = true;
+              const committedWriteTools = new Set<string>();
+              if (draftCommitted) {
+                const draftTools =
+                  scriptSucceededWriteTools.size > 0 ? scriptSucceededWriteTools : scriptInvokedWriteTools;
+                for (const toolName of draftTools) committedWriteTools.add(toolName);
+              }
+              for (const command of settledCommands) committedWriteTools.add(command.tool);
+              const writeSignature =
+                committedWriteTools.size > 0 ? [...committedWriteTools].sort().join(",") : "execute:mutation";
+              recordVisualTuningWrite(visualTuning, writeSignature);
             }
           }
 
@@ -1079,6 +1131,32 @@ export class AgentLoop {
               )
             });
           }
+        }
+        if (
+          visualTuning.consecutiveCycles >= 3 &&
+          batchCompletedVisualTuningCycle &&
+          calls.every((call) => call.decision.type !== "final")
+        ) {
+          appendTranscript({
+            role: "user",
+            content: formatSystemInjection(
+              "loop_guidance",
+              `本任务已连续 ${visualTuning.consecutiveCycles} 次对同一类操作执行“修改 -> 拍照观察”循环。除非最新画面暴露出明确的功能错误、报错或尚未执行的硬性用户要求，否则不要继续反复微调参数并拍照试探；请立即收敛并向用户汇报当前结果与系统边界。`
+            )
+          });
+        }
+        if (
+          roundsSinceUserInput >= 14 &&
+          (roundsSinceUserInput - 14) % 4 === 0 &&
+          calls.every((call) => call.decision.type !== "final")
+        ) {
+          appendTranscript({
+            role: "user",
+            content: formatSystemInjection(
+              "loop_guidance",
+              `当前单轮指令已连续执行 ${roundsSinceUserInput} 轮模型调用。请核对剩余硬性目标：已完成核心修改时直接汇总汇报；若受限于资产或系统能力无法进一步达成某项效果，如实说明原因并结束，不要反复试探。`
+            )
+          });
         }
         if (
           !hasCommittedMutation &&
@@ -1941,4 +2019,39 @@ function redactMessageImages(messages: readonly AgentMessage[]): AgentMessage[] 
     if (message.role !== "user" || !message.image) return structuredClone(withoutReasoningContent(message));
     return { role: "user", content: `${message.content}\n[Image omitted from trace payload]` };
   });
+}
+
+type VisualTuningState = {
+  lastSignature: string | null;
+  consecutiveCycles: number;
+  pendingSignature: string | null;
+};
+
+function resetVisualTuningState(state: VisualTuningState): void {
+  state.lastSignature = null;
+  state.consecutiveCycles = 0;
+  state.pendingSignature = null;
+}
+
+function recordVisualTuningWrite(state: VisualTuningState, writeSignature: string): void {
+  if (
+    writeSignature !== state.lastSignature ||
+    (state.pendingSignature !== null && state.pendingSignature !== writeSignature)
+  ) {
+    state.consecutiveCycles = 0;
+    state.lastSignature = writeSignature;
+  }
+  state.pendingSignature = writeSignature;
+}
+
+function recordVisualTuningSnapshot(state: VisualTuningState): boolean {
+  if (state.pendingSignature === null) return false;
+  if (state.pendingSignature === state.lastSignature) {
+    state.consecutiveCycles += 1;
+  } else {
+    state.lastSignature = state.pendingSignature;
+    state.consecutiveCycles = 1;
+  }
+  state.pendingSignature = null;
+  return true;
 }

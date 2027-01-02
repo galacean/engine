@@ -6,6 +6,7 @@ import {
   DirectLight,
   BufferAsset,
   Camera,
+  Color,
   JSONAsset,
   Logger,
   Material,
@@ -27,6 +28,7 @@ import {
   WaterSystem,
   WATER_MATERIAL_TEXTURE_SLOTS
 } from "../src/water/native/index";
+import { builtinWaterDefaultFiles } from "../src/water/native/WaterBuiltinAssets";
 
 const boundSlot = (profile: string, index: number) =>
   profile === "ocean"
@@ -41,7 +43,7 @@ const boundSlot = (profile: string, index: number) =>
       ? "material_AppearanceV2CausticsTexture"
       : `material_AppearanceV2Detail${index}Texture`;
 
-async function fixture(profile: "lake" | "river" | "ocean") {
+async function fixture(profile: "lake" | "river" | "ocean", builtin = false) {
   registerNativeWater();
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 64;
@@ -51,10 +53,13 @@ async function fixture(profile: "lake" | "river" | "ocean") {
   system.camera = scene.createRootEntity("Camera").addComponent(Camera);
   system.camera.entity.transform.setPosition(0, 10, 12);
   system.camera.entity.transform.lookAt(new Vector3());
-  const file = createWaterMaterialDefaults(profile);
+  if (builtin) engine.resourceManager.registerVirtualResources(builtinWaterDefaultFiles);
+  const url = builtin
+    ? builtinWaterDefaultFiles.find((file) => file.virtualPath === `Water/Materials/${profile}.mat`)!.path
+    : "data:application/json," + encodeURIComponent(JSON.stringify(createWaterMaterialDefaults(profile)));
   const material = await engine.resourceManager.load<Material>({
     type: AssetType.Material,
-    url: "data:application/json," + encodeURIComponent(JSON.stringify(file))
+    url
   });
   const preset = createWaterCreationPreset(profile);
   const encoded = encodeWaterTerrainAssets(preset.terrain);
@@ -230,6 +235,71 @@ it.each(["lake", "river", "ocean"] as const)(
   120000
 );
 
+function createPixelProbe(f: Awaited<ReturnType<typeof fixture>>) {
+  const light = f.scene.createRootEntity("Sun").addComponent(DirectLight);
+  light.entity.transform.setRotation(-60, 20, 0);
+  light.intensity = 1.5;
+  f.scene.sun = light;
+  const ground = f.scene.createRootEntity("Visible bed");
+  ground.transform.setPosition(0, -0.15, 0);
+  const renderer = ground.addComponent(MeshRenderer);
+  renderer.mesh = PrimitiveMesh.createPlane(f.engine, 100, 100);
+  const groundMaterial = new BlinnPhongMaterial(f.engine);
+  groundMaterial.baseColor.set(0.55, 0.48, 0.3, 1);
+  renderer.setMaterial(groundMaterial);
+  const gl = f.canvas.getContext("webgl2")!;
+  const render = () => {
+    f.engine.update();
+    const data = new Uint8Array(64 * 64 * 4);
+    gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    expect(gl.getError()).toBe(0);
+    return data;
+  };
+  const different = (a: Uint8Array, b: Uint8Array) => {
+    let pixels = 0;
+    for (let i = 0; i < a.length; i += 4)
+      if (Math.max(...[0, 1, 2].map((c) => Math.abs(a[i + c] - b[i + c]))) > 1) pixels++;
+    return pixels;
+  };
+  return { render, different };
+}
+
+it.each([false, true])(
+  "keeps ocean foam tint responsive at default intensity and suppresses it when disabled (builtin %s)",
+  async (builtin) => {
+    const f = await fixture("ocean", builtin);
+    const texture = new Texture2D(f.engine, 4, 4, TextureFormat.R8G8B8A8_UNorm, false, true);
+    try {
+      f.engine.time.timeScale = 0;
+      const { render, different } = createPixelProbe(f);
+      const data = f.material.shaderData;
+      texture.setPixelBuffer(new Uint8Array(4 * 4 * 4).fill(255));
+      data.setTexture("material_Ocean_foam", texture);
+      const tintResponse = async () => {
+        data.setColor("material_Water_look_foam_color", new Color(1, 1, 1, 1));
+        await f.refresh();
+        const white = render();
+        expect(different(white, render())).toBe(0);
+        data.setColor("material_Water_look_foam_color", new Color(1, 0, 0, 1));
+        await f.refresh();
+        return different(white, render());
+      };
+      // Retint the same texture. A texture swap alone can also affect normals and caustics.
+      expect(await tintResponse()).toBeGreaterThan(0);
+      data.setFloat("material_Water_look_foam_intensity", 0);
+      expect(await tintResponse()).toBe(0);
+      data.setFloat("material_Water_look_foam_intensity", 1);
+      data.setInt("material_Water_look_foam_enabled", 0);
+      expect(await tintResponse()).toBe(0);
+      data.setInt("material_Water_look_foam_enabled", 1);
+      expect(await tintResponse()).toBeGreaterThan(0);
+    } finally {
+      await f.close();
+    }
+  },
+  120000
+);
+
 it.each(["lake", "river", "ocean"] as const)(
   "changes rendered %s pixels for each authored texture slot",
   async (profile) => {
@@ -241,36 +311,10 @@ it.each(["lake", "river", "ocean"] as const)(
         f.body.authoring = { ...f.authoring, shape: { ...f.authoring.shape, speed: 1 } as any };
         await f.body.ready;
         await f.system.ready;
-      }
-      const light = f.scene.createRootEntity("Sun").addComponent(DirectLight);
-      light.entity.transform.setRotation(-60, 20, 0);
-      light.intensity = 1.5;
-      f.scene.sun = light;
-      if (profile === "river") {
         f.material.shaderData.setFloat("material_AppearanceV2DetailNormalStrength", 1);
         f.material.shaderData.setFloat("material_Water_appearance_appearance_detailLayers_1_strength", 1);
       }
-      const ground = f.scene.createRootEntity("Visible bed");
-      ground.transform.setPosition(0, -0.15, 0);
-      const renderer = ground.addComponent(MeshRenderer);
-      renderer.mesh = PrimitiveMesh.createPlane(f.engine, 100, 100);
-      const groundMaterial = new BlinnPhongMaterial(f.engine);
-      groundMaterial.baseColor.set(0.55, 0.48, 0.3, 1);
-      renderer.setMaterial(groundMaterial);
-      const gl = f.canvas.getContext("webgl2")!;
-      const render = () => {
-        f.engine.update();
-        const data = new Uint8Array(64 * 64 * 4);
-        gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, data);
-        expect(gl.getError()).toBe(0);
-        return data;
-      };
-      const different = (a: Uint8Array, b: Uint8Array) => {
-        let pixels = 0;
-        for (let i = 0; i < a.length; i += 4)
-          if (Math.max(...[0, 1, 2].map((c) => Math.abs(a[i + c] - b[i + c]))) > 1) pixels++;
-        return pixels;
-      };
+      const { render, different } = createPixelProbe(f);
       for (const slot of WATER_MATERIAL_TEXTURE_SLOTS[profile]) {
         const texture = new Texture2D(f.engine, 4, 4, TextureFormat.R8G8B8A8_UNorm, false, slot.isSRGBColorSpace);
         const flat = slot.group === "normal" ? [128, 128, 255, 255] : [0, 0, 0, 255];

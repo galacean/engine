@@ -1,7 +1,8 @@
 export interface RuntimeProjectPersistenceOptions {
-  /** Quiet period before saving. Continuous edits are bounded by maxWaitMs. */
+  /** Quiet period after the last commit. Restarts when autosave resumes. Defaults to 250 ms. */
   debounceMs?: number;
-  /** Maximum delay before starting a save, unless another save is still in flight. */
+  /** Maximum wait from the first unsaved commit, excluding pauses. Defaults to 2000 ms.
+   * A save already in progress can delay the next one. */
   maxWaitMs?: number;
   /** Retry a failed checkpoint at this interval until the first successful save. */
   initialRetryIntervalMs?: number;
@@ -34,6 +35,8 @@ export class RuntimeProjectPersistence {
   private active: Promise<void> | undefined;
   private failure: { error: unknown; retryAt?: number } | undefined;
   private consecutiveFailures = 0;
+  private deferCount = 0;
+  private deferredAt = 0;
   private disposed = false;
   private notificationPending = false;
   private readonly listeners = new Set<(status: RuntimeProjectPersistenceStatus) => void>();
@@ -128,6 +131,30 @@ export class RuntimeProjectPersistence {
     }
   }
 
+  /** Pause background autosave timers while foreground runtime activation is running.
+   * Status transitions and explicit flush() calls remain immediate. */
+  defer(): () => void {
+    if (this.disposed) return () => {};
+    if (this.deferCount === 0) this.deferredAt = performance.now();
+    this.deferCount++;
+    this.clearTimer();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (this.deferCount > 0) this.deferCount--;
+      if (this.deferCount === 0 && !this.disposed) {
+        if (!this.failure && this.firstDirtyAt !== undefined) {
+          const now = performance.now();
+          this.lastDirtyAt = now;
+          // Restart debounce, but exclude only the paused part of this dirty interval from maxWait.
+          this.firstDirtyAt += now - Math.max(this.deferredAt, this.firstDirtyAt);
+        }
+        this.schedule();
+      }
+    };
+  }
+
   /** Discards pending autosave work. Hosts must await flush before a controlled close. */
   dispose(): void {
     this.disposed = true;
@@ -137,7 +164,7 @@ export class RuntimeProjectPersistence {
 
   private schedule(): void {
     this.clearTimer();
-    if (this.disposed || this.active) return;
+    if (this.disposed || this.active || this.deferCount > 0) return;
     const due = this.failure
       ? this.failure.retryAt
       : this.firstDirtyAt === undefined

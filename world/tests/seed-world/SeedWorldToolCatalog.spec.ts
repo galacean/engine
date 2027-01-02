@@ -37,6 +37,7 @@ const API_NAMES = [
   "time.update",
   "building.generate",
   "water.digRiver",
+  "water.digLake",
   "water.capabilities",
   "water.sample",
   "water.sampleDrops",
@@ -261,6 +262,13 @@ describe("Seed World final API contracts", () => {
     };
 
     expect(resolve.parseOutput({ items: [resolvedTarget] })).toEqual({ items: [resolvedTarget] });
+    const placement = { ...resolvedTarget.placement, maxSlope: 5, requireWater: true };
+    const constrained = { ...resolvedTarget, placement };
+    expect(resolve.parseOutput({ items: [constrained] })).toEqual({ items: [constrained] });
+    expect(tools.get("water.digLake")!.parseInput({ target: constrained })).toEqual({ target: constrained });
+    for (const invalid of [{ maxSlope: 91 }, { snapTo: "terrain" }, { unknown: true }]) {
+      expect(() => resolve.parseOutput({ items: [{ ...resolvedTarget, placement: { ...placement, ...invalid } }] })).toThrow();
+    }
     expect(() => resolve.parseOutput({ resolvedTarget })).toThrow();
   });
 

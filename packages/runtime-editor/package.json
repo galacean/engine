@@ -62,7 +62,10 @@
     "./runtime-editor/generated/editor-source-schema": "./src/runtime-editor/generated/editor-source-schema.d.ts",
     "./retrieval-agent/index": "./src/retrieval-agent/index.ts"
   },
-  "scripts": {},
+  "scripts": {
+    "generate:engine-declarations": "node src/runtime-editor/scripts/generate-engine-declarations.mjs",
+    "check:engine-declarations": "node src/runtime-editor/scripts/generate-engine-declarations.mjs --check"
+  },
   "dependencies": {
     "@galacean/engine": "workspace:*",
     "@galacean/engine-loader": "workspace:*",

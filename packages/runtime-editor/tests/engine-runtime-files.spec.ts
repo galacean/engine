@@ -12,6 +12,13 @@ describe("engine runtime files", () => {
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     const hex = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
     expect(hex).toBe(declarationIndex.digest);
+    expect(declarationIndex.paths).toEqual(Object.keys(declarations));
+    const files: Record<string, string> = declarations;
+    for (const pkg of declarationIndex.packages) {
+      const root = `declare/engine/node_modules/${pkg.name}`;
+      expect(JSON.parse(files[`${root}/package.json`])).toEqual(pkg);
+      expect(files[`${root}/${pkg.types}`]).toBeTruthy();
+    }
     expect(declarationIndex.packages.every((pkg) => pkg.version === corePackage.version)).toBe(true);
   });
   it("searches cold declarations and uses the same text as reads", async () => {
@@ -41,10 +48,15 @@ describe("engine runtime files", () => {
   ScreenSpaceReflectionQuality,
   ScreenSpaceReflectionSettings,
   Script,
-  TextureFormat
+  TextureFormat,
+  VolumetricLightEffect,
+  VolumetricLightQuality
 } from "@galacean/engine";
 export default class Rotate extends Script {
   readonly colorFormat: TextureFormat = TextureFormat.R8G8B8A8_UNorm;
+  configureShafts(effect: VolumetricLightEffect): void {
+    effect.quality.value = VolumetricLightQuality.Medium;
+  }
   configureSSR(scene: Scene, camera: Camera, material: PBRMaterial): void {
     const settings: ScreenSpaceReflectionSettings = scene.screenSpaceReflection;
     settings.enabled = true;

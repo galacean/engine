@@ -3,33 +3,40 @@ export class TerrainTimeTransition {
   private _active?: {
     start: number;
     distance: number;
-    duration: number;
+    timelineDuration: number;
+    clockDuration: number;
     elapsed: number;
     resolve: () => void;
     reject: (error: Error) => void;
     cleanup: () => void;
   };
 
-  constructor(private readonly _writeTime: (hours: number, finished: boolean, progress: number) => void) {}
+  constructor(
+    private readonly _writeTime: (hours: number, finished: boolean, progress: number, clockProgress: number) => void
+  ) {}
 
   get active(): boolean {
     return this._active !== undefined;
   }
 
+  /** A longer environment blend may continue after the clock has reached its target. */
   start(
     current: number,
     target: number,
     duration: number,
     signal: AbortSignal,
     from?: number,
-    retainDuration = false
+    retainDuration = false,
+    timelineDuration = duration
   ): Promise<void> {
     if (signal.aborted) return Promise.reject(new Error("World time transition cancelled"));
     if (
       ![current, target, from ?? current].every((hour) => Number.isFinite(hour) && hour >= 0 && hour <= 24) ||
       !Number.isFinite(duration) ||
       duration < 0 ||
-      duration > 60
+      !Number.isFinite(timelineDuration) ||
+      timelineDuration < duration ||
+      timelineDuration > 60
     ) {
       return Promise.reject(new RangeError("Time must be 0–24 hours and transition duration 0–60 seconds"));
     }
@@ -37,7 +44,7 @@ export class TerrainTimeTransition {
     const start = (from ?? current) % 24;
     const distance = ((target % 24) - start + 24) % 24;
     if (duration === 0 || (distance === 0 && !retainDuration)) {
-      this._writeTime(target % 24, true, 1);
+      this._writeTime(target % 24, true, 1, 1);
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
@@ -45,7 +52,8 @@ export class TerrainTimeTransition {
       this._active = {
         start,
         distance,
-        duration,
+        timelineDuration,
+        clockDuration: duration,
         elapsed: 0,
         resolve,
         reject,
@@ -53,7 +61,7 @@ export class TerrainTimeTransition {
       };
       signal.addEventListener("abort", onAbort, { once: true });
       try {
-        this._writeTime(start, false, 0);
+        this._writeTime(start, false, 0, 0);
       } catch (error) {
         this.cancel(error instanceof Error ? error.message : String(error));
       }
@@ -63,11 +71,16 @@ export class TerrainTimeTransition {
   update(deltaSeconds: number): void {
     const active = this._active;
     if (!active || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
-    active.elapsed = Math.min(active.duration, active.elapsed + deltaSeconds);
-    const finished = active.elapsed >= active.duration;
+    active.elapsed = Math.min(active.timelineDuration, active.elapsed + deltaSeconds);
+    const finished = active.elapsed >= active.timelineDuration;
     try {
-      const progress = active.elapsed / active.duration;
-      this._writeTime((active.start + active.distance * progress) % 24, finished, progress);
+      const clockProgress = Math.min(1, active.elapsed / active.clockDuration);
+      this._writeTime(
+        (active.start + active.distance * clockProgress) % 24,
+        finished,
+        active.elapsed / active.timelineDuration,
+        clockProgress
+      );
     } catch (error) {
       this.cancel(error instanceof Error ? error.message : String(error));
       return;

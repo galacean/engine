@@ -140,14 +140,14 @@ describe("SeedWorldVoiceHudController lifecycle", () => {
     f.emit({ type: "task_started", taskId: "real", input: "原始需求", inputSource: "text" });
     expect(f.view.layout.setTranscript).toHaveBeenLastCalledWith("原始需求");
     f.emit({ type: "model_started", taskId: "real", step: 1 });
-    expect(f.view.layout.setTranscript).toHaveBeenLastCalledWith("正在还原");
+    expect(f.view.layout.setTranscript).toHaveBeenLastCalledWith("正在思考");
     f.emit({ type: "model_finished", taskId: "real", step: { step: 1,
       decision: { type: "execute", code: "return {}" },
       attempts: [{ attempt: 1, rawContent: "先检查天气，再核对时间。", error: null }] } });
     expect(f.view.layout.setTranscript).toHaveBeenLastCalledWith("先检查天气，再核对时间。");
     expect(f.view.layout.setTranscriptDetails).toHaveBeenLastCalledWith("原始需求\n\n先检查天气，再核对时间。");
     f.emit({ type: "model_started", taskId: "real", step: 2 });
-    expect(f.view.layout.setTranscript).toHaveBeenLastCalledWith("正在还原");
+    expect(f.view.layout.setTranscript).toHaveBeenLastCalledWith("正在思考");
     expect(f.view.layout.setTranscriptDetails).toHaveBeenLastCalledWith("原始需求\n\n先检查天气，再核对时间。");
     f.controller.destroy();
   });

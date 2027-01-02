@@ -62,6 +62,7 @@ import {
 } from "./OceanSurfaceShaderAssembly";
 import {
   bindOceanNearshoreUniforms,
+  bindOceanSurfaceFoamUniforms,
   bindOceanRenderContractUniforms,
   type OceanNearshoreBinding
 } from "./OceanSurfaceUniformBinding";
@@ -320,6 +321,11 @@ function bindOceanDetailTextures(material: Material, textures: Readonly<OceanTex
 
 export function setOceanRuntimeTuning(state: OceanMaterialState, source: Readonly<OceanRuntimeTuning>): void {
   const tuning = createOceanRuntimeTuning(source);
+  bindOceanSurfaceFoamUniforms(state.material.shaderData, tuning.surfaceFoam);
+  applyOceanRuntimeTuning(state, tuning);
+}
+
+function applyOceanRuntimeTuning(state: OceanMaterialState, tuning: Readonly<OceanRuntimeTuning>): void {
   const shaderData = state.material.shaderData;
   shaderData.setVector4(
     "material_OceanWaveParameters",
@@ -345,25 +351,6 @@ export function setOceanRuntimeTuning(state: OceanMaterialState, source: Readonl
   shaderData.setFloat("material_OceanNormalFadeEndDistance", tuning.normal.distanceFadeEndMetres);
   bindOceanFarFieldTuning(shaderData, tuning);
   shaderData.setFloat("material_OceanReflectionNormalBlend", tuning.reflection.distortion);
-  shaderData.setVector4(
-    "material_OceanSurfaceFoamParameters",
-    new Vector4(
-      tuning.surfaceFoam.enabled ? 1 : 0,
-      tuning.surfaceFoam.baseAmount,
-      tuning.surfaceFoam.subTiling,
-      tuning.surfaceFoam.speed
-    )
-  );
-  shaderData.setVector4(
-    "material_OceanSurfaceFoamMapping",
-    new Vector4(
-      tuning.surfaceFoam.subSpeed,
-      tuning.surfaceFoam.distortion,
-      tuning.surfaceFoam.tiling[0],
-      tuning.surfaceFoam.tiling[1]
-    )
-  );
-  shaderData.setVector4("material_OceanSurfaceFoamColor", new Vector4(...tuning.surfaceFoam.color));
   shaderData.setVector4(
     "material_OceanIntersectionParameters",
     new Vector4(
@@ -443,7 +430,7 @@ function initializeOceanMaterialUniforms(state: OceanMaterialState, config: Read
     )
   );
   bindOceanNearshoreUniforms(material.shaderData, config.nearshore);
-  setOceanRuntimeTuning(state, state.tuning);
+  applyOceanRuntimeTuning(state, state.tuning);
 }
 
 export function createOceanMaterial(engine: Engine, config: Readonly<OceanMaterialConfig>): OceanMaterialState {
@@ -472,7 +459,7 @@ export function createOceanMaterial(engine: Engine, config: Readonly<OceanMateri
     bandlimitViewportHeight: Math.max(engine.canvas.height, 1)
   };
   initializeOceanMaterialUniforms(state, config);
-  bindOceanRenderContractUniforms(material, contract);
+  bindOceanRenderContractUniforms(material, contract, { surfaceFoam: tuning.surfaceFoam });
   // Preserve config.tuning.refraction.enabled when tuning overrides the contract default.
   toggleOceanMacro(material, WATER_REFRACTION_MACRO, state.tuning.refraction.enabled);
   return state;

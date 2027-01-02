@@ -8,9 +8,11 @@ import { state } from "../../../packages/world-planning/tests/editor/seed-world-
 import { createSeedWorldEngineDraft } from "../../demos/seed-world/agent-adapter/SeedWorldEngineDraft";
 import {
   SeedWorldRuntimeEnginePort,
+  projectSeedWorldEnvironmentTransition,
   type SeedWorldRuntimeEnginePortOptions,
   type SeedWorldRuntimeContext
 } from "../../demos/seed-world/agent-adapter/runtime/SeedWorldRuntimeEnginePort";
+import { PlanningSeedWorldSession } from "../../demos/seed-world/src/planning/spatial/runtime/PlanningSeedWorldSession";
 import { SEED_WORLD_HEIGHT_RANGE, type SeedWorldFields } from "@galacean/engine-world-planning/runtime/SeedWorldFields.ts";
 import { SeedWorldLandCover, type SeedWorldPlan } from "@galacean/engine-world-planning/world/SeedWorldPlanner.ts";
 import { TerrainTimeTransition } from "@galacean/engine-environment/terrain/lighting/TerrainTimeTransition.ts";
@@ -231,6 +233,112 @@ describe("SeedWorldRuntimeEnginePort", () => {
     await expect(result).resolves.toMatchObject({ state: { lighting: { timeHours: 0 } } });
   });
 
+  function timedWeather() {
+    const weatherSystem = new WeatherSystem();
+    let seconds = 0;
+    return {
+      weatherSystem,
+      getSnapshot: () => ({
+        wind: { baseSpeedMps: 1, baseDirection: [0, 0, -1] },
+        transitionProgress: weatherSystem.getTransitionProgress()
+      }),
+      setTransitionDuration: (value: number) => { seconds = value; },
+      setWind: (value: typeof weatherSystem.state.wind) => weatherSystem.setWind(value, seconds),
+      setLightning: (value: typeof weatherSystem.state.lightning) => weatherSystem.setLightning(value, seconds)
+    };
+  }
+
+  it("keeps weather-only durations independent and applies a repeated wind edit in a later batch", async ({ onTestFinished }) => {
+    let nextFrame!: FrameRequestCallback;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { nextFrame = callback; return 1; });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const environment = timedWeather();
+    const weather = environment.weatherSystem;
+    const prepare = vi.fn(async () => {});
+    const port = createPort({ environment, lighting: {} }, { prepareEnvironmentTransition: prepare });
+    vi.spyOn(port, "readWorldState").mockImplementation(state);
+    const edit = port.beginEdit("weather-only");
+    const signal = new AbortController().signal;
+    await edit.port.updateEnvironment({ wind: { gustiness: 0.5 }, transitionDuration: 1, waitForIbl: false }, signal);
+    await edit.port.updateEnvironment({ lightning: { frequency: 0.5 }, transitionDuration: 9, waitForIbl: false }, signal);
+    await edit.port.updateEnvironment({ wind: { gustiness: 1 }, transitionDuration: 0, waitForIbl: false }, signal);
+    edit.seal();
+    const pending = edit.activate(signal);
+    await Promise.resolve();
+    weather.update(1);
+    expect(weather.state.wind.gustStrength).toBeCloseTo(0.3);
+    expect(weather.getTransitionProgress("lightning")).toBeCloseTo(1 / 9);
+    expect(prepare).toHaveBeenCalledOnce();
+    weather.update(8);
+    nextFrame(performance.now());
+    await pending;
+    expect(weather.state.lightning.frequency).toBeCloseTo(0.5);
+    expect(weather.state.wind.gustStrength).toBeCloseTo(0.6);
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { clock: 0, wind: 9, clockFirst: false, wait: false },
+    { clock: 0, wind: 9, clockFirst: true, wait: true },
+    { clock: 9, wind: 0, clockFirst: false, wait: true },
+    { clock: 9, wind: 0, clockFirst: true, wait: false },
+    { clock: 1, wind: 9, clockFirst: true, wait: true },
+    { clock: 1, wind: 9, clockFirst: false, wait: false },
+    { clock: 9, wind: 1, clockFirst: true, wait: false },
+    { clock: 9, wind: 1, clockFirst: false, wait: true }
+  ])("activates $clock s clock and $wind s wind in one batch (clock first $clockFirst)", async ({ clock, wind, clockFirst, wait }) => {
+    const environment = timedWeather();
+    const weather = environment.weatherSystem;
+    const system = new DayNightSystem();
+    const time = new TerrainTimeTransition(hours => system.setTimeHours(hours));
+    const lighting = {
+      system,
+      getSnapshot: () => ({ iblBakingEnabled: true, iblBake: { publishedRevision: 1 } }),
+      transitionTime: (target: number, duration: number, signal: AbortSignal, from?: number) =>
+        time.start(system.state.timeHours, target, duration, signal, from)
+    };
+    const prepare = vi.fn(async () => {});
+    const port = createPort({ environment, lighting }, { prepareEnvironmentTransition: prepare });
+    vi.spyOn(port, "readWorldState").mockImplementation(state);
+    const publish = vi.spyOn(port as any, "_waitForIbl");
+    const edit = port.beginEdit("mixed-environment");
+    const signal = new AbortController().signal;
+    const changeTime = { timeHours: 20, fromTimeHours: 14, transitionDuration: clock, waitForIbl: false };
+    const changeWind = { wind: { gustiness: 0.5 }, transitionDuration: wind, waitForIbl: wait };
+    for (const input of clockFirst ? [changeTime, changeWind] : [changeWind, changeTime]) {
+      await edit.port.updateEnvironment(input, signal);
+    }
+    edit.seal();
+    const initialGust = weather.state.wind.gustStrength;
+    const pending = edit.activate(signal);
+    await Promise.resolve(); // Finish the asynchronous warmup before advancing either clock.
+    const sample = () => [system.state.timeHours, weather.state.wind.gustStrength] as const;
+    const first = sample();
+    time.update(1);
+    weather.update(1);
+    const afterOne = sample();
+    time.update(3.5);
+    weather.update(3.5);
+    const middle = sample();
+    time.update(4.5);
+    weather.update(4.5);
+    await pending;
+    expect(first[0]).toBeCloseTo(clock ? 14 : 20);
+    if (clock === 1) expect(afterOne[0]).toBeCloseTo(20);
+    if (wind === 1) expect(afterOne[1]).toBeCloseTo(0.3);
+    expect(middle[0]).toBeCloseTo(clock === 9 ? 17 : 20);
+    expect(first[1]).toBeCloseTo(wind ? initialGust : 0.3);
+    expect(middle[1]).toBeCloseTo(wind === 9 ? (initialGust + 0.3) / 2 : 0.3);
+    expect(system.state.timeHours).toBeCloseTo(20);
+    expect(weather.state.wind.gustStrength).toBeCloseTo(0.3);
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(prepare).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      timeHours: expect.closeTo(20), weatherChannels: expect.objectContaining({ wind: expect.anything() })
+    }), signal);
+    expect(publish).toHaveBeenCalledTimes(wait ? 1 : 0);
+  });
+
   it("cancels the running clock when the API request is aborted", async () => {
     let hours = 6;
     const transition = new TerrainTimeTransition((value) => { hours = value; });
@@ -411,6 +519,105 @@ describe("SeedWorldRuntimeEnginePort", () => {
       points: [{ position: [0, 14, 0], water: true }]
     });
     expect(queryAuthoredSurface).toHaveBeenCalled();
+  });
+
+  it("filters spatial point searches by forward view cone and distance before limit slicing", () => {
+    const fields = createFields();
+    fields.waterMask.fill(0);
+    fields.riverBankDistanceMetres.fill(50);
+    const querySurface = vi.fn((x: number, z: number) => {
+      // Closer water 10m behind (+Z), farther water 30m in front (-Z), and side water 20m right (+X).
+      if (Math.hypot(x - 0, z - 10) <= 2) return { water: true, bodyId: "behind-pond", surfaceElevationMetres: 12 };
+      if (Math.hypot(x - 0, z - -30) <= 2) return { water: true, bodyId: "front-lake", surfaceElevationMetres: 15 };
+      if (Math.hypot(x - 20, z - 0) <= 2) return { water: true, bodyId: "right-pond", surfaceElevationMetres: 13 };
+      return { water: false };
+    });
+    const port = createPort({ plan: createPlan(), fields, water: { querySurface, queryAuthoredSurface: querySurface } });
+
+    const unfiltered = port.queryWorldPoints({
+      mode: "search",
+      where: { water: true },
+      nearestTo: { x: 0, z: 0 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 1,
+      spacingMetres: 2
+    }) as { points: Array<{ position: readonly [number, number, number] }> };
+    expect(unfiltered.points[0]?.position[2]).toBeGreaterThan(0);
+
+    const inFront = port.queryWorldPoints({
+      mode: "search",
+      where: { water: true },
+      spatial: {
+        anchor: { position: [0, 8, 0], forward: [0, 0, -1] },
+        relation: "in-front-of",
+        maxDistanceMetres: 50
+      },
+      nearestTo: { x: 0, z: 0 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 1,
+      spacingMetres: 2
+    }) as { matchedPointCount: number; effectiveSpacingMetres: number; points: Array<{ position: readonly [number, number, number] }> };
+    expect(inFront.matchedPointCount).toBeGreaterThan(0);
+    expect(inFront.effectiveSpacingMetres).toBe(2);
+    expect(inFront.points[0]?.position[0]).toBeCloseTo(0, 0);
+    expect(inFront.points[0]?.position[1]).toBe(15);
+    expect(inFront.points[0]?.position[2]).toBeLessThan(-25);
+
+    const outOfRange = port.queryWorldPoints({
+      mode: "search",
+      where: { water: true },
+      spatial: {
+        anchor: { position: [0, 8, 0], forward: [0, 0, -1] },
+        relation: "in-front-of",
+        maxDistanceMetres: 20
+      },
+      nearestTo: { x: 0, z: 0 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 4,
+      spacingMetres: 2
+    }) as { matchedPointCount: number; points: unknown[] };
+    expect(outOfRange).toMatchObject({ matchedPointCount: 0, points: [] });
+
+    // Top-down camera forward [0, -1, 0] must gracefully fall back to -Z without throwing.
+    const topDown = port.queryWorldPoints({
+      mode: "search",
+      where: { water: true },
+      spatial: {
+        anchor: { position: [0, 40, 0], forward: [0, -1, 0] },
+        relation: "in-front-of"
+      },
+      nearestTo: { x: 0, z: 0 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 1,
+      spacingMetres: 2
+    }) as { points: Array<{ position: readonly [number, number, number] }> };
+    expect(topDown.points[0]?.position[2]).toBeLessThan(-25);
+
+    // Unbounded nearestTo searches preserve fine requested spacing around nearestTo instead of coarsening to sizeMetres/255.
+    const largeFields = { ...createFields(), sizeMetres: 1024, origin: [-512, -512] as const };
+    largeFields.waterMask.fill(0);
+    const smallPondSurface = vi.fn((x: number, z: number) =>
+      x >= 1 && x <= 7 && z >= 1 && z <= 7
+        ? { water: true, bodyId: "small-lake", surfaceElevationMetres: 0.5 }
+        : { water: false }
+    );
+    const largePort = createPort({
+      plan: createPlan(),
+      fields: largeFields,
+      water: { querySurface: smallPondSurface, queryAuthoredSurface: smallPondSurface }
+    });
+    const shoreline = largePort.queryWorldPoints({
+      mode: "search",
+      where: { water: false },
+      nearestTo: { x: 4, z: 4 },
+      orderBy: [{ field: "distance", direction: "asc" }],
+      limit: 4,
+      spacingMetres: 0.5
+    }) as { effectiveSpacingMetres: number; points: Array<{ x: number; z: number; distanceMetres: number; water: boolean }> };
+    expect(shoreline.effectiveSpacingMetres).toBe(0.5);
+    expect(shoreline.points).toHaveLength(4);
+    expect(shoreline.points[0]?.water).toBe(false);
+    expect(shoreline.points[0]?.distanceMetres).toBeCloseTo(3.5, 5);
   });
 
   it("treats a complete published Water miss as authoritative over the planning mask in sample and search", () => {
@@ -631,7 +838,7 @@ describe("SeedWorldRuntimeEnginePort", () => {
     expect(environment.setWeatherState.mock.invocationCallOrder[0]).toBeLessThan(
       environment.setWind.mock.invocationCallOrder[0]!
     );
-    expect(lighting.transitionTime).toHaveBeenCalledWith(20, 2, expect.any(AbortSignal), undefined);
+    expect(lighting.transitionTime).toHaveBeenCalledWith(20, 2, expect.any(AbortSignal), undefined, 2);
     expect(environment.setWind).toHaveBeenCalledWith({
       forceMultiplier: 1.6,
       directionOffsetDegrees: 30,
@@ -1061,6 +1268,205 @@ describe("project teleport transactions", () => {
       expect(read).toMatchObject({ok:false,receipt:{status:"aborted"},error:{execution:{status:"tool_calls_completed_before_failure",successfulToolCalls:[{tool:"entity.list"}]}}});
       expect(f.native.project.projectPackage.contents["main.scene"]).not.toContain("temporary");
     } finally { f.engine.destroy(); }
+  });
+
+  it("awaits prepareEnvironmentTransition before mutating live weather or clock, and leaves zero live state pollution on abort", async () => {
+    const events: string[] = [];
+    const weatherSystem = new WeatherSystem();
+    const environment = {
+      weatherSystem,
+      hasPrecipitationVfx: false,
+      isSurfaceClimateDry: true,
+      surfaceWaterSsrRequested: false,
+      activatePreparedPrecipitation: vi.fn(() => {
+        events.push("activatePreparedPrecipitation");
+      }),
+      setTransitionDuration: vi.fn(() => {
+        events.push("setTransitionDuration");
+      }),
+      setWeatherState: vi.fn(() => {
+        events.push("setWeatherState");
+      }),
+      getSnapshot: vi.fn(() => ({
+        weather: weatherSystem.state,
+        wind: { baseSpeedMps: 4, baseDirection: [0, 0, -1] as const }
+      }))
+    };
+    const lighting = {
+      transitionTime: vi.fn(async () => {
+        events.push("transitionTime");
+      }),
+      setSkyColor: vi.fn(() => {
+        events.push("setSkyColor");
+      })
+    };
+    let resolveWarmup!: () => void;
+    const prepareEnvironmentTransition = vi.fn(
+      (ctx: SeedWorldRuntimeContext, input: any) =>
+        new Promise<void>((resolve) => {
+          const projected = projectSeedWorldEnvironmentTransition(ctx, input);
+          expect(projected.needsPrecipitationVfx).toBe(true);
+          expect(projected.needsClimateFlip).toBe(true);
+          expect(projected.needsIblBlend).toBe(true);
+          expect(projected.needsOpaqueSsr).toBe(true);
+          expect(projected.needsVolumetricLightToggle).toBe(true);
+          events.push("prepareEnvironmentTransition:start");
+          resolveWarmup = () => {
+            events.push("prepareEnvironmentTransition:done");
+            resolve();
+          };
+        })
+    );
+    const port = createPort(
+      { environment, lighting },
+      { prepareEnvironmentTransition }
+    );
+    vi.spyOn(port, "readWorldState").mockReturnValue(null);
+    vi.spyOn(port as any, "_waitForEnvironmentTransition").mockResolvedValue(undefined);
+
+    const pending = port.updateEnvironment(
+      {
+        timeHours: 18.5,
+        weatherPreset: "rain",
+        atmosphere: { skyColorRgb: [120, 140, 170] },
+        transitionDuration: 1.5,
+        waitForIbl: false
+      },
+      new AbortController().signal
+    );
+
+    // While async shader warmup is in flight, zero live weather/sky/time mutations may occur!
+    expect(events).toEqual(["prepareEnvironmentTransition:start"]);
+    expect(environment.setTransitionDuration).not.toHaveBeenCalled();
+    expect(environment.setWeatherState).not.toHaveBeenCalled();
+    expect(lighting.setSkyColor).not.toHaveBeenCalled();
+    expect(lighting.transitionTime).not.toHaveBeenCalled();
+
+    resolveWarmup();
+    await pending;
+
+    expect(events).toEqual([
+      "prepareEnvironmentTransition:start",
+      "prepareEnvironmentTransition:done",
+      "activatePreparedPrecipitation",
+      "setTransitionDuration",
+      "setWeatherState",
+      "setSkyColor",
+      "transitionTime"
+    ]);
+
+    // Verify aborting mid-warmup leaves zero live state changes.
+    events.length = 0;
+    environment.activatePreparedPrecipitation.mockClear();
+    environment.setTransitionDuration.mockClear();
+    environment.setWeatherState.mockClear();
+    lighting.setSkyColor.mockClear();
+    lighting.transitionTime.mockClear();
+
+    const abortController = new AbortController();
+    const abortedPort = createPort(
+      { environment, lighting },
+      {
+        prepareEnvironmentTransition: (_ctx, _input, sig) =>
+          new Promise<void>((_resolve, reject) => {
+            sig.addEventListener(
+              "abort",
+              () => reject(sig.reason ?? new DOMException("Aborted", "AbortError")),
+              { once: true }
+            );
+          })
+      }
+    );
+    const abortedTask = abortedPort.updateEnvironment(
+      { timeHours: 20, weatherPreset: "storm", transitionDuration: 2, waitForIbl: false },
+      abortController.signal
+    );
+    abortController.abort(new DOMException("Aborted", "AbortError"));
+    await expect(abortedTask).rejects.toThrow();
+    expect(environment.activatePreparedPrecipitation).not.toHaveBeenCalled();
+    expect(environment.setTransitionDuration).not.toHaveBeenCalled();
+    expect(environment.setWeatherState).not.toHaveBeenCalled();
+    expect(lighting.setSkyColor).not.toHaveBeenCalled();
+    expect(lighting.transitionTime).not.toHaveBeenCalled();
+  });
+
+  it("keeps PlanningSeedWorldSession.isAssistantActive false during remote LLM streaming waits while pausing for local tools, scripts, and voice listening", () => {
+    let listener: ((event: { type: string }) => void) | undefined;
+    const mockSessionState = {
+      running: false,
+      state: "idle" as "idle" | "preparing" | "executing" | "stopping"
+    };
+    const mockPanel = {
+      busy: false,
+      listening: false,
+      session: {
+        get running() {
+          return mockSessionState.running;
+        },
+        get state() {
+          return mockSessionState.state;
+        },
+        subscribe(cb: (event: { type: string }) => void) {
+          listener = cb;
+          return () => {
+            if (listener === cb) listener = undefined;
+          };
+        },
+        dispose() {}
+      },
+      destroy() {}
+    };
+
+    const session = Object.create(PlanningSeedWorldSession.prototype) as PlanningSeedWorldSession & {
+      panel: unknown;
+      localEditDepth: number;
+      activeSessionToolCount: number;
+      activeSessionScriptCount: number;
+      attachSessionActivityTracker(p: unknown): void;
+    };
+    session.panel = mockPanel;
+    session.localEditDepth = 0;
+    session.activeSessionToolCount = 0;
+    session.activeSessionScriptCount = 0;
+    session.attachSessionActivityTracker(mockPanel);
+
+    // 1. Agent lazy preparation phase pauses bgWarmup.
+    mockPanel.busy = true;
+    mockSessionState.running = true;
+    mockSessionState.state = "preparing";
+    expect(session.isAssistantBusy).toBe(true);
+    expect(session.isAssistantActive).toBe(true);
+
+    // 2. Remote LLM streaming network wait (`model_started` with no local tool/script running):
+    // isAssistantBusy is true, but isAssistantActive MUST be false so bgWarmup is not starved!
+    mockSessionState.state = "executing";
+    listener!({ type: "task_started" });
+    listener!({ type: "model_started" });
+    expect(session.isAssistantBusy).toBe(true);
+    expect(session.isLocalTransactionActive).toBe(false);
+    expect(session.isAssistantActive).toBe(false);
+
+    // 3. Local script/tool execution pauses bgWarmup.
+    listener!({ type: "model_finished" });
+    listener!({ type: "script_started" });
+    expect(session.isAssistantActive).toBe(true);
+    listener!({ type: "tool_started" });
+    expect(session.isAssistantActive).toBe(true);
+    listener!({ type: "tool_finished" });
+    expect(session.isAssistantActive).toBe(true);
+    listener!({ type: "script_finished" });
+    expect(session.isAssistantActive).toBe(false);
+
+    // 4. Voice recording (`listening === true`) always pauses bgWarmup.
+    mockPanel.listening = true;
+    expect(session.isAssistantActive).toBe(true);
+    mockPanel.listening = false;
+    listener!({ type: "task_completed" });
+    mockPanel.busy = false;
+    mockSessionState.running = false;
+    mockSessionState.state = "idle";
+    expect(session.isAssistantBusy).toBe(false);
+    expect(session.isAssistantActive).toBe(false);
   });
 
 });

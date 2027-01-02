@@ -45,8 +45,8 @@ if (!out || !url || !trial) throw Error("Set BENCH_OUTPUT, BENCH_URL and BENCH_T
       globalThis.__sceneBenchPlan = (plan) => {
         if (state.record) state.plans.push(plan);
       };
-      globalThis.__sceneBenchAssets = (paths) => {
-        if (state.record) state.assets.push([...paths]);
+      globalThis.__sceneBenchAssets = (paths, phase) => {
+        if (state.record) state.assets.push({ phase, paths: [...paths] });
         return paths;
       };
       globalThis.__sceneBenchGuard = (result) => {
@@ -77,17 +77,17 @@ if (!out || !url || !trial) throw Error("Set BENCH_OUTPUT, BENCH_URL and BENCH_T
     try {
       await page.waitForFunction(
         () =>
-          (globalThis.__sceneBenchHost?.ready && globalThis.__sceneBenchConfiguration?.definition?.beginEdit) ||
+          globalThis.__sceneBenchHost?.ready ||
           document.body.innerText.includes("世界加载失败"),
         null,
         { timeout: 240000 }
       );
-      if (
-        !(await page.evaluate(
-          () => !!globalThis.__sceneBenchHost?.ready && !!globalThis.__sceneBenchConfiguration?.definition?.beginEdit
-        ))
-      )
-        throw Error("Seed World startup failed");
+      await page.evaluate(async () => {
+        const host = globalThis.__sceneBenchHost;
+        if (!host?.ready) throw Error("Seed World startup failed");
+        if (!globalThis.__sceneBenchConfiguration) await host.tools.preparePresentation().session.prefetchAgent();
+        if (!globalThis.__sceneBenchConfiguration?.definition?.beginEdit) throw Error("Seed World editor unavailable");
+      });
     } catch (error) {
       console.error(
         "STARTUP",

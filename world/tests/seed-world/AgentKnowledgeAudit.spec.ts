@@ -13,6 +13,7 @@ import {
   createSeedWorldWaterAgentKnowledge
 } from "../../demos/seed-world/agent-adapter/SeedWorldKnowledge.ts";
 import { SEED_WORLD_API_NAMES } from "../../demos/seed-world/agent-adapter/contracts/SeedWorldContractRegistry.ts";
+import { createSeedWorldBuildingTools } from "../../demos/seed-world/agent-adapter/tools/building-tools.ts";
 import searchCloudSkill from "../../../packages/runtime-editor/src/retrieval-agent/search-cloud.md?raw";
 import { FARMING_SYSTEM_EDITOR_DECLARATION } from "@galacean/engine-farming/farming/native/FarmingAPIDeclarations";
 import { FARMING_METHOD_DOCS } from "@galacean/engine-farming/farming/native/FarmingMethodDocs";
@@ -26,7 +27,7 @@ function buildFullKnowledgeCatalog() {
   );
   const waterKnowledge = createSeedWorldWaterAgentKnowledge(
     WATER_QUERY_CONTRACTS.map((item) => item.name),
-    { includeDigRiver: true }
+    { includeDigRiver: true, includeDigLake: true }
   );
   const documentsByPath = new Map<string, string>();
   for (const doc of base.documents ?? []) documentsByPath.set(doc.path, doc.content);
@@ -110,29 +111,39 @@ describe("Seed World Agent Knowledge Static Audit (Offline CI Gate)", () => {
     expect(unreachable).toEqual([]);
   });
 
-  it("exposes water.digRiver in water/SKILL.md API_INDEX and links every world tool declaration", () => {
+  it("exposes water.digRiver and water.digLake in water/SKILL.md API_INDEX and links every world tool declaration", () => {
+    const queryWaterNames = SEED_WORLD_API_NAMES.filter(
+      (name) => name.startsWith("water.") && name !== "water.digRiver" && name !== "water.digLake"
+    );
     const withDigRiver = createSeedWorldWaterAgentKnowledge(
-      SEED_WORLD_API_NAMES.filter((name) => name.startsWith("water.") && name !== "water.digRiver"),
-      { includeDigRiver: true }
+      queryWaterNames,
+      { includeDigRiver: true, includeDigLake: true }
     );
     const withIndex = withDigRiver.skills[0]?.content.split("## 接口索引")[1] ?? "";
     expect(withIndex).toContain("[tools.water.digRiver](declare/editor/world/tools/water.digRiver.d.ts)");
+    expect(withIndex).toContain("[tools.water.digLake](declare/editor/world/tools/water.digLake.d.ts)");
     expect(withDigRiver.modules.some((m) => m.id === "declare/world/tools/water.digRiver.d.ts")).toBe(false);
+    expect(withDigRiver.modules.some((m) => m.id === "declare/world/tools/water.digLake.d.ts")).toBe(false);
     expect(withDigRiver.modules.some((m) => m.id === "declare/world/common/AgentTools.d.ts")).toBe(false);
     expect(withDigRiver.entries.some((e) => e.name === "water.digRiver")).toBe(false);
+    expect(withDigRiver.entries.some((e) => e.name === "water.digLake")).toBe(false);
 
     const withoutDigRiver = createSeedWorldWaterAgentKnowledge(
-      SEED_WORLD_API_NAMES.filter((name) => name.startsWith("water.") && name !== "water.digRiver"),
-      { includeDigRiver: false }
+      queryWaterNames,
+      { includeDigRiver: false, includeDigLake: false }
     );
     const withoutIndex = withoutDigRiver.skills[0]?.content.split("## 接口索引")[1] ?? "";
     expect(withoutIndex).not.toContain("[tools.water.digRiver]");
+    expect(withoutIndex).not.toContain("[tools.water.digLake]");
     expect(withoutDigRiver.modules.some((m) => m.id === "declare/world/tools/water.digRiver.d.ts")).toBe(false);
+    expect(withoutDigRiver.modules.some((m) => m.id === "declare/world/tools/water.digLake.d.ts")).toBe(false);
     expect(withoutDigRiver.modules.some((m) => m.id === "declare/world/common/AgentTools.d.ts")).toBe(false);
 
     const waterSkill = files.read("skills/water/SKILL.md");
     expect(waterSkill).toContain("tools.water.digRiver");
+    expect(waterSkill).toContain("tools.water.digLake");
     expect(waterSkill).toContain("declare/editor/world/tools/water.digRiver.d.ts");
+    expect(waterSkill).toContain("declare/editor/world/tools/water.digLake.d.ts");
 
     const allSkillText = skillMarkdowns.map((p) => files.read(p)).join("\n");
     const worldToolDeclares = allPaths.filter(
@@ -315,7 +326,7 @@ describe("Seed World Agent Knowledge Static Audit (Offline CI Gate)", () => {
         let preamble = "";
         if (p === "skills/water/SKILL.md") {
           preamble = 'const scene = "Scenes/Main.scene";\n';
-        } else if (p === "skills/assets/use-model/SKILL.md" && blockIndex === 1) {
+        } else if (p === "skills/assets/use-model/SKILL.md") {
           preamble = "const x = 0, y = 0, z = 0;\n";
         } else if (p === "skills/farming/references/operations.md" && blockIndex === 0) {
           preamble =
@@ -406,5 +417,111 @@ describe("Seed World Agent Knowledge Static Audit (Offline CI Gate)", () => {
       }
     }
     expect(hostSceneLeaks).toEqual([]);
+  });
+
+  it("merges multi-generator items and strip arrays into one single-frame BuildingGroupComponent Prefab", async () => {
+    const [generateTool] = createSeedWorldBuildingTools();
+    const signal = new AbortController().signal;
+    const out = (await generateTool.execute(
+      generateTool.parseInput({
+        items: [
+          {
+            generator: "European.buildTower",
+            parameters: { id: "watch-tower", height: 9, circle: { center: [0, 0], radius: 2.5 } }
+          },
+          {
+            generator: "European.buildWall",
+            parameters: [
+              { id: "wall-east", length: 8, height: 3, depth: 0.6, center: [6.5, 0], rotation: 0 },
+              { id: "wall-north", length: 8, height: 3, depth: 0.6, center: [0, 6.5], rotation: Math.PI / 2 }
+            ]
+          }
+        ],
+        source: {
+          id: "compound-fort-frame",
+          name: "CompoundFort",
+          assetLibrary: "Building/Units/building-kit.prefab"
+        }
+      }),
+      { signal }
+    )) as { content: string };
+    const prefab = JSON.parse(out.content) as {
+      asset: { version: string };
+      root: string;
+      entities: Array<{ id: string; name?: string }>;
+      components: Array<{ id: string; type: string; props?: { frame?: { $entity?: string } } }>;
+    };
+    expect(prefab.asset.version).toBe("2.0");
+    expect(prefab.root).toBe("compound-fort-frame");
+    const groupComps = prefab.components.filter((c) => c.type === "BuildingGroupComponent");
+    expect(groupComps).toHaveLength(3);
+    expect(groupComps.every((c) => c.props?.frame?.$entity === "compound-fort-frame")).toBe(true);
+    expect(() =>
+      generateTool.parseInput({
+        generator: "European.buildWall",
+        parameters: { id: "w" },
+        items: [{ generator: "European.buildWall", parameters: { id: "w2" } }],
+        source: { id: "bad", assetLibrary: "Building/Units/building-kit.prefab" }
+      })
+    ).toThrow();
+  });
+
+  it("slices real production FARMING_SYSTEM_EDITOR_DECLARATION for 4-method lookup_execute_api batch with interface inheritance intact", async () => {
+    const def = {
+      toolNames: [...SEED_WORLD_API_NAMES],
+      skills: catalog.skills,
+      scriptApi: {
+        hostNotes: catalog.hostNotes ?? "",
+        entries: [
+          ...(catalog.entries ?? []),
+          {
+            name: "editor.component.query",
+            description: "Query FarmingSystem",
+            moduleId: "farming/FarmingSystem.d.ts"
+          }
+        ],
+        modules: catalog.modules
+      }
+    };
+    const fileTools = new AgentNativeFiles(
+      () => files,
+      () => def,
+      new Map(),
+      () => "",
+      60_000,
+      () => new Set()
+    );
+    const res = await fileTools.execute(
+      "lookup_execute_api",
+      { apis: ["FarmingSystem.queryPlots", "FarmingSystem.plant", "FarmingSystem.irrigate", "FarmingSystem.verify"] },
+      "audit-farming-lookup",
+      new AbortController().signal
+    );
+    expect(res.content).toContain("declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.queryPlots");
+    expect(res.content).toContain("declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.plant");
+    expect(res.content).toContain("declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.irrigate");
+    expect(res.content).toContain("declare/editor/farming/FarmingSystem.d.ts#FarmingSystem.verify");
+    expect(res.content).toContain("export interface PlotView extends PlotState");
+    expect(res.content).toContain("export interface PlotState");
+    expect(res.content).toContain("export interface GroundTarget");
+    expect(res.content).toContain("export interface CommandResult");
+    expect(res.content).not.toContain("Omitted due to response budget");
+
+    const diagTools = new AgentNativeFiles(
+      () => files,
+      () => def,
+      new Map(),
+      () => "",
+      60_000,
+      () => new Set()
+    );
+    const diagRes = await diagTools.execute(
+      "lookup_execute_api",
+      { apis: ["FarmingSystem.getDiagnostics"] },
+      "audit-farming-diag",
+      new AbortController().signal
+    );
+    expect(diagRes.content).toContain("FARMING_DIAGNOSTIC_COVERAGE");
+    expect(diagRes.content).toContain('"presentation"');
   });
 });

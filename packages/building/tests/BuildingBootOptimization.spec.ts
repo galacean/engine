@@ -1,5 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
-import { BuildingRuntime, masonryShaderFeatures } from "../src/building/parts/architecture/BuildingRuntime";
+import { Camera, Entity, PrefabResource, Shader, ShaderFactory, Vector3 } from "@galacean/engine";
+import { ShaderCompiler } from "@galacean/engine-shader-compiler";
+import { HeadlessEngine } from "../../rhi-null/src/HeadlessEngine";
+import {
+  BuildingManager,
+  type BuildingDetailPrecompileOptions
+} from "../src/building/parts/architecture/BuildingManager";
+import {
+  BuildingRuntime,
+  buildingInstanceKey,
+  masonryShaderFeatures
+} from "../src/building/parts/architecture/BuildingRuntime";
+import { BuildingOccupancyQuery } from "../src/building/runtime/BuildingOccupancyQuery";
+import { createBuildingDistanceView } from "../src/building/runtime/BuildingDistanceView";
+import { BuildingGlobalProxy } from "../src/building/runtime/BuildingGlobalProxy";
+import { buildingGroupKey } from "../src/building/runtime/BuildingObjectIdentity";
+import { ConstructionEntrance } from "../src/building/runtime/ConstructionEntrance";
+import { constructionPlasterGLSL } from "../src/building/runtime/ConstructionPlasterShader";
+import { registerConstructionSceneLighting } from "../src/building/runtime/ConstructionSceneLighting";
+import type { ConstructionPreview } from "../src/building/runtime/ConstructionPreview";
+import { MasonryLodProbe } from "../src/building/runtime/MasonryLodPolicy";
+import { MasonryLodTransition } from "../src/building/runtime/MasonryLodTransition";
+import { MasonryResidency } from "../src/building/runtime/MasonryResidency";
+import globalProxyShadowCasterGlsl from "../src/building/runtime/MasonryGlobalProxyShadowCaster.glsl?raw";
+import lodDither from "../src/building/runtime/MasonryLodDither.glsl?raw";
 import { European } from "../src/building/application/European";
 
 function makeTerrain(revision = 1) {
@@ -566,5 +590,449 @@ describe("BuildingRuntime boot optimizations", () => {
     await expect(pending).rejects.toThrow();
     expect(destroyedB).toBe(1);
     expect(disposedCpuB).toBe(1);
+  });
+
+  it("yields via rAF (with 24ms fallback) and precompiles hidden staged views during flush() when canYieldAndPrecompileDuringFlush is true", async () => {
+    vi.useFakeTimers();
+    const requestFrame = vi.fn(() => 77);
+    const cancelFrame = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", requestFrame);
+    vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+    try {
+      const yieldDetailFrame = (
+        BuildingRuntime.prototype as unknown as { yieldDetailFrame(): Promise<void> }
+      ).yieldDetailFrame;
+
+      // Default startup / headless behavior: flushDepth > 0 uses setTimeout(0) without touching rAF.
+      const startupPending = yieldDetailFrame.call({ flushDepth: 1 });
+      await vi.advanceTimersByTimeAsync(1);
+      await startupPending;
+      expect(requestFrame).not.toHaveBeenCalled();
+
+      // Post-ready live flush behavior: canYieldAndPrecompileDuringFlush() === true uses rAF with 24ms fallback.
+      const runtimePending = yieldDetailFrame.call({
+        flushDepth: 1,
+        canYieldAndPrecompileDuringFlush: () => true
+      });
+      expect(requestFrame).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(24);
+      await runtimePending;
+      expect(cancelFrame).toHaveBeenCalledExactlyOnceWith(77);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+
+    // Verify drain() holds newly prepared views inactive (isActive = false) until precompileDetailRenderers finishes.
+    const scene = { id: "runtime-flush-scene" };
+    const frame = makeMockFrame(scene, 0, 0);
+    const group = { kind: "group", frameIndex: 0 };
+    const viewRoot = { isActive: false, destroyed: false };
+    let resolvePrecompile!: () => void;
+    let precompileRootActiveDuringWarmup: boolean | undefined;
+    const precompileDetailRenderers = vi.fn(
+      (root: any) =>
+        new Promise<void>((resolve) => {
+          precompileRootActiveDuringWarmup = root.isActive;
+          resolvePrecompile = resolve;
+        })
+    );
+
+    const runtime: any = {
+      closed: false,
+      shown: true,
+      flushDepth: 1,
+      canYieldAndPrecompileDuringFlush: () => true,
+      inputUpdates: 0,
+      revision: 1,
+      applied: -1,
+      surfaceRevision: 0,
+      generationSerial: 0,
+      frameRevision: -1,
+      frameGroups: new Map(),
+      frameMembers: new Map(),
+      inputCacheRevision: -1,
+      inputCacheTerrain: undefined,
+      inputCache: new Map(),
+      dirtyTransformMembers: new Set(),
+      lightDescriptors: [],
+      views: new Map(),
+      entries: [],
+      members: new Map([[group, { flag: false }]]),
+      activeBuilds: new Set(),
+      compiler: { workerLimit: 1 },
+      residency: { desired: new Set(), selectionDirty: false, invalidate() {} },
+      entrance: { states: new Map(), remove() {} },
+      entity: { scene, destroyed: false },
+      readTransforms() {},
+      validateBuild() {},
+      frames: (BuildingRuntime.prototype as any).frames,
+      input: (BuildingRuntime.prototype as any).input,
+      acceptEntrance() {},
+      refreshProbe() {},
+      retire() {},
+      prepareView: async (targetFrame: any, input: any) => ({
+        kind: "profile",
+        frame: targetFrame,
+        signature: input.signature,
+        bodies: input.bodies,
+        lights: [],
+        view: { root: viewRoot, bounds: { min: [0, 0, 0], max: [1, 1, 1] }, destroy() {} },
+        cpu: { valid: true, dispose() {} },
+        occupancy: { hasSameGeometry: () => false }
+      }),
+      host: {
+        validate() {},
+        isBody: () => true,
+        groupIdentity: () => "group-0",
+        frame: () => frame,
+        precompileDetailRenderers,
+        collect: (_f: any, bodies: any[]) => ({
+          signature: "sig-0",
+          bodies,
+          execution: "worker",
+          draft: { groups: [], parts: [] },
+          placement: { position: [0, 0, 0], rotationY: 0 }
+        })
+      }
+    };
+
+    const drainTask = (BuildingRuntime.prototype as any).drain.call(runtime);
+    await vi.waitFor(() => {
+      expect(precompileDetailRenderers).toHaveBeenCalledOnce();
+    });
+    expect(precompileRootActiveDuringWarmup).toBe(false);
+    expect(viewRoot.isActive).toBe(false);
+
+    resolvePrecompile();
+    await drainTask;
+    expect(viewRoot.isActive).toBe(true);
+    expect(runtime.applied).toBe(1);
+  });
+
+  it("slices BuildingGlobalProxy.endSceneBatchAsync across frames within budgetMs and prevents onLateUpdate hijacking mid-yield", async () => {
+    const scene = { destroyed: false } as any;
+    const rebuilt: string[] = [];
+    let simulatedNow = 100;
+    const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => simulatedNow);
+
+    const makeBucket = (id: string, costMs: number) => ({
+      id,
+      costMs,
+      slots: [],
+      dirty: true,
+      colorDirtySlots: new Set()
+    });
+    const b0 = makeBucket("b0", 5);
+    const b1 = makeBucket("b1", 5);
+    const b2 = makeBucket("b2", 1);
+
+    const proxy = Object.assign(Object.create(BuildingGlobalProxy.prototype), {
+      scene,
+      root: { destroyed: false },
+      destroyed: false,
+      batchDepth: 0,
+      asyncFlushDepth: 0,
+      flushScheduled: false,
+      slotsById: new Map(),
+      buckets: [b0, b1, b2],
+      syncSlotUniform() {},
+      syncBucketVisibility() {},
+      rebuildBucket(bucket: { id: string; costMs: number }) {
+        rebuilt.push(bucket.id);
+        simulatedNow += bucket.costMs;
+      }
+    }) as BuildingGlobalProxy;
+
+    const existingSpy = vi
+      .spyOn(BuildingGlobalProxy, "existing")
+      .mockImplementation((s) => (s === scene ? proxy : undefined));
+    try {
+      BuildingGlobalProxy.beginSceneBatch(scene);
+      const yieldSteps: string[][] = [];
+      let resumeYield: (() => void) | undefined;
+      const yieldFrame = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            yieldSteps.push([...rebuilt]);
+            // Simulate GlobalProxyFlushScript.onLateUpdate firing during the yielded animation frame:
+            // asyncFlushDepth > 0 MUST block flushOnLateUpdate from rebuilding remaining buckets synchronously!
+            proxy.flushOnLateUpdate();
+            resumeYield = resolve;
+          })
+      );
+
+      const batchPromise = BuildingGlobalProxy.endSceneBatchAsync(scene, yieldFrame, 4);
+      // b0 took 5ms (>= 4ms budget), so endSceneBatchAsync yields before b1 and flushOnLateUpdate did NOT hijack b1/b2.
+      expect(rebuilt).toEqual(["b0"]);
+      expect(yieldFrame).toHaveBeenCalledTimes(1);
+
+      const step1 = resumeYield!;
+      resumeYield = undefined;
+      step1();
+      await Promise.resolve();
+      // b1 took 5ms (>= 4ms budget), so it yields again before b2.
+      expect(rebuilt).toEqual(["b0", "b1"]);
+      expect(yieldFrame).toHaveBeenCalledTimes(2);
+
+      const step2 = resumeYield!;
+      resumeYield = undefined;
+      step2();
+      await batchPromise;
+      expect(rebuilt).toEqual(["b0", "b1", "b2"]);
+      expect(yieldSteps).toEqual([["b0"], ["b0", "b1"]]);
+    } finally {
+      existingSpy.mockRestore();
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("stages live drain() builds with real MasonryResidency & ConstructionEntrance across onUpdate ticks, forwards BuildingDetailPrecompileOptions via BuildingManager.bind, and cleanly aborts on preemption", async () => {
+    registerConstructionSceneLighting();
+    if (!ShaderFactory.includeMap["Masonry/GlobalProxyShadowCaster.glsl"]) {
+      ShaderFactory.registerInclude("Masonry/GlobalProxyShadowCaster.glsl", globalProxyShadowCasterGlsl);
+    }
+    if (!ShaderFactory.includeMap["Masonry/LodDither.glsl"]) {
+      ShaderFactory.registerInclude("Masonry/LodDither.glsl", lodDither);
+    }
+    if (!ShaderFactory.includeMap["Masonry/Plaster.glsl"]) {
+      ShaderFactory.registerInclude("Masonry/Plaster.glsl", constructionPlasterGLSL);
+    }
+    const compiler = new ShaderCompiler();
+    compiler._setIncludeMap(ShaderFactory.includeMap);
+    const shaderCtor = Shader as unknown as { _shaderCompiler: ShaderCompiler | undefined };
+    const previousCompiler = shaderCtor._shaderCompiler;
+    shaderCtor._shaderCompiler = compiler;
+
+    const engine = await HeadlessEngine.create();
+    try {
+      const scene = engine.sceneManager.activeScene!;
+      const cameraEntity = scene.createRootEntity("cam");
+      cameraEntity.transform.setPosition(0, 12, 120);
+      cameraEntity.transform.lookAt(new Vector3(0, 0, 0));
+      const camera = cameraEntity.addComponent(Camera);
+
+      const manager = BuildingManager.forScene(scene);
+      manager.assets = new PrefabResource(engine, "test-building-kit.prefab");
+      manager.canYieldAndPrecompileDuringFlush = () => true;
+      manager.visible = true;
+
+      const precompileCalls: Array<{
+        root: Entity;
+        signal: AbortSignal;
+        options?: BuildingDetailPrecompileOptions;
+      }> = [];
+      let resolvePrecompile: (() => void) | undefined;
+
+      const precompileDetailRenderers = vi.fn(
+        (
+          root: Entity,
+          signal: AbortSignal,
+          _pointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean; readonly budget?: number },
+          options?: BuildingDetailPrecompileOptions
+        ) =>
+          new Promise<void>((resolve) => {
+            precompileCalls.push({ root, signal, options });
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              resolve();
+            };
+            resolvePrecompile = finish;
+            if (signal.aborted) finish();
+            else signal.addEventListener("abort", finish, { once: true });
+          })
+      );
+
+      manager.bind({
+        camera,
+        precompileDetailRenderers
+      });
+      manager.publishEntrance();
+      manager.startEntrance();
+
+      // Verify real MasonryResidency and real ConstructionEntrance are wired (no stub residency!).
+      expect((manager as any).residency).toBeInstanceOf(MasonryResidency);
+      expect((manager as any).entrance).toBeInstanceOf(ConstructionEntrance);
+
+      const preparedCandidates: any[] = [];
+      vi.spyOn(manager as any, "prepareView").mockImplementation(
+        async (targetFrame: Entity, input: any, check: () => void, signal: AbortSignal) => {
+          check();
+          const preview: ConstructionPreview = {
+            bounds: { min: [0, 0, 0], max: [4, 3, 4] },
+            parts: [
+              {
+                owner: "house",
+                role: "brick",
+                placement: "surface",
+                color: [0.6, 0.5, 0.4],
+                positions: [0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 3, 0],
+                normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+                indices: [0, 1, 2, 0, 2, 3],
+                uvs: [0, 0, 1, 0, 1, 1, 0, 1]
+              }
+            ],
+            stones: [],
+            decorationParts: [],
+            frames: [],
+            woodArchFrames: [],
+            woodArchPillars: [],
+            archGroups: [],
+            retainedWallUnits: []
+          } as unknown as ConstructionPreview;
+
+          const distance = await createBuildingDistanceView(
+            engine,
+            targetFrame,
+            {
+              colorOwners: [{ id: "house", seed: 1, wallColor: 0, roofColor: 0, woodColor: 0 }],
+              paletteSlots: [{ seed: 1, wallColor: 0, roofColor: 0, woodColor: 0 }]
+            },
+            preview,
+            undefined as any,
+            camera,
+            signal,
+            { unifiedGlobalProxy: true }
+          );
+          distance.root.isActive = false;
+          await distance.ready;
+          check();
+
+          const entranceInstanceKeys: string[] = [];
+          for (const id of new Set<string>(input.groupIds.values())) {
+            entranceInstanceKeys.push(buildingInstanceKey(targetFrame, buildingGroupKey(id)));
+          }
+          const candidate = {
+            kind: "profile" as const,
+            entranceStates: new Map(),
+            frame: targetFrame,
+            view: distance,
+            signature: input.signature,
+            lights: [],
+            bodies: input.bodies,
+            groupIds: input.groupIds,
+            entranceInstanceKeys,
+            occupancy: BuildingOccupancyQuery.fromSnapshot([]),
+            cpu: { valid: true, dispose() {} },
+            diagnostics: [],
+            focus: new Map(),
+            occupancyMatrix: new Float64Array(16).fill(NaN),
+            lod: 2,
+            transition: new MasonryLodTransition(),
+            prefetch: false,
+            probe: new MasonryLodProbe(distance.bounds, [0, 0, 0]),
+            budgetLod: 2,
+            lastUsed: performance.now(),
+            priority: 0,
+            visible: false,
+            worldMatrix: new Float64Array(16).fill(NaN)
+          };
+          preparedCandidates.push(candidate);
+          return candidate;
+        }
+      );
+
+      // 1. New building creation: candidate stays hidden & unregistered across 2 real onUpdate ticks;
+      // BuildingManager.bind forwards 4th parameter { extraRoots, extraMaterials }; entrance starts at 0 after resolve.
+      const frame = manager.create(scene.createRootEntity("HouseRoot"), European.buildHouses({ id: "house" }));
+      const flush1 = manager.flush();
+      await vi.waitFor(() => {
+        expect(precompileDetailRenderers).toHaveBeenCalledTimes(1);
+      });
+
+      const candidate1 = preparedCandidates[0]!;
+      expect(precompileCalls[0]!.root).toBe(candidate1.view.root);
+      expect(precompileCalls[0]!.options?.extraRoots?.length).toBeGreaterThan(0);
+      expect(precompileCalls[0]!.options?.extraMaterials?.size).toBeGreaterThan(0);
+
+      // Drive 2 real Engine ticks (real MasonryResidency + real ConstructionEntrance) while precompile is suspended.
+      manager.onUpdate(1 / 60);
+      manager.onUpdate(1 / 60);
+
+      expect(candidate1.view.root.isActive).toBe(false);
+      expect((manager as any).entries).not.toContain(candidate1);
+      expect((manager as any).views.has(frame)).toBe(false);
+      expect((manager as any).entrance.states.size).toBe(0);
+
+      resolvePrecompile!();
+      await flush1;
+
+      expect(candidate1.view.root.isActive).toBe(true);
+      expect((manager as any).entries).toContain(candidate1);
+      const entranceKey = buildingInstanceKey(frame, buildingGroupKey("house"));
+      expect((manager as any).entrance.states.get(entranceKey)?.progress).toBe(0);
+
+      // First onUpdate clears newlyAccepted; second onUpdate advances progress > 0 from 0.
+      manager.onUpdate(1 / 60);
+      expect((manager as any).entrance.states.get(entranceKey)?.progress).toBe(0);
+      manager.onUpdate(1 / 60);
+      const advancedProgress = (manager as any).entrance.states.get(entranceKey)!.progress;
+      expect(advancedProgress).toBeGreaterThan(0);
+      expect(advancedProgress).toBeLessThan(1);
+
+      // Settle entrance to 1 before editing existing building.
+      manager.onUpdate(5.0);
+      expect((manager as any).entrance.states.get(entranceKey)?.progress).toBe(1);
+
+      // 2. Edit existing building (candidate1 -> candidate2): candidate1 stays visible with zero flicker during warmup,
+      // then atomically retires when candidate2 activates.
+      const wall = manager.get("house-wall-0", frame)!;
+      manager.update(wall, { ...wall.definition!, unit: { "@shared": "brick", seed: 42 } });
+      const flush2 = manager.flush();
+      await vi.waitFor(() => {
+        expect(precompileDetailRenderers).toHaveBeenCalledTimes(2);
+      });
+
+      const candidate2 = preparedCandidates[1]!;
+      manager.onUpdate(1 / 60);
+      manager.onUpdate(1 / 60);
+
+      expect(candidate1.view.root.destroyed).toBe(false);
+      expect(candidate1.view.root.isActive).toBe(true);
+      expect(candidate2.view.root.isActive).toBe(false);
+      expect((manager as any).views.get(frame)).toBe(candidate1);
+      expect((manager as any).entries).toEqual([candidate1]);
+
+      resolvePrecompile!();
+      await flush2;
+
+      expect(candidate1.view.root.destroyed).toBe(true);
+      expect(candidate2.view.root.destroyed).toBe(false);
+      expect(candidate2.view.root.isActive).toBe(true);
+      expect((manager as any).views.get(frame)).toBe(candidate2);
+      expect((manager as any).entries).toEqual([candidate2]);
+
+      const proxy = BuildingGlobalProxy.existing(scene)!;
+      expect((proxy as any).slotsById.size).toBe(1);
+
+      // 3. Preemption during edit warmup (candidate2 -> candidate3 interrupted by beginInputUpdate()):
+      // candidate3 is cleanly destroyed (no leaked GlobalProxy slot) and candidate2 remains intact & active.
+      manager.update(wall, { ...wall.definition!, unit: { "@shared": "brick", seed: 99 } });
+      const flush3 = manager.flush();
+      await vi.waitFor(() => {
+        expect(precompileDetailRenderers).toHaveBeenCalledTimes(3);
+      });
+
+      const candidate3 = preparedCandidates[2]!;
+      expect(candidate3.view.root.isActive).toBe(false);
+      expect((proxy as any).slotsById.size).toBe(2);
+
+      const beginUpdatePromise = manager.beginInputUpdate();
+      await expect(flush3).rejects.toMatchObject({ name: "AbortError" });
+      await beginUpdatePromise;
+      manager.endInputUpdate();
+
+      expect(candidate3.view.root.destroyed).toBe(true);
+      expect(candidate2.view.root.destroyed).toBe(false);
+      expect(candidate2.view.root.isActive).toBe(true);
+      expect((manager as any).views.get(frame)).toBe(candidate2);
+      expect((manager as any).entries).toEqual([candidate2]);
+      expect((proxy as any).slotsById.size).toBe(1);
+    } finally {
+      if (!engine.destroyed) engine.destroy();
+      shaderCtor._shaderCompiler = previousCompiler;
+    }
   });
 });

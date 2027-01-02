@@ -69,6 +69,7 @@ export class AgentJavaScriptChecker {
   private files = new Map<string, { source: string; version: number }>();
   private nextFileVersion = 0;
   private projectVersion = 0;
+  private readonly documentRegistry = ts.createDocumentRegistry(true);
   private readonly jsService: ts.LanguageService;
   private tsService?: ts.LanguageService;
 
@@ -96,11 +97,29 @@ export class AgentJavaScriptChecker {
       useCaseSensitiveFileNames: () => true,
       getNewLine: () => "\n"
     };
-    return ts.createLanguageService(host);
+    return ts.createLanguageService(host, this.documentRegistry);
   }
 
   private getTypeScriptService(): ts.LanguageService {
     return (this.tsService ??= this.createLanguageService(TS_COMPILER_OPTIONS, EXECUTE_JS_FILE));
+  }
+
+  private syncDeclarations(declarations: readonly Pick<AgentApiDeclarationModule, "id" | "source">[]): void {
+    const next = new Map(declarations.map((module) => [`/api/${module.id}`, module.source]));
+    for (const name of this.files.keys()) {
+      if (name.startsWith("/api/") && !next.has(name)) {
+        this.files.delete(name);
+        this.projectVersion++;
+      }
+    }
+    for (const [name, text] of next) this.updateFile(name, text);
+  }
+
+  /** Pre-parses `lib.es2023.d.ts` and API declarations into the shared DocumentRegistry during LLM/ASR wait time. */
+  warmup(declarations: readonly Pick<AgentApiDeclarationModule, "id" | "source">[]): void {
+    this.syncDeclarations(declarations);
+    this.updateFile(EXECUTE_JS_FILE, `${WRAPPER_PREFIX}return;${WRAPPER_SUFFIX}`);
+    this.jsService.getProgram();
   }
 
   check(
@@ -129,14 +148,7 @@ export class AgentJavaScriptChecker {
     const jsSyntax = analyzeAgentScript(source);
     if (jsSyntax.error?.code === "SCRIPT_UNSUPPORTED") return { error: { ...jsSyntax.error, phase: "check" } };
     const useJavaScriptMode = !jsSyntax.error;
-    const next = new Map(declarations.map((module) => [`/api/${module.id}`, module.source]));
-    for (const name of this.files.keys()) {
-      if (name.startsWith("/api/") && !next.has(name)) {
-        this.files.delete(name);
-        this.projectVersion++;
-      }
-    }
-    for (const [name, text] of next) this.updateFile(name, text);
+    this.syncDeclarations(declarations);
     const executeFileName = useJavaScriptMode ? EXECUTE_JS_FILE : EXECUTE_TS_FILE;
     this.updateFile(executeFileName, WRAPPER_PREFIX + source + WRAPPER_SUFFIX);
     const service = useJavaScriptMode ? this.jsService : this.getTypeScriptService();

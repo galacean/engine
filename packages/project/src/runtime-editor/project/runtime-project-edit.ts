@@ -2,14 +2,19 @@ import type { RuntimeProjectInputs } from "./runtime-project-inputs";
 import { sameRuntimeProjectContent } from "./runtime-project-content";
 import type { AssetReadValue } from "./runtime-asset-read";
 import {
-  cloneRuntimeProjectPackage,
+  cloneRuntimeProjectManifest,
   cloneRuntimeProjectContent,
+  isCowSharedBinaryBuffer,
+  peekCowBinaryPropertyBacking,
+  readRuntimeProjectRawContent,
+  registerCowBinaryProperty,
   assertAssetPath,
   assetMetadata,
   projectDocuments,
   lookupRuntimeProjectTextAsset,
   runtimeProjectFiles,
   validateRuntimeProject,
+  type RestoredMetadataPaths,
   type RuntimeProjectManifest,
   type RuntimeProjectPackage
 } from "./runtime-project";
@@ -18,6 +23,121 @@ import { RuntimeDependencyMaintenance, RuntimeProjectDependencies } from "./runt
 
 type AssetFile = RuntimeProjectManifest["files"][number];
 type Content = RuntimeProjectPackage["contents"][string];
+
+function setOwnContentProperty(target: Record<string, Content>, path: string, value: Content): void {
+  if (path === "__proto__") {
+    Object.defineProperty(target, path, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+  } else {
+    target[path] = value;
+  }
+}
+
+/** Read uncopied backing contents without triggering unmaterialized CoW binary getters. */
+export function peekRuntimeProjectRawContents(
+  pack: Readonly<RuntimeProjectPackage>
+): Readonly<Record<string, Content>> {
+  const contents = pack.contents;
+  let hasCowGetter = false;
+  for (const path in contents) {
+    if (!Object.hasOwn(contents, path)) continue;
+    if (peekCowBinaryPropertyBacking(contents, path) !== undefined) {
+      hasCowGetter = true;
+      break;
+    }
+  }
+  if (!hasCowGetter) return contents;
+  const raw: Record<string, Content> = {};
+  for (const path in contents) {
+    if (!Object.hasOwn(contents, path)) continue;
+    setOwnContentProperty(raw, path, readRuntimeProjectRawContent(contents, path)!);
+  }
+  return raw;
+}
+
+function isStandardManifestFile(file: AssetFile): boolean {
+  for (const key in file) {
+    if (!Object.hasOwn(file, key)) continue;
+    if (key !== "virtualPath" && key !== "path" && key !== "type" && key !== "dependencies" && key !== "params") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function cloneManifestFilesFast(srcFiles: readonly AssetFile[]): AssetFile[] {
+  const len = srcFiles.length;
+  const out = new Array<AssetFile>(len);
+  for (let i = 0; i < len; i++) {
+    const file = srcFiles[i];
+    if (file.params === undefined && isStandardManifestFile(file)) {
+      const deps = file.dependencies;
+      out[i] =
+        deps === undefined
+          ? { virtualPath: file.virtualPath, path: file.path, type: file.type }
+          : {
+              virtualPath: file.virtualPath,
+              path: file.path,
+              type: file.type,
+              dependencies: deps.length === 0 ? [] : deps.slice()
+            };
+    } else {
+      out[i] = structuredClone(file);
+    }
+  }
+  return out;
+}
+
+function createCowContents(rawSource: Readonly<Record<string, Content>>): Record<string, Content> {
+  const nextContents: Record<string, Content> = {};
+  for (const path in rawSource) {
+    if (!Object.hasOwn(rawSource, path)) continue;
+    const val = readRuntimeProjectRawContent(rawSource, path);
+    if (typeof val === "string") {
+      setOwnContentProperty(nextContents, path, val);
+    } else if (val instanceof Uint8Array) {
+      registerCowBinaryProperty(nextContents, path, val);
+    } else {
+      throw new Error("Invalid runtime asset content");
+    }
+  }
+  return nextContents;
+}
+
+function createCowPreviewPackage(source: RuntimeProjectPackage): RuntimeProjectPackage {
+  const nextContents = createCowContents(source.contents);
+  const srcProject = source.project;
+  const filesSnapshot = srcProject.files.slice();
+  const nextProject = {
+    ...srcProject,
+    ...(srcProject.scenes !== undefined ? { scenes: srcProject.scenes.slice() } : {}),
+    ...(srcProject.directories !== undefined ? { directories: srcProject.directories.slice() } : {})
+  } as RuntimeProjectManifest;
+  let materializedFiles: AssetFile[] | undefined;
+  Object.defineProperty(nextProject, "files", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      if (materializedFiles === undefined) {
+        materializedFiles = cloneManifestFilesFast(filesSnapshot);
+      }
+      return materializedFiles;
+    },
+    set(next: AssetFile[]) {
+      materializedFiles = next;
+    }
+  });
+  return {
+    ...source,
+    project: nextProject,
+    contents: nextContents,
+    ...(source.documents !== undefined ? { documents: { ...source.documents } } : {})
+  };
+}
 
 /** IDs touched by a structured Scene writer. Whole-source writes omit this hint. */
 export interface RuntimeSceneMutation {
@@ -36,11 +156,46 @@ export interface RuntimeSceneChangeSet {
 export interface RuntimeSceneUndoChanges extends RuntimeSceneMutation {
   fromContent: string;
 }
-export type RuntimeProjectUndo = (
+type UndoEntry = (
   | { directories: string[] | undefined }
   | { path: string; file?: AssetFile; content?: Content; document?: never; sceneChanges?: RuntimeSceneUndoChanges }
   | { document: string; content?: string }
-)[];
+) & { legacyMetadataPaths?: [asset: string, child: string][] };
+export type RuntimeProjectUndo = UndoEntry[];
+
+function restoredEntryPaths(item: UndoEntry): string[] {
+  if ("directories" in item) return item.directories ?? [];
+  if (item.document !== undefined) return item.content === undefined ? [] : [item.document];
+  return item.file?.virtualPath === item.path ? [item.path] : [];
+}
+
+/** Only the snapshot being captured can establish that both paths coexisted.
+ * Keep evidence on the affected endpoints so compacting a batch keeps its final state. */
+export function captureLegacyMetadataPaths(pack: RuntimeProjectPackage, patch: RuntimeProjectUndo): RuntimeProjectUndo {
+  if (!patch.length) return patch;
+  let assets: Set<string> | undefined;
+  let entries: Map<string, UndoEntry> | undefined;
+  function visit(child: string): void {
+    for (let i = child.indexOf(".meta/"); i >= 0; i = child.indexOf(".meta/", i + 6)) {
+      const asset = child.slice(0, i);
+      assets ??= new Set(pack.project.files.map((file) => file.virtualPath));
+      if (!assets.has(asset)) continue;
+      if (!entries) {
+        entries = new Map();
+        for (const item of patch) for (const path of restoredEntryPaths(item)) entries.set(path, item);
+      }
+      for (const path of [asset, child]) {
+        const item = entries.get(path);
+        if (item) (item.legacyMetadataPaths ??= []).push([asset, child]);
+      }
+    }
+  }
+  for (const file of pack.project.files) visit(file.virtualPath);
+  for (const path in pack.documents) if (Object.hasOwn(pack.documents, path) && !path.endsWith(".meta")) visit(path);
+  for (const dir of pack.project.directories ?? []) visit(dir);
+  return patch;
+}
+
 export interface RuntimeProjectUndoParticipant {
   hasEdits(): boolean;
   /** Detached copy of the complete accepted authoring undo. Call after commit,
@@ -72,6 +227,7 @@ export interface RuntimeAssetFormat {
 export class RuntimeProjectEdit {
   private readonly draft: RuntimeProjectPackage;
   private closed = false;
+  private hasPreview = false;
   private viewRevision = 0;
 
   /** Invalidates transaction-local read views, including hydration and derived metadata. */
@@ -83,14 +239,28 @@ export class RuntimeProjectEdit {
   private readonly sceneEdits = new Map<string, RuntimeSceneChangeSet | null>();
   private readonly initialPaths: ReadonlySet<string>;
   private readonly dependencyIndex: RuntimeProjectDependencies;
+  private readonly dependencyMaintenance: RuntimeDependencyMaintenance;
 
   constructor(
     source: RuntimeProjectPackage,
     private readonly formats: ReadonlyMap<string, RuntimeAssetFormat>,
-    private readonly dependencyMaintenance = new RuntimeDependencyMaintenance(source, formats)
+    dependencyMaintenance?: RuntimeDependencyMaintenance
   ) {
     validateRuntimeProject(source);
-    this.draft = cloneRuntimeProjectPackage(source);
+    const draftContents: Record<string, Content> = {};
+    for (const path in source.contents) {
+      if (!Object.hasOwn(source.contents, path)) continue;
+      const cowBacking = peekCowBinaryPropertyBacking(source.contents, path);
+      const value = cowBacking !== undefined ? cowBacking : cloneRuntimeProjectContent(source.contents[path]);
+      setOwnContentProperty(draftContents, path, value);
+    }
+    this.draft = {
+      ...source,
+      project: cloneRuntimeProjectManifest(source.project),
+      contents: draftContents,
+      ...(source.documents !== undefined ? { documents: { ...source.documents } } : {})
+    };
+    this.dependencyMaintenance = dependencyMaintenance ?? new RuntimeDependencyMaintenance(this.draft, formats);
     this.initialPaths = new Set(source.project.files.map((file) => file.virtualPath));
     this.dependencyIndex = new RuntimeProjectDependencies(this.draft.project.files);
   }
@@ -134,17 +304,24 @@ export class RuntimeProjectEdit {
 
   hasContent(path: string): boolean {
     this.assertOpen();
-    return this.draft.contents[path] !== undefined;
+    return readRuntimeProjectRawContent(this.draft.contents, path) !== undefined;
+  }
+
+  /** Internal zero-copy read view for trusted pipeline stages that never mutate the returned package. */
+  peek(): Readonly<RuntimeProjectPackage> {
+    this.assertOpen();
+    return this.draft;
   }
 
   preview(): RuntimeProjectPackage {
     this.assertOpen();
-    return cloneRuntimeProjectPackage(this.draft);
+    this.hasPreview = true;
+    return createCowPreviewPackage(this.draft);
   }
 
   read(path: string): Content {
     const file = this.asset(path);
-    const content = this.draft.contents[file.virtualPath];
+    const content = readRuntimeProjectRawContent(this.draft.contents, file.virtualPath);
     if (content === undefined) throw new Error(`Load asset '${file.virtualPath}' before editing`);
     return typeof content === "string"
       ? content
@@ -179,13 +356,14 @@ export class RuntimeProjectEdit {
   /** Fill lazily loaded sources without replacing authored or imported draft content. */
   provideContents(contents: RuntimeProjectPackage["contents"]): void {
     for (const file of this.draft.project.files) {
+      const incoming = readRuntimeProjectRawContent(contents, file.virtualPath);
       if (
         !this.changed.has(file.virtualPath) &&
         this.draft.contents[file.virtualPath] === undefined &&
-        contents[file.virtualPath] !== undefined
+        incoming !== undefined
       ) {
         this.viewRevision++;
-        this.draft.contents[file.virtualPath] = cloneRuntimeProjectContent(contents[file.virtualPath]);
+        this.draft.contents[file.virtualPath] = cloneRuntimeProjectContent(incoming);
       }
     }
   }
@@ -243,13 +421,18 @@ export class RuntimeProjectEdit {
       ...Object.keys(documents),
       ...directories
     ]);
-    const candidate = cloneRuntimeProjectPackage(this.draft);
-    candidate.documents ??= {};
+    const candidateDocuments: Record<string, string> = this.draft.documents ? { ...this.draft.documents } : {};
+    const candidate: RuntimeProjectPackage = {
+      ...this.draft,
+      project: cloneRuntimeProjectManifest(this.draft.project),
+      contents: { ...this.draft.contents },
+      documents: candidateDocuments
+    };
     if (directories.length)
       candidate.project.directories = [...new Set([...(candidate.project.directories ?? []), ...directories])];
     for (const [path, content] of Object.entries(documents)) {
-      if (Object.hasOwn(candidate.documents, path)) throw new Error(`Document already exists: '${path}'`);
-      candidate.documents[path] = content;
+      if (Object.hasOwn(candidateDocuments, path)) throw new Error(`Document already exists: '${path}'`);
+      candidateDocuments[path] = content;
     }
     const assetPaths = new Set(candidate.project.files.map((file) => file.virtualPath));
     for (const { file, content, metadata } of entries) {
@@ -262,13 +445,12 @@ export class RuntimeProjectEdit {
       assetPaths.add(file.virtualPath);
       candidate.project.files.push({ ...structuredClone(file), dependencies: undefined });
       candidate.contents[file.virtualPath] = cloneRuntimeProjectContent(content);
-      candidate.documents[`${file.virtualPath}.meta`] = JSON.stringify(
+      const metaPath = `${file.virtualPath}.meta`;
+      candidateDocuments[metaPath] = JSON.stringify(
         assetMetadata(
           file.virtualPath,
           file.type,
-          candidate.documents[`${file.virtualPath}.meta`]
-            ? JSON.parse(candidate.documents[`${file.virtualPath}.meta`])
-            : metadata
+          candidateDocuments[metaPath] ? JSON.parse(candidateDocuments[metaPath]) : metadata
         ),
         null,
         2
@@ -276,9 +458,9 @@ export class RuntimeProjectEdit {
     }
     validateRuntimeProject(candidate);
     const metadata = projectDocuments(candidate);
-    for (const path of Object.keys(candidate.documents))
+    for (const path of Object.keys(candidateDocuments))
       if (path.endsWith(".meta") && !Object.hasOwn(this.draft.documents ?? {}, path)) {
-        candidate.documents[path] = metadata[path];
+        candidateDocuments[path] = metadata[path];
       }
     Object.assign(this.draft, candidate);
     for (const { file } of entries) {
@@ -340,17 +522,24 @@ export class RuntimeProjectEdit {
   /** sceneMutation is supplied only by structured writers that enumerate every touched ID.
    * Raw VFS/asset writes invalidate the journal for the rest of this transaction. */
   update(path: string, content: Content, sceneMutation?: RuntimeSceneMutation): void {
-    const file = this.asset(path);
+    const fileIndex = this.assetIndex(path);
+    const file = this.draft.project.files[fileIndex];
     this.viewRevision++;
     if (this.format(file).runtimeOwned)
       throw new Error(`Runtime-owned asset '${file.virtualPath}' must be changed through its domain API`);
     this.format(file).validate(content);
-    this.recordSceneWrite(file.virtualPath, file.type, this.draft.contents[file.virtualPath], content, sceneMutation);
-    // Never retain dependency metadata for a different content version.
-    const dependencies = undefined;
+    this.recordSceneWrite(
+      file.virtualPath,
+      file.type,
+      readRuntimeProjectRawContent(this.draft.contents, file.virtualPath),
+      content,
+      sceneMutation
+    );
+    // Never retain dependency metadata for a different content version; replace descriptor Copy-on-Write.
+    const updatedFile: AssetFile = { ...file, dependencies: undefined };
+    this.draft.project.files[fileIndex] = updatedFile;
     this.draft.contents[file.virtualPath] = cloneRuntimeProjectContent(content);
-    file.dependencies = dependencies;
-    this.dependencyIndex.set(file);
+    this.dependencyIndex.set(updatedFile);
     this.changed.add(file.virtualPath);
   }
 
@@ -459,8 +648,22 @@ export class RuntimeProjectEdit {
         if (!targets.has(ref)) throw new Error(`Asset '${file.virtualPath}' references missing asset '${ref}'`);
       }
     }
+    for (const path in this.draft.contents) {
+      if (!Object.hasOwn(this.draft.contents, path)) continue;
+      const val = this.draft.contents[path];
+      if (val instanceof Uint8Array && isCowSharedBinaryBuffer(val)) {
+        setOwnContentProperty(this.draft.contents, path, new Uint8Array(val));
+      }
+    }
+    // A lazy preview may still hold any of the descriptors, including nested params.
+    if (this.hasPreview) this.draft.project = cloneRuntimeProjectManifest(this.draft.project);
     this.closed = true;
     return this.draft;
+  }
+
+  private restoredPaths?: Map<string, Set<string>>;
+  get restoredMetadataPaths(): RestoredMetadataPaths | undefined {
+    return this.restoredPaths;
   }
 
   /** Restores host-owned history into this draft; normal finish validation still applies. */
@@ -468,6 +671,16 @@ export class RuntimeProjectEdit {
     this.assertOpen();
     this.viewRevision++;
     for (const entry of patch) {
+      if (entry.legacyMetadataPaths?.length) {
+        const endpoints = new Set(restoredEntryPaths(entry));
+        this.restoredPaths ??= new Map();
+        for (const [asset, child] of entry.legacyMetadataPaths) {
+          if (!endpoints.has(asset) && !endpoints.has(child)) continue;
+          const children = this.restoredPaths.get(asset) ?? new Set<string>();
+          children.add(child);
+          this.restoredPaths.set(asset, children);
+        }
+      }
       if ("directories" in entry) {
         if (entry.directories === undefined) delete this.draft.project.directories;
         else this.draft.project.directories = [...entry.directories];
@@ -512,8 +725,8 @@ export class RuntimeProjectEdit {
     for (const path of ids) {
       const old = previousFiles.get(path);
       const next = nextFiles.get(path);
-      const content = old && before.contents[old.virtualPath];
-      const after = next && this.draft.contents[next.virtualPath];
+      const content = old && readRuntimeProjectRawContent(before.contents, old.virtualPath);
+      const after = next && readRuntimeProjectRawContent(this.draft.contents, next.virtualPath);
       const equal = sameRuntimeProjectContent(content, after);
       const changes = this.sceneEdits.get(path);
       const tracked = changes && changes.before === content && changes.after === after;
@@ -538,18 +751,22 @@ export class RuntimeProjectEdit {
     for (const path of documents)
       if (before.documents?.[path] !== this.draft.documents?.[path])
         result.push({ document: path, content: before.documents?.[path] });
-    return result;
+    return captureLegacyMetadataPaths(before, result);
   }
 
   discard(): void {
     this.closed = true;
   }
 
-  private asset(path: string): AssetFile {
+  private assetIndex(path: string): number {
     this.assertOpen();
-    const file = this.draft.project.files.find((file) => file.virtualPath === path);
-    if (!file) throw new Error(`Unknown asset '${path}'`);
-    return file;
+    const index = this.draft.project.files.findIndex((file) => file.virtualPath === path);
+    if (index < 0) throw new Error(`Unknown asset '${path}'`);
+    return index;
+  }
+
+  private asset(path: string): AssetFile {
+    return this.draft.project.files[this.assetIndex(path)];
   }
 
   private format(file: AssetFile): RuntimeAssetFormat {

@@ -87,8 +87,9 @@ export function summarizeExecutions(receipts: readonly AgentExecutionReceipt[]):
   for (const receipt of new Map(receipts.map((r) => [r.executionId, r])).values()) {
     if (receipt.status === "committed") summary.committed.push(receipt.executionId);
     else if (receipt.status === "rejected") summary.notExecuted.push(receipt.executionId);
-    else if (receipt.status === "aborted") summary.rolledBack.push(receipt.executionId);
-    else if (receipt.status === "completed") summary.completed.push(receipt.executionId);
+    else if (receipt.status === "aborted") {
+      if (receipt.draftRolledBack !== false) summary.rolledBack.push(receipt.executionId);
+    } else if (receipt.status === "completed") summary.completed.push(receipt.executionId);
     for (const command of receipt.commands ?? [])
       if (command.status === "settled" && command.ok)
         summary.committedCommands.push(command.commandId ?? `${receipt.executionId}:${command.call}`);

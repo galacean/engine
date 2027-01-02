@@ -57,6 +57,72 @@ export function cloneRuntimeProjectContent(content: string | Uint8Array): string
   return new Uint8Array(content);
 }
 
+const cowBinaryGetters = new WeakMap<() => string | Uint8Array, Uint8Array>();
+const cowSharedBuffers = new WeakSet<Uint8Array>();
+
+/** @internal Define a plain-object Copy-on-Write binary property (structuredClone-compatible, zero Proxy). */
+export function registerCowBinaryProperty(
+  target: Record<string, string | Uint8Array>,
+  path: string,
+  backing: Uint8Array
+): void {
+  cowSharedBuffers.add(backing);
+  const get = (): string | Uint8Array => {
+    const copy = new Uint8Array(backing);
+    Object.defineProperty(target, path, {
+      value: copy,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+    return copy;
+  };
+  const set = (next: string | Uint8Array): void => {
+    Object.defineProperty(target, path, {
+      value: next,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+  };
+  cowBinaryGetters.set(get, backing);
+  Object.defineProperty(target, path, {
+    enumerable: true,
+    configurable: true,
+    get,
+    set
+  });
+}
+
+/** @internal Return the uncopied backing Uint8Array iff `path` is an unmaterialized registered CoW getter on `contents`. */
+export function peekCowBinaryPropertyBacking(
+  contents: Readonly<Record<string, string | Uint8Array>>,
+  path: string
+): Uint8Array | undefined {
+  const desc = Object.getOwnPropertyDescriptor(contents, path);
+  if (!desc?.get) return undefined;
+  return cowBinaryGetters.get(desc.get as () => string | Uint8Array);
+}
+
+/** @internal Read raw content for `path` without triggering registered CoW binary getters. */
+export function readRuntimeProjectRawContent(
+  contents: Readonly<Record<string, string | Uint8Array>>,
+  path: string
+): string | Uint8Array | undefined {
+  const desc = Object.getOwnPropertyDescriptor(contents, path);
+  if (!desc) return undefined;
+  if (desc.get) {
+    const backing = cowBinaryGetters.get(desc.get as () => string | Uint8Array);
+    if (backing !== undefined) return backing;
+  }
+  return contents[path];
+}
+
+/** @internal True when `buf` has been shared as a CoW backing buffer and must detach before mutable export. */
+export function isCowSharedBinaryBuffer(buf: Uint8Array): boolean {
+  return cowSharedBuffers.has(buf);
+}
+
 function clonePlainValue<T>(value: T, depth = 0): T {
   if (value === null || typeof value !== "object") return value;
   if (depth > 16) return structuredClone(value);
@@ -125,7 +191,7 @@ export function cloneRuntimeProjectPackage(pack: RuntimeProjectPackage): Runtime
   const nextContents: Record<string, string | Uint8Array> = {};
   for (const path in srcContents) {
     if (!Object.hasOwn(srcContents, path)) continue;
-    const cloned = cloneRuntimeProjectContent(srcContents[path]);
+    const cloned = cloneRuntimeProjectContent(readRuntimeProjectRawContent(srcContents, path) as string | Uint8Array);
     if (path === "__proto__") {
       Object.defineProperty(nextContents, path, {
         value: cloned,
@@ -185,7 +251,39 @@ function hasDuplicateStrings(items: readonly string[]): boolean {
   return new Set(items).size !== len;
 }
 
-function validateRuntimeProjectInternal(value: RuntimeProjectPackage): Set<string> {
+/** A description replacing an asset's generated metadata does not occupy a new path. */
+export function hasRuntimeProjectPath(pack: RuntimeProjectPackage, path: string): boolean {
+  const asset = path.endsWith(".meta") ? path.slice(0, -5) : path;
+  return (
+    (pack.documents !== undefined && Object.hasOwn(pack.documents, path)) ||
+    !!pack.project.directories?.includes(path) ||
+    pack.project.files.some((file) => file.virtualPath === asset)
+  );
+}
+
+export type RestoredMetadataPaths = ReadonlyMap<string, ReadonlySet<string>>;
+
+function hasDirectoryEntries(
+  pack: RuntimeProjectPackage,
+  directory: string,
+  except?: RuntimeProjectPackage,
+  restored?: ReadonlySet<string>
+): boolean {
+  const prefix = directory + "/";
+  const matches = (path: string) =>
+    path.startsWith(prefix) &&
+    !restored?.has(path.endsWith(".meta") ? path.slice(0, -5) : path) &&
+    (!except || !hasRuntimeProjectPath(except, path));
+  for (const file of pack.project.files) if (matches(file.virtualPath)) return true;
+  for (const path in pack.documents) if (Object.hasOwn(pack.documents, path) && matches(path)) return true;
+  return !!pack.project.directories?.some(matches);
+}
+
+function validateRuntimeProjectInternal(
+  value: RuntimeProjectPackage,
+  published?: RuntimeProjectPackage,
+  restored?: RestoredMetadataPaths
+): Set<string> {
   if (
     value?.version !== RUNTIME_PROJECT_SAVE_VERSION ||
     !value.project ||
@@ -275,12 +373,28 @@ function validateRuntimeProjectInternal(value: RuntimeProjectPackage): Set<strin
     if (paths.has(dir) || (documents !== undefined && Object.hasOwn(documents, dir))) {
       throw new ProjectPathConflictError(dir, dir, "file");
     }
+    // Owner writes and direct publications can add assets without an authored sidecar.
+    // Check the generated file too, but keep existing saves open for partial or atomic repair.
+    if (published && dir.endsWith(".meta")) {
+      const target = dir.slice(0, -5);
+      if (
+        paths.has(target) &&
+        hasDirectoryEntries(
+          value,
+          dir,
+          published.project.files.some((file) => file.virtualPath === target) ? published : undefined,
+          restored?.get(target)
+        )
+      ) {
+        throw new ProjectPathConflictError(target, dir, "directory");
+      }
+    }
   }
   const contents = value.contents;
   for (const path in contents) {
     if (!Object.hasOwn(contents, path)) continue;
     if (!paths.has(path)) throw new Error(`Unregistered runtime asset content '${path}'`);
-    const content = contents[path];
+    const content = readRuntimeProjectRawContent(contents, path);
     if (typeof content !== "string" && !(content instanceof Uint8Array)) {
       throw new Error(`Invalid runtime asset content '${path}'`);
     }
@@ -351,7 +465,18 @@ export function assetMetadata(path: string, type: string, description?: { summar
 
 /** Enumerate metadata identities without serializing every description during directory discovery. */
 function projectMetadataTargets(pack: RuntimeProjectPackage): Map<string, string> {
-  return new Map(pack.project.files.map((file) => [file.virtualPath, file.type]));
+  const targets = new Map(pack.project.files.map((file) => [file.virtualPath, file.type]));
+  // Old packages may have actual children where a generated sidecar would go.
+  // Keep those children accessible until cleanup, then the derived file reappears.
+  const preserveDirectories = (path: string) => {
+    for (let i = path.indexOf(".meta/"); i !== -1; i = path.indexOf(".meta/", i + 6)) {
+      targets.delete(path.slice(0, i));
+    }
+  };
+  for (const file of pack.project.files) preserveDirectories(file.virtualPath);
+  for (const path in pack.documents) if (Object.hasOwn(pack.documents, path)) preserveDirectories(path);
+  pack.project.directories?.forEach(preserveDirectories);
+  return targets;
 }
 
 function projectMetadata(pack: RuntimeProjectPackage, path: string, type: string): string {
@@ -387,7 +512,9 @@ export function runtimeProjectFiles(getPackage: () => RuntimeProjectPackage): Pr
       if (path.endsWith(".meta")) {
         const target = path.slice(0, -5);
         const type = pack.project.files.find((file) => file.virtualPath === target)?.type;
-        if (type) return projectMetadata(pack, target, type);
+        if (type && (pack.documents?.[path] !== undefined || !hasDirectoryEntries(pack, path))) {
+          return projectMetadata(pack, target, type);
+        }
       }
       if (Object.hasOwn(pack.documents ?? {}, path)) return pack.documents![path];
       if (!pack.project.files.some((file) => file.virtualPath === path)) return undefined;
@@ -429,8 +556,13 @@ export class RuntimeProjectSnapshot {
     snapshotPacks.set(this, pack);
   }
 
-  static create(value: RuntimeProjectPackage): RuntimeProjectSnapshot {
-    const paths = validateRuntimeProjectInternal(value);
+  /** Supply the accepted package when publishing an edit, including owner and history writes. */
+  static create(
+    value: RuntimeProjectPackage,
+    published?: RuntimeProjectPackage,
+    restored?: RestoredMetadataPaths
+  ): RuntimeProjectSnapshot {
+    const paths = validateRuntimeProjectInternal(value, published, restored);
     validateProjectDependenciesWithPaths(value, paths);
     return new RuntimeProjectSnapshot(cloneRuntimeProjectPackage(value), paths);
   }
@@ -1007,7 +1139,9 @@ export class RuntimeProjectStorage implements RuntimeProjectBackend {
             const projects = transaction.objectStore("projects"),
               revisions = transaction.objectStore("projectRevisions"),
               files = transaction.objectStore("projectFiles");
-            const request = expected ? revisions.index("storageRevision").getKey(expected.revision) : revisions.getKey(id);
+            const request = expected
+              ? revisions.index("storageRevision").getKey(expected.revision)
+              : revisions.getKey(id);
             let failure: unknown;
             request.onsuccess = () => {
               if (isSettled()) return;
@@ -1106,37 +1240,41 @@ export class RuntimeProjectStorage implements RuntimeProjectBackend {
       }
       return Promise.resolve(removed);
     }
-    return this.withDatabaseTransaction(["projects", "projectRevisions", "projectFiles"], "readwrite", (transaction) => {
-      return this.runTimedTransaction<string[]>(transaction, "deleteMatching", (isSettled, resolve, reject) => {
-        const projects = transaction.objectStore("projects"),
-          revisions = transaction.objectStore("projectRevisions"),
-          files = transaction.objectStore("projectFiles");
-        const request = projects.getAllKeys();
-        const removed: string[] = [];
-        let failure: unknown;
-        request.onsuccess = () => {
-          if (isSettled()) return;
-          try {
-            for (const id of request.result) {
-              if (typeof id !== "string" || !matches(id)) continue;
-              projects.delete(id);
-              revisions.delete(id);
-              // All second key components are strings; an array is a strict upper bound.
-              files.delete(IDBKeyRange.bound([id], [id, []]));
-              removed.push(id);
+    return this.withDatabaseTransaction(
+      ["projects", "projectRevisions", "projectFiles"],
+      "readwrite",
+      (transaction) => {
+        return this.runTimedTransaction<string[]>(transaction, "deleteMatching", (isSettled, resolve, reject) => {
+          const projects = transaction.objectStore("projects"),
+            revisions = transaction.objectStore("projectRevisions"),
+            files = transaction.objectStore("projectFiles");
+          const request = projects.getAllKeys();
+          const removed: string[] = [];
+          let failure: unknown;
+          request.onsuccess = () => {
+            if (isSettled()) return;
+            try {
+              for (const id of request.result) {
+                if (typeof id !== "string" || !matches(id)) continue;
+                projects.delete(id);
+                revisions.delete(id);
+                // All second key components are strings; an array is a strict upper bound.
+                files.delete(IDBKeyRange.bound([id], [id, []]));
+                removed.push(id);
+              }
+            } catch (error) {
+              failure = error;
+              transaction.abort();
             }
-          } catch (error) {
-            failure = error;
-            transaction.abort();
-          }
-        };
-        transaction.oncomplete = () => {
-          for (const id of removed) this.snapshots.delete(id);
-          resolve(removed);
-        };
-        transaction.onabort = () => reject(failure ?? transaction.error ?? new Error("Project deletion aborted"));
-      });
-    });
+          };
+          transaction.oncomplete = () => {
+            for (const id of removed) this.snapshots.delete(id);
+            resolve(removed);
+          };
+          transaction.onabort = () => reject(failure ?? transaction.error ?? new Error("Project deletion aborted"));
+        });
+      }
+    );
   }
 
   private async enqueue<T>(id: string, operation: () => Promise<T>): Promise<T> {

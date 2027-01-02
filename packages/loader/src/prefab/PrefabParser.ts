@@ -6,14 +6,24 @@ import { ParserContext, ParserType } from "../resource-deserialize/resources/par
 import { PrefabResource } from "./PrefabResource";
 
 export class PrefabParser extends HierarchyParser<PrefabResource, ParserContext> {
-  static parse(engine: Engine, url: string, data: PrefabFile): Promise<PrefabResource> {
+  static parse(
+    engine: Engine,
+    url: string,
+    data: PrefabFile,
+    contextFactory?: (resource: PrefabResource) => ParserContext
+  ): Promise<PrefabResource> {
     HierarchyParser._validateVersion(data, ParserType.Prefab);
     const prefabResource = new PrefabResource(engine, url);
     prefabResource._isLoading = true;
-    const context = new ParserContext(engine, ParserType.Prefab, prefabResource);
+    const context = contextFactory?.(prefabResource) ?? new ParserContext(engine, ParserType.Prefab, prefabResource);
     const parser = new PrefabParser(data, context, prefabResource);
     parser.start();
     return parser.promise.catch((e) => {
+      // Instance overrides may still have detached entities even after the root was assigned.
+      for (const entity of context.entityInstances) {
+        if (entity && entity !== prefabResource._root && !entity.parent && !entity.destroyed) entity.destroy();
+      }
+      context.clear();
       prefabResource.destroy();
       throw e;
     });
@@ -44,6 +54,7 @@ export class PrefabParser extends HierarchyParser<PrefabResource, ParserContext>
   }
 
   protected override _clearAndResolve(): PrefabResource {
+    this.context.assertActive();
     this.context.clear();
     this.prefabResource._isLoading = false;
     return this.prefabResource;

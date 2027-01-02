@@ -382,11 +382,13 @@ export async function runSeedWorldStartupShaderWarmup(
       masonry?: SeedWorldMasonryShaderWarmupHandle;
       getPointLightWarmup?: SeedWorldMasonryShaderWarmupHandle["getPointLightWarmup"];
       animal?: SeedWorldAnimalShaderWarmupHandle;
+      primaryVegetation?: SeedWorldPrimaryVegetationShaderWarmupHandle;
       vegetation?: SeedWorldVegetationShaderWarmupHandle;
       rockGrass?: SeedWorldVegetationShaderWarmupHandle;
       overlayRenderers?: readonly Renderer[];
     }) => {
       const additionalRenderers = [
+        ...(handles.primaryVegetation?.renderers ?? []),
         ...(handles.masonry?.renderers ?? []),
         ...(handles.animal?.renderers ?? []),
         ...(handles.rockGrass?.renderers ?? [])
@@ -398,6 +400,12 @@ export async function runSeedWorldStartupShaderWarmup(
       return {
         ...baseWarmupOptions,
         ...(handles.overlayRenderers !== undefined ? { overlayRenderers: handles.overlayRenderers } : {}),
+        ...(handles.primaryVegetation?.cameraOnlyRenderers.length
+          ? { additionalCameraOnlyRenderers: handles.primaryVegetation.cameraOnlyRenderers }
+          : {}),
+        ...(handles.primaryVegetation?.shadowOnlyRenderers.length
+          ? { additionalShadowOnlyRenderers: handles.primaryVegetation.shadowOnlyRenderers }
+          : {}),
         includeGenerationReveal: !deferSecondary,
         includeMasonryDither,
         includeSsrHistoryFallback: true,
@@ -676,61 +684,80 @@ export async function runSeedWorldStartupShaderWarmup(
       }
       deferredShaderVariants = [...(shaderWarmup.deferred ?? []), ...secondaryVariants];
     } else {
-      const fullWarmupOptions = buildFullWarmupOptions({
-        masonry: masonryWarmup,
-        animal: animalWarmup,
-        vegetation: vegetationWarmup,
-        rockGrass: rockGrassWarmup
-      });
+      const primaryVegetationWarmup = deps.preparePrimaryVegetationShaderWarmup?.();
       let startupVariants: readonly SeedWorldShaderVariantEntry[] = [];
-      shaderWarmup = await deps.timed("warmupSeedWorldRendererVariants", () =>
-        withWarmupThrottle(() =>
-          ops.warmupSeedWorldRendererVariants(deps.engine, deps.scene, deps.camera, deps.scene.rootEntities, {
-            ...fullWarmupOptions,
-            includeGenerationReveal: parallelCompile,
-            onVariants: (variants) => {
-              startupVariants = variants;
-              deps.canvas.dataset.buildingShaderWarmupVariants = JSON.stringify(variants);
+      let fullWarmupOptions: ReturnType<typeof buildFullWarmupOptions>;
+      try {
+        fullWarmupOptions = buildFullWarmupOptions({
+          masonry: masonryWarmup,
+          animal: animalWarmup,
+          primaryVegetation: primaryVegetationWarmup,
+          vegetation: vegetationWarmup,
+          rockGrass: rockGrassWarmup
+        });
+        shaderWarmup = await deps.timed("warmupSeedWorldRendererVariants", () =>
+          withWarmupThrottle(() =>
+            ops.warmupSeedWorldRendererVariants(deps.engine, deps.scene, deps.camera, deps.scene.rootEntities, {
+              ...fullWarmupOptions,
+              includeGenerationReveal: parallelCompile,
+              onVariants: (variants) => {
+                startupVariants = variants;
+                deps.canvas.dataset.buildingShaderWarmupVariants = JSON.stringify(variants);
+              }
+            })
+          )
+        );
+        const variantKey = (entry: SeedWorldShaderVariantEntry) =>
+          `${entry.shader}/${entry.si}/${entry.pi}?${entry.macros.map((m) => `${m.n}=${m.v ?? ""}`).join(";")}`;
+        const seen = new Set(startupVariants.map(variantKey));
+        const appendDeferred = (candidates: readonly SeedWorldShaderVariantEntry[]) => {
+          for (const variant of candidates) {
+            const key = variantKey(variant);
+            if (!seen.has(key)) {
+              seen.add(key);
+              deferredShaderVariants.push(variant);
             }
-          })
-        )
-      );
-      const variantKey = (entry: SeedWorldShaderVariantEntry) =>
-        `${entry.shader}/${entry.si}/${entry.pi}?${entry.macros.map((m) => `${m.n}=${m.v ?? ""}`).join(";")}`;
-      const seen = new Set(startupVariants.map(variantKey));
-      const appendDeferred = (candidates: readonly SeedWorldShaderVariantEntry[]) => {
-        for (const variant of candidates) {
+          }
+        };
+        if (startupVariants.length > 0) {
+          if (!parallelCompile) {
+            appendDeferred(withSeedWorldGenerationRevealVariants(startupVariants));
+          }
+          // Defer IBL blend, wet-climate (rain/snow), and opaque-SSR variants to post-ready background
+          // warmup so runtime time/weather edits avoid synchronous linkProgram freezes without slowing boot.
+          const envVariants = withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(startupVariants));
+          appendDeferred(envVariants);
+          if (!fullWarmupOptions.includeOpaqueScreenSpaceReflection) {
+            const opaqueSsrVariants = ops.collectSeedWorldRendererVariants(
+              deps.engine,
+              deps.scene,
+              deps.camera,
+              deps.scene.rootEntities,
+              {
+                ...fullWarmupOptions,
+                includeOpaqueScreenSpaceReflection: true
+              }
+            );
+            appendDeferred(withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(opaqueSsrVariants)));
+          }
+        }
+      } finally {
+        primaryVegetationWarmup?.dispose();
+      }
+      if (!parallelCompile) {
+        const variantKey = (entry: SeedWorldShaderVariantEntry) =>
+          `${entry.shader}/${entry.si}/${entry.pi}?${entry.macros.map((m) => `${m.n}=${m.v ?? ""}`).join(";")}`;
+        const seen = new Set([
+          ...startupVariants.map(variantKey),
+          ...deferredShaderVariants.map(variantKey)
+        ]);
+        for (const variant of collectDeferredBackgroundVariants()) {
           const key = variantKey(variant);
           if (!seen.has(key)) {
             seen.add(key);
             deferredShaderVariants.push(variant);
           }
         }
-      };
-      if (startupVariants.length > 0) {
-        if (!parallelCompile) {
-          appendDeferred(withSeedWorldGenerationRevealVariants(startupVariants));
-        }
-        // Defer IBL blend, wet-climate (rain/snow), and opaque-SSR variants to post-ready background
-        // warmup so runtime time/weather edits avoid synchronous linkProgram freezes without slowing boot.
-        const envVariants = withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(startupVariants));
-        appendDeferred(envVariants);
-        if (!fullWarmupOptions.includeOpaqueScreenSpaceReflection) {
-          const opaqueSsrVariants = ops.collectSeedWorldRendererVariants(
-            deps.engine,
-            deps.scene,
-            deps.camera,
-            deps.scene.rootEntities,
-            {
-              ...fullWarmupOptions,
-              includeOpaqueScreenSpaceReflection: true
-            }
-          );
-          appendDeferred(withSeedWorldIblBlendVariants(withSeedWorldWetClimateVariants(opaqueSsrVariants)));
-        }
-      }
-      if (!parallelCompile) {
-        appendDeferred(collectDeferredBackgroundVariants());
       }
     }
   } finally {

@@ -146,10 +146,41 @@ const PARTICLE_OVERLAY_SHADER_SOURCE = precipitationOverlayShaderSource;
  * ground response. The textures and ownership names are local to this demo and the climate simulation
  * remains independent from particle visibility.
  */
+export interface TerrainPrecipitationVfxCreateOptions {
+  readonly startHidden?: boolean;
+}
+
 export class TerrainPrecipitationVfx {
   /** Only these emitters can switch wind/feedback on after startup. */
   get shaderWarmupWindRenderers(): readonly ParticleRenderer[] {
     return [this._rainRenderer, this._snowRenderer];
+  }
+
+  /** All particle emitters owned by precipitation VFX for hidden pre-reveal shader warmup. */
+  get shaderWarmupRenderers(): readonly ParticleRenderer[] {
+    return [
+      this._rainRenderer,
+      this._impactRainRenderer,
+      this._splashRingRenderer,
+      this._dropletRenderer,
+      this._snowRenderer
+    ];
+  }
+
+  get isHidden(): boolean {
+    return this._hidden;
+  }
+
+  setHidden(hidden: boolean): void {
+    this._assertAlive();
+    if (this._hidden === hidden) return;
+    this._hidden = hidden;
+    if (hidden) {
+      this._setRainEmissionActive(false);
+      this._setSnowEmissionActive(false);
+      this._root.isActive = false;
+      this._snowEntity.isActive = false;
+    }
   }
 
   private readonly _root: Entity;
@@ -214,6 +245,7 @@ export class TerrainPrecipitationVfx {
   private _snowWindReleaseTime = Number.NEGATIVE_INFINITY;
   private _rainWindActive = false;
   private _snowWindActive = false;
+  private _hidden = false;
   private _destroyed = false;
 
   static async create(
@@ -221,13 +253,23 @@ export class TerrainPrecipitationVfx {
     parent: Entity,
     camera: Camera,
     surface: TerrainRainImpactSurfaceProvider,
-    waterSurface?: TerrainWaterRainImpactSurfaceProvider
+    waterSurface?: TerrainWaterRainImpactSurfaceProvider,
+    options?: TerrainPrecipitationVfxCreateOptions
   ): Promise<TerrainPrecipitationVfx> {
     const [rainCarrierTexture, snowPrefab] = await Promise.all([
       loadParticleAtlas(engine, RAIN_CARRIER_URL, 256, 128),
       loadSnowPrefab(engine)
     ]);
-    return new TerrainPrecipitationVfx(engine, parent, camera, surface, rainCarrierTexture, snowPrefab, waterSurface);
+    return new TerrainPrecipitationVfx(
+      engine,
+      parent,
+      camera,
+      surface,
+      rainCarrierTexture,
+      snowPrefab,
+      waterSurface,
+      options?.startHidden === true
+    );
   }
 
   private constructor(
@@ -237,7 +279,8 @@ export class TerrainPrecipitationVfx {
     surface: TerrainRainImpactSurfaceProvider,
     rainCarrierTexture: Texture2D,
     snowPrefab: PrefabResource,
-    waterSurface?: TerrainWaterRainImpactSurfaceProvider
+    waterSurface?: TerrainWaterRainImpactSurfaceProvider,
+    startHidden = false
   ) {
     const snowEntity = snowPrefab.instantiate();
     const snowRenderers = snowEntity.getComponentsIncludeChildren(ParticleRenderer, []);
@@ -293,15 +336,26 @@ export class TerrainPrecipitationVfx {
     }
     const snowMaxLifetimeSeconds = snowMaxLifetimeSimulationSeconds / snowSimulationSpeed;
 
+    this._hidden = startHidden;
+    if (startHidden) {
+      this._rainEmissionActive = false;
+      this._snowEmissionActive = false;
+    }
     this._camera = camera;
     this._surface = surface;
     this._waterSurface = waterSurface;
     this._root = parent.createChild("Terrain Precipitation");
+    if (startHidden) {
+      this._root.isActive = false;
+    }
     this._rainEntity = this._root.createChild("Rain Volume");
     this._impactRainEntity = this._root.createChild("Terrain Collision Rain");
     this._splashRingEntity = this._root.createChild("Terrain Puddle Splash Rings");
     this._dropletEntity = this._root.createChild("Rain Ground Droplets");
     this._snowEntity = snowEntity;
+    if (startHidden) {
+      this._snowEntity.isActive = false;
+    }
     this._snowRenderer = snowRenderer;
     this._snowParticlesPerSecond = snowParticlesPerSecond;
     this._snowSimulationSpeed = snowSimulationSpeed;
@@ -346,7 +400,9 @@ export class TerrainPrecipitationVfx {
     this._impactRainShape = impactRain.shape;
     this._splashRingRenderer = this._createSplashRingRenderer();
     this._dropletRenderer = this._createDropletRenderer();
-    this._snowRenderer.generator.play(false);
+    if (!this._hidden) {
+      this._snowRenderer.generator.play(false);
+    }
   }
 
   /** Updates emission, per-particle air response, and the camera-relative rain/ground emitters. */
@@ -364,6 +420,7 @@ export class TerrainPrecipitationVfx {
     if (!Number.isFinite(deltaTime) || deltaTime < 0) {
       throw new RangeError("Terrain precipitation delta time must be finite and non-negative");
     }
+    if (this._hidden) return;
     this._elapsed += deltaTime;
     const nextRainRate = clamp01(rainRate);
     const nextSnowRate = clamp01(snowRate);
@@ -499,7 +556,9 @@ export class TerrainPrecipitationVfx {
     rainWind.enabled = false;
     configureAtlas(generator.textureSheetAnimation, 2, 1);
     applyFade(generator.colorOverLifetime, new Color(0.9, 0.95, 1), 0.5, 0.06);
-    generator.play(false);
+    if (!this._hidden) {
+      generator.play(false);
+    }
     return renderer;
   }
 
@@ -536,7 +595,9 @@ export class TerrainPrecipitationVfx {
     generator.emission.rateOverTime.constant = 0;
     configureAtlas(generator.textureSheetAnimation, 2, 1);
     applyFade(generator.colorOverLifetime, new Color(0.9, 0.95, 1), 0.62, 0.04);
-    generator.play(false);
+    if (!this._hidden) {
+      generator.play(false);
+    }
     return { renderer, shape };
   }
 
@@ -580,7 +641,9 @@ export class TerrainPrecipitationVfx {
     ]);
     configureAtlas(generator.textureSheetAnimation, 2, 1);
     applyDropletFade(generator.colorOverLifetime, new Color(0.9, 0.97, 1));
-    generator.play(false);
+    if (!this._hidden) {
+      generator.play(false);
+    }
     return renderer;
   }
 
@@ -617,7 +680,9 @@ export class TerrainPrecipitationVfx {
       [1, 1]
     ]);
     applyFade(generator.colorOverLifetime, new Color(0.9, 0.97, 1), 0.72, 0.1);
-    generator.play(false);
+    if (!this._hidden) {
+      generator.play(false);
+    }
     return renderer;
   }
 
@@ -1112,8 +1177,12 @@ async function loadParticleAtlas(
   return texture;
 }
 
-function createSplashRingTexture(engine: Engine): Texture2D {
-  const resolution = 64;
+const SPLASH_RING_TEXTURE_RESOLUTION = 64;
+let cachedSplashRingPixels: Uint8Array | null = null;
+
+function getSplashRingPixels(): Uint8Array {
+  if (cachedSplashRingPixels) return cachedSplashRingPixels;
+  const resolution = SPLASH_RING_TEXTURE_RESOLUTION;
   const radius = 0.8;
   const halfWidth = 0.065;
   const pixels = new Uint8Array(resolution * resolution * 4);
@@ -1126,6 +1195,13 @@ function createSplashRingTexture(engine: Engine): Texture2D {
       pixels[(y * resolution + x) * 4 + 3] = Math.round(255 * clamp01(1 - distance / halfWidth));
     }
   }
+  cachedSplashRingPixels = pixels;
+  return pixels;
+}
+
+function createSplashRingTexture(engine: Engine): Texture2D {
+  const resolution = SPLASH_RING_TEXTURE_RESOLUTION;
+  const pixels = getSplashRingPixels();
   const texture = new Texture2D(engine, resolution, resolution, TextureFormat.R8G8B8A8_UNorm, true, false);
   texture.name = "Rain splash ring";
   texture.filterMode = TextureFilterMode.Trilinear;

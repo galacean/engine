@@ -249,3 +249,66 @@ it("stops automatic retries immediately when shouldRetry returns false", async (
   expect(persistence.status).toEqual({ state: "failed", commitSeq: 2, savedSeq: 0, error: conflict });
   persistence.dispose();
 });
+
+it("defers autosave timers during foreground activation while keeping explicit flush immediate", async () => {
+  vi.useFakeTimers();
+  const save = vi.fn(async () => {});
+  const persistence = new RuntimeProjectPersistence(save, { debounceMs: 250, maxWaitMs: 600 });
+
+  persistence.committed();
+  await vi.advanceTimersByTimeAsync(150);
+  const releaseOuter = persistence.defer();
+  const releaseInner = persistence.defer();
+  // Even past maxWaitMs, deferred persistence must not schedule background IDB writes during activation.
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(save).not.toHaveBeenCalled();
+  expect(persistence.status).toMatchObject({ state: "pending", commitSeq: 1, savedSeq: 0 });
+
+  // Releasing one nested lease keeps autosave suspended until the last lease releases.
+  releaseInner();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(save).not.toHaveBeenCalled();
+
+  // Releasing the final lease restarts a full debounceMs quiet window instead of firing at 0ms.
+  releaseOuter();
+  await vi.advanceTimersByTimeAsync(249);
+  expect(save).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(persistence.status).toEqual({ state: "saved", commitSeq: 1, savedSeq: 1 });
+
+  // Explicit flush() remains immediate even while deferred, and releasing later does not double-save.
+  const releaseDuringFlush = persistence.defer();
+  persistence.committed();
+  await persistence.flush();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(persistence.status).toEqual({ state: "saved", commitSeq: 2, savedSeq: 2 });
+  releaseDuringFlush();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(save).toHaveBeenCalledTimes(2);
+
+  persistence.dispose();
+});
+
+it("counts only unpaused dirty time toward maxWait across overlapping activation leases", async () => {
+  vi.useFakeTimers();
+  const save = vi.fn(async () => {});
+  const persistence = new RuntimeProjectPersistence(save, { debounceMs: 100, maxWaitMs: 300 });
+
+  for (let i = 0; i < 4; i++) {
+    const releaseFirst = persistence.defer();
+    await vi.advanceTimersByTimeAsync(100);
+    const releaseSecond = persistence.defer();
+    persistence.committed();
+    releaseFirst();
+    await vi.advanceTimersByTimeAsync(400);
+    releaseSecond();
+    await vi.advanceTimersByTimeAsync(i === 3 ? 74 : 75);
+    expect(save).not.toHaveBeenCalled();
+  }
+
+  await vi.advanceTimersByTimeAsync(1);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(persistence.status).toMatchObject({ state: "saved", savedSeq: 4 });
+  persistence.dispose();
+});

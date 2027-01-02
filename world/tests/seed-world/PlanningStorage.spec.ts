@@ -41,7 +41,7 @@ it.each(["river", "lake"] as const)(
       components: []
     });
     project.projectPackage.documents = {
-      [waterInitializationPath(scene)]: JSON.stringify({ version: 1, seeds: { [seed]: [id] } })
+      [waterInitializationPath(scene)]: JSON.stringify({ version: 1, seeds: { [seed]: [id] }, removed: { [seed]: [id] } })
     };
     await store.migrateToSource(document);
     const saved = structuredClone(project.projectPackage);
@@ -135,13 +135,7 @@ it("removes retired world-river settings from active and archived Seeds without 
   expect(loaded.entities.world.components.riverNetwork).toBeUndefined();
   expect(loaded.entities[river.id]).toBeUndefined();
   expect(loaded.layoutOverrides?.["2"]?.edits).toEqual({});
-  expect(Object.keys(loaded.layoutOverrides?.["2"]?.entities ?? {}).sort()).toEqual([
-    "policy:large",
-    "policy:medium",
-    "policy:small"
-  ]);
-  for (const entity of Object.values(loaded.layoutOverrides?.["2"]?.entities ?? {}))
-    expect(entity.components.layout.values).toEqual({});
+  expect(loaded.layoutOverrides?.["2"]?.entities).toEqual({});
   expect(loaded.passthrough.parameters).not.toHaveProperty("worldRivers");
   expect(loaded.passthrough.edits).toEqual({ "poi-small-0": { flowers: { coverage: 0.2 } } });
 });

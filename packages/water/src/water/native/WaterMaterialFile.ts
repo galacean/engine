@@ -4,6 +4,7 @@ import {
   OCEAN_MATERIAL_HIDDEN_PROPERTIES,
   OCEAN_MATERIAL_PROPERTY_PRESENTATION
 } from "./OceanMaterialPropertyUI";
+import { MAX_WATER_REFLECTION_INTENSITY, MAX_WATER_REFRACTION_STRENGTH } from "../authoring/optics/WaterOpticalLimits";
 import { validateWaterSurfaceAppearanceV2Asset } from "../compiler/surface/WaterSurfaceAppearanceV2Validator";
 import type { Material } from "@galacean/engine-core";
 import { Color } from "@galacean/engine-math";
@@ -357,10 +358,74 @@ export function decodeWaterMaterialLook(
   return result;
 }
 
+const PHYSICAL_VOLUME_ONLY_PROPERTIES: ReadonlySet<string> = new Set([
+  "material_Water_optics_profile_absorptionCoefficient",
+  "material_Water_optics_profile_scatteringColor",
+  "material_Water_optics_profile_scatteringCoefficient",
+  "material_Water_optics_profile_anisotropy"
+]);
+
+/** Validator-backed ranges for Lake and River native Material controls. */
+export const INLAND_WATER_MATERIAL_PROPERTY_RANGES: Readonly<
+  Record<string, readonly [min: number, max: number, step: number]>
+> = {
+  material_AppearanceV2DepthDistance: [0.01, 1000, 0.01],
+  material_AppearanceV2DepthExponent: [0.01, 32, 0.01],
+  material_Water_appearance_appearance_depthResponse_colorCoefficientPerMeter: [0, 20, 0.001],
+  material_Water_appearance_appearance_depthResponse_opacityCoefficientPerMeter: [0, 20, 0.001],
+  material_Water_appearance_appearance_depthResponse_maximumOpacity: [0, 1, 0.001],
+  material_AppearanceV2RefractionUvScale: [0, 8, 0.01],
+  material_AppearanceV2MacroNormalStrength: [0, 8, 0.01],
+  material_AppearanceV2DetailNormalStrength: [0, 8, 0.01],
+  material_Water_appearance_appearance_flowNormalStrength: [0, 8, 0.01],
+  material_Water_appearance_appearance_detailLayers_0_strength: [0.001, 4, 0.001],
+  material_Water_appearance_appearance_detailLayers_1_strength: [0.001, 4, 0.001],
+  material_Water_appearance_appearance_detailLayers_0_rotationDegrees: [-360, 360, 1],
+  material_Water_appearance_appearance_detailLayers_1_rotationDegrees: [-360, 360, 1],
+  material_Water_appearance_appearance_boundaryEffects_0_rangeMeters: [0.01, 20, 0.01],
+  material_Water_appearance_appearance_boundaryEffects_0_outputs_alpha: [0, 1, 0.01],
+  material_Water_appearance_appearance_boundaryEffects_0_outputs_refractionSuppression: [0, 1, 0.01],
+  material_Water_appearance_appearance_boundaryEffects_1_rangeMeters: [0.01, 20, 0.01],
+  material_Water_appearance_appearance_boundaryEffects_1_pattern_opacity: [0, 1, 0.001],
+  material_Water_appearance_appearance_boundaryEffects_1_outputs_roughness: [0, 1, 0.01],
+  material_Water_appearance_appearance_caustics_intensity: [0, 100, 0.01],
+  material_Water_appearance_appearance_caustics_distortion: [-8, 8, 0.01],
+  material_Water_appearance_appearance_caustics_fadeCoefficientPerMeter: [0, 100, 0.01],
+  material_Water_appearance_appearance_caustics_opacityContribution: [0, 1, 0.01],
+  material_Water_look_foam_intensity: [0, 8, 0.01],
+  material_Water_optics_profile_roughness: [0, 1, 0.01],
+  material_Water_optics_profile_reflectionIntensity: [0, MAX_WATER_REFLECTION_INTENSITY, 0.01],
+  material_Water_optics_profile_refractionStrength: [0, MAX_WATER_REFRACTION_STRENGTH, 0.01],
+  material_Water_optics_profile_indexOfRefraction: [1, 4, 0.001],
+  material_Water_optics_profile_maximumViewDistance: [0.001, 1_000_000, 0.1],
+  material_Water_optics_profile_maximumSurfaceOpticalDistance: [0.001, 1_000_000, 0.1],
+  material_Water_optics_profile_scatteringCoefficient: [0, 1000, 0.01],
+  material_Water_look_reflectionSampling_screenSpaceCompositeIntensity: [0, 1, 0.01],
+  material_Water_look_reflectionSampling_environmentFallbackIntensity: [0, 4, 0.01],
+  material_Water_look_reflectionSampling_distortionStrength: [0, 0.25, 0.001],
+  material_Water_look_reflectionSampling_maximumDistortionPixels: [0, 64, 1],
+  material_Water_look_reflectionSampling_edgeFadeTexels: [1, 64, 0.1],
+  material_Water_look_reflectionSampling_minimumClipW: [1e-6, 1, 1e-6],
+  material_Water_look_reflectionSampling_roughnessFootprintTexels: [0.5, 8, 0.1]
+};
+
+function isInlandWaterPropertyHidden(name: string, isPhysicalVolumeClosure: boolean): boolean {
+  if (name === "material_WaterProfile" || name === "material_WaterRiverDrops") return true;
+  if (name.startsWith("material_Water_look_oceanResponse_")) return true;
+  if (!isPhysicalVolumeClosure && PHYSICAL_VOLUME_ONLY_PROPERTIES.has(name)) return true;
+  return false;
+}
+
 /** Shared editing metadata for native Material consumers. No parallel Agent property catalog. */
 export function waterMaterialProperties(material: WaterMaterialFile) {
   const profile = resolveWaterMaterialProfile(material.shaderData.material_WaterProfile?.value, false);
   const ocean = profile === "ocean";
+  const closureIndex = material.shaderData.material_Water_appearance_appearance_primaryColorClosure?.value;
+  const primaryColorClosure =
+    typeof closureIndex === "number" && Number.isInteger(closureIndex)
+      ? enumFields["appearance.appearance.primaryColorClosure"]?.[closureIndex]
+      : undefined;
+  const isPhysicalVolumeClosure = primaryColorClosure === Surface.WaterSurfacePrimaryColorClosure.PhysicalVolume;
   return Object.entries(material.shaderData).map(([name, entry]) => {
     const path = Object.keys(enumFields).find((path) => property(path) === name);
     const labels = name === "material_WaterProfile" ? profiles : path ? enumFields[path] : undefined;
@@ -387,16 +452,20 @@ export function waterMaterialProperties(material: WaterMaterialFile) {
           : undefined;
     const presentation = ocean ? OCEAN_MATERIAL_PROPERTY_UI[name] : undefined;
     const slot = WATER_MATERIAL_TEXTURE_SLOTS[profile].find((slot) => slot.slot === name);
+    const range = ocean ? OCEAN_MATERIAL_PROPERTY_RANGES[name] : INLAND_WATER_MATERIAL_PROPERTY_RANGES[name];
+    const hidden = ocean
+      ? OCEAN_MATERIAL_HIDDEN_PROPERTIES.includes(name)
+      : !slot && isInlandWaterPropertyHidden(name, isPhysicalVolumeClosure);
     return {
       name,
       type: entry.type,
       value: structuredClone(entry.value),
       label: presentation ? `water.materialFields.${presentation[1]}` : (slot?.label ?? name),
       group: ocean ? (presentation?.[0] ?? "advanced") : slot?.group,
-      hidden: ocean && OCEAN_MATERIAL_HIDDEN_PROPERTIES.includes(name),
+      hidden,
       ...(presentation?.[2] ? { showIf: presentation[2] } : {}),
       ...(options ? { options } : {}),
-      ...(ocean && OCEAN_MATERIAL_PROPERTY_RANGES[name] ? { range: OCEAN_MATERIAL_PROPERTY_RANGES[name] } : {}),
+      ...(range ? { range } : {}),
       ...(slot ? { texture: slot } : {})
     };
   });
@@ -439,7 +508,7 @@ export function waterMaterialShaderSource(source: string, material: WaterMateria
     const visibility = presentation?.[2] ? `[ShowIf(${presentation[2]}, true)] ` : "";
     const colorPresentation = ocean ? OCEAN_MATERIAL_PROPERTY_PRESENTATION[name] : undefined;
     const color = presentation?.[3] ? "[Color] " : colorPresentation ? `[${colorPresentation}] ` : "";
-    const hidden = ocean && OCEAN_MATERIAL_HIDDEN_PROPERTIES.includes(name) ? "[Hide] " : "";
+    const hidden = field.hidden ? "[Hide] " : "";
     const declaration = `${hidden}${visibility}${color}${name}("${presentation ? `water.materialFields.${presentation[1]}` : (slot?.label ?? name)}", ${type})${literal};`;
     const groupName = ocean ? (presentation?.[0] ?? "advanced") : slot?.group;
     if (groupName) {

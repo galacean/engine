@@ -2,6 +2,7 @@ import {
   BoolUpdateFlag,
   BoundingBox,
   Entity,
+  Loader,
   Matrix,
   MeshRenderer,
   Texture2D,
@@ -186,3 +187,4 @@ export class RigidDecorationRenderer extends MeshRenderer {
     super._onDestroy();
   }
 }
+Loader.registerClass("RigidDecorationRenderer", RigidDecorationRenderer);

@@ -73,6 +73,7 @@ function createMockEngine(): Engine {
   return {
     _hardwareRenderer: mockRhi,
     _isDeviceLost: false,
+    time: { frameCount: 0 },
     _frameInProcess: false,
     _processingPendingDestroys: false,
     _pendingDestroyObjects: [] as unknown[],

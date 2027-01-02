@@ -137,8 +137,33 @@ it.each(["runtime", "planning"] as const)(
   }
 );
 
-it("retries a template switch using the saved project's lazy lake material", async () => {
+it("opens old settings-directory occupants, allows unrelated writes and rejects adding new occupants", async () => {
   const f = storageFixture();
+  const first = await openSeedWorldProject(f.url);
+  await first.save();
+  first.dispose();
+  const saved = f.records.get(first.id)!;
+  const oldPath = "World/Editor.json.meta/legacy.txt";
+  saved.documents = { ...saved.documents, [oldPath]: "preserved" };
+
+  const restored = await openSeedWorldProject(f.url);
+  sessions.push(restored);
+  expect(restored.restoredFromStorage).toBe(true);
+  expect(restored.projectPackage.documents?.[oldPath]).toBe("preserved");
+  const publish = (virtualPath: string) => restored.publishAsset({ virtualPath, path: virtualPath, type: "JSON" }, "{}");
+  await publish("Notes/free.json");
+  await expect(publish("World/Editor.json.meta/another.json")).rejects.toThrow("World/Editor.json");
+  await restored.flush();
+  expect(f.records.get(first.id)?.documents?.[oldPath]).toBe("preserved");
+  expect(f.records.get(first.id)?.contents["Notes/free.json"]).toBe("{}");
+});
+
+it("retries enabling the bound template's pond using the saved project's lazy lake material", async () => {
+  const f = storageFixture();
+  vi.stubGlobal("document", {
+    querySelector: (selector: string) =>
+      selector === 'meta[name="seed-world-default-template"]' ? { content: "titan-wasteland" } : null
+  });
   const lake = "Water/Materials/lake.mat";
   const project = await openSeedWorldProject(f.url);
   await project.save();
@@ -154,21 +179,29 @@ it("retries a template switch using the saved project's lazy lake material", asy
   sessions.push(restored);
   expect(restored.projectPackage.contents[lake]).toBeUndefined();
   const storage = new PlanningProjectStorage(restored);
-  const dry = createTemplatePlanningDocument(42, "low-poly");
-  dry.entities["lake:authored:template:low-poly:water:valley-pond"].components.lakes.values.enabled = false;
-  await storage.save(dry, "disable-pond", true);
-  expect(restored.projectPackage.contents[lake]).toBeUndefined();
+  // The app is bound to one template. Only a same-template edit may reach publication.
+  const other = createTemplatePlanningDocument(42, "low-poly");
+  other.entities["lake:authored:template:low-poly:water:valley-pond"].components.lakes.values.enabled = false;
+  await expect(storage.save(other, "wrong-template", true)).rejects.toThrow(/low-poly.*titan-wasteland/);
+  const pond = "lake:authored:template:titan-wasteland:water:oasis-lagoon";
   const document = createTemplatePlanningDocument(42, "titan-wasteland");
+  const dry = structuredClone(document);
+  dry.entities[pond].components.lakes.values.enabled = false;
+  await storage.save(dry, "disable-pond", true);
+  const before = await storage.load(42);
+  expect(before?.entities[pond].components.lakes.values.enabled).toBe(false);
+  expect(restored.projectPackage.contents[lake]).toBeUndefined();
   const variant = "Water/Materials/template-titan-wasteland-oasis-lagoon.mat";
   f.fetcher.mockClear();
   f.fetcher.mockImplementationOnce(async () => new Response(null, { status: 503 }));
   await expect(storage.save(document, "apply-titan", true)).rejects.toThrow("503");
   expect(restored.projectPackage.project.files.some(asset => asset.virtualPath === variant)).toBe(false);
-  expect((await storage.load(42))?.entities.world.components.worldTemplate.values.id).toBe("low-poly");
+  expect(await storage.load(42)).toEqual(before);
 
   f.fetcher.mockImplementationOnce(async () => new Response(JSON.stringify(material)));
   await storage.save(document, "retry-titan", true);
   expect(f.fetcher.mock.calls.map(([url]) => String(url))).toEqual([file.path, file.path]);
+  expect((await storage.load(42))?.entities[pond].components.lakes.values.enabled).toBe(true);
   const derived = JSON.parse(restored.projectPackage.contents[variant] as string);
   expect(derived.shaderData.material_CustomValue).toEqual(material.shaderData.material_CustomValue);
   expect(JSON.parse(restored.projectPackage.contents[lake] as string)).toEqual(material);

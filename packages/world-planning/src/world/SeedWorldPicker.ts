@@ -401,7 +401,7 @@ export class SeedWorldPicker {
   /** Wait for the next normal camera frame; consume its color and draw IDs without advancing simulation. */
   capture(
     visit: SeedWorldPickSource,
-    resolveRef: (batch: SeedWorldPickBatch) => ViewRef,
+    resolveRef: (batch: SeedWorldPickBatch, instanceKey?: string) => ViewRef,
     signal?: AbortSignal,
     budget?: ImageResourceBudget,
     ready?: () => boolean
@@ -429,7 +429,7 @@ export class SeedWorldPicker {
     return this.frameCapture.request(
       (image) => ({
         image,
-        metadata: this.captureViewMetadata(),
+        metadata: this.captureViewMetadata(image.width, image.height),
         width: image.width,
         height: image.height
       }),
@@ -441,7 +441,7 @@ export class SeedWorldPicker {
   /** Render identities for the current view. Pair with an existing image only if projection, viewport and scene still match. */
   captureIdentityBuffer(
     visit: SeedWorldPickSource,
-    resolveRef: (batch: SeedWorldPickBatch) => ViewRef,
+    resolveRef: (batch: SeedWorldPickBatch, instanceKey?: string) => ViewRef,
     image: GpuPhoto,
     budget?: ImageResourceBudget
   ): ViewFrame {
@@ -449,13 +449,34 @@ export class SeedWorldPicker {
   }
 
   /** Called synchronously in the captured color frame, before asynchronous image encoding or world unfreeze. */
-  private captureViewMetadata(): ViewCaptureMetadata {
+  private captureViewMetadata(width?: number, height?: number): ViewCaptureMetadata {
     const { worldPosition: p, worldForward: f } = this.camera.entity.transform;
+    const rawVFov = !this.camera.isOrthographic ? this.camera.fieldOfView : undefined;
+    let fov: { verticalFovDegrees: number; horizontalFovDegrees?: number } | undefined;
+    if (typeof rawVFov === "number" && Number.isFinite(rawVFov) && rawVFov > 0 && rawVFov < 180) {
+      const verticalFovDegrees = Math.round(rawVFov * 100) / 100;
+      const camAspect = this.camera.aspectRatio;
+      const aspect =
+        typeof camAspect === "number" && Number.isFinite(camAspect) && camAspect > 0
+          ? camAspect
+          : width && height
+            ? width / height
+            : undefined;
+      const horizontalFovDegrees =
+        aspect && Number.isFinite(aspect) && aspect > 0
+          ? Math.round(((2 * Math.atan(Math.tan((rawVFov * Math.PI) / 360) * aspect) * 180) / Math.PI) * 100) / 100
+          : undefined;
+      fov = {
+        verticalFovDegrees,
+        ...(horizontalFovDegrees !== undefined ? { horizontalFovDegrees } : {})
+      };
+    }
     return {
       capturedAt: new Date().toISOString(),
       viewer: {
         position: [p.x, p.y, p.z],
-        forward: [f.x, f.y, f.z]
+        forward: [f.x, f.y, f.z],
+        ...fov
       }
     };
   }
@@ -501,12 +522,12 @@ export class SeedWorldPicker {
 
   private captureIdentity(
     visit: SeedWorldPickSource,
-    resolveRef: (batch: SeedWorldPickBatch) => ViewRef,
+    resolveRef: (batch: SeedWorldPickBatch, instanceKey?: string) => ViewRef,
     image: GpuPhoto,
     budget?: ImageResourceBudget
   ): ViewFrame {
     const { width, height } = image;
-    const metadata = this.captureViewMetadata();
+    const metadata = this.captureViewMetadata(width, height);
     const captureCamera = this.ensureIdentityCamera();
     const surfaceProjectionMatrix = captureCamera.projectionMatrix;
     const surfaceViewport = this.camera.viewport;
@@ -522,18 +543,43 @@ export class SeedWorldPicker {
         camera: captureCamera,
         consume: () => {
           const ranges = this.bindings.slice(0, this.bindingCount).map(({ base, batch }) => {
-            const ref = { ...resolveRef(batch!) },
-              instanced = !!batch!.instanced || batch!.count > 1;
+            const instanced = !!batch!.instanced || batch!.count > 1;
             if (!instanced) {
               const key = batch!.resolve(0);
+              const ref = { ...resolveRef(batch!, key) };
               if (key !== undefined) ref.instanceKey = key;
+              return { base, count: batch!.count, ref, instanced };
             }
+            const ref = { ...resolveRef(batch!) };
+            const keys = Array.from({ length: batch!.count }, (_, index) => batch!.resolve(index));
+            const byKey = new Map<string, ViewRef | undefined>();
+            let hasOverride = false;
+            const resolvedRefs = keys.map((key) => {
+              if (key === undefined) return undefined;
+              if (byKey.has(key)) {
+                const cached = byKey.get(key);
+                if (cached) hasOverride = true;
+                return cached;
+              }
+              const candidate = resolveRef(batch!, key);
+              const override =
+                candidate.entityId !== ref.entityId ||
+                candidate.componentId !== ref.componentId ||
+                candidate.componentType !== ref.componentType
+                  ? { ...candidate }
+                  : undefined;
+              byKey.set(key, override);
+              if (override) hasOverride = true;
+              return override;
+            });
+            const refs = hasOverride ? resolvedRefs : undefined;
             return {
               base,
               count: batch!.count,
               ref,
               instanced,
-              keys: instanced ? Array.from({ length: batch!.count }, (_, index) => batch!.resolve(index)) : undefined
+              keys,
+              ...(refs ? { refs } : {})
             };
           });
           const engine = captureCamera.engine ?? this.camera.engine;

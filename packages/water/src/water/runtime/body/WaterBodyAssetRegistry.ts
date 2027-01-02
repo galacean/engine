@@ -574,7 +574,7 @@ export class WaterBodyAssetRegistry {
         look: dropLook ? { ...look, riverDrops: dropLook } : surfaceLook,
         appearance: appearance.appearance,
         fieldDependencies: appearance.fieldDependencies,
-        optics: Object.freeze({ id: optics.id, profile: optics.profile }),
+        optics: Object.freeze({ id: optics.id, profile: optics.profile, caustics: optics.caustics }),
         reflectionIntent: reflectionPolicy,
         renderState,
         resources,

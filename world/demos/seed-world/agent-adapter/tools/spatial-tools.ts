@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import type { AgentTool } from "@galacean/engine-ai-chat/ai-chat/index";
 import type { SeedWorldAgentApplication } from "../SeedWorldAgentApplication.ts";
+import { viewerRelationSchema } from "../ViewerRelation.ts";
 import { defineSeedWorldApiContract } from "../contracts/SeedWorldApiContract.ts";
 import { defineSeedWorldTool } from "./define-seed-world-tool.ts";
 import { VIEWER_ANCHOR_DESCRIPTION, spatialTargetSchema } from "./spatial-tool-input.ts";
@@ -194,10 +195,13 @@ export const spatialSearchInputSchema = z.strictObject({
     maximumRiverDistanceMetres: z.number().nonnegative().optional().describe("到内陆水体（河道、湖泊、池塘）的最大水平距离，单位为米；不包含海洋；省略时不限制"),
     maximumRoadDistanceMetres: z.number().nonnegative().optional().describe("到最近道路的最大水平距离，单位为米；省略时不限制")
   }).optional().describe("基于当前实时地表状态的约束"),
+  spatial: selectorSpatialSchema.optional().describe(
+    "相对玩家、资产或坐标的空间方位与距离过滤（如 anchor 为 viewer、relation 为 'in-front-of' 限定在玩家面前视野锥内）；在截取 limit 之前生效"
+  ),
   nearestTo: z.strictObject({
     x: z.number().describe("参照点世界 x 坐标，单位为米"),
     z: z.number().describe("参照点世界 z 坐标，单位为米")
-  }).optional().describe("nearest 排序的参照位置；省略时使用 viewer 锚点（活动输入提交时的位置；无活动输入时使用实时位置）"),
+  }).optional().describe("nearest 排序的参照位置；省略时优先复用 spatial.anchor 位置，否则使用 viewer 锚点（活动输入提交时的位置；无活动输入时使用实时位置）"),
   sort: z.enum(["highest", "lowest", "flattest", "steepest", "wettest", "driest", "nearest"])
     .describe("位置候选排序目标"),
   limit: z.number().int().min(1).max(32).default(1).describe("最多返回的位置数量"),
@@ -218,6 +222,7 @@ export const spatialCheckInputSchema = z.strictObject({
 
 export const locationCandidateSchema = z.strictObject({
   position: worldPositionSchema,
+  viewerRelation: viewerRelationSchema.optional(),
   surface: z.strictObject({
     elevationMetres: z.number().describe(
       "当前可见表面高度：water=true 时是水面高度，water=false 时是地形高度；不是水下河床或湖底高度。"
@@ -236,7 +241,7 @@ export const spatialSearchOutputSchema = z.strictObject({
   coverage: z.literal("finite-grid").describe("items 是本次完整有限网格中的排序候选；不是连续地表的精确极值或互相独立山峰。"),
   requestedCountSatisfied: z.boolean().describe("已找到请求数量的候选；若用户未另加约束，无需继续更密的全图扫描。"),
   status: z.enum(["matched", "no_match"]).describe("本次有限采样是否找到候选；no_match 不证明连续空间处处无解。"),
-  effectiveSpacingMetres: z.number().positive().optional().describe("实际搜索网格间距；不是指定坐标检查。"),
+  effectiveSpacingMetres: z.number().positive().optional().describe("实际搜索使用的最粗网格步长（米）。混合搜索中，即使粗网格未命中也计入，返回点之间的距离可以小于该值。"),
   matchedCount: z.number().int().nonnegative(),
   items: z.array(locationCandidateSchema)
 });
@@ -257,6 +262,7 @@ export const spatialCheckContract = defineSeedWorldApiContract({
   })
 });
 
+const placementSchema = spatialTargetSchema.shape.placement.unwrap();
 const resolvedSpatialTargetSchema = z.strictObject({
   anchor: z
     .strictObject({
@@ -272,9 +278,9 @@ const resolvedSpatialTargetSchema = z.strictObject({
     z.strictObject({ kind: z.literal("at") }),
     z.strictObject({ kind: z.literal("around"), radiusMetres: z.number().positive() })
   ]),
-  placement: z.strictObject({
+  placement: placementSchema.extend({
     snapTo: z.literal("none"),
-    collision: z.enum(["avoid", "allow"])
+    collision: placementSchema.shape.collision.unwrap()
   })
 });
 
@@ -319,8 +325,8 @@ export const navigationTeleportContract = defineSeedWorldApiContract({
 export const spatialSearchContract = defineSeedWorldApiContract({
   name: "spatial.search", effect: "read", domain: "spatial",
   description: "在有限网格中搜索满足用户条件的位置；检查指定坐标使用 spatial.check，不能用 nearest 搜索替代逐点检测。",
-  inputDescription: "地表约束、排序、数量和采样间距。",
-  outputDescription: "matched 表示找到候选，no_match 表示本次有限采样无匹配。读取结果后结束该次搜索；不要自行增加坡度、避水或其他要求重新搜索。候选不是资产，也不构成建筑放置许可。",
+  inputDescription: "地表约束、可选空间方位过滤（spatial，如限定玩家面前 in-front-of）、排序、数量和采样间距。",
+  outputDescription: "matched 表示找到候选，no_match 表示本次有限采样无匹配；每项含 viewerRelation 标明相对玩家的方位与距离。若限定面前（in-front-of）返回 no_match，可放宽方位限制回退搜索周边并说明实际方位；不要自行增加坡度、避水等用户未要求的地形条件反复搜索。候选不是资产，也不构成建筑放置许可。",
   input: spatialSearchInputSchema, output: spatialSearchOutputSchema
 });
 

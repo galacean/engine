@@ -104,10 +104,21 @@ describe("execute preflight and draft lifecycle", () => {
           failedToolMayHaveExecuted: false
         }
       },
-      receipt: { status: "aborted" }
+      receipt: { status: "aborted", draftRolledBack: true }
     });
     expect(test.state.names).toEqual([]);
     expect(test.transaction.discard).toHaveBeenCalledOnce();
+  });
+
+  it("marks aborted executions without draft mutations as draftRolledBack: false", async () => {
+    const readFailed = harness('await tools.list();\nthrow new Error("read failed");');
+    const outcome = await readFailed.run();
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: { execution: { status: "tool_calls_completed_before_failure" } },
+      receipt: { status: "aborted", draftRolledBack: false }
+    });
+    expect(readFailed.transaction.discard).toHaveBeenCalledOnce();
   });
 
   it.each(["return await tools.list();", "return 42;"])("does not publish or activate an unchanged draft: %s", async body => {
@@ -276,6 +287,95 @@ describe("execute preflight and draft lifecycle", () => {
     expect(signal.aborted).toBe(true);
     expect(test.state.names).toEqual(["cube"]);
     expect(test.transaction.discard).not.toHaveBeenCalled();
+  });
+
+  it("yields one animation frame between commit and activate when publish work exceeds 5ms in a visible tab, with 24ms timeout fallback", async () => {
+    const originalRaf = globalThis.requestAnimationFrame;
+    const originalCaf = globalThis.cancelAnimationFrame;
+    const originalDoc = (globalThis as { document?: unknown }).document;
+    try {
+      const rafCallbacks: FrameRequestCallback[] = [];
+      let resolveRafScheduled = () => {};
+      let rafScheduledPromise = new Promise<void>((resolve) => {
+        resolveRafScheduled = resolve;
+      });
+      globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+        rafCallbacks.push(cb);
+        resolveRafScheduled();
+        return rafCallbacks.length;
+      });
+      globalThis.cancelAnimationFrame = vi.fn();
+      (globalThis as { document?: { visibilityState: string } }).document = { visibilityState: "visible" };
+
+      let now = 100;
+      const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+      const events: string[] = [];
+
+      // Case 1: prepare + commit takes 8ms (>= 5ms) -> yields one rAF before activate.
+      const slow = harness('await tools.create({name: "lake"}); return null;');
+      slow.transaction.prepare = vi.fn(async () => {
+        events.push("prepare");
+        now += 6;
+      });
+      slow.transaction.commit = vi.fn(() => {
+        events.push("commit");
+        now += 2;
+        slow.state.names = ["lake"];
+        return { transactionId: "tx-raf", revision: 1 };
+      });
+      slow.transaction.activate = vi.fn(async () => {
+        events.push("activate");
+      });
+
+      const slowRun = slow.run();
+      await rafScheduledPromise;
+      expect(events).toEqual(["prepare", "commit"]);
+      expect(rafCallbacks).toHaveLength(1);
+      expect(slow.transaction.activate).not.toHaveBeenCalled();
+      rafCallbacks.shift()!(now);
+      expect(await slowRun).toMatchObject({ ok: true, receipt: { status: "committed", transactionId: "tx-raf" } });
+      expect(events).toEqual(["prepare", "commit", "activate"]);
+
+      // Case 2: rAF never fires (throttled frame) -> 24ms setTimeout fallback unblocks activate without hanging.
+      rafScheduledPromise = new Promise<void>((resolve) => {
+        resolveRafScheduled = resolve;
+      });
+      events.length = 0;
+      const throttled = harness('await tools.create({name: "forest"}); return null;');
+      throttled.transaction.prepare = vi.fn(async () => {
+        now += 8;
+      });
+      throttled.transaction.commit = vi.fn(() => {
+        throttled.state.names = ["forest"];
+        return { transactionId: "tx-fallback", revision: 2 };
+      });
+      throttled.transaction.activate = vi.fn(async () => {
+        events.push("activate-fallback");
+      });
+      expect(await throttled.run()).toMatchObject({
+        ok: true,
+        receipt: { status: "committed", transactionId: "tx-fallback" }
+      });
+      expect(events).toEqual(["activate-fallback"]);
+      expect(globalThis.cancelAnimationFrame).toHaveBeenCalled();
+
+      // Case 3: fast publish (< 5ms) does NOT insert an extra frame boundary.
+      const rafCountBeforeFast = vi.mocked(globalThis.requestAnimationFrame).mock.calls.length;
+      const fast = harness('await tools.create({name: "fast"}); return null;');
+      fast.transaction.prepare = vi.fn(async () => {
+        now += 2;
+      });
+      fast.transaction.activate = vi.fn(async () => {});
+      expect(await fast.run()).toMatchObject({ ok: true, receipt: { status: "committed" } });
+      expect(vi.mocked(globalThis.requestAnimationFrame).mock.calls.length).toBe(rafCountBeforeFast);
+
+      nowSpy.mockRestore();
+    } finally {
+      globalThis.requestAnimationFrame = originalRaf;
+      globalThis.cancelAnimationFrame = originalCaf;
+      if (originalDoc === undefined) delete (globalThis as { document?: unknown }).document;
+      else (globalThis as { document?: unknown }).document = originalDoc;
+    }
   });
 });
 

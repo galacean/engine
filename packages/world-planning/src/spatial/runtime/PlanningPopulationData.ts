@@ -142,10 +142,28 @@ export function compilePlanningAuthoredTreeInstances(plan: IslandPlan): SeedWorl
   return compileAuthoredVegetation(resources, size, seed, baselineTrees, treeEligible);
 }
 
+const cachedPopulationWaterMasks = new WeakMap<PlanningHeightmap, { key: string; mask: Uint8Array }>();
+
 function compilePlanningPopulationWaterMask(plan: IslandPlan, height: PlanningHeightmap): Uint8Array {
   const size = plan.parameters.width;
   const resolution = rules.surfaceResolution;
+  const authoredWaters = plan.waters.flatMap((water) => {
+    const profile = plan.planning?.profiles.find((p) => p.ownerId === water.id && p.kind === "water");
+    return profile ? [{ water, profile }] : [];
+  });
+  const cacheKey = JSON.stringify([
+    size,
+    resolution,
+    plan.parameters.landMode,
+    plan.land,
+    plan.islands,
+    authoredWaters
+  ]);
   const n = resolution * resolution;
+  const cached = cachedPopulationWaterMasks.get(height);
+  // Return an isolated copy: PlanningRaster.worker transfers `waterMask.buffer` to the main thread,
+  // which detaches the caller's ArrayBuffer and must never detach the cached mask.
+  if (cached && cached.key === cacheKey && cached.mask.byteLength === n) return cached.mask.slice();
   const waterMask = new Uint8Array(n);
   // Natural and authored water share the same physical predicate, including before the first authored pond.
   // Scanline-rasterize land & water footprints to avoid >1M point-in-polygon queries per compilation.
@@ -171,10 +189,6 @@ function compilePlanningPopulationWaterMask(plan: IslandPlan, height: PlanningHe
       }
     }
   }
-  const authoredWaters = plan.waters.flatMap((water) => {
-    const profile = plan.planning?.profiles.find((p) => p.ownerId === water.id && p.kind === "water");
-    return profile ? [{ water, profile }] : [];
-  });
   if (authoredWaters.length) {
     const bodyMask = new Uint8Array(n);
     for (const { water, profile } of authoredWaters) {
@@ -210,6 +224,7 @@ function compilePlanningPopulationWaterMask(plan: IslandPlan, height: PlanningHe
       }
     }
   }
+  cachedPopulationWaterMasks.set(height, { key: cacheKey, mask: waterMask.slice() });
   return waterMask;
 }
 

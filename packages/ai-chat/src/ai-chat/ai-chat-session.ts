@@ -113,11 +113,18 @@ export class AIChatSession {
     return this.#agentPromise;
   }
 
-  /** Warm up a lazily constructed agent loop without starting a turn (e.g. when voice recording begins). */
+  /** Warm up a lazily constructed agent loop and its script checker without starting a turn. */
   prefetchAgent(): Promise<void> {
-    if (this.#agent || !this.#agentFactory || this.state === "disposed") return Promise.resolve();
+    if (this.state === "disposed") return Promise.resolve();
+    if (this.#agent) {
+      this.#agent.prewarm();
+      return Promise.resolve();
+    }
+    if (!this.#agentFactory) return Promise.resolve();
     return this.#ensureAgent().then(
-      () => undefined,
+      (agent) => {
+        if (this.state !== "disposed") agent.prewarm();
+      },
       () => undefined
     );
   }

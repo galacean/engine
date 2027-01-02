@@ -1467,7 +1467,9 @@ export const wallCorner: ConnectionRule = ({ parts, seed, params, attached }) =>
   const turn = dirBefore[0] * dirAfter[0] + dirBefore[1] * dirAfter[1];
   if (!(turn >= sinCos((maxAngle * Math.PI) / 180)[1] && turn < sinCos((minAngle * Math.PI) / 180)[1])) return {};
   const unit = after.unit;
-  if (!unit?.scale) return { diagnostics: ["wallCorner needs the wall unit's scale"] };
+  // Corner stones belong only to masonry walls; timber plank walls meet cleanly without stone blocks.
+  if (before.unit?.source !== "brick" || unit?.source !== "brick") return {};
+  if (!unit.scale) return { diagnostics: ["wallCorner needs the wall unit's scale"] };
   const scale: [number, number, number] = [
     unit.scale[0] / REFERENCE.width,
     unit.scale[1] / REFERENCE.height,

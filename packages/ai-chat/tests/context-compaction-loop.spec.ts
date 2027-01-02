@@ -287,17 +287,17 @@ it("applies telemetry-adaptive session compaction budgets and steps up only on a
   expect(request.mock.calls[1][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 64_000,
-    targetTokens: 24_000
+    triggerTokens: 88_000,
+    targetTokens: 40_000
   });
   expect(request.mock.calls[2][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 88_000,
-    targetTokens: 24_000
+    triggerTokens: 112_000,
+    targetTokens: 40_000
   });
 
-  // 64K window: adaptive budget and post-compaction step-up clamp strictly to floor(64_000 * 0.8) = 51_200.
+  // 64K window: adaptive budget and post-compaction step-up clamp strictly to floor(64_000 * 0.8) = 51_200 and floor(64_000 * 0.5) = 32_000.
   request.mockReset();
   request.mockResolvedValueOnce({ ...tool("a"), telemetry: { inputLimitTokens: 64_000 } });
   request.mockResolvedValueOnce({
@@ -313,14 +313,55 @@ it("applies telemetry-adaptive session compaction budgets and steps up only on a
     version: 2,
     protectedPrefixLength: 3,
     triggerTokens: 51_200,
-    targetTokens: 24_000
+    targetTokens: 32_000
   });
   expect(request.mock.calls[2][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
     triggerTokens: 51_200,
-    targetTokens: 24_000
+    targetTokens: 32_000
   });
+});
+
+it("restores the evicted component proxy when only its retained method is queried again", async () => {
+  const moduleId = "ext/Inventory.d.ts";
+  const source = [
+    "declare global { namespace editor { namespace component { interface RegisteredComponentEditors { Inventory: InventoryEditor; } } } }",
+    "export type InventoryEditor = { [K in keyof InventoryCommands]: () => Promise<InventoryResult<InventoryOutputs[K]>> };",
+    "export type InventoryResult<T> = { value: T };",
+    "export interface InventoryCommands {\n  list: {};\n  count: {};\n}",
+    "export interface InventoryOutputs {\n  list: string[];\n  count: number;\n}"
+  ].join("\n");
+  const loop = createTestAgentLoop({
+    tools: [],
+    definition: {
+      ...definition,
+      scriptApi: {
+        entries: [{ name: "editor.component.query", description: "Inventory", moduleId }],
+        modules: [{ id: moduleId, source, imports: [] }]
+      }
+    }
+  });
+  const lookup = (id: string, api: string): AsapChatResult => ({
+    content: "",
+    finishReason: "tool_calls",
+    toolCalls: [{ id, type: "function", function: { name: "lookup_execute_api", arguments: JSON.stringify({ apis: [api] }) } }]
+  });
+  request.mockResolvedValueOnce(lookup("first", "Inventory.list"));
+  request.mockResolvedValueOnce(lookup("second", "Inventory.count"));
+  request.mockResolvedValueOnce({ ...lookup("retry", "Inventory.count"), contextCompaction: compact(3) });
+  request.mockResolvedValueOnce(lookup("complete", "Inventory.count"));
+  request.mockResolvedValueOnce(final());
+  const session = new AIChatSession({ agent: loop });
+  await session.run("check inventory");
+  const replies = messages(4).filter((m) => m.role === "tool");
+  expect(replies.map((m) => m.toolCallId)).toEqual(["second", "retry", "complete"]);
+  expect(replies[0].content).not.toContain("InventoryEditor");
+  expect(replies[1].content).toContain("export type InventoryEditor");
+  expect(replies[1].content).toContain("export type InventoryResult");
+  expect(replies[2].content).toContain("Already present");
+  session.dispose();
+  loop.dispose();
 });
 
 it("re-inlines a declaration dependency evicted by compaction when re-reading the retained root in AIChatSession", async () => {
@@ -593,7 +634,7 @@ it("unblocks head-pinned pseudo-compaction (cutIndex<=1, <10% savings) without s
       replacement: { prefixLength: 3, cutIndex: 1, summary: "summary-1-reworded" }
     }
   });
-  // Round 3 should have offloaded the seen image AND kept triggerTokens at 88_000 (not stepped up to 112_000).
+  // Round 3 should have offloaded the seen image AND kept triggerTokens at 112_000 (not stepped up to 136_000).
   request.mockResolvedValueOnce({
     ...tool("c"),
     telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 24_000 } },
@@ -601,7 +642,7 @@ it("unblocks head-pinned pseudo-compaction (cutIndex<=1, <10% savings) without s
       version: 2,
       status: "compacted",
       strategy: "summary",
-      beforeTokens: 89_000,
+      beforeTokens: 113_000,
       afterTokens: 24_000,
       durationMs: 3,
       replacement: { prefixLength: 3, cutIndex: 6, summary: "summary-2" }
@@ -617,23 +658,23 @@ it("unblocks head-pinned pseudo-compaction (cutIndex<=1, <10% savings) without s
   });
   await session.run("inspect and edit");
 
-  // Round 2 still kept the image while tokens were 28k (< 90% of 88k).
+  // Round 2 still kept the image while tokens were 30k (< 90% of 112k).
   expect(messages(2).some((m) => m.role === "user" && m.image)).toBe(true);
-  // After pseudo-compaction in Round 2, Round 3 offloads the pinning image and keeps 88k trigger (not 112k).
+  // After pseudo-compaction in Round 2, Round 3 offloads the pinning image and keeps 112k trigger (not 136k).
   expect(messages(3).some((m) => m.role === "user" && m.image)).toBe(false);
   expect(messages(3).some((m) => m.role === "user" && m.content.includes("Image offloaded from this request"))).toBe(true);
   expect(request.mock.calls[3][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 88_000,
-    targetTokens: 24_000
+    triggerTokens: 112_000,
+    targetTokens: 40_000
   });
-  // After real compaction in Round 3, Round 4 steps up to 112_000 and replaces the history with summary-2.
+  // After real compaction in Round 3, Round 4 steps up to 136_000 and replaces the history with summary-2.
   expect(request.mock.calls[4][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 112_000,
-    targetTokens: 24_000
+    triggerTokens: 136_000,
+    targetTokens: 40_000
   });
   expect(messages(4)[3]).toEqual({ role: "user", content: "summary-2" });
 });
@@ -655,10 +696,10 @@ it("proactively offloads a head-pinned seen image once observed input tokens app
       replacement: { prefixLength: 3, cutIndex: 3, summary: "summary-1" }
     }
   });
-  // Round 2 reports usage reaching 82_000 (>= 90% of 88_000 trigger).
+  // Round 2 reports usage reaching 102_000 (>= 90% of 112_000 trigger).
   request.mockResolvedValueOnce({
     ...tool("b"),
-    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 82_000 } }
+    telemetry: { inputLimitTokens: 500_000, usage: { inputTokens: 102_000 } }
   });
   request.mockResolvedValueOnce(final());
 
@@ -694,8 +735,8 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
         scope: "prepared-request",
         modelName: "test",
         method: "asap-utf8-v1",
-        inputTokens: 60_000,
-        requestTokens: 55_904,
+        inputTokens: 80_000,
+        requestTokens: 75_904,
         imageTokens: 4_096,
         messageCount: 9,
         imageCount: 1,
@@ -703,7 +744,7 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
       }
     }
   });
-  // Round 3 now sees asst(b) after user(image), AND lastInputTokens = max(60_000, 42_000) = 60_000 >= 0.9 * 64_000 = 57_600 ->
+  // Round 3 now sees asst(b) after user(image), AND lastInputTokens = max(80_000, 42_000) = 80_000 >= 0.9 * 88_000 = 79_200 ->
   // proactively offloads the mid-transcript seen image at index 5 BEFORE sending!
   request.mockResolvedValueOnce(final());
 
@@ -717,7 +758,7 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
 
   // Round 2 kept the freshly arrived unseen image.
   expect(messages(2).some((m) => m.role === "user" && m.image)).toBe(true);
-  // Round 3 proactively offloaded the now-seen mid-transcript image based on inputEstimate (60k) even though usage was 42k.
+  // Round 3 proactively offloaded the now-seen mid-transcript image based on inputEstimate (80k) even though usage was 42k.
   expect(messages(3).some((m) => m.role === "user" && m.image)).toBe(false);
   expect(messages(3).some((m) => m.role === "user" && m.content.includes("Image offloaded from this request"))).toBe(true);
 
@@ -733,8 +774,8 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
       version: 2,
       status: "compacted",
       strategy: "summary",
-      beforeTokens: 66_247,
-      afterTokens: 63_791,
+      beforeTokens: 89_247,
+      afterTokens: 86_791,
       durationMs: 4,
       replacement: { prefixLength: 3, cutIndex: 5, summary: "low-yield-summary" }
     }
@@ -749,12 +790,269 @@ it("unblocks mid-transcript seen-image low-yield compaction (cut>1, <10% savings
   });
   await session2.run("mid-transcript reactive low-yield");
 
-  // After 3.7% low-yield compaction (cutIndex=5), round 4 offloaded the seen image AND kept trigger at 64_000 (not 88_000).
+  // After <10% low-yield compaction (cutIndex=5), round 4 offloaded the seen image AND kept trigger at 88_000 (not 112_000).
   expect(messages(4).some((m) => m.role === "user" && m.image)).toBe(false);
   expect(request.mock.calls[4][0].contextCompaction).toEqual({
     version: 2,
     protectedPrefixLength: 3,
-    triggerTokens: 64_000,
-    targetTokens: 24_000
+    triggerTokens: 88_000,
+    targetTokens: 40_000
   });
+});
+
+it("detects consecutive same-tool write -> snapshot oscillation on the 3rd cycle without false-triggering on multi-stage distinct write tools", async () => {
+  const { defineTool } = await import("../src/ai-chat/agent-types");
+  const z = await import("zod");
+  const image = { blob: fixtureBlob("data:image/png;base64,YQ=="), width: 1, height: 1 };
+  const makeWriteTool = (name: string) =>
+    defineTool({
+      name,
+      effect: "edit",
+      input: z.strictObject({ v: z.number() }),
+      output: z.object({ v: z.number() }),
+      execute: ({ v }) => ({ v })
+    });
+  const tools = [makeWriteTool("demo.stepA"), makeWriteTool("demo.stepB"), makeWriteTool("demo.stepC")];
+  const makeDef = (): AgentLoopOptions["definition"] => ({
+    ...definition,
+    toolNames: tools.map((t) => t.name),
+    captureSnapshot: async () => ({ image, metadata: { view: 1 } }),
+    beginEdit: async () => {
+      let dirty = false;
+      const boundTools = tools.map((t) =>
+        defineTool({
+          name: t.name,
+          effect: "edit",
+          input: z.strictObject({ v: z.number() }),
+          output: z.object({ v: z.number() }),
+          execute: ({ v }) => {
+            dirty = true;
+            return { v };
+          }
+        })
+      );
+      return {
+        tools: boundTools,
+        hasChanges: () => dirty,
+        prepare: async () => {},
+        commit: async () => ({ transactionId: "tx-test" }),
+        discard: async () => {}
+      };
+    },
+    scriptApi: {
+      hostNotes: "API",
+      entries: [],
+      modules: [
+        {
+          id: "tools/demo.steps.d.ts",
+          source:
+            "declare global { namespace AgentTools { interface DemoApi { stepA(input: { v: number }): Promise<{ v: number }>; stepB(input: { v: number }): Promise<{ v: number }>; stepC(input: { v: number }): Promise<{ v: number }>; } interface SeedWorldAgentScriptTools { readonly demo: DemoApi; } } const tools: AgentTools.SeedWorldAgentScriptTools; } export {};",
+          imports: [],
+          toolNames: tools.map((t) => t.name)
+        }
+      ]
+    }
+  });
+  const execCall = (id: string, code: string): AsapChatResult => ({
+    content: "",
+    finishReason: "tool_calls",
+    toolCalls: [{ id, type: "function", function: { name: "execute", arguments: JSON.stringify({ code }) } }]
+  });
+  const batchCalls = (
+    items: readonly ({ kind: "execute"; id: string; code: string } | { kind: "snapshot"; id: string })[]
+  ): AsapChatResult => ({
+    content: "",
+    finishReason: "tool_calls",
+    toolCalls: items.map((item) =>
+      item.kind === "snapshot"
+        ? { id: item.id, type: "function", function: { name: "snapshot", arguments: "{}" } }
+        : { id: item.id, type: "function", function: { name: "execute", arguments: JSON.stringify({ code: item.code }) } }
+    )
+  });
+  const countOscillationGuidances = (roundIndex: number) =>
+    messages(roundIndex).filter(
+      (m) =>
+        m.role === "user" &&
+        typeof m.content === "string" &&
+        m.content.includes('type="loop_guidance"') &&
+        m.content.includes("同一类操作执行“修改 -> 拍照观察”循环")
+    ).length;
+  const hasOscillationGuidance = (roundIndex: number) => countOscillationGuidances(roundIndex) > 0;
+
+  // 1. Positive (alternating turns) + Post-threshold read-only snapshot deduplication:
+  //    3 consecutive cycles on `demo.stepA -> snapshot` inject loop_guidance on cycle 3,
+  //    and a follow-up pure read-only `snapshot` (no new write) must NOT inject a second oscillation loop_guidance.
+  request
+    .mockResolvedValueOnce(execCall("e1", "return await tools.demo.stepA({ v: 1 });"))
+    .mockResolvedValueOnce(tool("s1", "snapshot"))
+    .mockResolvedValueOnce(execCall("e2", "return await tools.demo.stepA({ v: 2 });"))
+    .mockResolvedValueOnce(tool("s2", "snapshot"))
+    .mockResolvedValueOnce(execCall("e3", "return await tools.demo.stepA({ v: 3 });"))
+    .mockResolvedValueOnce(tool("s3", "snapshot"))
+    .mockResolvedValueOnce(tool("s4-readonly", "snapshot"))
+    .mockResolvedValueOnce(final());
+
+  const loop1 = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop1.run("oscillating parameter tuning", {});
+
+  expect(hasOscillationGuidance(2)).toBe(false);
+  expect(hasOscillationGuidance(4)).toBe(false);
+  expect(hasOscillationGuidance(5)).toBe(false);
+  expect(countOscillationGuidances(6)).toBe(1);
+  // Round 7 only ran a read-only snapshot with no new write -> still exactly 1 oscillation guidance in transcript!
+  expect(countOscillationGuidances(7)).toBe(1);
+  const guidanceMsg = messages(6).find(
+    (m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="loop_guidance"')
+  )!;
+  expect(guidanceMsg.content).toContain("本任务已连续 3 次对同一类操作执行“修改 -> 拍照观察”循环");
+  expect(guidanceMsg.content).toContain("系统边界");
+  expect(guidanceMsg.content).not.toContain("主观色调");
+
+  // 2. Negative (anti-false-positive): 3 consecutive cycles across DISTINCT write tools (`stepA -> snapshot -> stepB -> snapshot -> stepC -> snapshot`) must NOT inject loop_guidance.
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(execCall("m1", "return await tools.demo.stepA({ v: 1 });"))
+    .mockResolvedValueOnce(tool("ms1", "snapshot"))
+    .mockResolvedValueOnce(execCall("m2", "return await tools.demo.stepB({ v: 1 });"))
+    .mockResolvedValueOnce(tool("ms2", "snapshot"))
+    .mockResolvedValueOnce(execCall("m3", "return await tools.demo.stepC({ v: 1 });"))
+    .mockResolvedValueOnce(tool("ms3", "snapshot"))
+    .mockResolvedValueOnce(final());
+
+  const loop2 = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop2.run("multi-stage legitimate workflow", {});
+
+  for (let round = 0; round <= 6; round++) {
+    expect(
+      messages(round).some((m) => m.role === "user" && typeof m.content === "string" && m.content.includes('type="loop_guidance"'))
+    ).toBe(false);
+  }
+
+  // 3. Same-batch `[execute(stepA), snapshot]` x 3: first 2 rounds do not trigger, round 3 triggers accurately.
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "b1e", code: "return await tools.demo.stepA({ v: 1 });" },
+        { kind: "snapshot", id: "b1s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "b2e", code: "return await tools.demo.stepA({ v: 2 });" },
+        { kind: "snapshot", id: "b2s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "b3e", code: "return await tools.demo.stepA({ v: 3 });" },
+        { kind: "snapshot", id: "b3s" }
+      ])
+    )
+    .mockResolvedValueOnce(final());
+
+  const loop3 = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop3.run("same-batch write then snapshot", {});
+
+  expect(countOscillationGuidances(1)).toBe(0);
+  expect(countOscillationGuidances(2)).toBe(0);
+  expect(countOscillationGuidances(3)).toBe(1);
+
+  // 4a. Ordered `[snapshot, execute(stepA)]` on Round 1 (snapshot BEFORE first write = 0 completed cycles):
+  //     Round 2 `[execute(stepA), snapshot]` (1st cycle) and Round 3 `[execute(stepA), snapshot]` (2nd cycle) must NOT trigger early;
+  //     Round 4 `[execute(stepA), snapshot]` (3rd cycle) triggers accurately.
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "snapshot", id: "p1s" },
+        { kind: "execute", id: "p1e", code: "return await tools.demo.stepA({ v: 1 });" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "p2e", code: "return await tools.demo.stepA({ v: 2 });" },
+        { kind: "snapshot", id: "p2s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "p3e", code: "return await tools.demo.stepA({ v: 3 });" },
+        { kind: "snapshot", id: "p3s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "p4e", code: "return await tools.demo.stepA({ v: 4 });" },
+        { kind: "snapshot", id: "p4s" }
+      ])
+    )
+    .mockResolvedValueOnce(final());
+
+  const loop4a = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop4a.run("snapshot before first write must not count as post-write observation", {});
+
+  expect(countOscillationGuidances(1)).toBe(0);
+  expect(countOscillationGuidances(2)).toBe(0);
+  expect(countOscillationGuidances(3)).toBe(0);
+  expect(countOscillationGuidances(4)).toBe(1);
+
+  // 4b. Ordered Round 1 `[execute(stepA)]` -> Round 2 `[snapshot, execute(stepA)]` (1st cycle + queues 2nd write)
+  //     -> Round 3 `[snapshot, execute(stepA)]` (2nd cycle + queues 3rd write) -> Round 4 `[snapshot]` (3rd cycle):
+  //     must trigger accurately on Round 4 without losing the trailing write of `[snapshot, execute]`.
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(execCall("q1e", "return await tools.demo.stepA({ v: 1 });"))
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "snapshot", id: "q2s" },
+        { kind: "execute", id: "q2e", code: "return await tools.demo.stepA({ v: 2 });" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "snapshot", id: "q3s" },
+        { kind: "execute", id: "q3e", code: "return await tools.demo.stepA({ v: 3 });" }
+      ])
+    )
+    .mockResolvedValueOnce(tool("q4s", "snapshot"))
+    .mockResolvedValueOnce(final());
+
+  const loop4b = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop4b.run("snapshot then next write in same batch preserves pending write", {});
+
+  expect(countOscillationGuidances(1)).toBe(0);
+  expect(countOscillationGuidances(2)).toBe(0);
+  expect(countOscillationGuidances(3)).toBe(0);
+  expect(countOscillationGuidances(4)).toBe(1);
+
+  // 4c. Same-batch `[execute(stepA), execute(stepB), snapshot]` after 2 cycles of `stepA -> snapshot`:
+  //     crossing into `stepB` before `snapshot` resets cycles so `snapshot` only completes cycle 1 of `stepB` (no false positive).
+  request.mockReset();
+  request
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "d1e", code: "return await tools.demo.stepA({ v: 1 });" },
+        { kind: "snapshot", id: "d1s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "d2e", code: "return await tools.demo.stepA({ v: 2 });" },
+        { kind: "snapshot", id: "d2s" }
+      ])
+    )
+    .mockResolvedValueOnce(
+      batchCalls([
+        { kind: "execute", id: "d3a", code: "return await tools.demo.stepA({ v: 3 });" },
+        { kind: "execute", id: "d3b", code: "return await tools.demo.stepB({ v: 1 });" },
+        { kind: "snapshot", id: "d3s" }
+      ])
+    )
+    .mockResolvedValueOnce(final());
+
+  const loop4c = createTestAgentLoop({ tools, definition: makeDef() });
+  await loop4c.run("domain switch before snapshot resets cycle counter", {});
+
+  expect(countOscillationGuidances(3)).toBe(0);
 });

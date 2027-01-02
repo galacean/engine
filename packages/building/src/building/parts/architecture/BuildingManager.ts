@@ -1,7 +1,7 @@
 import { isInGeneratedBuildingOutput } from "../BuildingGeneratedOutput";
 import { planBuildingRemoval } from "./BuildingRemoval";
 import { buildingPartKey, buildingGroupKey } from "../../runtime/BuildingObjectIdentity";
-import { Entity, Component, Vector3, type Camera, type PrefabResource, type Scene } from "@galacean/engine";
+import { Entity, Component, Loader, Vector3, type Camera, type PrefabResource, type Scene } from "@galacean/engine";
 import { retainBuildingResource } from "../../resources/BuildingAssetKit";
 import type { TerrainHeight } from "../../runtime/PublishedWallProfile";
 import type { ConstructionTerrainSource } from "../../runtime/TerrainField";
@@ -11,7 +11,13 @@ import { validateBuildingDraft } from "./BuildingCpu";
 import { validateBuildingPartEdit } from "./BuildingPartAuthoring";
 import type { BuildingCoreDraft, BuildingPartDef, ConnectionDef } from "../../core";
 import { placeBuildingGroup } from "../../partTypes";
-import { BuildingRuntime, buildingInstanceKey, type BuildingRuntimeHost } from "./BuildingRuntime";
+import {
+  BuildingRuntime,
+  buildingInstanceKey,
+  type BuildingDetailPrecompileOptions,
+  type BuildingRuntimeHost
+} from "./BuildingRuntime";
+export type { BuildingDetailPrecompileOptions } from "./BuildingRuntime";
 import {
   authoredBuildingMembers,
   collectBuildingParts,
@@ -91,7 +97,8 @@ export class BuildingManager extends BuildingRuntime {
     precompileDetailRenderers?: (
       root: Entity,
       signal: AbortSignal,
-      pointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean; readonly budget?: number }
+      pointLights?: { readonly poolRoot?: Entity; readonly hasLights: boolean; readonly budget?: number },
+      options?: BuildingDetailPrecompileOptions
     ) => Promise<void>;
   }): void {
     if (options.camera.destroyed || options.camera.engine !== this.engine) throw Error("Invalid building camera");
@@ -203,6 +210,10 @@ export class BuildingManager extends BuildingRuntime {
       forward.normalize();
     }
     return { position, forward };
+  }
+  /** Resolve a runtime pick `instanceKey` back to its live authored group or part component. */
+  resolve(id: string): BuildingPartComponent | BuildingGroupComponent | undefined {
+    return this.findIdentity(id);
   }
   private findIdentity(id: string) {
     if (this.indexDirty) {
@@ -329,3 +340,4 @@ export class BuildingManager extends BuildingRuntime {
     if (this.ownerScene && managers.get(this.ownerScene) === this) managers.delete(this.ownerScene);
   }
 }
+Loader.registerClass("BuildingManager", BuildingManager);

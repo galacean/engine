@@ -128,6 +128,9 @@ function createMockParentAndCamera() {
           setMaterial(mat: Material) {
             renderer.material = mat;
           },
+          setMaterials(mats: Material[]) {
+            renderer.material = mats[0] ?? null;
+          },
           getMaterial() {
             return renderer.material;
           }
@@ -665,10 +668,23 @@ describe("NaturalUnderstoryInstancedPool", () => {
     expect(primary.shadowOnlyRenderers[0]!.castShadows).toBe(true);
     expect(primary.shadowOnlyRenderers[0]!.receiveShadows).toBe(false);
     expect(primary.shadowOnlyRenderers[0]!.mesh).toBe(lod3Spec.mesh);
+    const lod3BucketDuringPrimary = pool.getWarmupRenderers().find((r) => r !== primary.cameraOnlyRenderers[0]);
+    expect(lod3BucketDuringPrimary?.mesh).toBe(lod3Spec.mesh);
 
     primary.dispose();
-    // Temporary mesh reference is cleaned up without disturbing real shadow views.
+    // Temporary mesh references are cleaned up without disturbing real camera or shadow views.
     expect(primary.shadowOnlyRenderers[0]!.mesh).toBeNull();
+    expect(lod3BucketDuringPrimary?.mesh).toBeNull();
+
+    // Unallocated LOD3 camera bucket has no view yet (`mesh == null`), and `prepareWarmupBucketMeshes`
+    // temporarily binds `spec.mesh` for full/secondary camera warmup and clears it on dispose.
+    const warmupBucketsBefore = pool.getWarmupRenderers();
+    const lod3BucketRenderer = warmupBucketsBefore.find((r) => !r.mesh);
+    expect(lod3BucketRenderer).toBeDefined();
+    const disposeBucketMeshes = pool.prepareWarmupBucketMeshes();
+    expect(lod3BucketRenderer!.mesh).toBe(lod3Spec.mesh);
+    disposeBucketMeshes();
+    expect(lod3BucketRenderer!.mesh).toBeNull();
 
     pool.dispose();
   });

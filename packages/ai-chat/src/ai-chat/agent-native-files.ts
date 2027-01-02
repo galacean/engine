@@ -1,6 +1,8 @@
 import { linkAbortSignals } from "@galacean/engine-project/async/link-abort-signals";
 import { completeAgentEdit } from "./agent-edit-completion";
 import { activateCommittedEdit } from "./agent-edit-activation";
+import type { ComponentDeclarationQuery, ComponentDeclarations } from "./agent-component-declarations";
+import type { AgentScriptChecker } from "./agent-worker-checker";
 import * as z from "zod";
 import {
   assertProjectPath,
@@ -116,7 +118,7 @@ const descriptions: Record<AgentFileToolName, string> = {
   read: [
     "Read a virtual file. file_path is relative to the project root. Use host knowledge links directly, without a directory prefix.",
     "Text results include line numbers. offset defaults to 1 and uses 1-based numbering. limit defaults to 2000. Large results report the next line offset. Page boundaries keep rows intact. Long lines return a partial line and next={offset,column}; column is a 1-based UTF-16 position. Follow next unchanged to read the remainder without losing text.",
-    'Read an existing document before write/edit. Read it again if it changes. For skills/ and declare/editor/ files, pass null for offset, column and limit to read the full document and activate automatic declaration dependency inlining. Reading a declaration under declare/editor/ automatically appends unread small imported declarations in <dependency path="..."> blocks; do not re-read declarations already present in context. Read any remaining <omitted_dependencies> or declare/engine/ files on demand as needed.',
+    'Read an existing document before write/edit. Read it again if it changes. For skills/ and declare/ files, pass null for offset, column and limit to read the full document and activate automatic declaration dependency inlining. Reading a declaration under declare/editor/ automatically appends unread small imported declarations in <dependency path="..."> blocks; do not re-read declarations already present in context. Read any remaining <omitted_dependencies> or declare/engine/ files on demand as needed.',
     "Files under .ai/snapshots/ return the saved image and capture metadata. Pass null for offset, column and limit. User photos and snapshot results already include their images in context. Use read when you need to examine that image again. This returns the same image, without a new capture or more detail.",
     "Other binary files return descriptors."
   ].join("\n"),
@@ -128,7 +130,7 @@ const descriptions: Record<AgentFileToolName, string> = {
   glob: 'Find files, not directories, by glob pattern. path defaults to the project root ("."). Supports *, ?, **, character classes and {a,b}; a pattern without / matches basenames at any depth. Includes hidden files except VCS metadata. Virtual files have no mtime; results use stable path order. Returns up to 100 paths and a read locator for overflow.',
   grep: 'Search file contents with a regular expression. path defaults to the project root (".") and may name a file or directory. include is one positive glob (e.g. *.ts or *.{js,ts}), not a comma-separated list or negation. Uses RE2 syntax (no lookaround/backreferences) in this browser VFS. Returns matching lines grouped by file; use read for context. Partial searches explicitly report limits/errors; no matches in a partial search does not prove absence.',
   lookup_execute_api:
-    "Look up TypeScript declarations for execute APIs (tools.*, editor.<ns>.<method>, asset types). Slices editor.* methods, inlines unread deps, skips active ones."
+    "Look up TypeScript declarations for execute APIs (tools.*, editor.<ns>.<method>, <ComponentType>.<method>, asset types). Slices large declarations, inlines unread deps, skips active ones."
 };
 export const isNativeFileTool = (name: string): name is AgentFileToolName => Object.hasOwn(nativeFileSchemas, name);
 export const isParallelFileTool = (name: AgentFileToolName) =>
@@ -196,7 +198,8 @@ export class AgentNativeFiles {
     private readonly save: (content: string) => string,
     private readonly timeoutMs = 60_000,
     private readonly claimedDeclarations?: () => Set<string>,
-    private readonly activeReadContents?: () => ReadonlyMap<string, string>
+    private readonly activeReadContents?: () => ReadonlyMap<string, string>,
+    private readonly checker?: Pick<AgentScriptChecker, "componentDeclarations">
   ) {}
 
   async execute(
@@ -340,7 +343,7 @@ export class AgentNativeFiles {
         return this.success(result, body + partial);
       }
       if (name === "lookup_execute_api") {
-        return this.executeLookupExecuteApi(input.apis as string[]);
+        return await this.executeLookupExecuteApi(input.apis as string[], signal);
       }
       const transaction = await this.definition().beginEdit?.(id, signal);
       if (!transaction) throw new Error("Host does not support ordinary file editing");
@@ -395,13 +398,21 @@ export class AgentNativeFiles {
               : `${before === undefined ? "Created" : "Updated"} file: ${path}`;
         outcome = this.success(value, content);
       } catch (error) {
-        receipt ??= { executionId: id, status: publishing ? "publication_failed" : "aborted" };
         failure = error;
-        try {
-          if (!publishing) await transaction.discard();
-        } catch (discardError) {
-          failure = new Error(`${message(error)}; Edit discard failed: ${message(discardError)}`);
+        const hadChanges = !publishing && transaction.hasChanges();
+        let discarded = false;
+        if (!publishing) {
+          try {
+            await transaction.discard();
+            discarded = true;
+          } catch (discardError) {
+            failure = new Error(`${message(error)}; Edit discard failed: ${message(discardError)}`);
+          }
         }
+        receipt ??=
+          publishing || (hadChanges && !discarded)
+            ? { executionId: id, status: "publication_failed" }
+            : { executionId: id, status: "aborted", draftRolledBack: hadChanges };
         throw failure;
       } finally {
         const cleanupError = await completeAgentEdit(transaction);
@@ -470,7 +481,13 @@ export class AgentNativeFiles {
     snapshot: ProjectFileSnapshot,
     rootPath: string,
     primaryContent: string,
-    options: { paginated?: boolean; rootSourceFallback?: string; claimRoot?: boolean; maxResponseBytes?: number } = {}
+    options: {
+      paginated?: boolean;
+      rootSourceFallback?: string;
+      claimRoot?: boolean;
+      maxResponseBytes?: number;
+      sourceOf?: (module: AgentApiDeclarationModule) => string;
+    } = {}
   ): { blocks: string[]; paths: string[]; omitted: OmittedDependency[] } {
     const paginated = Boolean(options.paginated);
     const claimRoot = options.claimRoot ?? true;
@@ -503,7 +520,8 @@ export class AgentNativeFiles {
         activeBody !== undefined && depSource.length <= MAX_SINGLE_DEPENDENCY_BYTES
           ? formatNumberedFile(depSource)
           : undefined;
-      if (activeBody !== undefined && activeBody === numbered) return false;
+      // An unchanged import may itself depend on a modified or evicted declaration.
+      if (activeBody !== undefined && activeBody === numbered) return true;
       const rawBytes = encoder.encode(depSource).byteLength;
       if (paginated) {
         omitted.push({ path: depPath, bytes: rawBytes, reason: "paginated" });
@@ -540,8 +558,9 @@ export class AgentNativeFiles {
         const depModule = byId.get(depId);
         const depPath = pathById.get(depId);
         if (!depModule || !depPath) continue;
-        const inlined = pushDependency(depPath, readDeclarationText(snapshot, depPath) ?? depModule.source);
-        if (inlined && !isBarrelDeclarationPath(depPath) && visitedIds.size < MAX_DEPENDENCY_SCAN) {
+        const source = options.sourceOf?.(depModule) ?? readDeclarationText(snapshot, depPath) ?? depModule.source;
+        const traversable = pushDependency(depPath, source);
+        if (traversable && !isBarrelDeclarationPath(depPath) && visitedIds.size < MAX_DEPENDENCY_SCAN) {
           for (const childId of depModule.imports) {
             if (!visitedIds.has(childId)) {
               visitedIds.add(childId);
@@ -566,8 +585,8 @@ export class AgentNativeFiles {
       const depPath = queue.shift()!;
       const depSource = readDeclarationText(snapshot, depPath);
       if (depSource === undefined) continue;
-      const inlined = pushDependency(depPath, depSource);
-      if (inlined && !isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
+      const traversable = pushDependency(depPath, depSource);
+      if (traversable && !isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
         for (const childPath of resolveRelativeDeclarationImports(files, snapshot, depPath, depSource)) {
           if (!visitedPaths.has(childPath)) {
             visitedPaths.add(childPath);
@@ -579,10 +598,29 @@ export class AgentNativeFiles {
     return { blocks, paths, omitted };
   }
 
-  private executeLookupExecuteApi(rawApis: readonly string[]): NativeFileOutcome {
+  private async componentDeclarations(input: ComponentDeclarationQuery, signal: AbortSignal) {
+    try {
+      // Headless hosts run in Node. Browser builds keep the entire TS implementation off the UI thread.
+      if (import.meta.env.SSR) {
+        // Keep this Node-only import out of the browser module graph. Vite 4 emits even
+        // unreachable literal imports as separate chunks, duplicating the compiler.
+        const modulePath = "./agent-component-declarations";
+        const declarations: typeof import("./agent-component-declarations") = await import(
+          /* @vite-ignore */ modulePath
+        );
+        return declarations.projectComponentDeclarations(input);
+      }
+      return await this.checker?.componentDeclarations?.(input, signal);
+    } catch {
+      signal.throwIfAborted();
+      return undefined;
+    }
+  }
+
+  private async executeLookupExecuteApi(rawApis: readonly string[], signal: AbortSignal): Promise<NativeFileOutcome> {
     const files = this.files();
     const snapshot = files.snapshot();
-    const scriptApi = this.definition().scriptApi;
+    const { scriptApi, editorComponents = [], toolNames } = this.definition();
     const byId = new Map<string, AgentApiDeclarationModule>();
     const pathById = new Map<string, string>();
     const byLookupKey = new Map<string, AgentApiDeclarationModule[]>();
@@ -657,17 +695,126 @@ export class AgentNativeFiles {
         }
       }
     }
+    const componentExtensionsByType = new Map<string, AgentApiDeclarationModule>();
+    const emittedExtensionSymbols = new Map<string, Set<string>>();
+    const expandedApis = [...new Set(rawApis.flatMap(expandLookupApiSpec))];
+    const requested = expandedApis.slice(0, MAX_LOOKUP_EXPANDED_APIS);
+    const projections = new Map<string, ComponentDeclarations>();
+    // The VFS providers stay live across reads. Use the same source for binding,
+    // context comparison and delivery within one lookup, including after Worker awaits.
+    const sources = new Map<string, string>();
+    const sourceOf = (module: AgentApiDeclarationModule) => {
+      const path = pathById.get(module.id)!;
+      const source = sources.get(path) ?? readDeclarationText(snapshot, path) ?? module.source;
+      sources.set(path, source);
+      return source;
+    };
+    // Binding and full-module reuse must inspect the same graph. A missing edge or
+    // scan cutoff cannot certify an exact slice. Barrels are read as leaves, not expanded.
+    const closures = new Map<string, { dependencies: AgentApiDeclarationModule[]; complete: boolean }>();
+    const declarationClosure = (root: AgentApiDeclarationModule) => {
+      const prior = closures.get(root.id);
+      if (prior) return prior;
+      const modules = new Set([root]);
+      let complete = true;
+      scan: for (const mod of modules) {
+        if (mod !== root && isBarrelDeclarationPath(pathById.get(mod.id)!)) continue;
+        for (const id of mod.imports) {
+          const dep = byId.get(id);
+          if (dep && modules.has(dep)) continue;
+          if (!dep || modules.size >= MAX_DEPENDENCY_SCAN) {
+            complete = false;
+            break scan;
+          }
+          modules.add(dep);
+        }
+      }
+      const closure = { dependencies: [...modules].slice(1), complete };
+      closures.set(root.id, closure);
+      return closure;
+    };
 
+    const overview = requested.includes("editor.component") || requested.includes("editor.component.query");
+    const bindings = new Map(editorComponents.map((binding) => [binding.type, binding]));
+    const componentKeys = new Map<string, { type: string; method?: string; owner?: string }>();
+    const methods = new Set<string>();
+    for (const api of requested) {
+      const match = /^([A-Za-z]\w*)(?:\.([a-zA-Z_]\w*))?$/.exec(api);
+      if (!match) continue;
+      const [, type, method] = match;
+      const binding = bindings.get(type) ?? bindings.get(type.replace(/Editor$/, ""));
+      // Keep PascalCase discovery for declaration-only hosts. Registered lower-case names
+      // extend the lookup space without taking over an existing independent tool or native key.
+      if (!/^[A-Z]/.test(type)) {
+        if (!binding || type === "editor") continue;
+        if (byLookupKey.get(api)?.every((mod) => !mod.toolNames?.includes(binding.queryTool))) continue;
+      }
+      componentKeys.set(api, { type, method, owner: binding?.queryTool });
+      if (method) methods.add(method);
+    }
+    if (overview || componentKeys.size) {
+      const extensions = new Set([...editorExtensionsByKey.values()].flat());
+      const published = new Set([...extensions].flatMap((mod) => mod.toolNames ?? []));
+      const requestedOwners = [...componentKeys.values()].map(({ owner }) => owner);
+      for (const extMod of extensions) {
+        if (
+          !overview &&
+          requestedOwners.every((tool) => tool && published.has(tool) && !extMod.toolNames?.includes(tool))
+        )
+          continue;
+        const path = pathById.get(extMod.id)!;
+        const owners = editorComponents.filter((binding) => extMod.toolNames?.includes(binding.queryTool));
+        // Cover declarative overloads as well as registered runtime bindings. The
+        // Worker reads the registry and proxy types from the same TypeScript AST.
+        const components = owners.map((binding) => binding.type);
+        const { dependencies, complete } = declarationClosure(extMod);
+        const incomplete =
+          !complete || dependencies.some((dep) => dep.imports.length && isBarrelDeclarationPath(pathById.get(dep.id)!));
+        const result = await this.componentDeclarations(
+          {
+            source: sourceOf(extMod),
+            dependencies: incomplete ? [] : dependencies.map(sourceOf),
+            incomplete,
+            components,
+            methods: [...methods]
+          },
+          signal
+        );
+        signal.throwIfAborted();
+        if (result) projections.set(path, result);
+        for (const type of result?.components ?? components) {
+          const binding = bindings.get(type);
+          if (binding && !owners.includes(binding) && published.has(binding.queryTool)) continue;
+          if (!componentExtensionsByType.has(type)) componentExtensionsByType.set(type, extMod);
+          if (!byLookupKey.has(type)) addModuleToMap(byLookupKey, type, extMod);
+        }
+      }
+    }
     const nativeApiPath = nativeApiModule ? pathById.get(nativeApiModule.id) : undefined;
-    const nativeApiSource = nativeApiModule
-      ? ((nativeApiPath ? readDeclarationText(snapshot, nativeApiPath) : undefined) ?? nativeApiModule.source)
-      : undefined;
+    const nativeApiSource = nativeApiModule && sourceOf(nativeApiModule);
 
     const claimed = this.claimedDeclarations?.() ?? this.#defaultClaimed;
     const activeContents = this.activeReadContents?.();
+    const retained = new Map<string, Map<string, string>>();
+    for (const [path, body] of activeContents ?? []) {
+      const modulePath = path.slice(0, path.lastIndexOf("#"));
+      if (!projections.has(modulePath) || !body.startsWith("1: // Exact slice: ")) continue;
+      const parts = retained.get(modulePath) ?? new Map<string, string>();
+      parts.set(path, "\n\n" + body.replace(/^\d+: /gm, "") + "\n\n");
+      retained.set(modulePath, parts);
+    }
+    const covered = (path: string, source: string) =>
+      claimed.has(path) || (activeContents?.has(path) && activeContents.get(path) === formatNumberedFile(source));
+    const moduleCovered = (root: AgentApiDeclarationModule) => {
+      if (claimed.has(pathById.get(root.id)!)) return true;
+      if (!covered(pathById.get(root.id)!, sourceOf(root))) return false;
+      const { dependencies, complete } = declarationClosure(root);
+      return complete && dependencies.every((mod) => covered(pathById.get(mod.id)!, sourceOf(mod)));
+    };
     const encoder = new TextEncoder();
-    const maxBytes = MAX_READ_RESULT_BYTES - 1024;
-    let totalBytes = LOOKUP_HEADER.length + LOOKUP_END.length;
+    // Reserve the wrapper even for a single result so an oversized slice never suggests retrying.
+    const maxBytes = MAX_READ_RESULT_BYTES - 1024 - LOOKUP_HEADER.length - LOOKUP_END.length;
+    let totalBytes = 0;
 
     type EmittedEntry = {
       api: string;
@@ -675,46 +822,97 @@ export class AgentNativeFiles {
       numbered: string;
       source: string;
       isNativeSlice: boolean;
+      componentSliceOf?: string;
     };
     const emitted: EmittedEntry[] = [];
     const alreadyPresent: string[] = [];
     const notFound: string[] = [];
     const budgetOmittedApis: string[] = [];
+    const headerDependentApis: string[] = [];
     const omitted: OmittedDependency[] = [];
-    const blockSize = (api: string, path: string, numbered: string) => {
-      const headerSize = emitted.some((entry) => entry.api === api)
-        ? 0
-        : encoder.encode(api).byteLength + (emitted.length ? 2 : 0);
-      return headerSize + encoder.encode(declarationBlock(path, numbered)).byteLength;
-    };
-
-    const tryEmitModule = (apiLabel: string, mod: AgentApiDeclarationModule, trackAlreadyPresent: boolean): boolean => {
-      const modPath = pathById.get(mod.id)!;
-      const modSource = readDeclarationText(snapshot, modPath) ?? mod.source;
-      const numbered = formatNumberedFile(modSource);
-      if (claimed.has(modPath) || activeContents?.get(modPath) === numbered) {
-        if (trackAlreadyPresent) alreadyPresent.push(apiLabel);
+    const pendingOmissions: Array<() => void> = [];
+    const blockBytes = (path: string, numbered: string) => encoder.encode(declarationBlock(path, numbered)).byteLength;
+    const emit = (
+      entry: Omit<EmittedEntry, "numbered">,
+      primary: boolean,
+      retrySlice?: () => { source: string; withSiblingHeader?: () => string },
+      replaces: EmittedEntry[] = []
+    ): boolean => {
+      const { api, path, source, isNativeSlice } = entry;
+      const numbered = formatNumberedFile(source);
+      if (claimed.has(path) || (isNativeSlice && activeContents?.get(path) === numbered)) {
+        if (primary) alreadyPresent.push(api);
         return false;
       }
-      const rawBytes = encoder.encode(modSource).byteLength;
-      const blockBytes = blockSize(apiLabel, modPath, numbered);
-      if (blockBytes > maxBytes) {
-        omitted.push({ path: modPath, bytes: rawBytes, reason: "size" });
+      const apiBytes = encoder.encode(api).byteLength;
+      const payload = blockBytes(path, numbered);
+      const header = emitted.some((item) => item.api === api) ? 0 : apiBytes + (emitted.length ? 2 : 0);
+      // Each exact component slice owns one distinct requested API and its separator
+      // from the incoming module. Only retire them once the replacement fits.
+      const reclaimed = replaces.reduce(
+        (bytes, item) => bytes + blockBytes(item.path, item.numbered) + encoder.encode(item.api).byteLength + 2,
+        0
+      );
+      const nextBytes = totalBytes + header + payload - reclaimed;
+      if (nextBytes > maxBytes) {
+        // Only a component overview may stand in for a full module. An exact
+        // type or method still needs its definitions or a path to read them.
+        if (!isNativeSlice && (api.startsWith("editor.") || componentExtensionsByType.has(api))) {
+          const projection = projections.get(path);
+          if (projection?.summary) {
+            const hints = projection.components.map((name) => `"${name}.<method>"`).join(", ");
+            const overview = `// Summary slice of ${path}. Query specific method input/output & domain types via lookup_execute_api({ apis: [${hints}] }).\n\n${projection.summary}`;
+            return emit({ api, path: path + "#summary", source: overview, isNativeSlice: true }, primary);
+          }
+        }
+        // A later method may still supply the proxy header. Classify retries after the batch is complete.
+        pendingOmissions.push(() => {
+          const slice = retrySlice?.();
+          const retry = slice?.source ?? source;
+          const bytes = retry === source ? payload : blockBytes(path, formatNumberedFile(retry));
+          const reason = apiBytes + bytes > maxBytes ? "size" : "budget";
+          if (reason === "budget" && isNativeSlice && primary) {
+            budgetOmittedApis.push(api);
+          } else {
+            const file = isNativeSlice ? path.split("#")[0]! : path;
+            const size = encoder.encode(file === nativeApiPath ? nativeApiSource : retry).byteLength;
+            omitted.push({ path: file, bytes: size, reason });
+            // Sibling calls see the same pre-batch context. Only suggest a conditional retry
+            // when the proxy header alone makes the difference on the next turn.
+            if (reason === "size" && slice?.withSiblingHeader) {
+              const shared = blockBytes(path, formatNumberedFile(slice.withSiblingHeader()));
+              if (apiBytes + shared <= maxBytes) headerDependentApis.push(api);
+            }
+          }
+        });
         return false;
       }
-      if (totalBytes + blockBytes > maxBytes) {
-        omitted.push({ path: modPath, bytes: rawBytes, reason: "budget" });
-        return false;
+      for (const item of replaces) {
+        emitted.splice(emitted.indexOf(item), 1);
+        claimed.delete(item.path);
+        alreadyPresent.push(item.api);
       }
-      claimed.add(modPath);
-      totalBytes += blockBytes;
-      emitted.push({ api: apiLabel, path: modPath, numbered, source: modSource, isNativeSlice: false });
+      claimed.add(path);
+      totalBytes = nextBytes;
+      emitted.push({ ...entry, numbered });
       return true;
     };
 
-    const expandedApis = [...new Set(rawApis.flatMap(expandLookupApiSpec))];
+    const tryEmitModule = (api: string, mod: AgentApiDeclarationModule, primary: boolean) => {
+      if (moduleCovered(mod)) {
+        if (primary) alreadyPresent.push(api);
+        return false;
+      }
+      const path = pathById.get(mod.id)!;
+      const source = sourceOf(mod);
+      // A self-contained declaration supersedes earlier projections of the same
+      // module. Imported modules may still need separate reads for dependencies.
+      const replaces = mod.imports.length ? [] : emitted.filter((item) => item.componentSliceOf === path);
+      return emit({ api, path, source, isNativeSlice: false }, primary, undefined, replaces);
+    };
+
     const overflow = Math.max(0, expandedApis.length - MAX_LOOKUP_EXPANDED_APIS);
-    for (const apiName of expandedApis.slice(0, MAX_LOOKUP_EXPANDED_APIS)) {
+    for (const apiName of requested) {
       const nativeMatch = apiName.match(/^editor\.([a-zA-Z_][a-zA-Z0-9_]*)(?:\.([a-zA-Z_][a-zA-Z0-9_]*))?$/);
       if (nativeMatch) {
         const [, ns, method] = nativeMatch;
@@ -729,27 +927,13 @@ export class AgentNativeFiles {
         }
         const slicePath = method ? `${nativeApiPath}#editor.${ns}.${method}` : `${nativeApiPath}#editor.${ns}`;
         const nsPath = `${nativeApiPath}#editor.${ns}`;
-        const numbered = formatNumberedFile(sliced);
         const alreadyCovered =
-          claimed.has(nativeApiPath) ||
-          activeContents?.has(nativeApiPath) ||
-          claimed.has(slicePath) ||
-          activeContents?.get(slicePath) === numbered ||
-          Boolean(method && (claimed.has(nsPath) || activeContents?.has(nsPath)));
-        if (alreadyCovered) {
-          alreadyPresent.push(apiName);
-        } else {
-          const blockBytes = blockSize(apiName, slicePath, numbered);
-          if (blockBytes > maxBytes) {
-            omitted.push({ path: nativeApiPath, bytes: encoder.encode(nativeApiSource).byteLength, reason: "size" });
-          } else if (totalBytes + blockBytes > maxBytes) {
-            budgetOmittedApis.push(apiName);
-          } else {
-            claimed.add(slicePath);
-            totalBytes += blockBytes;
-            emitted.push({ api: apiName, path: slicePath, numbered, source: sliced, isNativeSlice: true });
-          }
-        }
+          covered(nativeApiPath, nativeApiSource) ||
+          (method &&
+            (claimed.has(nsPath) ||
+              (activeContents?.has(nsPath) && covered(nsPath, extractNativeApiSlice(nativeApiSource, ns!) ?? ""))));
+        if (alreadyCovered) alreadyPresent.push(apiName);
+        else emit({ api: apiName, path: slicePath, source: sliced, isNativeSlice: true }, true);
         // Attach any mounted extension modules registered under this public editor.* entrypoint
         // (e.g. FarmingComponentEditor registering farming/FarmingSystem.d.ts for editor.component.query).
         const extensionModules: AgentApiDeclarationModule[] = [];
@@ -771,7 +955,112 @@ export class AgentNativeFiles {
         continue;
       }
 
-      const mods = byLookupKey.get(apiName);
+      let mods = byLookupKey.get(apiName);
+      const component = componentKeys.get(apiName);
+      if (component?.method) {
+        const { type, method: compMethod } = component;
+        const normalizedCompType = componentExtensionsByType.has(type) ? type : type.replace(/Editor$/, "");
+        const extMod = componentExtensionsByType.get(normalizedCompType);
+        const binding = bindings.get(normalizedCompType);
+        if (extMod && binding && !Object.hasOwn(binding.methods, compMethod)) {
+          // A public type can share the component's module without being callable.
+          // Hide forwarding names and unbound commands, not unrelated exact entries.
+          if (mods?.includes(extMod)) {
+            const forwarded = editorComponents.some(
+              (item) => item.queryTool === apiName || Object.values(item.methods).includes(apiName)
+            );
+            if (
+              forwarded ||
+              (!toolNames.includes(apiName) && projections.get(pathById.get(extMod.id)!)?.commands.has(compMethod))
+            ) {
+              mods = mods.filter((mod) => mod !== extMod);
+            }
+          }
+        } else if (extMod) {
+          const modPath = pathById.get(extMod.id)!;
+          const projection = projections.get(modPath);
+          const method = projection?.methods.get(`${normalizedCompType}.${compMethod}`);
+          if (method && moduleCovered(extMod)) {
+            alreadyPresent.push(apiName);
+            continue;
+          }
+          const targetSlicePath = `${modPath}#${normalizedCompType}.${compMethod}`;
+          if (claimed.has(targetSlicePath)) {
+            alreadyPresent.push(apiName);
+            continue;
+          }
+          if (method === null || (method === undefined && binding)) {
+            tryEmitModule(apiName, extMod, true);
+            continue;
+          }
+          if (method) {
+            // Stage the header and transitive symbols until this entire method fits in the response.
+            const sharedSymbols = new Set(emittedExtensionSymbols.get(modPath));
+            const headerKey = `__header__:${normalizedCompType}`;
+            const extract = (symbols: Set<string>) => {
+              const blocks = [`// Exact slice: ${normalizedCompType}.${compMethod}`];
+              if (!symbols.has(headerKey)) blocks.push(method.header);
+              symbols.add(headerKey);
+              blocks.push(method.members);
+              for (const [name, declaration] of method.dependencies) {
+                if (!symbols.has(name)) blocks.push(declaration);
+                symbols.add(name);
+              }
+              return blocks.join("\n\n");
+            };
+            // Reconstruct the current method, allowing omitted blocks only
+            // when another live slice of this module still supplies them.
+            const previous = activeContents?.get(targetSlicePath);
+            const coveredSymbols = new Set(sharedSymbols);
+            const siblings = retained.get(modPath);
+            const shared = (name: string, source: string) => {
+              if (!siblings) return;
+              const block = "\n\n" + source.replace(/\r\n/g, "\n") + "\n\n";
+              for (const [path, body] of siblings) {
+                if (path !== targetSlicePath && body.includes(block)) {
+                  if (name === headerKey) sharedSymbols.add(name);
+                  if (!siblings.get(targetSlicePath)?.includes(block)) coveredSymbols.add(name);
+                  break;
+                }
+              }
+            };
+            shared(headerKey, method.header);
+            if (previous) {
+              for (const [name, declaration] of method.dependencies) shared(name, declaration);
+              if (previous === formatNumberedFile(extract(coveredSymbols))) {
+                alreadyPresent.push(apiName);
+                continue;
+              }
+            }
+            const hasHeader = sharedSymbols.has(headerKey);
+            const methodSource = extract(sharedSymbols);
+            const entry = {
+              api: apiName,
+              path: targetSlicePath,
+              source: methodSource,
+              isNativeSlice: true,
+              componentSliceOf: modPath
+            };
+            const retrySlice = () => {
+              // Only the proxy header can be reused across lookup calls.
+              const batch = emittedExtensionSymbols.get(modPath);
+              const reuseHeader = activeContents && (hasHeader || batch?.has(headerKey));
+              return {
+                source: batch ? extract(new Set(reuseHeader ? [headerKey] : [])) : methodSource,
+                withSiblingHeader:
+                  activeContents && !reuseHeader && (!binding || Object.keys(binding.methods).length > 1)
+                    ? () => extract(new Set([headerKey]))
+                    : undefined
+              };
+            };
+            if (emit(entry, true, retrySlice)) {
+              emittedExtensionSymbols.set(modPath, sharedSymbols);
+            }
+            continue;
+          }
+        }
+      }
+
       if (!mods || !mods.length) {
         notFound.push(apiName);
         continue;
@@ -780,6 +1069,8 @@ export class AgentNativeFiles {
         tryEmitModule(apiName, mods[i]!, i === 0);
       }
     }
+
+    for (const classify of pendingOmissions) classify();
 
     let content = "";
     const inlinedDependencies: string[] = [];
@@ -803,6 +1094,7 @@ export class AgentNativeFiles {
             inlinedNativeDeps = true;
             const deps = this.collectInlineDependencies(files, snapshot, nativeApiPath, content, {
               rootSourceFallback: nativeApiSource,
+              sourceOf,
               claimRoot: false,
               maxResponseBytes: inlineBudgetLimit
             });
@@ -820,6 +1112,7 @@ export class AgentNativeFiles {
         const entry = nonNativeEntries[0]!;
         const deps = this.collectInlineDependencies(files, snapshot, entry.path, content, {
           rootSourceFallback: entry.source,
+          sourceOf,
           maxResponseBytes: inlineBudgetLimit
         });
         if (deps.blocks.length) {
@@ -878,7 +1171,7 @@ export class AgentNativeFiles {
             if (!depPath) continue;
             progressed = true;
             const depModule = byPath.get(depPath);
-            const depSource = readDeclarationText(snapshot, depPath) ?? depModule?.source;
+            const depSource = depModule ? sourceOf(depModule) : readDeclarationText(snapshot, depPath);
             if (depSource === undefined) continue;
             if (claimed.has(depPath)) continue;
             const activeBody = activeContents?.get(depPath);
@@ -886,7 +1179,22 @@ export class AgentNativeFiles {
               activeBody !== undefined && depSource.length <= MAX_SINGLE_DEPENDENCY_BYTES
                 ? formatNumberedFile(depSource)
                 : undefined;
-            if (activeBody !== undefined && activeBody === numbered) continue;
+            const includeChildren = () => {
+              if (!isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
+                const childPaths = depModule
+                  ? depModule.imports.map((childId) => pathById.get(childId)).filter((p): p is string => Boolean(p))
+                  : resolveRelativeDeclarationImports(files, snapshot, depPath, depSource);
+                for (const childPath of childPaths) {
+                  if (!visitedPaths.has(childPath)) {
+                    slot.queue.push(childPath);
+                  }
+                }
+              }
+            };
+            if (activeBody !== undefined && activeBody === numbered) {
+              includeChildren();
+              continue;
+            }
             const rawBytes = encoder.encode(depSource).byteLength;
             const block = `\n<dependency path="${depPath}">\n${numbered ?? formatNumberedFile(depSource)}\n</dependency>`;
             const blockBytes = encoder.encode(block).byteLength;
@@ -912,16 +1220,7 @@ export class AgentNativeFiles {
             totalResponseBytes += blockBytes;
             content += block;
             inlinedDependencies.push(depPath);
-            if (!isBarrelDeclarationPath(depPath) && visitedPaths.size < MAX_DEPENDENCY_SCAN) {
-              const childPaths = depModule
-                ? depModule.imports.map((childId) => pathById.get(childId)).filter((p): p is string => Boolean(p))
-                : resolveRelativeDeclarationImports(files, snapshot, depPath, depSource);
-              for (const childPath of childPaths) {
-                if (!visitedPaths.has(childPath)) {
-                  slot.queue.push(childPath);
-                }
-              }
-            }
+            includeChildren();
           }
         }
       }
@@ -937,6 +1236,11 @@ export class AgentNativeFiles {
     if (overflow) notes.push(`${overflow} API names omitted after expanding groups. Re-query in smaller batches.`);
     if (budgetOmittedApis.length) {
       notes.push(`Omitted due to response budget (re-query with lookup_execute_api): ${budgetOmittedApis.join(", ")}`);
+    }
+    if (headerDependentApis.length) {
+      notes.push(
+        `If another lookup supplied the same component's editor declaration, retry each method separately with lookup_execute_api: ${headerDependentApis.join(", ")}`
+      );
     }
     if (alreadyPresent.length) {
       notes.push(`Already present in context (reuse existing copy): ${alreadyPresent.join(", ")}`);
@@ -1009,14 +1313,16 @@ function extractBraceBlock(source: string, openBraceIndex: number): string | nul
 
 function extractNamedTypeBlock(source: string, kind: "interface" | "type", name: string): string | null {
   if (kind === "type") {
-    const match = source.match(new RegExp(`^[ \\t]*type\\s+${name}\\b[^;]*;`, "m"));
+    const match = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?type\\s+${name}\\b[^;]*;`, "m"));
     return match ? match[0].trim() : null;
   }
-  const match = source.match(new RegExp(`^[ \\t]*(?:export\\s+)?interface\\s+(${name}(?:<[^>]+>)?)\\s*\\{`, "m"));
+  const match = source.match(
+    new RegExp(`^[ \\t]*(?:export\\s+)?interface\\s+(${name}(?:<[^>]+>)?(?:\\s+extends\\s+[^{]+)?)\\s*\\{`, "m")
+  );
   if (!match || match.index === undefined) return null;
   const openIdx = source.indexOf("{", match.index);
   const body = extractBraceBlock(source, openIdx);
-  return body ? `interface ${match[1]} ${body}` : null;
+  return body ? `interface ${match[1]!.trim()} ${body}` : null;
 }
 
 function extractMethodDeclarations(blockBody: string, method: string): string[] {

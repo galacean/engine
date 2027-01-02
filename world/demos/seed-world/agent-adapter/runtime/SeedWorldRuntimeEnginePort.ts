@@ -47,6 +47,11 @@ import type {
   SeedWorldWindInput
 } from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort";
 import {
+  matchesSeedWorldPointSpatialFilter,
+  seedWorldPointSpatialBounds
+} from "@galacean/engine-world-planning/agent-adapter/ports/SeedWorldEnginePort";
+import {
+  TERRAIN_DEFAULT_WORLD_ENVIRONMENT_CONFIGURATION,
   TERRAIN_SEASON_DEFAULT_COMPOSITIONS,
   type WorldEnvironmentRuntime
 } from "@galacean/engine-world-planning/integrations/terrain/environment/WorldEnvironmentRuntime";
@@ -65,7 +70,11 @@ import type { SeedWorldHydrologyArtifactV1 } from "@galacean/engine-world-planni
 import { SEED_WORLD_PRIMARY_OCEAN_SCENE_BODY_ID_V1 } from "@galacean/engine-world-planning/runtime/hydrology-v1/SeedWorldWaterRuntimeBridgeV1";
 import { SeedWorldLandCover, type SeedWorldPoint } from "@galacean/engine-world-planning/world/SeedWorldPlanner";
 import type { SeedWorldRuntimePlan as SeedWorldPlan } from "@galacean/engine-world-planning/world/SeedWorldRuntimePlan";
-import { createSeedWorldEngineDraft, projectSeedWorldTeleport } from "../SeedWorldEngineDraft.ts";
+import {
+  createSeedWorldEngineDraft,
+  projectSeedWorldTeleport,
+  type SeedWorldEnvironmentActivation
+} from "../SeedWorldEngineDraft.ts";
 
 const IBL_WAIT_TIMEOUT_MILLISECONDS = 70_000;
 const ENVIRONMENT_TRANSITION_GRACE_MILLISECONDS = 5_000;
@@ -124,6 +133,15 @@ export interface SeedWorldRuntimeEnginePortOptions {
   readonly setStatus?: (message: string) => void;
   readonly onWorldAppearanceChanged?: () => Promise<void>;
   readonly runWorldAppearanceMutation?: <T>(operation: () => Promise<T>) => Promise<T>;
+  /**
+   * Optional pre-commit async warmup gate executed before any live weather, precipitation,
+   * sky-tint, surface-climate, or IBL/time-transition macro is mutated on the scene.
+   */
+  readonly prepareEnvironmentTransition?: (
+    context: SeedWorldRuntimeContext,
+    input: Readonly<SeedWorldEnvironmentUpdateInput>,
+    signal: AbortSignal
+  ) => Promise<void>;
   readonly readAuthoringSnapshot: () => SeedWorldAuthoringSnapshot;
   readonly mutateWorldResource: (
     input: Readonly<SeedWorldResourceMutation>,
@@ -975,13 +993,40 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
     return projected;
   }
 
-  async updateEnvironment(input: Readonly<SeedWorldEnvironmentUpdateInput>, signal: AbortSignal): Promise<unknown> {
-    const { environment, lighting } = this._requireContext();
+  async updateEnvironment(
+    { stages, ...input }: Readonly<SeedWorldEnvironmentActivation>,
+    signal: AbortSignal
+  ): Promise<unknown> {
+    const context = this._requireContext();
+    const { environment, lighting } = context;
     throwIfAborted(signal);
+    if (!Number.isFinite(input.transitionDuration) || input.transitionDuration < 0) {
+      throw new RangeError("Terrain weather transition duration must be finite and non-negative");
+    }
     if (input.waitForIbl) requireIblBaking(lighting);
-    environment.setTransitionDuration(input.transitionDuration);
-    applyEnvironmentChannels(environment, input);
-    if (input.atmosphere?.skyColorRgb !== undefined) lighting.setSkyColor(input.atmosphere.skyColorRgb);
+    const skyColorRgb = input.atmosphere?.skyColorRgb;
+    if (skyColorRgb !== undefined && skyColorRgb !== null) {
+      if (
+        skyColorRgb.length !== 3 ||
+        skyColorRgb.some((value) => !Number.isInteger(value) || value < 0 || value > 255)
+      ) {
+        throw new RangeError("Sky colorRgb must contain three sRGB integers in [0, 255].");
+      }
+    }
+    if (this._options.prepareEnvironmentTransition) {
+      await this._options.prepareEnvironmentTransition(context, input, signal);
+      throwIfAborted(signal);
+    }
+    environment.activatePreparedPrecipitation?.();
+    // Install instant values first. Each setter captures its duration, and the longest
+    // stage leaves the batch duration in effect for subsequent environment selections.
+    let clockDuration = input.transitionDuration;
+    for (const stage of stages ?? [input]) {
+      environment.setTransitionDuration(stage.transitionDuration);
+      applyEnvironmentChannels(environment, stage);
+      if (stage.timeHours !== undefined) clockDuration = stage.transitionDuration;
+    }
+    if (skyColorRgb !== undefined) lighting.setSkyColor(skyColorRgb);
 
     const transitionController = new AbortController();
     const onAbort = () => transitionController.abort();
@@ -994,9 +1039,10 @@ export class SeedWorldRuntimeEnginePort implements SeedWorldEnginePort {
         // timeout while the visible environment is deliberately held at A.
         await lighting.transitionTime(
           input.timeHours,
-          input.transitionDuration,
+          clockDuration,
           transitionController.signal,
-          input.fromTimeHours
+          input.fromTimeHours,
+          input.transitionDuration
         );
       }
       if (input.weatherPreset !== undefined) {
@@ -1415,22 +1461,82 @@ function searchWorldPoints(
 ): unknown {
   const elevationOnly =
     input.nearestTo === undefined &&
+    input.spatial === undefined &&
     input.orderBy[0]?.field === "elevation" &&
     Object.keys(input.where).every((key) => key === "minimumElevation" || key === "maximumElevation");
   if (elevationOnly) return searchExactElevationPoints(plan, fields, water, input);
 
   // Keep a general semantic query bounded on the main thread. The returned spacing
   // makes the resolution explicit instead of pretending a sampled query was exact.
-  const effectiveSpacingMetres = Math.max(input.spacingMetres, fields.sizeMetres / 255);
   const originX = seedWorldOriginX(fields),
     originZ = seedWorldOriginZ(fields);
-  const points: SearchablePoint[] = [];
-  for (let z = originZ; z <= originZ + fields.sizeMetres; z += effectiveSpacingMetres) {
-    for (let x = originX; x <= originX + fields.sizeMetres; x += effectiveSpacingMetres) {
-      const point = sampleSearchablePoint(plan, fields, water, x, z, input.nearestTo);
-      if (point && matchesPointFilter(point, input.where)) points.push(point);
+  const bounds = seedWorldPointSpatialBounds(originX, originZ, fields.sizeMetres, input.spatial);
+  const spanMetres = Math.max(0, bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+  const coarseSpacingMetres = Math.max(input.spacingMetres, spanMetres / 255);
+  const scanGrid = (
+    windowBounds: Readonly<{ minX: number; maxX: number; minZ: number; maxZ: number }>,
+    spacing: number
+  ): SearchablePoint[] => {
+    const startX =
+      originX + Math.max(0, Math.ceil((windowBounds.minX - originX) / spacing - 1e-9)) * spacing;
+    const startZ =
+      originZ + Math.max(0, Math.ceil((windowBounds.minZ - originZ) / spacing - 1e-9)) * spacing;
+    const endX = Math.min(originX + fields.sizeMetres, windowBounds.maxX + 1e-9);
+    const endZ = Math.min(originZ + fields.sizeMetres, windowBounds.maxZ + 1e-9);
+    const matched: SearchablePoint[] = [];
+    for (let z = startZ; z <= endZ; z += spacing) {
+      for (let x = startX; x <= endX; x += spacing) {
+        if (input.spatial && !matchesSeedWorldPointSpatialFilter(x, z, input.spatial)) continue;
+        const point = sampleSearchablePoint(plan, fields, water, x, z, input.nearestTo);
+        if (point && matchesPointFilter(point, input.where)) matched.push(point);
+      }
+    }
+    return matched;
+  };
+
+  let localDiskPoints: SearchablePoint[] | undefined;
+  let localRadius = 0;
+  if (
+    input.nearestTo &&
+    input.orderBy[0]?.field === "distance" &&
+    input.orderBy[0]?.direction === "asc" &&
+    coarseSpacingMetres > input.spacingMetres + 1e-9
+  ) {
+    localRadius = 127.5 * input.spacingMetres;
+    const candidateWindow = {
+      minX: Math.max(bounds.minX, input.nearestTo.x - localRadius),
+      maxX: Math.min(bounds.maxX, input.nearestTo.x + localRadius),
+      minZ: Math.max(bounds.minZ, input.nearestTo.z - localRadius),
+      maxZ: Math.min(bounds.maxZ, input.nearestTo.z + localRadius)
+    };
+    if (candidateWindow.minX <= candidateWindow.maxX && candidateWindow.minZ <= candidateWindow.maxZ) {
+      const localPoints = scanGrid(candidateWindow, input.spacingMetres).filter(
+        (point) => (point.distanceMetres ?? Number.POSITIVE_INFINITY) <= localRadius
+      );
+      localPoints.sort((left, right) => comparePoints(left, right, input.orderBy));
+      if (localPoints.length >= input.limit) {
+        return Object.freeze({
+          mode: "search",
+          strategy: "bounded-semantic-grid",
+          requestedSpacingMetres: input.spacingMetres,
+          effectiveSpacingMetres: input.spacingMetres,
+          matchedPointCount: localPoints.length,
+          points: Object.freeze(localPoints.slice(0, input.limit))
+        });
+      }
+      localDiskPoints = localPoints;
     }
   }
+
+  const coarsePoints = scanGrid(bounds, coarseSpacingMetres).filter((point) => {
+    if (!localDiskPoints || !input.nearestTo) return true;
+    if ((point.distanceMetres ?? Number.POSITIVE_INFINITY) <= localRadius) return false;
+    return localDiskPoints.every(
+      (existing) => Math.hypot(existing.x - point.x, existing.z - point.z) >= input.spacingMetres - 1e-6
+    );
+  });
+  const points = [...(localDiskPoints ?? []), ...coarsePoints];
+  const effectiveSpacingMetres = coarseSpacingMetres;
   points.sort((left, right) => comparePoints(left, right, input.orderBy));
   return Object.freeze({
     mode: "search",
@@ -1667,6 +1773,105 @@ type WeatherEditTarget = Pick<
     wind: { baseSpeedMps: number; baseDirection: readonly [number, number, number] };
   };
 };
+
+export interface SeedWorldProjectedEnvironmentTransition {
+  readonly currentWeather: WeatherState;
+  readonly targetWeather: WeatherState;
+  readonly targetRainRate: number;
+  readonly targetSnowRate: number;
+  readonly currentlyDry: boolean;
+  readonly targetDry: boolean;
+  readonly needsPrecipitationVfx: boolean;
+  readonly needsClimateFlip: boolean;
+  readonly needsIblBlend: boolean;
+  readonly needsOpaqueSsr: boolean;
+  readonly needsVolumetricLightToggle: boolean;
+}
+
+/**
+ * Computes the target weather/climate/IBL/SSR transition capabilities against detached state
+ * without mutating any live `WorldEnvironmentRuntime`, `TerrainLightingRuntime`, or `Scene` macros.
+ */
+export function projectSeedWorldEnvironmentTransition(
+  context: SeedWorldRuntimeContext,
+  input: Readonly<SeedWorldEnvironmentUpdateInput>
+): SeedWorldProjectedEnvironmentTransition {
+  const { environment } = context;
+  const fallbackWeather: WeatherState = {
+    skyLighting: structuredClone(TERRAIN_DEFAULT_WORLD_ENVIRONMENT_CONFIGURATION.skyLighting),
+    cloud: structuredClone(TERRAIN_DEFAULT_WORLD_ENVIRONMENT_CONFIGURATION.cloud),
+    precipitation: structuredClone(TERRAIN_DEFAULT_WORLD_ENVIRONMENT_CONFIGURATION.precipitation),
+    wind: structuredClone(TERRAIN_DEFAULT_WORLD_ENVIRONMENT_CONFIGURATION.wind),
+    lightning: structuredClone(TERRAIN_DEFAULT_WORLD_ENVIRONMENT_CONFIGURATION.lightning)
+  };
+  const currentWeather = environment.weatherSystem?.state
+    ? structuredClone(environment.weatherSystem.state)
+    : fallbackWeather;
+  const targetWeather = structuredClone(currentWeather);
+  let cachedWind: { baseSpeedMps: number; baseDirection: readonly [number, number, number] } | undefined;
+  const set = <K extends keyof WeatherState>(key: K, value: WeatherState[K]) => {
+    Object.assign(targetWeather, { [key]: structuredClone(value) });
+  };
+  applyEnvironmentChannels(
+    {
+      getSnapshot: () => {
+        cachedWind ??= environment.getSnapshot().wind;
+        return { weather: targetWeather, wind: cachedWind };
+      },
+      setSeason: (season) => {
+        const defaults = TERRAIN_SEASON_DEFAULT_COMPOSITIONS[season];
+        if (!defaults) throw new RangeError(`Unknown terrain season: ${String(season)}`);
+        set("cloud", WeatherPresets.cloud[defaults.cloud]);
+        set("skyLighting", WeatherPresets.skyLighting[defaults.skyLighting]);
+        set("precipitation", WeatherPresets.precipitation[defaults.precipitation]);
+      },
+      setWeatherState: (value) => {
+        for (const key of Object.keys(value) as (keyof WeatherState)[]) set(key, value[key]);
+      },
+      setCloud: (value) => set("cloud", value),
+      setSkyLighting: (value) => set("skyLighting", value),
+      setPrecipitation: (value) => set("precipitation", value),
+      setWind: (value) => set("wind", value),
+      setLightning: (value) => set("lightning", value)
+    },
+    input
+  );
+  const targetRainRate = targetWeather.precipitation.rainRate;
+  const targetSnowRate = targetWeather.precipitation.snowRate;
+  const currentlyDry =
+    typeof environment.isSurfaceClimateDry === "boolean"
+      ? environment.isSurfaceClimateDry
+      : currentWeather.precipitation.rainRate <= 0 && currentWeather.precipitation.snowRate <= 0;
+  const targetHasPrecipitation = targetRainRate > 0 || targetSnowRate > 0;
+  const targetDry = !targetHasPrecipitation && currentlyDry;
+  const needsPrecipitationVfx = targetHasPrecipitation && environment.hasPrecipitationVfx !== true;
+  const needsClimateFlip =
+    currentlyDry !== !targetHasPrecipitation || (!currentlyDry && !targetHasPrecipitation);
+  const needsIblBlend =
+    input.timeHours !== undefined ||
+    input.season !== undefined ||
+    input.weatherPreset !== undefined ||
+    input.atmosphere !== undefined ||
+    Boolean(input.weatherChannels?.skyLighting || input.weatherChannels?.cloud);
+  const needsOpaqueSsr = targetRainRate > 0 && environment.surfaceWaterSsrRequested !== true;
+  const needsVolumetricLightToggle =
+    input.timeHours !== undefined ||
+    targetWeather.cloud.cloudCoverage !== currentWeather.cloud.cloudCoverage ||
+    JSON.stringify(targetWeather.skyLighting) !== JSON.stringify(currentWeather.skyLighting);
+  return Object.freeze({
+    currentWeather,
+    targetWeather,
+    targetRainRate,
+    targetSnowRate,
+    currentlyDry,
+    targetDry,
+    needsPrecipitationVfx,
+    needsClimateFlip,
+    needsIblBlend,
+    needsOpaqueSsr,
+    needsVolumetricLightToggle
+  });
+}
 
 function applyEnvironmentChannels(
   environment: WeatherEditTarget,

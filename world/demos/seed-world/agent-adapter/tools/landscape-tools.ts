@@ -228,14 +228,18 @@ const vegetationDistributionSchema = z
         .min(0.5)
         .max(500)
         .optional()
-        .describe("区域半径，单位为米；用户未明确范围时必须省略，由 Runtime 按 plant 使用语义默认半径"),
+        .describe(
+          "区域半径，单位为米；省略时由 Runtime 使用成片默认半径（tree 55 米、shrub 25 米）。成簇少量树木或灌木（如 3–10 株）可按实际范围给紧凑半径（如 6–15 米），Runtime 会在区域预算内自动协调冠幅与间距"
+        ),
       count: z
         .number()
         .int()
         .min(2)
         .max(SEED_WORLD_MAXIMUM_EXACT_VEGETATION_INSTANCES)
         .optional()
-        .describe("仅当用户明确给出株数时填写；Runtime 必须完整物化该数量，否则整个事务失败且不保留部分结果")
+        .describe(
+          "目标株数；给出具体数量或“几棵/几丛”少量成簇（如 3–5 株）时填写，泛指整片树林或灌木丛时不填；填写后 Runtime 必须完整物化该数量，超出几何容量或无可用陆地时整个事务以 VEGETATION_CAPACITY_EXCEEDED 失败且不保留部分结果"
+        )
     })
   ])
   .describe("植被资产的空间分布方式");
@@ -446,7 +450,7 @@ export const terrainPatchApplyInputSchema = z.strictObject({
     .min(0.5)
     .max(500)
     .describe(
-      "平滑笔刷的外半径；中心一半范围应用完整高度差。实际最小值由当前高度场分辨率决定，省略时使用可表达的最小半径。"
+      "平滑笔刷的外半径；中心一半范围应用完整高度差。实际最小值由当前高度场分辨率决定（标准 2 米高度场网格下至少约 5.7 米），省略时自动使用可表达的最小半径。"
     )
     .optional(),
   amount: z.union([

@@ -409,6 +409,7 @@ export class ResourceManager {
     this._contentRestorerPool = null!;
     this._loadingPromises = null!;
     this._virtualPathResourceMap = null!;
+    this._sources = new Map();
     this._downloadUrls = undefined;
     this._prefetchedTextAssets = undefined;
     this._prefetchedBinaryAssets = undefined;
@@ -707,6 +708,30 @@ export class ResourceManager {
   /** @internal */
   _virtualPathResourceMap: Record<VirtualPath, VirtualResource> = Object.create(null);
 
+  /** @internal Transient input for loaders that can outlive a generated URL. */
+  static readonly _virtualSource = Symbol("virtualSource");
+
+  private _sources = new Map<string, { path: string; text: string }>();
+  private _sharedSources = false;
+
+  /** @internal Share immutable inputs until a mapping changes. */
+  _captureVirtualSources(): ReadonlyMap<string, { path: string; text: string }> {
+    this._sharedSources = true;
+    return this._sources;
+  }
+
+  private _setVirtualSource(path: string, resource?: VirtualResource): void {
+    const text = resource?.[ResourceManager._virtualSource];
+    const previous = this._sources.get(path);
+    if (previous?.text === text && (!previous || previous.path === resource?.path)) return;
+    if (this._sharedSources) {
+      this._sources = new Map(this._sources);
+      this._sharedSources = false;
+    }
+    if (resource && text !== undefined) this._sources.set(path, { path: resource.path, text });
+    else this._sources.delete(path);
+  }
+
   /**
    * Register virtual asset paths and their load descriptors.
    * @remarks References inside runtime scenes and Prefabs can keep stable virtual paths while the backing URLs
@@ -715,6 +740,7 @@ export class ResourceManager {
    */
   registerVirtualResources(resources: readonly VirtualResource[]): () => void {
     resources.forEach((resource) => {
+      this._setVirtualSource(resource.virtualPath, resource);
       this._virtualPathResourceMap[resource.virtualPath] = resource;
     });
     return () => {
@@ -722,6 +748,7 @@ export class ResourceManager {
       if (!virtualPathMap) return;
       for (const resource of resources) {
         if (virtualPathMap[resource.virtualPath] === resource) {
+          this._setVirtualSource(resource.virtualPath);
           delete virtualPathMap[resource.virtualPath];
         }
       }
@@ -739,6 +766,7 @@ export class ResourceManager {
       return;
     }
     for (let i = 0, n = virtualPaths.length; i < n; i++) {
+      this._setVirtualSource(virtualPaths[i]);
       delete virtualPathMap[virtualPaths[i]];
     }
   }
@@ -810,6 +838,8 @@ const rePropName = RegExp(
 
 type VirtualPath = string;
 export interface VirtualResource {
+  /** @internal Original text for references that may outlive their object URL. */
+  readonly [ResourceManager._virtualSource]?: string;
   virtualPath: string;
   path: string;
   type: string;

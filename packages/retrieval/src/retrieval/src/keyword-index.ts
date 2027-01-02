@@ -72,6 +72,40 @@ export function restoreKeywordIndex(raw: unknown): KeywordIndex {
   return index;
 }
 
+const STORAGE_TYPE_PREFIXES = new Set([
+  "model",
+  "models",
+  "audio",
+  "texture",
+  "textures",
+  "image",
+  "images",
+  "material",
+  "materials",
+  "mesh",
+  "meshes",
+  "prefab",
+  "prefabs"
+]);
+const GENERIC_BUCKET_PREFIXES = new Set(["prop", "props", "sfx", "common"]);
+
+function normalizeEntryKeySlug(entry: KeywordEntry): string {
+  const raw = entry.key.replace(/\/describe\.json$/i, "").replace(/^\/?(?:oss\/)?assets\//i, "");
+  const parts = raw.split("/").filter(Boolean);
+  const normalizedType = entry.type ? normalizeKeywordText(entry.type) : "";
+  if (
+    parts.length > 1 &&
+    (STORAGE_TYPE_PREFIXES.has(normalizeKeywordText(parts[0])) ||
+      (normalizedType !== "" && normalizeKeywordText(parts[0]) === normalizedType))
+  ) {
+    parts.shift();
+  }
+  if (parts.length > 1 && GENERIC_BUCKET_PREFIXES.has(normalizeKeywordText(parts[0]))) {
+    parts.shift();
+  }
+  return normalizeKeywordText(parts.join("/"));
+}
+
 /** Space-separated literal keywords. No segmentation, regex, synonyms or language-model calls. */
 export function rankKeywords(query: string, entries: readonly KeywordEntry[]): KeywordEntry[] {
   const normalized = normalizeKeywordText(query);
@@ -82,7 +116,9 @@ export function rankKeywords(query: string, entries: readonly KeywordEntry[]): K
     let coverage = 0,
       names = 0,
       tags = 0,
-      descriptions = 0;
+      descriptions = 0,
+      keys = 0;
+    let keySlug: string | undefined;
     for (const keyword of keywords) {
       if (entry.name.includes(keyword)) {
         names++;
@@ -93,10 +129,16 @@ export function rankKeywords(query: string, entries: readonly KeywordEntry[]): K
       } else if (entry.description.includes(keyword)) {
         descriptions++;
         coverage++;
+      } else {
+        keySlug ??= normalizeEntryKeySlug(entry);
+        if (keySlug.includes(keyword)) {
+          keys++;
+          coverage++;
+        }
       }
     }
     if (coverage)
-      ranked.push({ entry, score: [coverage, Number(entry.name === normalized), names, tags, descriptions] });
+      ranked.push({ entry, score: [coverage, Number(entry.name === normalized), names, tags, descriptions, keys] });
   }
   ranked.sort((a, b) => {
     for (let i = 0; i < a.score.length; i++) {

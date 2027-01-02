@@ -28,8 +28,8 @@ MeshRenderer 的 `mesh` 引用网格资产，`material` 引用材质资产（编
 | 组件 `type` | 常用顶层 `props` 字段（含父类 `enabled`） | 声明路径（仅在缺字段时按需直读） |
 | --- | --- | --- |
 | `MeshRenderer` | `mesh: { $ref: meshPath }`, `material: { $ref: matPath }`, `enabled?: boolean` | `declare/engine/node_modules/@galacean/engine-core/types/mesh/MeshRenderer.d.ts` |
-| `PointLight` | `distance?: number`, `color?: { r, g, b, a }`（**无 `intensity` 属性**，调亮度直接缩放 HDR `color` 的 RGB 分量）, `shadowStrength?: number`, `enabled?: boolean` | `declare/engine/node_modules/@galacean/engine-core/types/lighting/PointLight.d.ts`（父类 `Light.d.ts`） |
-| `DirectLight` | `color?: { r, g, b, a }`（**无 `intensity` 属性**，调亮度直接缩放 HDR `color` 的 RGB 分量）, `shadowStrength?: number`, `shadowNearPlaneOffset?: number`, `enabled?: boolean` | `declare/engine/node_modules/@galacean/engine-core/types/lighting/DirectLight.d.ts` |
+| `PointLight` | `distance?: number`, `color?: { r, g, b, a }`（**无 `intensity` 属性**，切勿写入无效的 `intensity` 字段；白光亮度 `k` 直接写 `color: { r: k, g: k, b: k, a: 1 }`，有色光按亮度缩放 RGB 分量）, `shadowStrength?: number`, `enabled?: boolean` | `declare/engine/node_modules/@galacean/engine-core/types/lighting/PointLight.d.ts`（父类 `Light.d.ts`） |
+| `DirectLight` | `color?: { r, g, b, a }`（**无 `intensity` 属性**，切勿写入无效的 `intensity` 字段；白光亮度 `k` 直接写 `color: { r: k, g: k, b: k, a: 1 }`，有色光按亮度缩放 RGB 分量）, `shadowStrength?: number`, `shadowNearPlaneOffset?: number`, `enabled?: boolean` | `declare/engine/node_modules/@galacean/engine-core/types/lighting/DirectLight.d.ts` |
 | `Camera` | `fieldOfView?: number`, `nearClipPlane?: number`, `farClipPlane?: number`, `enabled?: boolean` | `declare/engine/node_modules/@galacean/engine-core/types/Camera.d.ts` |
 
 如需修改其他组件属性，再按对应声明确定字段名（父类属性同样直接写在 `props` 顶层），用组件 ID 和变更的属性调用 `component.update`。
@@ -40,4 +40,4 @@ MeshRenderer 的 `mesh` 引用网格资产，`material` 引用材质资产（编
 
 - 编辑如何生效：[草稿与提交](skills/scene-nodes/references/draft-and-commit.md)
 - Prefab 实例上的覆盖：[使用 Prefab](skills/assets/use-prefab/SKILL.md)
-- 接口：[原生编辑 API](declare/editor/native/api.d.ts)、[Scene/Prefab 数据](declare/editor/native/source.d.ts)、[Engine 声明](skills/scripting/references/runtime-modules.md)
+- 接口：按需用 `lookup_execute_api` 查询具体 `editor.component.*` 方法签名；完整声明见[原生编辑 API](declare/editor/native/api.d.ts)（读取时已自动内联[Scene/Prefab 数据](declare/editor/native/source.d.ts)，无需并行重读后者）、[Engine 声明](skills/scripting/references/runtime-modules.md)

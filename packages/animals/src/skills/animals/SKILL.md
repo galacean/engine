@@ -46,7 +46,7 @@ description: 查询、生成、控制世界中的动物，或调整动物种群�
 
 用 `tools.animals.describe` 读取所选动物注册的语义技能和目标查询，使用返回的标识符和参数声明。动物系统自己选择动画及其加权序列，命令中不能写动画片段名、动画权重或行为节点。
 
-自主空闲表示漫步，可能夹杂休息。当用户明确要求动物执行某个行为或移动（包括“自由活动 / 漫步 / 走动 / 走到水边”等）时，即使是刚用 `tools.animals.spawn` 生成的动物，也应先用 `tools.animals.describe` 确认可用技能，再显式调用 `tools.animals.command` 下达对应命令（不要跳过 `animals.command` 仅凭默认空闲行为作答）。世界位置和目标可用性由动物宿主校验。
+自主空闲表示漫步，可能夹杂休息。当用户明确要求动物执行某个具体行为或移动（包括“自由活动 / 漫步 / 走动 / 进食 / 走到水边”等动作指令）时，即使是刚用 `tools.animals.spawn` 生成的动物，也应先用 `tools.animals.describe` 确认可用技能：若存在匹配技能则显式调用 `tools.animals.command` 下达对应命令（不要跳过 `animals.command` 仅凭默认空闲行为作答）；若用户表述只是角色/用途修饰语而无具体动作指令，或 `describe` 中无对应行为技能，则在 `spawn` 完成后直接汇报并如实说明可用行为范围即可。世界位置和目标可用性由动物宿主校验。
 
 用 `tools.animals.command` 发送命令：
 
@@ -60,7 +60,7 @@ description: 查询、生成、控制世界中的动物，或调整动物种群�
 
 ## 生成新动物
 
-用户要一种新动物（例如狗）时，用名称或别名调用 `tools.animals.catalog({ search })`（结果位于 `items`），取得注册的 `typeId` 和可选的 `appearanceId`。目录包含全部 14 个 Cute Zoo 模型和 100 个低多边形模型，按 `speciesId` 分组。在目录中不代表场景中存在，也不代表有固定默认数量。系统停用时也能读取目录，读取不会下载模型。若目录中无匹配物种（如用户要求未收录的动物），直接如实说明目录暂无该动物，不要反复搜云端模型库或用其他动物替代。
+用户要一种新动物（例如狗）时，用名称或别名调用 `tools.animals.catalog({ search })`。从 `items` 按 `label` 选取对应的 `typeId`。需要指定外观时，从该条目的 `appearances` 选取 `id`，作为 `spawn` 的 `appearanceId` 传入。目录包含全部 14 个 Cute Zoo 模型和 100 个低多边形模型，按 `speciesId` 分组。在目录中不代表场景中存在，也不代表有固定默认数量。系统停用时也能读取目录，读取不会下载模型。若目录中无匹配物种（如用户要求未收录的动物），直接如实说明目录暂无该动物，不要反复搜云端模型库或用其他动物替代。
 
 目录概览用 `tools.animals.catalog({view:"summary"})`，结果不含资源 URL。`summary` 中的 total、speciesCount 和 appearanceCount 覆盖所有匹配项，`returned` 只描述当前页。总结时不要截取序列化的 JSON。选取事实，并保留它们的范围和分页信息。
 

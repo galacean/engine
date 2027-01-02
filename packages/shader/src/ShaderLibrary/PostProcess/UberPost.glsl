@@ -138,7 +138,18 @@ void frag(Varyings v) {
 
 	#ifdef ENABLE_EFFECT_COLOR_ADJUSTMENTS
 		color.rgb = max(lmsToLinear(linearToLMS(color.rgb) * material_WhiteBalance), vec3(0.0));
-		color.rgb = max((color.rgb - vec3(0.18)) * material_ColorAdjustments.x + vec3(0.18), vec3(0.0));
+		if (material_ColorAdjustments.x > 1.0) {
+			const float contrastPivot = 0.18;
+			const float invContrastPivot = 1.0 / 0.18;
+			vec3 safeColor = max(color.rgb, vec3(0.0));
+			vec3 linearContrast = (safeColor - vec3(contrastPivot)) * material_ColorAdjustments.x + vec3(contrastPivot);
+			vec3 toeContrast = contrastPivot
+				* pow(max(safeColor * invContrastPivot, vec3(1e-6)), vec3(material_ColorAdjustments.x))
+				* step(vec3(1e-7), safeColor);
+			color.rgb = mix(toeContrast, linearContrast, step(vec3(contrastPivot), safeColor));
+		} else {
+			color.rgb = max((color.rgb - vec3(0.18)) * material_ColorAdjustments.x + vec3(0.18), vec3(0.0));
+		}
 		float colorLuminance = dot(color.rgb, vec3(0.2126729, 0.7151522, 0.072175));
 		color.rgb = max(mix(vec3(colorLuminance), color.rgb, material_ColorAdjustments.y), vec3(0.0));
 	#endif

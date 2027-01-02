@@ -3,10 +3,11 @@ import type {
   RuntimeProjectManifest,
   RuntimeProjectPackage
 } from "@galacean/engine-project/runtime-editor/project/runtime-project";
-import type {
-  RuntimeProjectUndo,
-  RuntimeSceneChangeSet,
-  RuntimeSceneMutation
+import {
+  captureLegacyMetadataPaths,
+  type RuntimeProjectUndo,
+  type RuntimeSceneChangeSet,
+  type RuntimeSceneMutation
 } from "@galacean/engine-project/runtime-editor/project/runtime-project-edit";
 import { queryPage, type QueryPageOptions } from "../runtime-editor/query-page.ts";
 
@@ -69,7 +70,11 @@ function cloneUndoItem(item: RuntimeProjectUndo[number], stripGuards = false): R
 }
 
 function cloneUndoPatch(patch: RuntimeProjectUndo, stripGuards = false): RuntimeProjectUndo {
-  return patch.map((item) => cloneUndoItem(item, stripGuards));
+  return patch.map((item) => {
+    const copy = cloneUndoItem(item, stripGuards);
+    if (item.legacyMetadataPaths) copy.legacyMetadataPaths = structuredClone(item.legacyMetadataPaths);
+    return copy;
+  });
 }
 
 function measureHistoryBytes(entries: readonly RecordEntry[]): number {
@@ -367,7 +372,7 @@ export function projectHistoryPatches(
       after.push({ document, content: candidate.documents?.[document] });
     }
   }
-  return { before, after };
+  return { before: captureLegacyMetadataPaths(previous, before), after: captureLegacyMetadataPaths(candidate, after) };
 }
 
 /** Compare author contents; an unloaded immutable source gaining a cache entry is unchanged. */
@@ -418,7 +423,7 @@ export function projectHistoryPatch(
   for (const document of new Set([...Object.keys(from.documents ?? {}), ...Object.keys(to.documents ?? {})]))
     if (from.documents?.[document] !== to.documents?.[document])
       patch.push({ document, content: to.documents?.[document] });
-  return patch;
+  return captureLegacyMetadataPaths(to, patch);
 }
 
 function compact(patch: RuntimeProjectUndo): RuntimeProjectUndo {

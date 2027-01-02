@@ -11,7 +11,7 @@ OSS 下载、定期同步、鉴权和部署由外部 skill 负责。本模块不
 - `src/storage.ts`：有字节上限的 HTTP 读取；不缓存物料，不管理项目。
 - `src/contracts.ts`：输入输出和存储格式；搜索／描述查询沿用 OasisBE Agent 的字段。
 - `src/build.ts`：离线 `buildRetrievalCatalog(sources)`，返回 manifest 和需要保存的 artifacts，不访问网络、不写磁盘。
-- `src/keyword-index.ts`：名称、标签、简短描述的关键词包含匹配，没有词典或 WASM。
+- `src/keyword-index.ts`：名称、标签、简短描述与资产英文目录 slug 回退层的关键词包含匹配，没有词典或 WASM。
 - `examples/`：三个 PrimitiveMesh 小型示例及可直接操作的查询页面。
 
 `../retrieval-agent/` 注册只读 `search_assets`、`read_asset_descriptions` 和 `source_text`（当前仅 action=read，支持行分页），不打开编辑事务。大结果复用 Agent 的输出文件与 read 分页读取。
@@ -25,7 +25,7 @@ Agent 对话携带 `assets` 的 Skill 摘要，检索流程位于子 Skill `skil
 
 `query` 使用简短资产关键词，多个关键词用空格分隔，不传玩家整句话。例如玩家说“在我面前放一张木头桌子”，查询可使用 `木 桌`；“给树林加点鸟叫声”使用 `鸟叫` 并设置音频类型。位置、数量和操作由调用方处理。没有结果时减少限定词或更换常见说法。
 
-匹配名称、标签和简短描述中的字面子串。匹配关键词数量优先，其次完整名称相等、名称命中、标签命中、描述命中；每个词只计最优字段，不以重复出现刷分。同分按来源 key 排序，保证稳定翻页。多个关键词允许部分匹配，模型需检查候选是否符合需求。没有中文分词、同义词扩展、正则或自然语言理解；这些规则属于 Tool 契约，不放入 System Prompt。
+匹配名称、标签、简短描述以及资产英文目录 slug（已剔除 `assets/<assetType>/` 与通用 `prop/` 存储分桶前缀）中的字面子串。匹配关键词数量优先，其次完整名称相等、名称命中、标签命中、描述命中、英文目录 slug 回退命中；每个词只计最优字段，不以重复出现刷分。同分按来源 key 排序，保证稳定翻页。多个关键词允许部分匹配，模型需检查候选是否符合需求。没有中文分词、同义词扩展、正则或自然语言理解；这些规则属于 Tool 契约，不放入 System Prompt。
 
 ## 给同步 skill 的数据合同
 

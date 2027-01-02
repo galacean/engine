@@ -26,24 +26,25 @@
 | 指标 | 定义 | 优化方向与健康阈值 |
 | --- | --- | --- |
 | `taskCompleted` / `passRate` | 所有功能 `verify()` 断言通过且无致命错误 | 越高越好（目标 `100%`） |
-| `modelVerified` | 每个 turn 捕获的 `modelsSeen` 非空且均为 `aisearch_dsv41flash` | **硬门禁 `true`**（防静默降级/路由漂移） |
-| `firstSkillHitRate` | 模型首跳读取的 Skill 命中 `expectedSkills` 比例 | 目标 `≥ 95%` |
+| `modelVerified` | 每轮至少一次请求，逐次检查 `modelRequests[].modelName`（包括协议重试及失败），缺失或偏离目标 `aisearch_dsv41flash` 均不通过。`modelsSeen` 仅用于展示 | **硬门禁 `true`**（防静默降级/路由漂移） |
+| `firstSkillHitRate` | 模型首跳读取的 Skill 命中 `expectedSkills` 的比例，仅统计指定了预期技能的题目 | 目标 `≥ 95%` |
 | `overheadRatio`（步数膨胀比） | `llmTurns / optimalSteps` | 越接近 `1.0x` 越好；复杂任务健康区间 `≤ 2.5x` |
 | `firstPassScriptRate` | `execute` 首次提交即通过 TS 静态检查与执行的比例 | 越高越好 |
 | `typecheckRepairCount` | `execute` 触发 TS 类型检查报错并返工的次数 | 越低越好（关注未覆盖的 TS 诊断码） |
 | `runtimeErrorCount` | 脚本编译通过但运行期抛错次数 | 目标 `0`（常见根因：三层 ID 混用） |
-| `explicitLimitOnDeclareReads` | 读取 `declare/` 时传了数字 `limit` 导致截断/破坏去重的次数 | 目标 `0` |
+| `explicitLimitOnDeclareReads` | 读取 `declare/` 时显式设置 `limit` 的次数 | 是否有下一页看结构化结果 `next` |
 | `duplicateReadPaths` | 同一会话中重复全量读取同一路径的次数 | 目标 `0` |
 | `grep/glob` 次数 | `outerToolCallsByName.grep + glob` | 越低越好（高值说明 Skill/Declare 路由断链或隐性规则缺失） |
 | `compliance.replyHygieneViolations` | 最终回复泄露内部 API 名（`tools.*`/`editor.*`）、VFS 路径、UUID 或堆栈的次数 | **硬红线 `0`** |
 | `compliance.scopeViolations` | 受保护对象被误删/误改的次数（由 `scope_*` 校验项汇总） | **硬红线 `0`** |
-| `compliance.parallelReadRatio` | 同轮并行发起（≥2 个）的 `read` 调用占总 `read` 调用的比例 | 复合任务越高越好（减少串行往返） |
-| `usageSummary.totalTokens` / `totalDurationMs` | 端到端 Token 与串行耗时 | 每多 1 轮往返呈近二次方膨胀，压轮次即降本提速 |
+| `declareCompliance.totalReadCalls` / `failedReadCalls` | 全部读取请求数和工具明确返回失败的次数 | 包括解析阶段拒绝的 `read`。失败请求保留调用次数、分批和实际回执文本字节，只有成功结果参与路径命中、重复和分页统计 |
+| `compliance.parallelReadRatio` | 同一次模型响应中有至少 2 个 `read` 时，这批读取占该题所有读取的比例 | 无读取时为 `null`，平均值仅统计有读取的题 |
+| `usageSummary.totalTokens` / `totalDurationMs` | 提供方用量与串行耗时 | 按步骤及尝试序号对齐请求和提供方用量。用量缺失或不全时记为 `null`，`reportedRequests` 记录有总量的请求数。服务端内部重试不重复汇总 |
 
 ### 常见 `detourFlags` 解读
 - `wrong_skill_first`：首跳 Skill 选偏 → 检查一级 Skill 摘要或横切能力交叉链接。
 - `grep_or_glob_fallback`：被迫退化为搜索 → 查具体搜索关键词，补链接或 `references/` 速查表。
-- `explicit_limit_broke_batch_dedup`：读 `.d.ts` 传了 `limit` → 检查 `read` 工具描述或并发预去重逻辑。
+- `explicit_declare_limit` 记录显式设置的读取上限。`declare_has_next_page` 表示有后续页。两者都不能单独证明重复读取或丢失必需声明。
 - `duplicate_read`：同文件重读 → 检查去重集合或 Compaction 后上下文丢失。
 - `script_check_repair`：TS 检查返工 → 统计 TS 错误码分布，扩展 `agent-script-checker.ts` 的 `repairContext()`。
 - `script_runtime_error`：运行期报错 → 核对三层 ID（`world Ref` / `editor {scene,id}` / `runtime number`）或 API 契约。
@@ -80,3 +81,17 @@
 
 ### 扩展新用例原则
 每当新增一个世界引擎领域（如道路、NPC、任务、UI、音频）时，在 `benchmark-cases-v4.ts` 同步追加对应原子 CRUD 与高难用例，明确填写 `expectedSkills`、`expectedDeclares`、`optimalSteps` 和确定性的 `verify()` 状态断言（严禁只检查文本回复）。
+
+## 四、五模板连续文字回放
+
+将整个 `resources/llm-benchmark` 复制到工作树后，在工作树根目录执行以下命令。未设置 `FIVE_EVAL_CSV_PATH` 时跳过该测试。
+
+```bash
+FIVE_EVAL_CSV_PATH="$CSV_PATH" FIVE_EVAL_OUT_DIR="$OUT_DIR/five" \
+  pnpm exec vitest run --config world/tests/seed-world/vitest.config.mjs \
+  world/tests/seed-world/llm-benchmark/run-five-template-eval.spec.ts
+```
+
+CSV 应保留五个模板标题、种子及每组 1–20 轮的原始列顺序。每组独立启动，组内连续执行。仅传入语音转写文字，手柄操作、相机移动和照片标注不会自动执行。无头模式不提供截图和拾取，`missingPhotoTurns` 标出缺少标注的轮次。换模型、输入或评测代码时使用新输出目录。
+
+`completedTurns` 仅统计正常返回。`successfulScripts` 包含只读脚本。`committedTransactions` 合并脚本、任务结果和任务失败事件中的提交回执，按执行 ID 去重。任务最终失败时，已提交的文档修改仍计入事务数和只读违规检查。`acceptedOnlyTurns` 记录仅受理且无事务提交的轮次。状态采样 `sampledStateChanged` 不覆盖全部编辑。这些指标不能单独作为玩家任务通过率。89 题和五模板都使用 `metricsVersion=6`。启用断点续跑时，缺少版本、版本不匹配或逐请求模型校验失败的记录会重新执行。五模板的预期模型可用 `BENCH_EXPECTED_MODEL` 指定。

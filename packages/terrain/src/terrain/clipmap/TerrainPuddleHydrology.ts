@@ -198,6 +198,78 @@ export function compileTerrainPuddleHydrology(
   return new TerrainPuddleHydrologyCompiler(sources, maxTextureSize, options).compile();
 }
 
+export interface TerrainPuddleHydrologyAsyncOptions {
+  readonly signal?: AbortSignal;
+  readonly frameBudget?: {
+    yieldIfNeeded(signal?: AbortSignal): Promise<unknown>;
+  };
+}
+
+function createLocalHydrologyFrameBudget(budgetMs = 4.5): { yieldIfNeeded(signal?: AbortSignal): Promise<boolean> } {
+  const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+  let sliceStartedAt = now();
+  let pending: Promise<void> | undefined;
+  const yieldOnce = (): Promise<void> => {
+    if (
+      typeof requestAnimationFrame === "function" &&
+      typeof document !== "undefined" &&
+      document.visibilityState === "visible"
+    ) {
+      return new Promise<void>((resolve) => {
+        let done = false;
+        let rafId: number | undefined;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (rafId !== undefined && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+          clearTimeout(timerId);
+          resolve();
+        };
+        const timerId = setTimeout(finish, 24);
+        rafId = requestAnimationFrame(() => finish());
+      });
+    }
+    if (typeof MessageChannel !== "undefined") {
+      return new Promise<void>((resolve, reject) => {
+        const channel = new MessageChannel();
+        const close = () => {
+          channel.port1.onmessage = null;
+          channel.port1.close();
+          channel.port2.close();
+        };
+        channel.port1.onmessage = () => {
+          close();
+          resolve();
+        };
+        try {
+          channel.port2.postMessage(null);
+        } catch (error) {
+          close();
+          reject(error);
+        }
+      });
+    }
+    return new Promise<void>((resolve) => setTimeout(resolve, 0));
+  };
+  return {
+    async yieldIfNeeded(signal?: AbortSignal): Promise<boolean> {
+      signal?.throwIfAborted();
+      if (pending !== undefined || now() - sliceStartedAt >= budgetMs) {
+        if (!pending) {
+          pending = yieldOnce().finally(() => {
+            pending = undefined;
+            sliceStartedAt = now();
+          });
+        }
+        await pending;
+        signal?.throwIfAborted();
+        return true;
+      }
+      return false;
+    }
+  };
+}
+
 /** Event-driven drainage compiler retaining only its coarse metric elevation grid. */
 export class TerrainPuddleHydrologyCompiler {
   private readonly _options: ResolvedTerrainPuddleHydrologyOptions;
@@ -213,12 +285,38 @@ export class TerrainPuddleHydrologyCompiler {
   constructor(
     sources: readonly TerrainClipmapRegionSource[],
     private readonly _maxTextureSize: number,
-    options: Readonly<TerrainPuddleHydrologyOptions> = {}
+    options: Readonly<TerrainPuddleHydrologyOptions> = {},
+    clonedState?: {
+      readonly resolvedOptions: ResolvedTerrainPuddleHydrologyOptions;
+      readonly grid: TerrainPuddleHydrologyGrid;
+      readonly authoredCoverage?: TerrainAuthoredPuddleCoverage;
+    }
   ) {
+    if (clonedState) {
+      this._options = clonedState.resolvedOptions;
+      this._authoredCoverage = clonedState.authoredCoverage;
+      this._grid = clonedState.grid;
+      return;
+    }
     if (!sources.length) throw new Error("Terrain puddle hydrology requires at least one active Region");
     this._options = resolveOptions(options);
     this._authoredCoverage = options.authoredCoverage;
     this._grid = createHydrologyGrid(sources, this._options.maximumSpacingMetres);
+  }
+
+  /**
+   * Forks an independent compiler copy sharing immutable grid metadata while detaching coarse elevations
+   * so staged candidate updates never mutate accepted residency before `commit()`.
+   */
+  clone(): TerrainPuddleHydrologyCompiler {
+    return new TerrainPuddleHydrologyCompiler([], this._maxTextureSize, undefined, {
+      resolvedOptions: this._options,
+      authoredCoverage: this._authoredCoverage,
+      grid: {
+        ...this._grid,
+        elevations: this._grid.elevations.slice()
+      }
+    });
   }
 
   /** @returns A newly compiled static fill-threshold atlas. */
@@ -249,6 +347,49 @@ export class TerrainPuddleHydrologyCompiler {
     return packHydrologyField(this._grid, threshold, hydrologyClass, this._maxTextureSize, result);
   }
 
+  /** Time-sliced asynchronous drainage compilation yielding on frame budget (~4.5ms). */
+  async compileAsync(options?: TerrainPuddleHydrologyAsyncOptions): Promise<TerrainPuddleHydrologyField> {
+    const signal = options?.signal;
+    signal?.throwIfAborted();
+    const budget = options?.frameBudget ?? createLocalHydrologyFrameBudget(4.5);
+    const coverage = this._authoredCoverage;
+    if (coverage) {
+      const compiled = compileAuthoredCoverage(this._grid, this._maxTextureSize, coverage);
+      await budget.yieldIfNeeded(signal);
+      return compiled;
+    }
+    const fillElevation = await priorityFloodAsync(this._grid, this._grid.elevations, budget, signal);
+    const threshold = new Uint8Array(this._grid.width * this._grid.height);
+    const hydrologyClass = new Uint8Array(this._grid.width * this._grid.height);
+    const closedBasins = await encodeClosedBasinsAsync(
+      this._grid,
+      this._grid.elevations,
+      fillElevation,
+      threshold,
+      hydrologyClass,
+      this._options,
+      budget,
+      signal
+    );
+    const microCatchments = await encodeUnresolvedMicroCatchmentsAsync(
+      this._grid,
+      threshold,
+      hydrologyClass,
+      this._options,
+      budget,
+      signal
+    );
+    const result = {
+      basinCount: closedBasins.basinCount + microCatchments.catchmentCount,
+      maximumPuddleAreaSquareMetres:
+        closedBasins.maximumPuddleAreaSquareMetres + microCatchments.maximumPuddleAreaSquareMetres,
+      maximumPuddleVolumeCubicMetres:
+        closedBasins.maximumPuddleVolumeCubicMetres + microCatchments.maximumPuddleVolumeCubicMetres
+    };
+    await budget.yieldIfNeeded(signal);
+    return packHydrologyField(this._grid, threshold, hydrologyClass, this._maxTextureSize, result);
+  }
+
   /**
    * Applies height edits to the retained coarse grid and recompiles drainage once.
    * @param patches - Region-local lossless R16 rectangles
@@ -262,6 +403,21 @@ export class TerrainPuddleHydrologyCompiler {
       applyHeightPatch(this._grid, mapping, patch);
     }
     return this.compile();
+  }
+
+  /** Applies height edits to the retained coarse grid and recompiles drainage across ~4.5ms frame slices. */
+  async updateHeightRegionsAsync(
+    patches: readonly TerrainPuddleHydrologyHeightPatch[],
+    options?: TerrainPuddleHydrologyAsyncOptions
+  ): Promise<TerrainPuddleHydrologyField> {
+    options?.signal?.throwIfAborted();
+    const mappings = new Map(this._grid.sourceMappings.map((mapping) => [mapping.regionId, mapping] as const));
+    for (const patch of patches) {
+      const mapping = mappings.get(patch.regionId);
+      if (!mapping) throw new Error(`Terrain puddle hydrology does not contain active Region "${patch.regionId}"`);
+      applyHeightPatch(this._grid, mapping, patch);
+    }
+    return this.compileAsync(options);
   }
 }
 
@@ -450,14 +606,74 @@ function priorityFlood(grid: TerrainPuddleHydrologyGrid, elevations: Float32Arra
   }
   while (heap.size > 0) {
     const current = heap.pop();
+    const currentFill = fillElevation[current];
     const currentX = current % width;
-    const currentZ = Math.floor(current / width);
-    visitNeighbors(width, height, currentX, currentZ, (neighbor) => {
-      if (!valid[neighbor] || queued[neighbor]) return;
-      queued[neighbor] = 1;
-      fillElevation[neighbor] = Math.max(elevations[neighbor], fillElevation[current]);
-      heap.push(neighbor);
-    });
+    const currentZ = (current - currentX) / width;
+    const minX = currentX > 0 ? currentX - 1 : 0;
+    const maxX = currentX + 1 < width ? currentX + 1 : width - 1;
+    const minZ = currentZ > 0 ? currentZ - 1 : 0;
+    const maxZ = currentZ + 1 < height ? currentZ + 1 : height - 1;
+    for (let nz = minZ; nz <= maxZ; nz++) {
+      const rowOff = nz * width;
+      for (let nx = minX; nx <= maxX; nx++) {
+        if (nx === currentX && nz === currentZ) continue;
+        const neighbor = rowOff + nx;
+        if (!valid[neighbor] || queued[neighbor]) continue;
+        queued[neighbor] = 1;
+        const e = elevations[neighbor];
+        fillElevation[neighbor] = e > currentFill ? e : currentFill;
+        heap.push(neighbor);
+      }
+    }
+  }
+  return fillElevation;
+}
+
+async function priorityFloodAsync(
+  grid: TerrainPuddleHydrologyGrid,
+  elevations: Float32Array,
+  budget: { yieldIfNeeded(signal?: AbortSignal): Promise<unknown> },
+  signal?: AbortSignal
+): Promise<Float32Array> {
+  const { width, height, valid } = grid;
+  const fillElevation = new Float32Array(elevations.length);
+  fillElevation.fill(Number.POSITIVE_INFINITY);
+  const queued = new Uint8Array(elevations.length);
+  const heap = new TerrainPuddleMinHeap(fillElevation, elevations.length);
+  for (let z = 0; z < height; z++) {
+    for (let x = 0; x < width; x++) {
+      const index = z * width + x;
+      if (!valid[index] || !isDrainBoundary(valid, width, height, x, z)) continue;
+      fillElevation[index] = elevations[index];
+      queued[index] = 1;
+      heap.push(index);
+    }
+  }
+  let pops = 0;
+  while (heap.size > 0) {
+    const current = heap.pop();
+    const currentFill = fillElevation[current];
+    const currentX = current % width;
+    const currentZ = (current - currentX) / width;
+    const minX = currentX > 0 ? currentX - 1 : 0;
+    const maxX = currentX + 1 < width ? currentX + 1 : width - 1;
+    const minZ = currentZ > 0 ? currentZ - 1 : 0;
+    const maxZ = currentZ + 1 < height ? currentZ + 1 : height - 1;
+    for (let nz = minZ; nz <= maxZ; nz++) {
+      const rowOff = nz * width;
+      for (let nx = minX; nx <= maxX; nx++) {
+        if (nx === currentX && nz === currentZ) continue;
+        const neighbor = rowOff + nx;
+        if (!valid[neighbor] || queued[neighbor]) continue;
+        queued[neighbor] = 1;
+        const e = elevations[neighbor];
+        fillElevation[neighbor] = e > currentFill ? e : currentFill;
+        heap.push(neighbor);
+      }
+    }
+    if ((++pops & 4095) === 0) {
+      await budget.yieldIfNeeded(signal);
+    }
   }
   return fillElevation;
 }
@@ -469,6 +685,155 @@ function isDrainBoundary(valid: Uint8Array, width: number, height: number, x: nu
     if (!valid[neighbor]) drain = true;
   });
   return drain;
+}
+
+async function encodeClosedBasinsAsync(
+  grid: TerrainPuddleHydrologyGrid,
+  elevations: Float32Array,
+  fillElevation: Float32Array,
+  threshold: Uint8Array,
+  hydrologyClass: Uint8Array,
+  options: ResolvedTerrainPuddleHydrologyOptions,
+  budget: { yieldIfNeeded(signal?: AbortSignal): Promise<unknown> },
+  signal?: AbortSignal
+): Promise<{ basinCount: number; maximumPuddleAreaSquareMetres: number; maximumPuddleVolumeCubicMetres: number }> {
+  const { width, height, valid, spacing } = grid;
+  const visited = new Uint8Array(elevations.length);
+  const queue = new Int32Array(elevations.length);
+  const cellArea = spacing * spacing;
+  const minimumDepth = Math.max(0.012, spacing * 0.0005);
+  let basinCount = 0;
+  let maximumPuddleAreaSquareMetres = 0;
+  let maximumPuddleVolumeCubicMetres = 0;
+  for (let start = 0; start < elevations.length; start++) {
+    if ((start & 8191) === 8191) {
+      await budget.yieldIfNeeded(signal);
+    }
+    if (visited[start] || !valid[start] || fillElevation[start] - elevations[start] <= minimumDepth) continue;
+    const spillElevation = fillElevation[start];
+    const basinCells: number[] = [];
+    let queueStart = 0;
+    let queueEnd = 0;
+    queue[queueEnd++] = start;
+    visited[start] = 1;
+    let minimumElevation = Number.POSITIVE_INFINITY;
+    while (queueStart < queueEnd) {
+      const index = queue[queueStart++];
+      basinCells.push(index);
+      const cellElev = elevations[index];
+      if (cellElev < minimumElevation) minimumElevation = cellElev;
+      const x = index % width;
+      const z = (index - x) / width;
+      const minX = x > 0 ? x - 1 : 0;
+      const maxX = x + 1 < width ? x + 1 : width - 1;
+      const minZ = z > 0 ? z - 1 : 0;
+      const maxZ = z + 1 < height ? z + 1 : height - 1;
+      for (let nz = minZ; nz <= maxZ; nz++) {
+        const rowOff = nz * width;
+        for (let nx = minX; nx <= maxX; nx++) {
+          if (nx === x && nz === z) continue;
+          const neighbor = rowOff + nx;
+          if (
+            visited[neighbor] ||
+            !valid[neighbor] ||
+            fillElevation[neighbor] - elevations[neighbor] <= minimumDepth ||
+            Math.abs(fillElevation[neighbor] - spillElevation) > 0.001
+          ) {
+            continue;
+          }
+          visited[neighbor] = 1;
+          queue[queueEnd++] = neighbor;
+        }
+      }
+    }
+    const waterCap = Math.min(spillElevation, minimumElevation + options.maximumDepthMetres);
+    const shallowCutoff = waterCap - minimumDepth * 0.5;
+    const shallowCells: number[] = [];
+    for (let i = 0; i < basinCells.length; i++) {
+      const idx = basinCells[i];
+      if (elevations[idx] < shallowCutoff) shallowCells.push(idx);
+    }
+    const shallowArea = shallowCells.length * cellArea;
+    if (shallowArea < options.minimumAreaSquareMetres || shallowArea > options.maximumAreaSquareMetres) continue;
+    let maximumVolume = 0;
+    for (let i = 0; i < shallowCells.length; i++) {
+      maximumVolume += (waterCap - elevations[shallowCells[i]]) * cellArea;
+    }
+    if (maximumVolume <= minimumDepth * cellArea) continue;
+    encodeBasinThresholds(shallowCells, elevations, cellArea, maximumVolume, threshold, hydrologyClass);
+    basinCount++;
+    maximumPuddleAreaSquareMetres += shallowArea;
+    maximumPuddleVolumeCubicMetres += maximumVolume;
+  }
+  return { basinCount, maximumPuddleAreaSquareMetres, maximumPuddleVolumeCubicMetres };
+}
+
+async function encodeUnresolvedMicroCatchmentsAsync(
+  grid: TerrainPuddleHydrologyGrid,
+  threshold: Uint8Array,
+  hydrologyClass: Uint8Array,
+  options: ResolvedTerrainPuddleHydrologyOptions,
+  budget: { yieldIfNeeded(signal?: AbortSignal): Promise<unknown> },
+  signal?: AbortSignal
+): Promise<{ catchmentCount: number; maximumPuddleAreaSquareMetres: number; maximumPuddleVolumeCubicMetres: number }> {
+  const {
+    unresolvedMicroReliefMetres: microReliefMetres,
+    microCatchmentRunMetres,
+    microCatchmentFillThreshold
+  } = options;
+  if (microReliefMetres <= 0) {
+    return { catchmentCount: 0, maximumPuddleAreaSquareMetres: 0, maximumPuddleVolumeCubicMetres: 0 };
+  }
+  const { originX, originZ, spacing, width, height, elevations, valid } = grid;
+  const microMask = new Uint8Array(elevations.length);
+  const amplitude = clamp01(microReliefMetres / TERRAIN_PUDDLE_MICRO_RELIEF_METRES);
+  const cellArea = spacing * spacing;
+  let maximumPuddleAreaSquareMetres = 0;
+  let maximumPuddleVolumeCubicMetres = 0;
+  for (let z = 1; z < height - 1; z++) {
+    if ((z & 15) === 15) {
+      await budget.yieldIfNeeded(signal);
+    }
+    const worldZ = originZ + z * spacing;
+    for (let x = 1; x < width - 1; x++) {
+      const index = z * width + x;
+      if (!valid[index] || hydrologyClass[index]) continue;
+      const left = index - 1;
+      const right = index + 1;
+      const back = index - width;
+      const front = index + width;
+      if (!valid[left] || !valid[right] || !valid[back] || !valid[front]) continue;
+      const slopeX = (elevations[right] - elevations[left]) / (spacing * 2);
+      const slopeZ = (elevations[front] - elevations[back]) / (spacing * 2);
+      const downhillRun = Math.min(spacing, microCatchmentRunMetres);
+      const downhillDrop = Math.hypot(slopeX, slopeZ) * downhillRun;
+      const slopeStorage = 1 - smoothstep(microReliefMetres * 0.25, microReliefMetres, downhillDrop);
+      if (slopeStorage <= 0.02) continue;
+      const neighborMean = (elevations[left] + elevations[right] + elevations[back] + elevations[front]) * 0.25;
+      const convergence = smoothstep(-0.08, 0.12, neighborMean - elevations[index]);
+      const worldX = originX + x * spacing;
+      const broad = terrainPuddleValueNoise(worldX * 0.041, worldZ * 0.041);
+      const detail = terrainPuddleValueNoise(worldX * 0.113 + 19.7, worldZ * 0.113 + 43.1);
+      const microDepression = mix(broad, detail, 0.34);
+      const susceptibility = Math.pow(slopeStorage * mix(microDepression, convergence, 0.18) * amplitude, 1.3);
+      const storageThreshold = mix(microCatchmentFillThreshold, 1.04, 1 - susceptibility);
+      if (storageThreshold >= 1) continue;
+      threshold[index] = Math.min(255, Math.max(1, Math.round(storageThreshold * 254) + 1));
+      hydrologyClass[index] = TERRAIN_PUDDLE_MICRO_CATCHMENT_CLASS;
+      microMask[index] = 1;
+      maximumPuddleAreaSquareMetres += cellArea;
+      const retentionFraction = clamp01(
+        (1 - storageThreshold) / Math.max(1 - microCatchmentFillThreshold, Number.EPSILON)
+      );
+      maximumPuddleVolumeCubicMetres += microReliefMetres * 0.5 * retentionFraction * cellArea;
+    }
+  }
+  await budget.yieldIfNeeded(signal);
+  return {
+    catchmentCount: countConnectedCatchments(microMask, valid, width, height),
+    maximumPuddleAreaSquareMetres,
+    maximumPuddleVolumeCubicMetres
+  };
 }
 
 function encodeClosedBasins(

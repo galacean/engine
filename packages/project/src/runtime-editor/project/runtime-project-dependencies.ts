@@ -101,6 +101,15 @@ function sameStringArray(a: readonly string[] | undefined, b: readonly string[] 
   return true;
 }
 
+// Lazy previews and preparation caches retain descriptor identities across draft revisions.
+function withDependencies(file: AssetFile, dependencies: readonly string[] | undefined): AssetFile {
+  if (sameStringArray(file.dependencies, dependencies)) return file;
+  const next = { ...file };
+  if (dependencies === undefined) delete next.dependencies;
+  else next.dependencies = dependencies.slice();
+  return next;
+}
+
 function sameAssetParams(
   a: Readonly<Record<string, unknown>> | undefined,
   b: Readonly<Record<string, unknown>> | undefined
@@ -287,36 +296,33 @@ export class RuntimeDependencyMaintenance {
 
   /** Called after analysis, or before a query/commit. Missing content is never fetched here. */
   refresh(pack: RuntimeProjectPackage, analyzedScripts?: Readonly<Record<string, readonly string[]>>): void {
-    const scripts = pack.project.files.filter((f) => f.type === "script");
-    if (analyzedScripts) {
-      for (const file of scripts) {
+    const files = pack.project.files;
+    const scripts = analyzedScripts ? undefined : this.matchingScripts(pack);
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (file.type !== "script") continue;
+      if (analyzedScripts) {
         const refs = analyzedScripts[file.virtualPath];
         if (!refs) throw new Error(`Missing analyzed Script dependencies: '${file.virtualPath}'`);
-        file.dependencies = [...new Set(refs)];
-      }
-      this.rememberScripts(pack);
-    } else if (this.needsScriptAnalysis(pack)) {
-      // Direct draft users can supply an analyzer-backed Script format.
-      const dependencies: Record<string, readonly string[]> = {};
-      for (const file of scripts) {
+        files[i] = withDependencies(file, [...new Set(refs)]);
+      } else if (scripts) {
+        files[i] = withDependencies(file, scripts.files.get(file.virtualPath)!.dependencies);
+      } else {
+        // Direct draft users can supply an analyzer-backed Script format.
         const refs = extractAssetDependencies(file, pack.contents[file.virtualPath], this.formats.get(file.type));
         if (refs === undefined) throw new Error(`Analyze script imports before inspecting '${file.virtualPath}'`);
-        dependencies[file.virtualPath] = refs;
+        files[i] = withDependencies(file, refs);
       }
-      this.refresh(pack, dependencies);
-      return;
-    } else {
-      const snapshot = this.matchingScripts(pack);
-      for (const file of scripts) file.dependencies = [...snapshot!.files.get(file.virtualPath)!.dependencies];
-      this.rememberScripts(pack);
     }
-    for (const file of pack.project.files) {
+    this.rememberScripts(pack);
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
       if (file.type === "script") continue;
       const cached = this.assets.get(file.virtualPath),
         content = pack.contents[file.virtualPath],
         format = this.formats.get(file.type);
       if (format?.referenceTypes?.length === 0) {
-        file.dependencies = [];
+        files[i] = withDependencies(file, []);
         this.assets.delete(file.virtualPath);
         continue;
       }
@@ -332,7 +338,7 @@ export class RuntimeDependencyMaintenance {
           (content !== undefined || file.dependencies !== undefined)) ||
           hydrated)
       ) {
-        file.dependencies = [...cached.dependencies];
+        files[i] = withDependencies(file, cached.dependencies);
         if (hydrated) this.remember(pack, file, cached.dependencies);
         // Exact equality is already established. Adopt the current immutable string
         // so subsequent checks of this draft do not scan a detached equal string again.
@@ -340,9 +346,9 @@ export class RuntimeDependencyMaintenance {
       } else {
         const refs = extractAssetDependencies(file, content, format);
         if (refs !== undefined) {
-          file.dependencies = refs;
+          files[i] = withDependencies(file, refs);
           this.remember(pack, file, refs);
-        } else if (content !== undefined || file.dependencies === undefined) delete file.dependencies;
+        } else if (content !== undefined) files[i] = withDependencies(file, undefined);
       }
     }
   }

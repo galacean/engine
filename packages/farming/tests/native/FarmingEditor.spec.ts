@@ -89,6 +89,17 @@ it("executes all farming operations through the Editor facade and verifies farmi
   const target = {groundId:plot.groundId, cellX:plot.cellX, cellZ:plot.cellZ};
   expect((await farm.inspectCultivation({target})).value.canCultivate).toBe(true);
   expect((await farm.getAvailableActions({target:"native/a"})).value.length).toBeGreaterThan(0);
+  const untilledId = `${plot.groundId}/x${plot.cellX + 2}z${plot.cellZ}`;
+  const untilledActions = (await farm.getAvailableActions({target:untilledId})).value;
+  expect(untilledActions.find((a: any) => a.action === "hoe")).toMatchObject({ action: "hoe", enabled: true });
+  const collidedActions = (await farm.getAvailableActions({target:`${untilledId}-2`})).value;
+  expect(collidedActions.find((a: any) => a.action === "hoe")).toMatchObject({ action: "hoe", enabled: true });
+  const minusZeroActions = (await farm.getAvailableActions({target:`${plot.groundId}/x-0z${plot.cellZ + 2}`})).value;
+  expect(minusZeroActions.find((a: any) => a.action === "hoe")).toMatchObject({ action: "hoe", enabled: true });
+  // Nonexistent string plotId resolving to an already-occupied cell must not borrow the occupant's actions.
+  const spoofedOccupiedId = `${plot.groundId}/x${plot.cellX}z${plot.cellZ}-99`;
+  const spoofedOccupiedActions = (await farm.getAvailableActions({target:spoofedOccupiedId})).value;
+  expect(spoofedOccupiedActions.every((a: any) => a.enabled === false)).toBe(true);
   await farm.updatePlot({plotId:"native/a",patch:{label:"代理试验田"}});
   expect(f.area.service.getPlot("native/a")!.label).toBe("代理试验田");
   await farm.generateItems({itemType:"harvest-basket",count:1,groundId:target.groundId,position:[20,0,20]});

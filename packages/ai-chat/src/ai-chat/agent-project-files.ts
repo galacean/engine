@@ -91,8 +91,10 @@ export function projectDeclarationModules(
   // Declaration collection is one operation: enumerate providers once, while
   // rebuilding on the next execution so edits and provider changes stay visible.
   const snapshot = files.snapshot();
-  return modules.map((module) => ({
-    ...module,
-    source: snapshot.read(snapshot.kind(declarationPath(module.id)) === "file" ? declarationPath(module.id) : module.id)
-  }));
+  return modules.map((module) => {
+    const source = snapshot.read(
+      snapshot.kind(declarationPath(module.id)) === "file" ? declarationPath(module.id) : module.id
+    );
+    return source === module.source ? module : { ...module, source };
+  });
 }

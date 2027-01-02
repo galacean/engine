@@ -18,7 +18,8 @@ export function createSeedWorldAgentDefinition(
   nativeEditor?: RuntimeNativeEditor,
   options: { extraSkillNames?: Iterable<string> } = {}
 ): AgentApplicationDefinition {
-  const toolNames = createSeedWorldTools(application).map(tool => tool.name);
+  const worldTools = createSeedWorldTools(application);
+  const toolNames = worldTools.map(tool => tool.name);
   const components = application.parameterAuthoring?.describe() as { type: string }[] | undefined;
   return {
     scriptApi: nativeEditor
@@ -35,7 +36,7 @@ export function createSeedWorldAgentDefinition(
     runtimeDiagnostics: nativeEditor ? () => nativeEditor.runtimeDiagnostics() : undefined,
     toolNames: [...toolNames, ...(nativeEditor?.tools.map(tool => tool.name) ?? [])],
     beginEdit: (executionId, signal) => nativeEditor
-      ? beginSeedWorldProjectEdit(application, nativeEditor, executionId, signal)
+      ? beginSeedWorldProjectEdit(application, nativeEditor, executionId, signal, worldTools)
       : application.beginEdit(executionId, signal),
     provideWorldThumbnail: () => application.getWorldThumbnail()
   };

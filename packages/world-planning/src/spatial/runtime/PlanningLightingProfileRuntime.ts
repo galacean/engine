@@ -16,8 +16,13 @@ export class PlanningLightingProfileRuntime {
     private readonly lighting: Pick<
       TerrainLightingRuntime,
       "setTimeOfDayLightingProfile" | "setTuning" | "setVisibility" | "applyVisualTuning"
-    >
+    > &
+      Partial<Pick<TerrainLightingRuntime, "setDayPostProcessBaseline">>
   ) {}
+
+  setDayPostProcessBaseline(patch?: Parameters<TerrainLightingRuntime["setDayPostProcessBaseline"]>[0]): void {
+    this.lighting.setDayPostProcessBaseline?.(patch);
+  }
 
   get asset(): JSONAsset | undefined {
     return this.resource;

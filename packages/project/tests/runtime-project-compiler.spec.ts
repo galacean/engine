@@ -148,14 +148,28 @@ it("retries failed source preparation and invalidates when a dependency disappea
   await expect(prepareProjectSources(project, load)).rejects.toThrow("Cannot resolve project asset");
 });
 
-it("does not cache a source hydration callback that leaves the referenced source unavailable", async () => {
-  const project: RuntimeProjectPackage = { version: RUNTIME_PROJECT_SAVE_VERSION, project: { scene: "main", files: [
-    { virtualPath: "main", path: "main", type: "Scene" }, { virtualPath: "nested", path: "nested", type: "Prefab" }
-  ] }, contents: { main: JSON.stringify({ asset: { version: "2.0" }, ref: { $ref: "nested" } }) } };
-  let calls = 0;
-  await prepareProjectSources(project, async () => { calls++; });
-  await prepareProjectSources(project, async () => { calls++; });
-  expect(calls).toBe(2);
+it.each(["Scene", "Prefab"])("retries an unhydrated shared Prefab with a %s first in the manifest", async (first) => {
+  const source = (ref?: string) => JSON.stringify({ asset: { version: "2.0" }, ref: ref && { $ref: ref } });
+  const files = ["main", "other", "nested", "leaf"].map((path, i) => ({
+    virtualPath: path, path, type: i < 2 ? "Scene" : "Prefab"
+  }));
+  const project: RuntimeProjectPackage = {
+    version: RUNTIME_PROJECT_SAVE_VERSION,
+    project: { scene: "main", files: first === "Scene" ? files : files.reverse() },
+    contents: { main: source("nested"), other: source("nested") }
+  };
+  const calls: string[] = [];
+  const load = async (path: string) => {
+    calls.push(path);
+    await Promise.resolve();
+    if (calls.length > 1) project.contents[path] = source(path === "nested" ? "leaf" : "nested");
+  };
+  await prepareProjectSources(project, load);
+  expect(calls).toEqual(["nested"]);
+  await prepareProjectSources(project, load);
+  expect(calls).toEqual(["nested", "nested", "leaf"]);
+  await prepareProjectSources(structuredClone(project), load);
+  expect(calls).toHaveLength(3);
 });
 
 

@@ -17,6 +17,50 @@ export class PlanningWorkerClient {
   private sequence = 0;
   private inFlight = false;
   private idleReleaseTimer?: ReturnType<typeof setTimeout>;
+  private visibilityListener?: () => void;
+  static readonly IDLE_WORKER_RELEASE_MS = 45_000;
+  private releaseIdleWorkerNow(): void {
+    if (this.idleReleaseTimer !== undefined) {
+      clearTimeout(this.idleReleaseTimer);
+      this.idleReleaseTimer = undefined;
+    }
+    if (!this.inFlight && !this.queued && !this.active && this.worker) {
+      this.releaseWorker();
+    }
+  }
+  private attachVisibilityListener(): void {
+    if (
+      this.visibilityListener ||
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function"
+    ) {
+      return;
+    }
+    this.visibilityListener = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        this.releaseIdleWorkerNow();
+      }
+    };
+    document.addEventListener("visibilitychange", this.visibilityListener);
+  }
+  private detachVisibilityListener(): void {
+    if (!this.visibilityListener) return;
+    if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+      document.removeEventListener("visibilitychange", this.visibilityListener);
+    }
+    this.visibilityListener = undefined;
+  }
+  private scheduleIdleRelease(): void {
+    if (this.idleReleaseTimer !== undefined) clearTimeout(this.idleReleaseTimer);
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      this.releaseIdleWorkerNow();
+      return;
+    }
+    this.idleReleaseTimer = setTimeout(() => {
+      this.idleReleaseTimer = undefined;
+      this.releaseIdleWorkerNow();
+    }, PlanningWorkerClient.IDLE_WORKER_RELEASE_MS);
+  }
   private known = new WeakMap<SemanticResult, number>();
   private base: SemanticResult | undefined;
   private queued: PlanningWorkerRequest | null = null;
@@ -99,6 +143,7 @@ export class PlanningWorkerClient {
     const worker = (this.worker = new Worker(new URL("./WorldPlanning.worker.ts", import.meta.url), {
       type: "module"
     }));
+    this.attachVisibilityListener();
     worker.onmessage = ({ data }: MessageEvent<PlanningWorkerResponse>) => {
       if (this.worker !== worker) return;
       if (data.type === "progress") {
@@ -156,11 +201,7 @@ export class PlanningWorkerClient {
       }
       this.dispatch();
       if (!this.inFlight && !this.queued && !this.active) {
-        if (this.idleReleaseTimer !== undefined) clearTimeout(this.idleReleaseTimer);
-        this.idleReleaseTimer = setTimeout(() => {
-          this.idleReleaseTimer = undefined;
-          if (!this.inFlight && !this.queued && !this.active && this.worker) this.releaseWorker();
-        }, 400);
+        this.scheduleIdleRelease();
       }
     };
     worker.onerror = (event) => {
@@ -216,6 +257,11 @@ export class PlanningWorkerClient {
     this.active = null;
   }
   private releaseWorker(): void {
+    if (this.idleReleaseTimer !== undefined) {
+      clearTimeout(this.idleReleaseTimer);
+      this.idleReleaseTimer = undefined;
+    }
+    this.detachVisibilityListener();
     this.worker?.terminate();
     this.worker = null;
     this.inFlight = false;

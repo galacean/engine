@@ -11,15 +11,34 @@ import {
   applyWaterSurfaceDepthResponseV2Uniforms,
   applyWaterSurfaceLightingV2Uniforms
 } from "../surface/WaterSurfaceAppearanceV2UniformBinding";
-import { assertSupportedOceanRenderContract } from "./OceanRenderContract";
+import { OCEAN_LOOK } from "../../authoring/ocean/presets/OceanLook";
+import { assertSupportedOceanRenderContract, createOceanTuningFromRenderContract } from "./OceanRenderContract";
+import type { OceanRuntimeTuning } from "./OceanRuntimeTuning";
 
 const OCEAN_FOAM_MACRO = ShaderMacro.getByName("MATERIAL_OCEAN_FOAM");
 const WATER_REFRACTION_MACRO = ShaderMacro.getByName("MATERIAL_WATER_REFRACTION");
 
+export function bindOceanSurfaceFoamUniforms(
+  shaderData: ShaderData,
+  foam: OceanRuntimeTuning["surfaceFoam"],
+  detailed = true
+): void {
+  shaderData.setVector4("material_OceanSurfaceFoamColor", new Vector4(...foam.color));
+  if (!detailed) return;
+  shaderData.setVector4(
+    "material_OceanSurfaceFoamParameters",
+    new Vector4(foam.enabled ? 1 : 0, foam.baseAmount, foam.subTiling, foam.speed)
+  );
+  shaderData.setVector4(
+    "material_OceanSurfaceFoamMapping",
+    new Vector4(foam.subSpeed, foam.distortion, foam.tiling[0], foam.tiling[1])
+  );
+}
+
 export function bindOceanRenderContractUniforms(
   material: Material,
   contract: CompiledWaterRenderContractV1,
-  options?: Readonly<{ enableSurfaceFeatureMacros?: boolean }>
+  options?: Readonly<{ enableSurfaceFeatureMacros?: boolean; surfaceFoam?: OceanRuntimeTuning["surfaceFoam"] }>
 ): void {
   assertSupportedOceanRenderContract(contract);
   const shaderData = material.shaderData;
@@ -40,6 +59,8 @@ export function bindOceanRenderContractUniforms(
     if (effect.outputs.refractionSuppression !== undefined)
       shaderData.setFloat(property("refractionSuppression"), effect.outputs.refractionSuppression);
   });
+  const foam = options?.surfaceFoam ?? createOceanTuningFromRenderContract(contract).surfaceFoam;
+  bindOceanSurfaceFoamUniforms(shaderData, foam, enableSurfaceFeatureMacros);
   if (enableSurfaceFeatureMacros) {
     if (contract.look.foam.enabled) shaderData.enableMacro(OCEAN_FOAM_MACRO);
     else shaderData.disableMacro(OCEAN_FOAM_MACRO);
@@ -50,11 +71,18 @@ export function bindOceanRenderContractUniforms(
     if (appearance.refraction.enabled) shaderData.enableMacro(WATER_REFRACTION_MACRO);
     else shaderData.disableMacro(WATER_REFRACTION_MACRO);
   }
-  const foamRgb = Number.parseInt(contract.look.foam.color.replace("#", ""), 16);
-  shaderData.setVector4(
-    "material_OceanSurfaceFoamColor",
-    new Vector4(((foamRgb >> 16) & 255) / 255, ((foamRgb >> 8) & 255) / 255, (foamRgb & 255) / 255, 1)
-  );
+  if (contract.optics.caustics !== undefined) {
+    const existingCaustics = shaderData.getVector4("material_OceanCausticsParameters");
+    shaderData.setVector4(
+      "material_OceanCausticsParameters",
+      new Vector4(
+        contract.optics.caustics ? 1 : 0,
+        existingCaustics?.y ?? OCEAN_LOOK.caustics.brightness,
+        existingCaustics?.z ?? OCEAN_LOOK.caustics.chromance,
+        existingCaustics?.w ?? OCEAN_LOOK.caustics.distortion
+      )
+    );
+  }
 }
 
 export interface OceanNearshoreBinding {

@@ -55,7 +55,12 @@ export interface ViewHit {
 }
 export type ViewCaptureMetadata = {
   capturedAt: string;
-  viewer: { position: number[]; forward: number[] };
+  viewer: {
+    position: number[];
+    forward: number[];
+    verticalFovDegrees?: number;
+    horizontalFovDegrees?: number;
+  };
 };
 export interface ViewFrame {
   image: PhotoImage;
@@ -566,6 +571,7 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
       const found = new Map<
         string,
         {
+          key: string;
           ref: ViewRef;
           visiblePixels: number;
           minX: number;
@@ -576,10 +582,11 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
           sumY: number;
         }
       >();
+      const width = x1 - x0;
+      let pixels: Uint8Array | undefined;
+      const resolved = new Map<number, { ref: ViewRef; key: string } | null>();
       if (selectedPixels) {
-        const width = x1 - x0,
-          pixels = frame.identities.read(x0, y0, width, y1 - y0);
-        const resolved = new Map<number, { ref: ViewRef; key: string } | null>();
+        pixels = frame.identities.read(x0, y0, width, y1 - y0);
         for (let y = y0; y < y1; y++)
           for (let x = x0; x < x1; x++) {
             if (!mask[y * frame.width + x]) continue;
@@ -607,6 +614,7 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
               item.sumY += y;
             } else {
               found.set(key, {
+                key,
                 ref: { ...ref },
                 visiblePixels: 1,
                 minX: x,
@@ -621,32 +629,81 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
       }
       const scaleX = frame.image.width / frame.width,
         scaleY = frame.image.height / frame.height;
-      const all: RegionItem[] = [...found.values()]
-        .sort((a, b) => b.visiblePixels - a.visiblePixels)
-        .map(({ ref, visiblePixels, minX, minY, maxX, maxY, sumX, sumY }) => ({
-          ref,
-          visiblePixels,
-          screenBounds: [
-            quantizeAnnotationCoord(minX * scaleX),
-            quantizeAnnotationCoord(minY * scaleY),
-            quantizeAnnotationCoord((maxX + 1) * scaleX),
-            quantizeAnnotationCoord((maxY + 1) * scaleY)
-          ],
-          screenCenter: [
-            quantizeAnnotationCoord((sumX / visiblePixels + 0.5) * scaleX),
-            quantizeAnnotationCoord((sumY / visiblePixels + 0.5) * scaleY)
-          ]
-        }));
-      const items = all.slice(offset, offset + limit);
+      const sorted = [...found.values()].sort((a, b) => b.visiblePixels - a.visiblePixels);
+      const page = sorted.slice(offset, offset + limit).map((entry) => ({
+        ...entry,
+        meanX: entry.sumX / entry.visiblePixels,
+        meanY: entry.sumY / entry.visiblePixels,
+        bestX: entry.minX,
+        bestY: entry.minY,
+        bestDistSq: Infinity
+      }));
+      if (pixels && page.length > 0) {
+        const pageByKey = new Map(page.map((entry) => [entry.key, entry]));
+        const targetByIdentity = new Map<number, (typeof page)[number]>();
+        for (const [identity, cached] of resolved) {
+          if (!cached) continue;
+          const target = pageByKey.get(cached.key);
+          if (target) targetByIdentity.set(identity, target);
+        }
+        let scanMinX = x1,
+          scanMinY = y1,
+          scanMaxX = x0,
+          scanMaxY = y0;
+        for (const entry of page) {
+          if (entry.minX < scanMinX) scanMinX = entry.minX;
+          if (entry.minY < scanMinY) scanMinY = entry.minY;
+          if (entry.maxX > scanMaxX) scanMaxX = entry.maxX;
+          if (entry.maxY > scanMaxY) scanMaxY = entry.maxY;
+        }
+        for (let y = scanMinY; y <= scanMaxY; y++)
+          for (let x = scanMinX; x <= scanMaxX; x++) {
+            if (!mask[y * frame.width + x]) continue;
+            const target = targetByIdentity.get(
+              decodeViewIdentity(pixels, ((y - y0) * width + x - x0) * 4, frame.identities.identityBits)
+            );
+            if (!target) continue;
+            const dx = x - target.meanX,
+              dy = y - target.meanY,
+              distSq = dx * dx + dy * dy;
+            if (distSq < target.bestDistSq) {
+              target.bestDistSq = distSq;
+              target.bestX = x;
+              target.bestY = y;
+            }
+          }
+      }
+      const items: RegionItem[] = page.map(
+        ({ ref, visiblePixels, minX, minY, maxX, maxY, meanX, meanY, bestX, bestY }) => {
+          const estimatedPosition = pixels
+            ? frame.identities.estimatedPosition(pixels, ((bestY - y0) * width + bestX - x0) * 4, bestX, bestY)
+            : undefined;
+          return {
+            ref,
+            ...(estimatedPosition !== undefined ? { estimatedPosition } : {}),
+            visiblePixels,
+            screenBounds: [
+              quantizeAnnotationCoord(minX * scaleX),
+              quantizeAnnotationCoord(minY * scaleY),
+              quantizeAnnotationCoord((maxX + 1) * scaleX),
+              quantizeAnnotationCoord((maxY + 1) * scaleY)
+            ],
+            screenCenter: [
+              quantizeAnnotationCoord((meanX + 0.5) * scaleX),
+              quantizeAnnotationCoord((meanY + 0.5) * scaleY)
+            ]
+          };
+        }
+      );
       return {
         snapshotId: id,
         currentScene: state === this.currentState(),
         items,
-        matchedCount: all.length,
+        matchedCount: sorted.length,
         selectedPixels,
         unregisteredPixels,
-        complete: offset + items.length >= all.length,
-        nextOffset: offset + items.length < all.length ? offset + items.length : undefined
+        complete: offset + items.length >= sorted.length,
+        nextOffset: offset + items.length < sorted.length ? offset + items.length : undefined
       };
     } finally {
       releaseReadback();
@@ -721,7 +778,7 @@ export class SeedWorldViewSnapshots implements ConversationImageResources {
       coordinateSpace: "image-pixels-top-left",
       imageAnnotation: annotated ? "colored freehand marks; queries use original pixels, never the ink" : "none",
       scope:
-        "This image is already in context. Freehand marks are visual hints, not object selections. Interpret the image, marks and user text together to identify the intended location or object. A mark does not automatically define a filled region. Use pick according to its location or object workflow."
+        "This image is already in context. Freehand marks are visual hints, not object selections. Interpret the image, marks and user text together to identify the intended location or object. A mark does not automatically define a filled region. When picking a placement spot inside a broad mark that spans multiple depths, water or obstacles, batch multiple candidate open-ground pixels in one pick.points call rather than probing one point per turn."
     });
   }
   private pruneVersions(id: string, entry: SnapshotEntry): void {

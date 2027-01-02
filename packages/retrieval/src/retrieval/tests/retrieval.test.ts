@@ -114,6 +114,21 @@ test("literal keywords rank by coverage, exact name, name, tags, then descriptio
   assert.match(searchAssetsToolContract.inputSchema.shape.query.description!, /关键词/);
 });
 
+test("bilingual queries match English asset directory slugs as a fallback tier without altering higher-priority matches", async () => {
+  const castleRocks = source("prop/castle-rocks-small", "小型岩石组", "低多边形灰褐色大石簇");
+  const snowRock = source("prop/rock-snow", "覆雪石头堆", "积雪覆盖的石头");
+  const f = fixture([castleRocks, snowRock]),
+    library = await RetrievalLibrary.open(f.url, { storage: f.storage });
+  const result = await library.searchAssets({ query: "石头 rock", type: "model" });
+  assert.deepEqual(
+    result.matches.map((item) => item.name),
+    ["覆雪石头堆", "小型岩石组"]
+  );
+  // Structural storage prefixes (assets/model/prop/...) must not match every asset on "model" or "prop" queries.
+  assert.equal((await library.searchAssets({ query: "大象 model", type: "model" })).matchedCount, 0);
+  assert.equal((await library.searchAssets({ query: "雕像 prop", type: "model" })).matchedCount, 0);
+});
+
 test("keyword normalization and deterministic pagination do not depend on ICU or a dictionary", async () => {
   const input = [source("b", "Wood Table", "家具"), source("a", "Wood Table", "家具")];
   const f = fixture(input),

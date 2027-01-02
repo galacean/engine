@@ -1,11 +1,11 @@
 ---
 name: assets-use-prefab
-description: 放置已有 Prefab，或修改 Prefab 实例及其共享模板时使用。
+description: 新建、放置已有 Prefab，或修改 Prefab 实例及其共享模板时使用。
 ---
 
 # 使用 Prefab
 
-用 `entity.create({scene,name,prefab:virtualPath})` 创建关联的 Prefab 实例；新建 Prefab 资产通过 `editor.asset.create({ path, type: "Prefab", content: JSON.stringify(source) })`（接口按需用 `lookup_execute_api` 查，完整声明在[原生编辑 API](declare/editor/native/api.d.ts)，`content` 为 JSON 字符串，编码 `asset: { version: "2.0" }`、`root`、`entities`、`components`，结构见 [Scene/Prefab 数据](declare/editor/native/source.d.ts)）。
+用 `entity.create({scene,name,prefab:virtualPath})` 创建关联的 Prefab 实例；新建 Prefab 资产通过 `editor.asset.create({ path, type: "Prefab", content: JSON.stringify(source) })`（接口按需用 `lookup_execute_api` 查，完整声明在[原生编辑 API](declare/editor/native/api.d.ts)，`content` 为 JSON 字符串，编码 `asset: { version: "2.0" }`、`root`、`entities`、`components`，结构见 [Scene/Prefab 数据](declare/editor/native/source.d.ts)）。若新建的几何体 Prefab 无现成网格或材质资产可复用，按 [网格与材质](skills/assets/mesh-material/SKILL.md) 先创建配套的 `.mesh`（`PrimitiveMesh`）与 `.mat`（`Material`）资产供 `MeshRenderer` 的 `$ref` 引用（运行时编辑器无内置几何体虚拟路径）。
 
 需要确认已有 Prefab/GLB 的静态尺寸时，对引用的 `.glb` 路径调用 `editor.asset.read({ paths: [glbPath] })` 读取 `bounds: { min, max }`。
 

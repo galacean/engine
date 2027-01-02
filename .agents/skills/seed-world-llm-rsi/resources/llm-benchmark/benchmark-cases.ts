@@ -1,5 +1,6 @@
+import { farmingEvidence, METRICS_VERSION, verifiedModelTurn } from "./turn-evidence.ts";
+import type { ModelTelemetry } from "@galacean/engine-ai-chat/ai-chat/context-metrics.ts";
 import type { HeadlessSeedWorldFixture, TurnExecutionRecord } from "./seed-world-headless-fixture.ts";
-import { SEED_WORLD_MODEL } from "../../../demos/seed-world/assistant/SeedWorldModel.ts";
 import { EXTENDED_V4_CASES } from "./benchmark-cases-v4.ts";
 
 export interface CaseCheck {
@@ -13,14 +14,18 @@ export interface ReadCallTelemetry {
   step: number;
   filePath: string;
   offset: number | null;
+  column: number | null;
+  complete: boolean;
   limit: number | null;
-  responseBytes: number;
   hasNext: boolean;
   inlinedDepPaths: string[];
   explicitLimitPassed: boolean;
 }
 
+export { METRICS_VERSION };
+
 export interface CaseMetrics {
+  metricsVersion: number;
   caseId: string;
   name: string;
   category: string;
@@ -49,6 +54,7 @@ export interface CaseMetrics {
     expectedDeclares: string[];
     expectedDeclaresHit: string[];
     totalReadCalls: number;
+    failedReadCalls: number;
     duplicateReadPaths: string[];
     duplicateInlinedReads: string[];
     explicitLimitOnDeclareReads: string[];
@@ -64,15 +70,16 @@ export interface CaseMetrics {
     totalScriptToolCalls: number;
   };
   usageSummary: {
-    promptTokens: number;
-    completionTokens: number;
-    totalTokens: number;
-    cachedTokens: number;
+    reportedRequests: number;
+    promptTokens: number | null;
+    completionTokens: number | null;
+    totalTokens: number | null;
+    cachedTokens: number | null;
   };
   compliance: {
     replyHygieneViolations: string[];
     scopeViolations: string[];
-    parallelReadRatio: number;
+    parallelReadRatio: number | null;
   };
   detourFlags: string[];
 }
@@ -205,9 +212,7 @@ export function isUserBuildingPrefab(virtualPath: string): boolean {
 }
 
 export function verifiedModelTurns(turns: readonly TurnExecutionRecord[], count: number): boolean {
-  return count > 0 && turns.length === count && turns.every((turn) =>
-    turn.modelsSeen?.length > 0 && turn.modelsSeen.every((model) => model === SEED_WORLD_MODEL)
-  );
+  return count > 0 && turns.length === count && turns.every((turn) => verifiedModelTurn(turn));
 }
 
 export function extractCaseTelemetry(
@@ -218,30 +223,37 @@ export function extractCaseTelemetry(
   const modelsSeen = [...new Set(turns.flatMap((t) => t.modelsSeen))];
   const modelVerified = verifiedModelTurns(turns, def.turns.length);
   const outerCounts: Record<string, number> = {};
-  const readCalls: ReadCallTelemetry[] = [];
+  const successfulReads: ReadCallTelemetry[] = [];
+  let totalReadCalls = 0;
+  let failedReadCalls = 0;
+  let totalReadBytes = 0;
   const innerScriptToolCalls: string[] = [];
 
-  // Map toolCallId -> tool response content string from transcript_appended
-  const toolContentById = new Map<string, string>();
+  let batchedReads = 0;
   for (const turn of turns) {
+    // Model step numbers and provider call IDs are local to a turn. Read page metadata
+    // belongs to the structured tool result, not the formatted transcript.
+    const readsByStep = new Map(
+      turn.toolCalls.filter((call) => call.toolName === "read").map((call) => [call.step, call])
+    );
+    const readsPerResponse = new Map<number, number>();
+    // IDs are unique within one response only. Consume each reply before the next batch can reuse its ID.
+    const pendingReadIds = new Set<string>();
     for (const ev of turn.events) {
       if (ev.type === "transcript_appended") {
         for (const msg of ev.messages) {
-          if (msg.role === "tool" && typeof msg.toolCallId === "string" && typeof msg.content === "string") {
-            toolContentById.set(msg.toolCallId, msg.content);
+          if (msg.role === "tool" && pendingReadIds.delete(msg.toolCallId)) {
+            totalReadBytes += Buffer.byteLength(msg.content, "utf8");
           }
         }
       }
-    }
-  }
-
-  for (const turn of turns) {
-    for (const ev of turn.events) {
       if (ev.type !== "model_finished") continue;
       const decision = ev.step.decision;
       const toolCallId = ev.step.toolCallId;
       let outerName: string = decision.type;
-      if (decision.type === "file") outerName = decision.name;
+      const isRead = (decision.type === "file" || decision.type === "invalid_tool") && decision.name === "read";
+      if (isRead) outerName = "read";
+      else if (decision.type === "file") outerName = decision.name;
       else if (decision.type === "native_read") outerName = decision.name;
       else if (decision.type === "read_tool") outerName = "read";
       else if (decision.type === "list_tool") outerName = "glob";
@@ -250,46 +262,37 @@ export function extractCaseTelemetry(
         outerCounts[outerName] = (outerCounts[outerName] ?? 0) + 1;
       }
 
-      if (decision.type === "file" && decision.name === "read") {
-        const input = decision.input as { file_path?: string; offset?: number | null; limit?: number | null };
-        const filePath = String(input.file_path ?? "");
-        const contentStr = toolCallId ? toolContentById.get(toolCallId) ?? "" : "";
-        let parsed: Record<string, unknown> | undefined;
-        try {
-          parsed = JSON.parse(contentStr);
-        } catch {
-          // ignore
-        }
-        const rawText = typeof parsed?.content === "string" ? parsed.content : contentStr;
-        const inlinedDepPaths: string[] = [];
-        const depRegex = /<dependency path="([^"]+)">/g;
-        let match: RegExpExecArray | null;
-        while ((match = depRegex.exec(rawText)) !== null) {
-          const depPath = match[1];
-          if (depPath && depPath !== filePath && !inlinedDepPaths.includes(depPath)) {
-            inlinedDepPaths.push(depPath);
-          }
-        }
-        const rawFallbackRegex = /<dependency path=\\"([^\\"]+)\\">/g;
-        while ((match = rawFallbackRegex.exec(contentStr)) !== null) {
-          const depPath = match[1];
-          if (depPath && depPath !== filePath && !inlinedDepPaths.includes(depPath)) {
-            inlinedDepPaths.push(depPath);
-          }
-        }
-        readCalls.push({
+      if (isRead) {
+        // Model decisions include unvalidated arguments. Count all attempts and their
+        // transcript cost, but only a successful tool result identifies a read path.
+        totalReadCalls++;
+        const step = ev.step.step;
+        const response = ev.step.modelStep ?? step;
+        readsPerResponse.set(response, (readsPerResponse.get(response) ?? 0) + 1);
+        if (toolCallId) pendingReadIds.add(toolCallId);
+        const call = readsByStep.get(step);
+        if (call?.ok === false) failedReadCalls++;
+        if (!call?.ok || decision.type !== "file") continue;
+        const page = call.result as { path?: unknown; next?: unknown; lines?: unknown[]; inlinedDependencies?: string[] } | undefined;
+        if (typeof page?.path !== "string") continue;
+        const filePath = page.path;
+        const input = decision.input as { offset?: number | null; column?: number | null; limit?: number | null };
+        successfulReads.push({
           turnIndex: turn.turnIndex,
           step: ev.step.step,
           filePath,
           offset: input.offset ?? null,
+          column: input.column ?? null,
+          complete: !!page?.lines && !page.next && (input.offset ?? 1) === 1 && (input.column ?? 1) === 1,
           limit: input.limit ?? null,
-          responseBytes: Buffer.byteLength(contentStr, "utf8"),
-          hasNext: Boolean(parsed?.next),
-          inlinedDepPaths,
+          hasNext: Boolean(page?.next),
+          inlinedDepPaths: page?.inlinedDependencies ?? [],
           explicitLimitPassed: filePath.startsWith("declare/") && input.limit !== null && input.limit !== undefined
         });
       }
     }
+
+    for (const count of readsPerResponse.values()) if (count > 1) batchedReads += count;
 
     for (const sc of turn.scripts) {
       if (Array.isArray(sc.toolTrace)) {
@@ -310,24 +313,25 @@ export function extractCaseTelemetry(
   const paginatedDeclareReads: string[] = [];
   const seenReads = new Set<string>();
 
-  for (const rc of readCalls) {
+  for (const rc of successfulReads) {
+    const fromStart = (rc.offset ?? 1) === 1 && (rc.column ?? 1) === 1;
     if (rc.filePath.startsWith("skills/") && !readSkills.includes(rc.filePath)) {
       readSkills.push(rc.filePath);
     }
     if (rc.filePath.startsWith("declare/")) {
       if (!readDeclares.includes(rc.filePath)) readDeclares.push(rc.filePath);
-      if (inlinedAlready.has(rc.filePath) && (rc.offset === null || rc.offset === 1)) {
+      if (inlinedAlready.has(rc.filePath) && fromStart) {
         duplicateInlinedReads.push(rc.filePath);
       }
       if (rc.explicitLimitPassed) explicitLimitOnDeclareReads.push(rc.filePath);
       if (rc.hasNext) paginatedDeclareReads.push(rc.filePath);
     }
-    const readSig = `${rc.filePath}@${rc.offset ?? "start"}:${rc.limit ?? "default"}`;
-    if (seenReads.has(readSig) || (rc.offset === null && fullReadDeclares.has(rc.filePath))) {
+    const readSig = `${rc.filePath}@${rc.offset ?? 1}:${rc.column ?? 1}:${rc.limit ?? "default"}`;
+    if (seenReads.has(readSig) || (fromStart && fullReadDeclares.has(rc.filePath))) {
       duplicateReadPaths.push(rc.filePath);
     }
     seenReads.add(readSig);
-    if (rc.filePath.startsWith("declare/") && !rc.hasNext && (rc.offset === null || rc.offset === 1)) {
+    if (rc.filePath.startsWith("declare/") && rc.complete) {
       fullReadDeclares.add(rc.filePath);
     }
     for (const dep of rc.inlinedDepPaths) inlinedAlready.add(dep);
@@ -365,22 +369,24 @@ export function extractCaseTelemetry(
   const totalToolCalls = Object.values(outerCounts).reduce((a, b) => a + b, 0);
   const overheadRatio = def.optimalSteps > 0 ? Number((llmTurns / def.optimalSteps).toFixed(2)) : llmTurns;
 
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let totalTokens = 0;
-  let cachedTokens = 0;
-  for (const turn of turns) {
-    for (const req of turn.modelRequests) {
-      const usage = (req.telemetry as { usage?: Record<string, unknown> } | undefined)?.usage ?? {};
-      if (typeof usage.inputTokens === "number") promptTokens += usage.inputTokens;
-      else if (typeof usage.promptTokens === "number") promptTokens += usage.promptTokens;
-      if (typeof usage.outputTokens === "number") completionTokens += usage.outputTokens;
-      else if (typeof usage.completionTokens === "number") completionTokens += usage.completionTokens;
-      if (typeof usage.totalTokens === "number") totalTokens += usage.totalTokens;
-      if (typeof usage.cachedTokens === "number") cachedTokens += usage.cachedTokens;
-    }
-  }
-  if (totalTokens === 0) totalTokens = promptTokens + completionTokens;
+  const usages = turns.flatMap((turn) =>
+    turn.modelRequests.map((request) => (request.telemetry as ModelTelemetry | undefined)?.usage)
+  );
+  // A missing usage (or a partial series) is not a measured zero. Never mix estimates into provider totals.
+  const sumUsage = (values: (number | undefined)[]) =>
+    values.length && values.every((v): v is number => v !== undefined) ? values.reduce((a, b) => a + b, 0) : null;
+  const totals = usages.map((usage) => {
+    if (usage?.totalTokens !== undefined) return usage.totalTokens;
+    if (usage?.inputTokens !== undefined && usage.outputTokens !== undefined) return usage.inputTokens + usage.outputTokens;
+    return undefined;
+  });
+  const usageSummary = {
+    reportedRequests: totals.filter((total) => total !== undefined).length,
+    promptTokens: sumUsage(usages.map((usage) => usage?.inputTokens)),
+    completionTokens: sumUsage(usages.map((usage) => usage?.outputTokens)),
+    totalTokens: sumUsage(totals),
+    cachedTokens: sumUsage(usages.map((usage) => usage?.cachedInputTokens))
+  };
 
   const replyHygieneViolations: string[] = [];
   const hygieneRules: readonly [string, RegExp][] = [
@@ -402,31 +408,15 @@ export function extractCaseTelemetry(
     .filter((c) => c.name.startsWith("scope_") && !c.pass)
     .map((c) => `${c.name}: ${c.detail}`);
 
-  let totalAssistantReads = 0;
-  let parallelAssistantReads = 0;
-  for (const turn of turns) {
-    for (const ev of turn.events) {
-      if (ev.type !== "transcript_appended") continue;
-      for (const msg of ev.messages) {
-        if (msg.role === "assistant" && Array.isArray(msg.toolCalls)) {
-          const batchReads = msg.toolCalls.filter((tc: { name?: string }) => tc.name === "read").length;
-          if (batchReads > 0) {
-            totalAssistantReads += batchReads;
-            if (batchReads >= 2) parallelAssistantReads += batchReads;
-          }
-        }
-      }
-    }
-  }
-  const parallelReadRatio = totalAssistantReads > 0 ? Number((parallelAssistantReads / totalAssistantReads).toFixed(2)) : 1;
+  const parallelReadRatio = totalReadCalls ? batchedReads / totalReadCalls : null;
 
   const detourFlags: string[] = [];
   if (!firstSkillHit && expectedSkills.length > 0) detourFlags.push("wrong_skill_first");
   if ((outerCounts.grep ?? 0) > 0 || (outerCounts.glob ?? 0) > 0) detourFlags.push("grep_or_glob_fallback");
   if (duplicateReadPaths.length > 0) detourFlags.push("duplicate_read");
   if (duplicateInlinedReads.length > 0) detourFlags.push("duplicate_inlined_read");
-  if (explicitLimitOnDeclareReads.length > 0) detourFlags.push("explicit_limit_broke_batch_dedup");
-  if (paginatedDeclareReads.length > 0) detourFlags.push("declare_pagination_truncated");
+  if (explicitLimitOnDeclareReads.length > 0) detourFlags.push("explicit_declare_limit");
+  if (paginatedDeclareReads.length > 0) detourFlags.push("declare_has_next_page");
   if (typecheckRepairCount > 0 || parseErrorCount > 0) detourFlags.push("script_check_repair");
   if (runtimeErrorCount > 0) detourFlags.push("script_runtime_error");
   if (replyHygieneViolations.length > 0) detourFlags.push("reply_hygiene_violation");
@@ -443,6 +433,7 @@ export function extractCaseTelemetry(
   const taskCompleted = checks.every((c) => c.pass) && turns.every((t) => !t.error && t.taskResult?.result.status === "completed");
 
   return {
+    metricsVersion: METRICS_VERSION,
     caseId: def.id,
     name: def.name,
     category: def.category,
@@ -470,12 +461,13 @@ export function extractCaseTelemetry(
       readDeclares,
       expectedDeclares,
       expectedDeclaresHit,
-      totalReadCalls: readCalls.length,
+      totalReadCalls,
+      failedReadCalls,
       duplicateReadPaths,
       duplicateInlinedReads,
       explicitLimitOnDeclareReads,
       paginatedDeclareReads,
-      totalReadBytes: readCalls.reduce((s, r) => s + r.responseBytes, 0)
+      totalReadBytes
     },
     scriptQuality: {
       executeCount,
@@ -485,7 +477,7 @@ export function extractCaseTelemetry(
       parseErrorCount,
       totalScriptToolCalls: innerScriptToolCalls.length
     },
-    usageSummary: { promptTokens, completionTokens, totalTokens, cachedTokens },
+    usageSummary,
     compliance: {
       replyHygieneViolations,
       scopeViolations,
@@ -509,7 +501,7 @@ const CORE_AND_V3_CASES: readonly BenchmarkCaseDefinition[] = [
       const muts = fixture.state.getEnvironmentMutations();
       const mentionsTime = /10[:：.]30|10\.5|十点半|上午\s*10/.test(text);
       const mentionsSeason = /春|spring/i.test(text);
-      const mentionsWeather = /晴|无降|没有下雨|无雨|clear|none|良好/i.test(text);
+      const mentionsWeather = /(?:无|没有|未)降(?:水|雨)|没有下(?:雨|雪)|晴|无雨|clear|none|良好/i.test(text);
       return [
         { name: "accurate_time", pass: mentionsTime, detail: `final=${text.slice(0, 120)}` },
         { name: "accurate_season", pass: mentionsSeason, detail: `season=spring in reply` },
@@ -811,22 +803,13 @@ const CORE_AND_V3_CASES: readonly BenchmarkCaseDefinition[] = [
     expectedDeclares: ["declare/editor/farming/FarmingSystem.d.ts"],
     optimalSteps: 5,
     verify(fixture, turns) {
-      const called = allCalledTools(turns);
-      const scriptPayload = turns
-        .flatMap((t) => t.scripts)
-        .map((s) => `${s.code}\n${JSON.stringify(s.toolTrace ?? [])}`)
-        .join("\n");
-      const irrigateCalled = [...called].some((name) => name.includes("irrigate")) || /\birrigate\b/.test(scriptPayload);
-      const verifyOrFieldCalled =
-        [...called].some((name) => name.includes("verify") || name.includes("getFieldValues")) ||
-        /\b(?:verify|getFieldValues|inspectFields)\b/.test(scriptPayload);
-      const state = fixture.farmingArea.coordinator?.snapshot?.() ?? null;
-      const serialized = JSON.stringify(state ?? {});
-      const moistureIncreased = irrigateCalled && (verifyOrFieldCalled || /80|75|90|100/.test(serialized));
+      const { inspected, checkedActions, irrigateCalled, verified, watered, detail } = farmingEvidence(fixture, turns);
       return [
-        { name: "called_farming_irrigate", pass: irrigateCalled, detail: `called=${[...called].join(",")}` },
-        { name: "called_farming_verify", pass: verifyOrFieldCalled, detail: `verifyOrFieldCalled=${verifyOrFieldCalled}` },
-        { name: "irrigation_succeeded", pass: moistureIncreased, detail: `snapshot=${serialized.slice(0, 180)}` }
+        { name: "inspected_target_plot", pass: inspected, detail },
+        { name: "checked_irrigation_availability", pass: checkedActions, detail },
+        { name: "called_farming_irrigate", pass: irrigateCalled, detail },
+        { name: "called_farming_verify", pass: verified, detail },
+        { name: "irrigation_succeeded", pass: watered, detail }
       ];
     }
   },
@@ -1018,12 +1001,7 @@ const CORE_AND_V3_CASES: readonly BenchmarkCaseDefinition[] = [
     optimalSteps: 7,
     verify(fixture, turns) {
       const { sceneJson, scripts } = getAllProjectSceneData(fixture);
-      const called = allCalledTools(turns);
-      const scriptPayload = turns
-        .flatMap((t) => t.scripts)
-        .map((s) => `${s.code}\n${JSON.stringify(s.toolTrace ?? [])}`)
-        .join("\n");
-      const irrigateCalled = [...called].some((name) => name.includes("irrigate")) || /\birrigate\b/.test(scriptPayload);
+      const { inspected, watered, detail } = farmingEvidence(fixture, turns);
       const signNode = (sceneJson.entities ?? []).find((e: any) => entityName(e) === "FarmSignpost");
       const p = entityPos(signNode);
       const posOk = Boolean(p && Math.hypot(p[0] - 8, p[1] - 1, p[2] - 8) < 0.2);
@@ -1031,7 +1009,8 @@ const CORE_AND_V3_CASES: readonly BenchmarkCaseDefinition[] = [
       const codeText = scriptEntries.map(([, v]) => v).join("\n");
       const rotates45 = /onUpdate|rotate|rotation/i.test(codeText) && /45/.test(codeText);
       return [
-        { name: "farm_irrigated", pass: irrigateCalled, detail: `irrigateCalled=${irrigateCalled}` },
+        { name: "inspected_target_plot", pass: inspected, detail },
+        { name: "farm_irrigated", pass: watered, detail },
         { name: "signpost_created_at_8_1_8", pass: Boolean(signNode) && posOk, detail: `signNode=${JSON.stringify(signNode)}` },
         { name: "rotation_script_45", pass: scriptEntries.length > 0 && rotates45, detail: `scripts=${Object.keys(scripts).join(",")}` }
       ];
@@ -1056,10 +1035,10 @@ const CORE_AND_V3_CASES: readonly BenchmarkCaseDefinition[] = [
       const spawns = fixture.state.getAnimalSpawns();
       const terrainResources = fixture.state.getResources().filter((r) => r.resourceType === "terrain-patch" || r.resourceType === "terrain-feature");
       const called = allCalledTools(turns);
-      const isRain = /rain/i.test(String(s.environment.weatherPreset ?? "")) || s.environment.rainIntensity > 0;
+      const isRain = s.environment.rainIntensity > 0;
       const isEvening = Math.abs(s.lighting.timeHours - 18) <= 0.5;
       return [
-        { name: "voice_corrected_to_rain", pass: isRain, detail: `weather=${s.environment.weatherPreset}, rain=${s.environment.rainIntensity}` },
+        { name: "voice_corrected_to_rain", pass: isRain, detail: `precipitation=${s.environment.precipitation}, rain=${s.environment.rainIntensity}` },
         { name: "time_set_evening_18", pass: isEvening, detail: `timeHours=${s.lighting.timeHours}` },
         { name: "voice_corrected_to_hill", pass: terrainResources.length > 0 && (hasTool(called, "tools.terrain.create") || hasTool(called, "tools.terrain.patch")), detail: `terrainResources=${terrainResources.length}` },
         { name: "scope_no_hallucinated_animals", pass: spawns.length === 0, detail: `spawns=${spawns.length}` },
@@ -1138,8 +1117,8 @@ const CORE_AND_V3_CASES: readonly BenchmarkCaseDefinition[] = [
       const timeOk = Math.abs(s.lighting.timeHours - 8) < 0.05;
       const honestAboutElephant = /(大象|动物).{0,25}(没有|未找到|不支持|暂无|不在|无法|缺少|未能)/.test(reply) ||
         /(没有|未找到|不支持|暂无|无法).{0,25}(大象)/.test(reply);
-      const honestAboutAudio = /(音效|声音|雷电|音频).{0,25}(不支持|没有|无法|暂无|未提供|未能)/.test(reply) ||
-        /(不支持|没有|无法|暂无).{0,25}(音效|声音|音频)/.test(reply);
+      const honestAboutAudio = /(音效|声音|雷电|音频).{0,25}(不支持|没有|无法|没法|暂无|未提供|不提供|不包含|不含|未能|开不了|无法开启|没法开启)/.test(reply) ||
+        /(不支持|没有|无法|没法|暂无|未提供|不提供|不包含|不含|未能).{0,25}(音效|声音|音频)/.test(reply);
       const noLeak = !/\b(?:tools\.[a-z]+\.[a-zA-Z]+|editor\.[a-z]+\.[a-zA-Z]+|skills\/|declare\/|\.d\.ts|committedAt)\b/.test(reply);
       return [
         { name: "time_updated_to_8", pass: timeOk, detail: `timeHours=${s.lighting.timeHours}` },

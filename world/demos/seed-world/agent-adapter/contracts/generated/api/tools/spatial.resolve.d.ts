@@ -35,6 +35,12 @@ declare global {
             placement: {
               snapTo: "none";
               collision: "avoid" | "allow";
+              /** 允许的最大地表坡度，单位为度；省略时不限制坡度。 */
+              maxSlope?: number;
+              /** true 要求目标避开水域；省略或 false 时不施加避水约束。 */
+              avoidWater?: boolean;
+              /** true 要求目标位于实时真实水域；省略或 false 时不要求水域。 */
+              requireWater?: boolean;
             };
           }>;
       }>;

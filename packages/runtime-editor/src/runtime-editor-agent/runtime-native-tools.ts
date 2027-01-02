@@ -16,7 +16,7 @@ const assetDocumentSchemas = {
     .object({
       direction: z.enum(["undo", "redo"]).optional(),
       limit: z.number().int().min(1).max(100).optional(),
-      cursor: z.string().max(256).optional()
+      cursor: z.string().max(256).nullable().optional()
     })
     .strict(),
   "history.read": z.object({ transactionIds: z.array(id).min(1).max(64) }).strict(),

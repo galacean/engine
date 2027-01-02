@@ -92,7 +92,7 @@ export function summarizeRecoveries(records: readonly ModelRecoveryRecord[]) {
   return { retries, scheduledWaitMs, transientFailuresByCategory };
 }
 
-export const MODEL_REQUEST_STATUS = "正在还原";
+export const MODEL_REQUEST_STATUS = "正在思考";
 
 export function recoveryStatus(event: ModelRecoveryEvent): string {
   if (event.phase === "requesting") return MODEL_REQUEST_STATUS;

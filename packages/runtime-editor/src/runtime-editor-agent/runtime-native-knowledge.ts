@@ -23,7 +23,7 @@ declare global {
     }
     interface NativeHistoryApi {
       /** A bounded page of current session author-asset history, next actionable entry first. Default direction is undo; limit is 1–100, default 50. Each committed execute has its own ID; no automatic task grouping. Runtime gameplay is not recorded. */
-      query(input: {direction?: "undo" | "redo"; limit?: number; cursor?: string}): Promise<{
+      query(input: {direction?: "undo" | "redo"; limit?: number; cursor?: string | null}): Promise<{
         items: {transactionId: string; paths: string[]; pathCount: number; pathsTruncated: boolean; runtime: "pending" | "applied" | "failed"; errorCount: number}[];
         total: number; revision: string; nextCursor: string | null;
       }>;

@@ -4,7 +4,7 @@
 
 ## 常用欧式子生成器速查（直接用于 `tools.building.generate`）
 
-内置建筑资产库固定为 `Building/Units/building-kit.prefab`，无需读 `project.json` 或 `glob`/`grep` `declare/engine/` 翻内部源码；组合院落/多构件可在**同一次 `execute`** 中连续调用 `tools.building.generate` + `editor.asset.create` + `editor.entity.create` 完成：
+内置建筑资产库固定为 `Building/Units/building-kit.prefab`，无需读 `project.json` 或 `glob`/`grep` `declare/engine/` 翻内部源码；每次 `tools.building.generate` 产出一份完整自包含的 Prefab JSON，组合院落/多构件直接在**同一次 `execute`** 中各自 `editor.asset.create` + `editor.entity.create`（封装辅助函数时入参类型可直接用 `Parameters<typeof tools.building.generate>[0]`）：
 
 | `generator` | 常用 `parameters` 必填/关键字段 | 说明 |
 | --- | --- | --- |

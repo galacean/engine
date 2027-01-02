@@ -60,9 +60,13 @@ import {
 } from "@galacean/engine-world-planning/spatial/SpatialCompositionParameters";
 import {
   resolveWaterMaterialFileLook,
-  updateWaterMaterialParameters,
-  type WaterMaterialFile
+  updateWaterMaterialParameters
 } from "@galacean/engine-water/water/native/WaterMaterial";
+import {
+  buildOilPaintLakeMaterialFile,
+  OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH
+} from "@galacean/engine-world-planning/spatial/oil-paint/OilPaintWaterTextures";
+import { planningLakeMaterial, STOCK_LAKE_MATERIAL_PATH } from "./PlanningLakeMaterial.ts";
 import { withSeedWorldWaterColor } from "@galacean/engine-water/world/SeedWorldWaterColor";
 import { WORLD_TEMPLATE_ART } from "@galacean/engine-world-planning/spatial/WorldTemplateArtDirection";
 import type { IslandPlan } from "@galacean/engine-world-planning/semantic-study/IslandPlanModel";
@@ -89,12 +93,16 @@ const ownedProperties = new Map<string, readonly string[]>([
   ]
 ]);
 
+// A PlanningDocument omits native material bindings. Keep the identities from the
+// same hierarchy traversal, but always classify the live material in the write draft.
+type PlanningSource = { value?: PlanningDocument; lakesAtStockPath: string[] };
+
 // Cache parsed inputs, and document validation keyed by planningRegistry.revision.
 // Consumers still validate live pack/registry changes; public documents remain detached.
 let parsed:
   | {
       inputs: RuntimeProjectInputs;
-      document?: { value: PlanningDocument | undefined };
+      document?: PlanningSource;
       documentValidatedRevision?: number;
       vegetation?: { value: PlantProjectResources | undefined };
       winds?: Record<string, unknown>[];
@@ -160,7 +168,7 @@ export const validatePlanningSource: RuntimeEditPreparation = async (edit) => {
 /** Seed World's authored owner is mandatory after import; deleting it cannot silently start a new world. */
 export function validatePlanningProject(pack: RuntimeProjectPackage, entryTemplate?: string): void {
   const input = planningInputs(pack);
-  input.document ??= { value: readPlanningSourceDocument(pack) };
+  input.document ??= readPlanningSource(pack);
   const document = input.document.value;
   if (!document) {
     if (pack.documents?.[`${pack.project.scene}.planning-source.json`])
@@ -205,27 +213,26 @@ export function validatePlanningProject(pack: RuntimeProjectPackage, entryTempla
   }
 }
 
-function cachedPlanningSourceDocument(pack: RuntimeProjectPackage): PlanningDocument | undefined {
+function cachedPlanningSource(pack: RuntimeProjectPackage): PlanningSource {
   const input = planningInputs(pack);
-  input.document ??= { value: readPlanningSourceDocument(pack) };
-  return input.document.value;
+  return input.document ??= readPlanningSource(pack);
 }
 
 export function planningSourceDocument(pack: RuntimeProjectPackage): PlanningDocument | undefined {
-  const document = cachedPlanningSourceDocument(pack);
+  const document = cachedPlanningSource(pack).value;
   return document && structuredClone(document);
 }
 
-function readPlanningSourceDocument(pack: RuntimeProjectPackage): PlanningDocument | undefined {
+function readPlanningSource(pack: RuntimeProjectPackage): PlanningSource {
   const content = pack.contents[pack.project.scene];
-  if (typeof content !== "string") return undefined;
+  if (typeof content !== "string") return { lakesAtStockPath: [] };
   const source = JSON.parse(content);
   if (
     !source.components?.some((component: { type: string }) => component.type === PLANNING_PROJECT_COMPONENT) &&
     !source.entities?.some((entity: { instance?: unknown }) => entity.instance)
   )
-    return undefined;
-  return readPlanningProjectSource(
+    return { lakesAtStockPath: [] };
+  return inspectPlanningProjectSource(
     new RuntimeProjectEdit(
       pack,
       nativeAssetFormats(() => ({}))
@@ -267,7 +274,7 @@ export function assertPlanningTemplate(document: PlanningDocument, entryTemplate
 }
 
 export function planningSourceIdentity(pack: RuntimeProjectPackage) {
-  const document = cachedPlanningSourceDocument(pack);
+  const document = cachedPlanningSource(pack).value;
   return document && { seed: planningSeed(document), template: templateId(document) || "original" };
 }
 
@@ -374,9 +381,14 @@ export function retainPlanningWaterSource(document: PlanningDocument, pack: Runt
 
 /** Read the planning subtree through the same Source/Prefab identities as the editor. */
 export function readPlanningProjectSource(draft: RuntimeProjectEdit, path: string): PlanningDocument | undefined {
+  return inspectPlanningProjectSource(draft, path).value;
+}
+
+function inspectPlanningProjectSource(draft: RuntimeProjectEdit, path: string): PlanningSource {
+  const lakesAtStockPath: string[] = [];
   const scene = new RuntimeSceneEdit(draft, path);
   const projects = scene.queryComponents({ type: PLANNING_PROJECT_COMPONENT });
-  if (!projects.length) return undefined;
+  if (!projects.length) return { lakesAtStockPath };
   if (projects.length !== 1) throw new Error("Scene requires one planning authoring owner");
   const file: PlanningSceneAsset = {
     version: "2.0",
@@ -395,19 +407,25 @@ export function readPlanningProjectSource(draft: RuntimeProjectEdit, path: strin
     if (Array.isArray(value)) return value.map(references);
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, references(item)]));
   };
-  const append = (id: string): number => {
+  const append = (id: string, archived = false): number => {
     const entity = scene.readEntity(id),
       index = file.entities.length;
     const node: PlanningSceneAsset["entities"][number] = { name: entity.name ?? "", components: [], children: [] };
     file.entities.push(node);
+    let planningId: string | undefined;
+    let usesStockPath = false;
     for (const identity of scene.queryComponents({ entityId: id })) {
       if (!identity.type.startsWith("Planning") && identity.type !== WATER_COMPONENT) continue;
       const component = scene.readComponent(identity.id);
-      if (component.type === "PlanningEntityAuthoring")
-        component.props = { ...component.props, planningId: planningWaterSourceId(scene, id)! };
+      if (component.type === "PlanningSeedArchiveAuthoring") archived = true;
+      if (component.type === "PlanningEntityAuthoring") {
+        planningId = planningWaterSourceId(scene, id);
+        component.props = { ...component.props, planningId: planningId! };
+      }
       if (component.type === WATER_COMPONENT && component.props?.authoring) {
         const input = component.props.authoring as unknown as WaterSourceAuthoring,
           frame = planningWaterFrame(scene, id);
+        usesStockPath = input.shape.kind === "lake" && input.material?.$ref === STOCK_LAKE_MATERIAL_PATH;
         component.props = {
           ...component.props,
           enabled: component.props.enabled !== false && frame.active,
@@ -423,7 +441,8 @@ export function readPlanningProjectSource(draft: RuntimeProjectEdit, path: strin
         props: references(component.props ?? {}) as Record<string, unknown>
       });
     }
-    for (const child of entity.children ?? []) node.children!.push(append(child));
+    if (!archived && usesStockPath && planningId) lakesAtStockPath.push(planningId);
+    for (const child of entity.children ?? []) node.children!.push(append(child, archived));
     return index;
   };
   append(projects[0].entityId);
@@ -441,10 +460,8 @@ export function readPlanningProjectSource(draft: RuntimeProjectEdit, path: strin
       delete edits[id];
     }
   }
-  return document;
+  return { value: document, lakesAtStockPath };
 }
-
-const lakeMaterial = "Water/Materials/lake.mat";
 
 function templateLakeMaterials(template: string, document: PlanningDocument, plan?: IslandPlan) {
   if (template !== "titan-wasteland" && template !== "low-poly" && template !== "oil-paint") return [];
@@ -460,11 +477,21 @@ function templateLakeMaterials(template: string, document: PlanningDocument, pla
 
 /** A saved project can register the base material without keeping its contents in memory. */
 export function templateLakeSourceToLoad(pack: RuntimeProjectPackage, document: PlanningDocument, plan?: IslandPlan): string | undefined {
-  if (pack.contents[lakeMaterial] !== undefined) return;
-  const materials = templateLakeMaterials(templateId(document), document, plan);
-  if (!materials.length) return;
+  if (pack.contents[STOCK_LAKE_MATERIAL_PATH] !== undefined) return;
+  const activeTemplate = templateId(document);
+  const oilPaint = activeTemplate === "oil-paint";
+  const materials = templateLakeMaterials(activeTemplate, document, plan);
+  if (!oilPaint && !materials.length) return;
   const assets = new Set(pack.project.files.map(file => file.virtualPath));
-  if (assets.has(lakeMaterial) && materials.some(({ target }) => !assets.has(target))) return lakeMaterial;
+  if (!assets.has(STOCK_LAKE_MATERIAL_PATH)) return;
+  if ((oilPaint && !assets.has(OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH)) || materials.some(({ target }) => !assets.has(target)))
+    return STOCK_LAKE_MATERIAL_PATH;
+  // Existing templates still need the base file before upgrading an existing binding.
+  const { lakesAtStockPath } = cachedPlanningSource(pack);
+  if (lakesAtStockPath.some(id =>
+    materials.some(material => material.entityId === id) ||
+    (oilPaint && (document.entities[id]?.components.lakes || plan?.waters.some(water => water.id === id && water.lake)))
+  )) return STOCK_LAKE_MATERIAL_PATH;
 }
 
 /** Update owned records in the existing Scene. Unrelated objects and stable IDs survive. */
@@ -474,13 +501,24 @@ export function writePlanningProjectSource(draft: RuntimeProjectEdit, path: stri
   const assets = new Set(draft.list().map((file) => file.virtualPath));
   const templateWaterMaterials = new Map<string, string>();
   const activeTemplateId = templateId(document);
-  if (assets.has(lakeMaterial)) {
+  const lakeMaterial = planningLakeMaterial(draft);
+  if (assets.has(STOCK_LAKE_MATERIAL_PATH)) {
     const isLowPoly = activeTemplateId === "low-poly";
     const isOilPaint = activeTemplateId === "oil-paint";
+    if (isOilPaint && lakeMaterial.ensureOilPaintDefault()) assets.add(OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH);
+    const file = lakeMaterial.file;
     for (const { pool, entityId, target } of templateLakeMaterials(activeTemplateId, document)) {
-      if (!assets.has(target)) {
-        const file = JSON.parse(draft.read(lakeMaterial) as string) as WaterMaterialFile;
-        if (file.shaderData && Object.keys(file.shaderData).length > 0) {
+      if (!assets.has(target) && file) {
+        if (isOilPaint) {
+          const content = buildOilPaintLakeMaterialFile(
+            file,
+            `${activeTemplateId} ${pool.id}`,
+            pool.color,
+            pool.depthTintDistanceM ?? 0.65
+          );
+          draft.create({ virtualPath: target, path: target, type: "Material" }, JSON.stringify(content));
+          assets.add(target);
+        } else {
           const colored = withSeedWorldWaterColor(resolveWaterMaterialFileLook(file), pool.color);
           // Optical tint distance describes the water, independently of the dimensions of its bed.
           const appearance = colored.appearance.appearance;
@@ -501,19 +539,11 @@ export function writePlanningProjectSource(draft: RuntimeProjectEdit, path: stri
               ...tintedLook.optics,
               profile: {
                 ...tintedLook.optics.profile,
-                absorptionCoefficient: isOilPaint
-                  ? ([1.35, 0.34, 0.24] as const)
-                  : isLowPoly
-                    ? ([1.55, 0.24, 0.16] as const)
-                    : ([1.75, 0.16, 0.3] as const),
-                scatteringCoefficient: isOilPaint ? 0.38 : isLowPoly ? 0.44 : 0.48,
-                scatteringColor: isOilPaint
-                  ? ([0.08, 0.36, 0.44] as const)
-                  : isLowPoly
-                    ? ([0.04, 0.54, 0.68] as const)
-                    : ([0.05, 0.72, 0.58] as const),
-                maximumSurfaceOpticalDistance: isOilPaint ? 2.4 : isLowPoly ? 1.8 : 2.2,
-                reflectionIntensity: isOilPaint ? 0.88 : isLowPoly ? 0.78 : 0.58
+                absorptionCoefficient: isLowPoly ? ([1.55, 0.24, 0.16] as const) : ([1.75, 0.16, 0.3] as const),
+                scatteringCoefficient: isLowPoly ? 0.44 : 0.48,
+                scatteringColor: isLowPoly ? ([0.04, 0.54, 0.68] as const) : ([0.05, 0.72, 0.58] as const),
+                maximumSurfaceOpticalDistance: isLowPoly ? 1.8 : 2.2,
+                reflectionIntensity: isLowPoly ? 0.78 : 0.58
               }
             }
           };
@@ -748,49 +778,46 @@ export function writePlanningProjectSource(draft: RuntimeProjectEdit, path: stri
         current = remaining.get(component.type);
       let props = references(component.props) as GalaceanSourceValueRecord;
       const entityKey = key(index);
+      const isAuthoringLake =
+        component.type === WATER_COMPONENT &&
+        ((props.authoring as { shape?: { kind?: string } } | undefined)?.shape?.kind === "lake" ||
+          (typeof entityKey === "string" && entityKey.startsWith("lake:")));
       const templateMaterial =
         component.type === WATER_COMPONENT && typeof entityKey === "string"
-          ? templateWaterMaterials.get(entityKey)
+          ? (templateWaterMaterials.get(entityKey) ??
+            (activeTemplateId === "oil-paint" && isAuthoringLake && assets.has(OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH)
+              ? OIL_PAINT_DEFAULT_LAKE_MATERIAL_PATH
+              : undefined))
           : undefined;
       if (!current && templateMaterial && assets.has(templateMaterial)) {
         props.authoring = { ...(props.authoring as GalaceanSourceValueRecord), material: { $ref: templateMaterial } };
       }
       if (current && component.type === "PlanningEntityAuthoring" && current.id.startsWith("@instance:"))
         props = { ...props, planningId: scene.readComponent(current.id).props!.planningId! };
-      if (current && component.type === WATER_COMPONENT) {
-        const previous = scene.readComponent(current.id).props?.authoring as GalaceanSourceValueRecord | undefined;
-        const previousMatRef = (previous?.material as { $ref?: string } | undefined)?.$ref;
-        const resolvedMat =
-          activeTemplateId === "low-poly" &&
-          templateMaterial &&
-          assets.has(templateMaterial) &&
-          (!previousMatRef || previousMatRef === lakeMaterial)
-            ? { $ref: templateMaterial }
-            : previous?.material;
-        props = {
-          ...props,
-          authoring: {
-            ...previous,
-            ...(props.authoring as GalaceanSourceValueRecord),
-            ...(previous?.quality ? { quality: previous.quality } : {}),
-            ...(resolvedMat ? { material: resolvedMat } : {})
-          }
-        };
+      if (component.type === WATER_COMPONENT) {
+        const previousProps = current ? scene.readComponent(current.id).props : undefined;
+        const previous = previousProps?.authoring as unknown as WaterSourceAuthoring | undefined;
         const input = props.authoring as unknown as WaterSourceAuthoring;
-        const frame = planningWaterFrame(scene, id),
-          previousInput = previous as unknown as WaterSourceAuthoring;
+        const frame = planningWaterFrame(scene, id);
+        // Planning uses world coordinates. Both new and existing Water components store local shapes.
         const shape =
-          JSON.stringify(transformPlanningWater(previousInput.shape, frame)) === JSON.stringify(input.shape)
-            ? previousInput.shape
+          previous && JSON.stringify(transformPlanningWater(previous.shape, frame)) === JSON.stringify(input.shape)
+            ? previous.shape
             : transformPlanningWater(input.shape, frame, true);
+        const material = previous && templateMaterial && lakeMaterial.canReplace(previous.material?.$ref)
+          ? { $ref: templateMaterial }
+          : previous?.material;
         props.authoring = {
+          ...previous,
           ...input,
+          ...(previous?.quality ? { quality: previous.quality } : {}),
+          ...(material ? { material } : {}),
           shape:
-            shape.kind === "river" && previousInput.shape.kind === "river"
-              ? { ...shape, course: { ...shape.course, id: previousInput.shape.course.id } }
+            shape.kind === "river" && previous?.shape.kind === "river"
+              ? { ...shape, course: { ...shape.course, id: previous.shape.course.id } }
               : shape
         } as unknown as GalaceanSourceValueRecord;
-        if (!frame.active) props.enabled = scene.readComponent(current.id).props?.enabled ?? true;
+        if (current && !frame.active) props.enabled = previousProps?.enabled ?? true;
       }
       if (!current) scene.addComponent(id, { type: component.type, props });
       else scene.reconcileComponent(current.id, props, ownedProperties.get(component.type)!);

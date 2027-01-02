@@ -92,9 +92,10 @@ export async function prepareViewPointerFixture(panel: SeedWorldChatPanel, kind:
             projection = {view: Array.from(camera.viewMatrix.elements), projection: Array.from(camera.projectionMatrix.elements),
               viewport: [v.x, v.y, v.z, v.w], near: camera.nearClipPlane, far: camera.farClipPlane};
             visit(visitor);
-          }, (batch: any) => {
-            const ref = resolve(batch);
-            if (batch.count === 1) singleObjects.set(ref.componentId, batch.resolve(0));
+          }, (batch: any, instanceKey?: string) => {
+            const key = batch.count === 1 ? (instanceKey ?? batch.resolve(0)) : instanceKey;
+            const ref = resolve(batch, key);
+            if (batch.count === 1) singleObjects.set(ref.componentId, key);
             return ref;
           }, photo) as ViewFrame;
           const pixels = frozen.identities.read(0, 0, frozen.width, frozen.height);

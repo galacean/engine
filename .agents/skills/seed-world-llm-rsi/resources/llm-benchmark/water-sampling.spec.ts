@@ -151,8 +151,7 @@ it("tracks vegetationColors in planning transactions (commit/discard) and follow
       const thumb = fixture.application.getWorldThumbnail() as { scene: { riverReachCount: number } };
       return thumb.scene.riverReachCount;
     };
-    const readDocWaters = () =>
-      (fixture.application.planning.document() as { plan: { waters: unknown[] } }).plan.waters.length;
+    const readDocWaters = () => fixture.state.getPlanningDocument().plan.waters.length;
     expect(readWaterCount()).toBe(0);
     expect(fixture.state.getRiversCreated()).toHaveLength(0);
     expect(readDocWaters()).toBe(0);
@@ -215,8 +214,8 @@ it("restores vegetation resources and collision objects together on undo and red
       relation: { kind: "at" }
     } as const;
     const resolvePlacement = () =>
-      fixture.application.resolveSpatialTarget({ ...target, placement: { collision: "avoid" } });
-    const readResources = () => fixture.application.planning!.document().authoredResources ?? [];
+      fixture.application.resolveSpatialTarget({ ...target, placement: { snapTo: "terrain", collision: "avoid" } });
+    const readResources = () => fixture.state.getPlanningDocument().authoredResources;
     const originalObjects = fixture.state.getObjects();
     const originalResources = readResources();
     expect(resolvePlacement).not.toThrow();
@@ -224,6 +223,16 @@ it("restores vegetation resources and collision objects together on undo and red
     expect(await run("create-tree", "vegetation.create", {
       plant: "tree", distribution: { kind: "single" }, target
     })).toMatchObject({ status: "applied" });
+    const createdTreeRef = fixture.application
+      .selectWorld({ domains: ["vegetation"], kinds: ["tree"], sources: ["authored"], limit: 1 })
+      .items[0]!.ref;
+    expect(
+      await run("recolor-authored-tree", "vegetation.update", {
+        ref: createdTreeRef,
+        patch: { colorOverride: { foliageColorRgb: [240, 190, 40] } }
+      })
+    ).toMatchObject({ status: "applied" });
+    await run("undo-recolor-authored-tree", "history.undo", { transactionIds: ["recolor-authored-tree"] });
     expect(readResources()).toHaveLength(originalResources.length + 1);
     expect(fixture.state.getObjects()).toHaveLength(originalObjects.length + 1);
     expect(resolvePlacement).toThrow(/冲突/);
@@ -237,6 +246,32 @@ it("restores vegetation resources and collision objects together on undo and red
     expect(readResources()).toHaveLength(originalResources.length + 1);
     expect(fixture.state.getObjects()).toHaveLength(originalObjects.length + 1);
     expect(resolvePlacement).toThrow(/冲突/);
+
+    // 2. Over-dense tree cluster inside tiny radius fails with VEGETATION_CAPACITY_EXCEEDED without mutating resources
+    await expect(
+      run("impossible-tree-cluster", "vegetation.create", {
+        plant: "tree",
+        distribution: { kind: "area", radiusMetres: 3, count: 5 },
+        target: { anchor: { kind: "position", x: -40, z: -40 }, relation: { kind: "at" } }
+      })
+    ).rejects.toThrow(/VEGETATION_CAPACITY_EXCEEDED/);
+    expect(readResources()).toHaveLength(originalResources.length + 1);
+
+    // 3. water.digLake polygon shoreline is sampled accurately by water.sample and spatial.check
+    const dugLake = (await run("dig-pond", "water.digLake", {
+      target: { anchor: { kind: "position", x: -30, z: 30 }, relation: { kind: "at" } },
+      lengthMetres: 16,
+      widthMetres: 14,
+      depthMetres: 2
+    })) as { center: { x: number; z: number } };
+    const sampleTool = fixture.configuration.tools.find((t) => t.name === "water.sample")!;
+    const spatialCheckTool = fixture.configuration.tools.find((t) => t.name === "spatial.check")!;
+    expect(
+      await sampleTool.execute(sampleTool.parseInput({ positions: [dugLake.center] }), { signal })
+    ).toMatchObject({ items: [{ water: true }] });
+    expect(
+      await spatialCheckTool.execute(spatialCheckTool.parseInput({ positions: [dugLake.center] }), { signal })
+    ).toMatchObject({ items: [{ surface: { water: true } }] });
   } finally {
     await fixture.dispose();
   }
