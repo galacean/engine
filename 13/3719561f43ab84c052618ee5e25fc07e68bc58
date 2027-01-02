@@ -1,0 +1,25 @@
+tests/src/core/AssetPromise.test.ts
+  s_1b83bbe5a9af41::t_eae9ecc952aee0 217-220,224,226,341-346
+  s_1b83bbe5a9af41::t_911fdd1ac58448 288-300,302-310,312-322,324,328-332,337-340,347-357
+  s_1b83bbe5a9af41::t_1b4cc6b06d56ed 301,311,323,325-327,333-336
+  s_1b83bbe5a9af41::t_a21f48bfab92d7 358
+packages/core/src/asset/AssetPromise.ts
+  s_1b83bbe5a9af41::t_b905a26c518f00 67-68,70,74-78,83-89,99
+  s_1b83bbe5a9af41::t_1b45a34a916435 79-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "133719561f43ab84c052618ee5e25fc07e68bc58",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

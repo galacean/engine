@@ -1,0 +1,29 @@
+packages/ui/src/component/UIBatchSorter.ts
+  s_2227c6aafd3dee::t_ea19d731f7c0a2 1-2,19,25,34-35,37-39,41,57,152-203
+  s_2227c6aafd3dee::t_b8988848758b73 204
+packages/ui/src/component/UICanvas.ts
+  s_2227c6aafd3dee::t_ea19d731f7c0a2 24,39-40,365,377-378,381,460,505,537-552,556-557
+tests/src/ui/UIBatchSorter.test.ts
+  s_2227c6aafd3dee::t_bc9eb81a80361c 5,264-277
+  s_2227c6aafd3dee::t_849544ccd1de6a 278-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "c3438682af2192fac033b6db71f3dc5aa4770e81",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bc9eb81a80361c": 2,
+    "t_ea19d731f7c0a2": 286
+  }
+}

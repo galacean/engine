@@ -1,0 +1,35 @@
+packages/core/src/physics/joint/Joint.ts
+  s_3c5fbf986d8ae4::t_29c5cbe76ff953 63,95,190,223-224,240-241,265,272,279,294-297,300-308
+  s_3c5fbf986d8ae4::t_68277c4c923fd2 32,42,46,61,84,92,94,206-207,214,234-237,239,242-252,254-257
+  s_3c5fbf986d8ae4::t_f7cae11936ae0a 192
+tests/src/core/physics/Joint.test.ts
+  s_3c5fbf986d8ae4::t_f3a4c3ad4ec84e 2-10
+  s_3c5fbf986d8ae4::t_8d76c751d2e4af 47-53,57-76,78-80,82-105,121-136
+  s_3c5fbf986d8ae4::t_87af1b4f9bf428 77,81
+  s_3c5fbf986d8ae4::t_5a6267b4ac1940 106-120
+docs/en/physics/joint/overview.mdx
+  s_3c5fbf986d8ae4::t_8d76c751d2e4af 76-77
+packages/core/src/physics/joint/JointAnchorFrame.ts
+  s_3c5fbf986d8ae4::t_40c70402378cf3 6-9,11-18,24-36
+  s_3c5fbf986d8ae4::t_f3a4c3ad4ec84e 19-21
+docs/zh/physics/joint/overview.mdx
+  s_3c5fbf986d8ae4::t_8d76c751d2e4af 80-81
+packages/core/src/physics/joint/HingeJoint.ts
+  s_3c5fbf986d8ae4::t_68277c4c923fd2 152-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c4b44efec67667ce4f9c1fc6ecf2f9e4f7a257eb",
+  "prompts": {},
+  "sessions": {
+    "s_3c5fbf986d8ae4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23568-daa5-7651-8618-a94143f19342",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+tests/src/ui/UIMaskStencilOwnership.test.ts
+  s_2227c6aafd3dee::t_1c0e8b5b4be745 9,108,118,127-128,131-137,141-142,165-170
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_911a38036ce04f 23,89-90
+  s_2227c6aafd3dee::t_3f75cf2c892172 10,80-85
+  s_2227c6aafd3dee::t_eeb943028d5823 87,93,95-96,146,164-166,172-173
+packages/core/src/RenderPipeline/index.ts
+  s_2227c6aafd3dee::t_8c32b78e41d67b 6-7
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_2227c6aafd3dee::t_8c32b78e41d67b 13-23,28-34,72-77,80
+  s_2227c6aafd3dee::t_90fe7e8555eec4 81,91
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_2227c6aafd3dee::t_2cbfc15cf0330e 117
+  s_2227c6aafd3dee::t_8c32b78e41d67b 6,37,118-121
+  s_2227c6aafd3dee::t_bdcdba0e0f17e3 203
+  s_2227c6aafd3dee::t_4e20ff83a752c7 202,204-205,207,225-229
+  s_dfb55f17a8de36::t_c027f417d66118 1
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  s_2227c6aafd3dee::t_3f75cf2c892172 5-6,38-39,43
+  s_2227c6aafd3dee::t_911a38036ce04f 16,19,42
+  s_2227c6aafd3dee::t_2908375baeb0cd 40-41,44,47-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "c65bce7c2e113ba612f3c012f5e00d13825fa2ae",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_dfb55f17a8de36": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29c6e-1920-7092-bcf9-e6b9f94ca832",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c0e8b5b4be745": 330,
+    "t_2cbfc15cf0330e": 327,
+    "t_3f75cf2c892172": 330,
+    "t_4c9e604f160e7f": 323,
+    "t_4e20ff83a752c7": 331,
+    "t_85c10c322cec1d": 324,
+    "t_8c32b78e41d67b": 330,
+    "t_911a38036ce04f": 327,
+    "t_b1d3a0c16633e1": 324,
+    "t_bdcdba0e0f17e3": 331,
+    "t_e44da6abcb4464": 327,
+    "t_eca21ebb4d17d7": 327,
+    "t_f515a2e54f41ec": 324
+  }
+}

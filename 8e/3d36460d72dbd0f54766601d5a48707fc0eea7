@@ -1,0 +1,19 @@
+tests/src/core/SpriteRenderer.test.ts
+  s_1b83bbe5a9af41::t_fa4640c819f6e5 15,186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8e3d36460d72dbd0f54766601d5a48707fc0eea7",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

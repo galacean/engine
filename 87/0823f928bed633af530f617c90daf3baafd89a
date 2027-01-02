@@ -1,0 +1,85 @@
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  s_2227c6aafd3dee::t_35cd2fba91e434 50,95,100
+  s_2227c6aafd3dee::t_48f88fbc01c53b 4,46
+  s_2227c6aafd3dee::t_bcc7a4f3220ea6 17,39-40
+  s_2227c6aafd3dee::t_92c4bb446cebc5 51
+  s_2227c6aafd3dee::t_7c5901ab425034 26-27,31-38
+  s_2227c6aafd3dee::t_e25cad5b9eb13a 47
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_2227c6aafd3dee::t_35cd2fba91e434 58,110,117,120,124,126,202
+  s_2227c6aafd3dee::t_7c5901ab425034 1,118,123
+  s_2227c6aafd3dee::t_48f88fbc01c53b 6,37
+  s_2227c6aafd3dee::t_68ad6d204b5fdc 55-57,59
+  s_2227c6aafd3dee::t_ca8f355eebac95 122
+tests/src/ui/UIMaskStencilOwnership.test.ts
+  s_2227c6aafd3dee::t_6bb1b03173329d 117,121,132,140-141,143,146
+  s_2227c6aafd3dee::t_94374f3a243aa2 120,122-123,136,138-139,142,144-145,150
+  s_2227c6aafd3dee::t_6ea00cf28aea7b 184,186-205
+  s_2227c6aafd3dee::t_9e799bf2b83671 108,118-119,128-129,137,151
+  s_2227c6aafd3dee::t_23242bf7948081 9
+  s_2227c6aafd3dee::t_e6b05158b4823b 206,225,230-233
+  s_2227c6aafd3dee::t_e1f06b002f8f7b 208-214
+  s_2227c6aafd3dee::t_cbc51df5e3d794 207
+packages/ui/src/component/advanced/UIMask.ts
+  s_2227c6aafd3dee::t_6da4e127fa818a 52-54,213,216,333
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_2227c6aafd3dee::t_35cd2fba91e434 16,65,67,82-85,129,132
+  s_2227c6aafd3dee::t_8837b85aeb3bc6 42,80-81,107
+  s_2227c6aafd3dee::t_48f88fbc01c53b 14,22,61
+  s_2227c6aafd3dee::t_92c4bb446cebc5 21,66,77
+  s_2227c6aafd3dee::t_7c5901ab425034 13,15,64
+  s_2227c6aafd3dee::t_f512258293c817 78-79
+packages/core/src/shader/index.ts
+  s_2227c6aafd3dee::t_bcc7a4f3220ea6 8
+packages/core/src/RenderPipeline/index.ts
+  s_2227c6aafd3dee::t_7c5901ab425034 6
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_bddb18bb0974fd 17,255
+  s_2227c6aafd3dee::t_bcc7a4f3220ea6 19,96
+  s_2227c6aafd3dee::t_29c173d4b66748 49-63,100-101
+  s_2227c6aafd3dee::t_6da4e127fa818a 64-65,148-149
+  s_2227c6aafd3dee::t_92c4bb446cebc5 98,102,105,108,114
+  s_2227c6aafd3dee::t_35cd2fba91e434 95,107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "870823f928bed633af530f617c90daf3baafd89a",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_182eb6b1d100e3": 337,
+    "t_23242bf7948081": 343,
+    "t_29c173d4b66748": 346,
+    "t_35cd2fba91e434": 347,
+    "t_48f88fbc01c53b": 354,
+    "t_4d3a0e52368eb9": 343,
+    "t_5df3a4f2803ba2": 343,
+    "t_68ad6d204b5fdc": 343,
+    "t_6bb1b03173329d": 346,
+    "t_6da4e127fa818a": 345,
+    "t_6ea00cf28aea7b": 345,
+    "t_7c5901ab425034": 346,
+    "t_8837b85aeb3bc6": 337,
+    "t_92c4bb446cebc5": 335,
+    "t_92d0c3eb2fb437": 345,
+    "t_94374f3a243aa2": 335,
+    "t_9e799bf2b83671": 347,
+    "t_b8e009a74a7714": 339,
+    "t_bcc7a4f3220ea6": 341,
+    "t_bddb18bb0974fd": 337,
+    "t_c95c9ee95c6554": 336,
+    "t_e1f06b002f8f7b": 337,
+    "t_e25cad5b9eb13a": 337,
+    "t_e6b05158b4823b": 337
+  }
+}

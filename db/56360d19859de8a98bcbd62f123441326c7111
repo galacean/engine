@@ -1,0 +1,46 @@
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_c0755d7608dfe8 847,853-855,1022,1024-1027,1030
+  s_9ba2250838ed4e::t_6bca2bea9ebff1 825,841,856-870,1011-1013
+  s_9ba2250838ed4e::t_4ad3cb4a9b990c 1020
+packages/core/src/physics/Rigidbody.ts
+  s_9ba2250838ed4e::t_c0755d7608dfe8 8,29-32,41-42,61-64,425,723,876-877
+  s_9ba2250838ed4e::t_ffd736359290f2 33-40,566,579
+packages/core/src/enums/EntityModifyFlags.ts
+  s_9ba2250838ed4e::t_c0755d7608dfe8 15-16
+  s_9ba2250838ed4e::t_8e2d3c6182dd2f 10-14,17
+packages/core/src/Entity.ts
+  s_9ba2250838ed4e::t_8e2d3c6182dd2f 16,681-683,686-688
+  s_9ba2250838ed4e::t_c0755d7608dfe8 649,677-679,684
+  s_9ba2250838ed4e::t_3a027e3cc574f9 652-653,680,685
+packages/core/src/physics/enums/EntityPhysicsModifyFlags.ts
+  s_9ba2250838ed4e::t_c0755d7608dfe8 9-11
+tests/src/core/Entity.test.ts
+  s_9ba2250838ed4e::t_89d26a5ad6ef53 597-613
+  s_9ba2250838ed4e::t_9076ce569aaa6b 4,614-616
+tests/src/core/physics/PhysicsScene.test.ts
+  s_9ba2250838ed4e::t_f54260f69d7eac 695
+  s_9ba2250838ed4e::t_89d26a5ad6ef53 616-644,660-694,696-705
+  s_9ba2250838ed4e::t_4eb555fd83a95a 706
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "db56360d19859de8a98bcbd62f123441326c7111",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_89d26a5ad6ef53": 705,
+    "t_8e2d3c6182dd2f": 705,
+    "t_c0755d7608dfe8": 705,
+    "t_f54260f69d7eac": 705
+  }
+}

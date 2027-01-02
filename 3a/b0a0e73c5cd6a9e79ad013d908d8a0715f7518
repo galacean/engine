@@ -1,0 +1,40 @@
+packages/core/src/Camera.ts
+  s_592ca01b077105::t_5077e2d6c9c5ec 77,86
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_592ca01b077105::t_5077e2d6c9c5ec 95,111,123-124,206,325
+docs/zh/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_aa993b802a3d5d 17,64,71,73,77,79
+packages/core/src/Scene.ts
+  s_592ca01b077105::t_5077e2d6c9c5ec 61
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_592ca01b077105::t_5077e2d6c9c5ec 53-56,59,61,64,69-70
+docs/en/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_aa993b802a3d5d 16,79,86,88,92,94
+tests/src/core/Camera.test.ts
+  s_592ca01b077105::t_f624337f53e314 13,222-224,227-243,245,247-248,329-332,337-338,340-345
+  s_592ca01b077105::t_25a086c64d3d37 3,14,219-221,225-226,244,246,249-254,256-271,295-296,300-303,310,333-336,339,377,379
+packages/core/src/enums/DepthTextureMode.ts
+  s_592ca01b077105::t_5077e2d6c9c5ec 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "3ab0a0e73c5cd6a9e79ad013d908d8a0715f7518",
+  "prompts": {},
+  "sessions": {
+    "s_592ca01b077105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6fa-d252-73a1-b2a8-e6a9bfe7dae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_25a086c64d3d37": 69,
+    "t_5077e2d6c9c5ec": 69,
+    "t_aa993b802a3d5d": 69,
+    "t_f624337f53e314": 66
+  }
+}

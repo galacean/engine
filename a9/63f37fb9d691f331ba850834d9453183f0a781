@@ -1,0 +1,45 @@
+packages/ui/src/component/UITransform.ts
+  s_4103cd942347f0::t_c8152e31293c7f 245,392-399,401-404,406-407,414-415
+packages/core/src/physics/collider/CapsuleCollider.ts
+  s_4103cd942347f0::t_284e77ac15324c 11-13
+packages/core/src/physics/collider/Collider.ts
+  s_4103cd942347f0::t_284e77ac15324c 26-28
+packages/core/src/physics/collider/SphereCollider.ts
+  s_4103cd942347f0::t_284e77ac15324c 19-20
+packages/core/src/physics/joint/Joint.ts
+  s_4103cd942347f0::t_c8152e31293c7f 111
+packages/core/src/Transform.ts
+  s_4103cd942347f0::t_c8152e31293c7f 630,654,658,660,662-666,871-878
+  s_4103cd942347f0::t_e3b3aeb0942150 879-880
+packages/core/src/Entity.ts
+  s_4103cd942347f0::t_c8152e31293c7f 828,835,838
+packages/core/src/physics/collider/MeshCollider.ts
+  s_4103cd942347f0::t_284e77ac15324c 13,15
+  s_4103cd942347f0::t_99279df946238a 14
+docs/en/physics/collider/overview.mdx
+  s_4103cd942347f0::t_284e77ac15324c 57,59-60,64-65,86,96,110
+docs/zh/physics/collider/overview.mdx
+  s_4103cd942347f0::t_99279df946238a 64,96
+  s_4103cd942347f0::t_284e77ac15324c 57,59-60,65,86,110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a963f37fb9d691f331ba850834d9453183f0a781",
+  "prompts": {},
+  "sessions": {
+    "s_4103cd942347f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bbd5-d315-7bf1-9c71-629fb593a961",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_284e77ac15324c": 8,
+    "t_99279df946238a": 8,
+    "t_c8152e31293c7f": 8
+  }
+}

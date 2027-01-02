@@ -1,0 +1,35 @@
+docs/en/physics/collider/rigidbody.mdx
+  s_256c8f59e45f32::t_96487c8d0373f0 62
+docs/zh/physics/collider/rigidbody.mdx
+  s_256c8f59e45f32::t_8022e5cca2cfa9 62
+packages/core/src/physics/PhysicsScene.ts
+  s_256c8f59e45f32::t_76d1282231cb38 195,207,231-234
+packages/core/src/physics/PhysicsUtils.ts
+  s_256c8f59e45f32::t_64c0756853c43c 30-37
+packages/core/src/physics/Rigidbody.ts
+  s_256c8f59e45f32::t_c388f5f48e2d91 36-43,73,75,78,80,132,137,149,154,188,207,223,245,359-360,364-365,496-497,586-594,604-605,607-608,736-747,784,786-796,800-814,825,828
+packages/core/src/physics/joint/HingeJoint.ts
+  s_256c8f59e45f32::t_e4372f4034a230 17-20,26,47,152,205
+packages/core/src/physics/joint/Joint.ts
+  s_256c8f59e45f32::t_edb32318488917 80,96,181-182,371,377,387,429
+tests/src/core/physics/PhysicsScene.test.ts
+  s_256c8f59e45f32::t_ed60019efec2a4 175
+tests/src/core/physics/Rigidbody.test.ts
+  s_256c8f59e45f32::t_f0cd7611c5e31f 182,192,194-199,201-215,217,219,221,612
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2fc370800ba7a31059fc65e11d36f8dd7f60fb4e",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

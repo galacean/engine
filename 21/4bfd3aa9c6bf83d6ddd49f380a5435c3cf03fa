@@ -1,0 +1,54 @@
+packages/core/src/environment/Environment.ts
+  h_171a11afaf879a 3,5,14-16,24-59,73
+  h_171a11afaf879a 60-61
+tests/src/core/environment/LocalFogVolume.test.ts
+  h_171a11afaf879a 1-403
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 21,33,37,45,52,56,59-66,78,89,93,97,102-109,112,116,120,132,149,152,159-161,167-176,179-180,203,366-367,373-376,383-385,388,394,399-402,409,416,421-422,424-430,438-443,481,485,498,513-516,519,526,530,534-541,625,642,648-654,659-760,798-802,868-871,926,930
+  h_171a11afaf879a 28,110,153-158,177-178,403,423,431-432,450,461,499,542-543,761-762,872
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 20-25,168-229,234-235,240,264-283,286,291-301
+  h_171a11afaf879a 11
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 289,337,344,350
+  h_171a11afaf879a 286-288,338-343
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  h_171a11afaf879a 182-183,302,306,310-323,325,328-336,338-354,383-384,389-390,394,401-402,425,428-433,435,448,452-454,491-492,505-506,508,510,528,530-531,533-541,549,554,561-566,571,600,620,639-642,648-651,659-666,668-669,671,697,719-722,726-730,737,742-752,754,763
+  s_7a5b883b032428::t_2e739c0a4d9795 324,326-327,337,403-424,426-427,434,479-483,488,495-496,504,526,532,572-573,575,581-585,643-645,723-725
+  s_7a5b883b032428::t_e4a0070b390ef0 484-487
+  s_7a5b883b032428::t_ee9018f7a91066 497-499,501-503
+  h_171a11afaf879a 140,381-382,385-388,391-393,395,436,456-457,493-494,500,507,509,529,543-548,551-552,556-560,569-570,598,646-647,667,670,753
+packages/core/src/Camera.ts
+  h_171a11afaf879a 55-64
+packages/core/src/environment/enums/LocalFogVolumeShape.ts
+  h_171a11afaf879a 1-9
+packages/core/src/environment/LocalFogVolume.ts
+  h_171a11afaf879a 1-127
+packages/core/src/environment/index.ts
+  h_171a11afaf879a 3,7
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 299,301
+packages/shader/src/ShaderLibrary/Environment/FogVolumetricCommon.glsl
+  h_171a11afaf879a 105-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "214bfd3aa9c6bf83d6ddd49f380a5435c3cf03fa",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "sessions": {
+    "s_7a5b883b032428": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631d-c6a1-77f3-a30f-fcbd0f1ffa9f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+tests/src/spine/SpineEntry.test.ts
+  s_1b83bbe5a9af41::t_f9dbda19801b32 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8e6d01467ff2699ecf7625a86e73f05bcfb69e5f",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

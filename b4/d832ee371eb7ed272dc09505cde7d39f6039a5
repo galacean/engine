@@ -1,0 +1,18 @@
+packages/core/src/environment/Fog.ts
+  h_171a11afaf879a 344-345
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 419,423,554
+tests/src/core/environment/VolumetricFog3D.test.ts
+  h_171a11afaf879a 1143-1191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b4d832ee371eb7ed272dc09505cde7d39f6039a5",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

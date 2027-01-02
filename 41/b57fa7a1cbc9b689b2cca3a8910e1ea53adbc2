@@ -1,0 +1,58 @@
+docs/zh/physics/collider/rigidbody.mdx
+  s_9ba2250838ed4e::t_08f46d05b14d3d 59-60,63
+  s_9ba2250838ed4e::t_91e8fc1cb10c21 62,64
+packages/design/src/physics/IDynamicActor.ts
+  s_9ba2250838ed4e::t_ce5596e8d065d1 88
+packages/core/src/physics/Rigidbody.ts
+  s_9ba2250838ed4e::t_ce5596e8d065d1 202,798,800-801
+  s_9ba2250838ed4e::t_09a288986ae0ed 799
+docs/en/physics/collider/rigidbody.mdx
+  s_9ba2250838ed4e::t_91e8fc1cb10c21 62,64
+  s_9ba2250838ed4e::t_08f46d05b14d3d 59-60,63
+packages/physics-physx/src/PhysXApi.ts
+  s_9ba2250838ed4e::t_031e13cb6af82d 195,199
+tests/src/core/physics/Rigidbody.test.ts
+  s_9ba2250838ed4e::t_055c7a9ce8a2ad 602-617,722-729,731,733-734,736,738,1020-1022
+  s_9ba2250838ed4e::t_a83f73d8831774 730,732,735,737
+  s_9ba2250838ed4e::t_ce5596e8d065d1 574,585,618,632-634,1717
+  s_9ba2250838ed4e::t_ae35342fa27f1d 589-601,619-631,635-636,1074,1079-1081
+  s_9ba2250838ed4e::t_90464b91d1367b 1712-1713,1718,1720
+  s_c1c82716df2773::t_db1f3ff7c69fbb 739
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "41b57fa7a1cbc9b689b2cca3a8910e1ea53adbc2",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_c1c82716df2773": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b182-9aa7-7b91-a055-5848b313a977",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_031e13cb6af82d": 729,
+    "t_055c7a9ce8a2ad": 727,
+    "t_08f46d05b14d3d": 725,
+    "t_09a288986ae0ed": 729,
+    "t_2218db4545aacb": 725,
+    "t_90464b91d1367b": 729,
+    "t_91e8fc1cb10c21": 725,
+    "t_a83f73d8831774": 727,
+    "t_ae35342fa27f1d": 725,
+    "t_bbe3333409b653": 725,
+    "t_ce5596e8d065d1": 725
+  }
+}

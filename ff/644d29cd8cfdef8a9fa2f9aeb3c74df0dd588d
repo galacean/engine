@@ -1,0 +1,33 @@
+docs/en/script/class.mdx
+  s_256c8f59e45f32::t_8045450ff6dc24 24-25
+tests/src/core/Entity.test.ts
+  s_256c8f59e45f32::t_da1a9d5dd22fb4 81-84,86-88,103-104,810,837-839,841-844
+  s_256c8f59e45f32::t_9bd490e43c3f0d 61-62,68-69,72-73,76,79-80,105-111,116-123
+  s_256c8f59e45f32::t_8045450ff6dc24 63-67,70-71,74-75,77-78,85,89-102,112-115
+  s_256c8f59e45f32::t_877c0cdaeee16f 807,875,911
+docs/zh/script/class.mdx
+  s_256c8f59e45f32::t_8045450ff6dc24 24-25
+packages/core/src/Entity.ts
+  s_256c8f59e45f32::t_8045450ff6dc24 752-770
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ff644d29cd8cfdef8a9fa2f9aeb3c74df0dd588d",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8045450ff6dc24": 583,
+    "t_9bd490e43c3f0d": 583,
+    "t_da1a9d5dd22fb4": 583
+  }
+}

@@ -1,0 +1,22 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_2227c6aafd3dee::t_922b75333ab6ad 200-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "20d1982ea325f197d8cfb6b2e3f2e7862fa04062",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_922b75333ab6ad": 278
+  }
+}

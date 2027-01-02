@@ -1,0 +1,28 @@
+tests/src/loader/GLTFEmbeddedTexture.test.ts
+  s_1b83bbe5a9af41::t_02dab5e26b8569 8,32,49,65-71,165-227
+  s_1b83bbe5a9af41::t_648725469a1a5b 228,251,270
+packages/loader/src/GLTFContentRestorer.ts
+  s_1b83bbe5a9af41::t_881399747fd32f 28,35-41,117-118,120-131,134,138,145
+packages/loader/src/gltf/extensions/KHR_texture_basisu.ts
+  s_1b83bbe5a9af41::t_b2e187ba83a688 66
+packages/loader/src/gltf/parser/GLTFParserContext.ts
+  s_1b83bbe5a9af41::t_5f05de4d31d87c 192-195,222-228,233,298
+packages/loader/src/gltf/parser/GLTFTextureParser.ts
+  s_1b83bbe5a9af41::t_2639d2c0b44f64 87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f6ba2c1d1679fde5292bbaa6ebbd208e14375175",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/core/src/material/BaseMaterial.ts
+  h_a3c79ce84ffdc2 206
+packages/shader/src/Shaders/Pipeline/DepthOnly.shader
+  h_a3c79ce84ffdc2 6,8
+tests/src/core/material/BaseMaterial.test.ts
+  h_a3c79ce84ffdc2 6,117-126,134,140,147-153,171,178,185,194-205
+tests/src/core/material/PBRMaterial.test.ts
+  h_a3c79ce84ffdc2 1-17,23-26,64-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ec087747296b583da1966bac7d9606b8272358b2",
+  "prompts": {},
+  "humans": {
+    "h_a3c79ce84ffdc2": {
+      "author": "星翊 <sunmingming.smm@antgroup.com>"
+    }
+  }
+}

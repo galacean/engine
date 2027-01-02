@@ -1,0 +1,36 @@
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_a906facbc0e1c1::t_ea7d7c2ca3122a 55-56,470,479,510,521,534-535,567-571,642-644
+  s_a906facbc0e1c1::t_70236a7668e84a 645-646
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a906facbc0e1c1::t_d43253c561563e 307-347
+docs/en/physics/collider/overview.mdx
+  s_a906facbc0e1c1::t_ea7d7c2ca3122a 214-218
+tests/src/core/physics/Collider.test.ts
+  s_a906facbc0e1c1::t_93f255f9f1319d 236-277,289-306
+  s_a906facbc0e1c1::t_558b49fa6b3444 307
+packages/core/src/physics/PhysicsUtils.ts
+  s_a906facbc0e1c1::t_ea7d7c2ca3122a 146,154,159-160
+docs/zh/physics/collider/overview.mdx
+  s_a906facbc0e1c1::t_ea7d7c2ca3122a 214-218
+packages/core/src/physics/PhysicsScene.ts
+  s_a906facbc0e1c1::t_ea7d7c2ca3122a 1067-1068,1102-1104
+packages/core/src/physics/Collider.ts
+  s_a906facbc0e1c1::t_ea7d7c2ca3122a 510
+  s_a906facbc0e1c1::t_93f255f9f1319d 42-44,48-61,495,497-499,503-509,511-552,554
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "28c8f5a388fda481ffc58118a4aeffefb6506d6c",
+  "prompts": {},
+  "sessions": {
+    "s_a906facbc0e1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210ed-3fc5-7302-b74d-8f2376b79692",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

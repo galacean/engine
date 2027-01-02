@@ -1,0 +1,16 @@
+packages/core/src/RenderPipeline/CommandBuffer.ts
+  h_171a11afaf879a 21,24-26,48,52-53,58-59,115,119-123,131-134,136-140,150-151,174-175
+packages/core/src/RenderPipeline/RenderPassEncoder.ts
+  h_171a11afaf879a 16,89-93,124-125,132-133,176,211,512,599,649-673
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7a40789a257ccbcb457bc6117d3e9fea05c7fa53",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

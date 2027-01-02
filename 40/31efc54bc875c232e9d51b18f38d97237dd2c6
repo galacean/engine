@@ -1,0 +1,27 @@
+tests/src/core/2d/text/Font.test.ts
+  s_1b83bbe5a9af41::t_17f745f4656289 53-61
+tests/src/core/AssetPromise.test.ts
+  s_1b83bbe5a9af41::t_5dace05fd41149 6-8,20,69-73,104-109,111-122,176,203
+tests/src/core/Entity.test.ts
+  s_1b83bbe5a9af41::t_b44cc5be367b7e 193-212
+tests/src/core/Script.test.ts
+  s_1b83bbe5a9af41::t_96ec652153a301 268-269,272,276,280,284-287,289,293-294,296
+tests/src/core/SpriteRenderer.test.ts
+  s_1b83bbe5a9af41::t_713ec5786787c0 90-91,93-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4031efc54bc875c232e9d51b18f38d97237dd2c6",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

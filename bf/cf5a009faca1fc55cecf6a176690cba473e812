@@ -1,0 +1,18 @@
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 535,538-540,557,583,593-595,605
+packages/shader/src/ShaderLibrary/Environment/FogVolumetricCommon.glsl
+  h_171a11afaf879a 34-37,39-63,114-133
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  h_171a11afaf879a 547-553,556-562,572,574-575,578,594,597,625-631,634-640,650,658-660,675,679
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bfcf5a009faca1fc55cecf6a176690cba473e812",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

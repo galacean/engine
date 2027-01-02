@@ -1,0 +1,70 @@
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  s_badbfeb8640bce::t_219459ec2d0b65 32,38,42,136
+world/demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts
+  s_badbfeb8640bce::t_4578eb3d75dc04 1817,1825,1829-1831,1833-1842,1857,1881
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/seed-world-headless-fixture.ts
+  s_badbfeb8640bce::t_c887e72a109954 83-92,1171-1173
+world/demos/seed-world/agent-adapter/skills/spatial/SKILL.md
+  s_badbfeb8640bce::t_802906cbe29796 15
+world/tests/seed-world/SeedWorldRuntimeEnginePort.spec.ts
+  s_badbfeb8640bce::t_9e7f705dcd9ccd 418-490
+world/demos/seed-world/agent-adapter/tools/spatial-tools.ts
+  s_badbfeb8640bce::t_69b66753cd7db0 5,198-200,204,225,327-328
+world/demos/seed-world/agent-adapter/runtime/SeedWorldRuntimeEnginePort.ts
+  s_badbfeb8640bce::t_287a2d349aa3fa 1462-1467,1469-1470
+  s_badbfeb8640bce::t_79df9c7d4f5a3f 50-52,1450,1459-1461,1471
+  s_4e787a54021156::t_9e9b1959b86441 49
+world/tests/seed-world/SeedWorldAgentApplication.spec.ts
+  s_badbfeb8640bce::t_ac411b934cb55d 1575-1581,1584-1588,1590-1622,1624-1636
+  s_badbfeb8640bce::t_385d631a6e6995 1582-1583,1589,1623
+packages/ai-chat/tests/AIChatAgentProtocol.spec.ts
+  s_badbfeb8640bce::t_1f65925e2660a2 48
+packages/world-planning/src/agent-adapter/ports/SeedWorldEnginePort.ts
+  s_badbfeb8640bce::t_85f80777bf7ea4 572-656,666
+world/tests/seed-world/SeedWorldKnowledge.spec.ts
+  s_badbfeb8640bce::t_e9d6c2a7e4e879 28
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  s_badbfeb8640bce::t_4957b9a62c2f36 995,997-998
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/spatial.search.d.ts
+  s_badbfeb8640bce::t_0954d9b0e68d17 5,12-13,37-39,72-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ad9be3e6812f17332aad8fe48f26d83f14f34144",
+  "prompts": {},
+  "sessions": {
+    "s_4e787a54021156": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2873b-46ba-7123-a6a8-3a1099288aac",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_badbfeb8640bce": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "33b146df-17cb-452c-8204-fca8ad5119e2",
+        "model": "gemini-4-carbon-high"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1f65925e2660a2": 54,
+    "t_219459ec2d0b65": 54,
+    "t_287a2d349aa3fa": 54,
+    "t_385d631a6e6995": 54,
+    "t_4578eb3d75dc04": 54,
+    "t_69b66753cd7db0": 54,
+    "t_79df9c7d4f5a3f": 54,
+    "t_802906cbe29796": 54,
+    "t_85f80777bf7ea4": 54,
+    "t_9e7f705dcd9ccd": 54,
+    "t_ac411b934cb55d": 54,
+    "t_c887e72a109954": 54,
+    "t_e9d6c2a7e4e879": 54,
+    "t_f79f4b66ce4acd": 54
+  }
+}

@@ -1,0 +1,25 @@
+tests/src/core/2d/text/Font.test.ts
+  s_1b83bbe5a9af41::t_29602698c110af 2,4,8,18,54-55,58,61-63
+tests/src/core/AssetPromise.test.ts
+  s_1b83bbe5a9af41::t_29602698c110af 105-106
+tests/src/core/Entity.test.ts
+  s_1b83bbe5a9af41::t_29602698c110af 5,12,201-202,206-211
+tests/src/core/Script.test.ts
+  s_1b83bbe5a9af41::t_29602698c110af 3,297-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7e9936473ef72b78d738998a5cd66b9bb68bf981",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

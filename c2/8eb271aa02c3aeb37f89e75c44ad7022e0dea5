@@ -1,0 +1,26 @@
+tests/src/core/physics/CharacterController.test.ts
+  s_a20fbf413cca3c::t_71c3e27aa8e6fa 837-838,840,842,844-849,851-852,854,857,859-860,878-880
+tests/src/core/physics/HingeJoint.test.ts
+  s_a20fbf413cca3c::t_71c3e27aa8e6fa 16,747,749-751,756-760,763-765,774-784,787-790,792,800
+tests/src/core/physics/PhysicsGameplay.test.ts
+  s_a20fbf413cca3c::t_71c3e27aa8e6fa 125,193,218-231,246-249,279-284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c28eb271aa02c3aeb37f89e75c44ad7022e0dea5",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_71c3e27aa8e6fa": 109
+  }
+}

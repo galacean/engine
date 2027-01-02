@@ -1,0 +1,66 @@
+packages/galacean/src/ShaderPool.ts
+  h_171a11afaf879a 26-27,67-68
+packages/shader/src/Shaders/Environment/Atmosphere.shader
+  h_171a11afaf879a 1-155,157-162,164-248,250-254,256-264
+  h_171a11afaf879a 156,163,249,255
+packages/shader/src/ShaderLibrary/index.ts
+  h_171a11afaf879a 12,74
+packages/core/src/shader/BuiltinShaders.ts
+  h_171a11afaf879a 28
+tests/src/core/EnvironmentAtmosphere.test.ts
+  h_171a11afaf879a 1-444,446-476,478-527
+  h_171a11afaf879a 445,477
+packages/core/src/environment/index.ts
+  h_171a11afaf879a 1-2
+  h_171a11afaf879a 3
+packages/core/src/Camera.ts
+  h_171a11afaf879a 14,72-77,915,917
+packages/core/src/Scene.ts
+  h_171a11afaf879a 11,65-69,496-497,520
+packages/shader/src/ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl
+  h_171a11afaf879a 79-82
+packages/shader/src/Shaders/index.ts
+  h_171a11afaf879a 14,46
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  h_171a11afaf879a 6-8,177-179,197-200
+packages/shader/src/ShaderLibrary/PBR/LightDirectPBR.glsl
+  h_171a11afaf879a 99-102
+packages/core/src/environment/Atmosphere.ts
+  h_171a11afaf879a 1,3-10,12,14,16-68,70-76,78-100,102-140,142-173
+  h_171a11afaf879a 2,11,13,15,69,77,101,141
+packages/shader/src/Shaders/Sky/SkyProcedural.shader
+  h_171a11afaf879a 40-97,333
+packages/core/src/enums/CameraEnvironmentFlags.ts
+  h_171a11afaf879a 1-15
+packages/core/src/environment/Environment.ts
+  h_171a11afaf879a 1-49
+packages/core/src/index.ts
+  h_171a11afaf879a 47,60
+packages/shader/src/ShaderLibrary/PBR/ForwardPassPBR.glsl
+  h_171a11afaf879a 21-23,129-131
+packages/core/src/lighting/DirectLight.ts
+  h_171a11afaf879a 1,30-40,44-55
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 8,11,51,84-85,128-142
+packages/shader/src/Shaders/Unlit.shader
+  h_171a11afaf879a 66-68,86-89,135-140,163-166
+packages/shader/src/ShaderLibrary/Environment/AtmosphereCommon.glsl
+  h_171a11afaf879a 1-35,37-234
+  h_171a11afaf879a 36
+packages/core/src/environment/AtmospherePass.ts
+  h_171a11afaf879a 1-22,24-34,42-52,55-201,203-293,295-313,317-423,425-449,454,456-484,486-532,534,536-557,559-561
+  h_171a11afaf879a 23,35-41,53-54,202,294,314-316,424,450-453,455,485,533,535,558
+packages/core/src/environment/enums/EnvironmentQuality.ts
+  h_171a11afaf879a 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a8cb364d2f39ffee12aaa6c5cb91d543716e25d1",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

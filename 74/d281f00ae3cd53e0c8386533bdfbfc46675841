@@ -1,0 +1,18 @@
+packages/core/src/environment/LocalFogVolume.ts
+  h_171a11afaf879a 21,80
+packages/shader/src/ShaderLibrary/Environment/FogVolumetricCommon.glsl
+  h_171a11afaf879a 121-122,132-134
+tests/src/core/environment/LocalFogVolume.test.ts
+  h_171a11afaf879a 296-310
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74d281f00ae3cd53e0c8386533bdfbfc46675841",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

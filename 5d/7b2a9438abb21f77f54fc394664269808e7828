@@ -1,0 +1,38 @@
+packages/ui/README.md
+  s_2227c6aafd3dee::t_ce1d1d846917ac 87
+packages/shader/src/ShaderLibrary/UI/MaskSampling.glsl
+  s_2227c6aafd3dee::t_ce1d1d846917ac 2-3
+tests/src/ui/UIMaskEdgePicking.test.ts
+  s_2227c6aafd3dee::t_56d01b11bddb0c 76-98
+  s_2227c6aafd3dee::t_66fb7a82e3566d 1-9
+  s_2227c6aafd3dee::t_937726ffd73e50 99
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_ce1d1d846917ac 154
+packages/core/src/Utils.ts
+  s_2227c6aafd3dee::t_ce1d1d846917ac 4-9,20-23
+tests/src/core/RenderPipeline/Blitter.test.ts
+  s_2227c6aafd3dee::t_56d01b11bddb0c 385,537,548-549,553-556,573
+packages/core/src/Camera.ts
+  s_2227c6aafd3dee::t_ce1d1d846917ac 10,858-864
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "5d7b2a9438abb21f77f54fc394664269808e7828",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_56d01b11bddb0c": 194,
+    "t_66fb7a82e3566d": 194,
+    "t_ce1d1d846917ac": 194
+  }
+}

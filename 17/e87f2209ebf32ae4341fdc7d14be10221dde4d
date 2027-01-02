@@ -1,0 +1,24 @@
+packages/core/src/environment/FogVolumetricPass.ts
+  h_171a11afaf879a 207-212,237,265
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 745-750,752-755
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  h_171a11afaf879a 45,47,53,65-66,68-73,84-104
+packages/shader/src/ShaderLibrary/Common/SkyFog.glsl
+  h_171a11afaf879a 13,21-37
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  h_171a11afaf879a 18,28-31
+tests/src/core/environment/VolumetricFog3D.test.ts
+  h_171a11afaf879a 998-1142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "17e87f2209ebf32ae4341fdc7d14be10221dde4d",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

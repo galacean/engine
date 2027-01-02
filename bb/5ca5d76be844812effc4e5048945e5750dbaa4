@@ -1,0 +1,47 @@
+tests/src/core/EnvironmentSkyIBL.test.ts
+  h_171a11afaf879a 1-130,142-312
+  h_171a11afaf879a 131-141
+packages/shader/src/Shaders/Environment/SkyIBL.shader
+  h_171a11afaf879a 1-116,120-124,126-136,138,141,143-146,148-229
+  h_171a11afaf879a 117-119,125,137,139-140,142,147
+packages/galacean/src/ShaderPool.ts
+  h_171a11afaf879a 28-29,71-72
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 132,134-135,137-140,145-146,152-155,160-161
+packages/core/src/environment/Environment.ts
+  h_171a11afaf879a 4-6,9,23-24,32-47,98-147,151
+packages/core/src/shader/BuiltinShaders.ts
+  h_171a11afaf879a 30
+packages/shader/src/ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl
+  h_171a11afaf879a 52-56
+packages/core/src/lighting/index.ts
+  h_171a11afaf879a 2
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  h_171a11afaf879a 180-181
+packages/core/src/lighting/AmbientLight.ts
+  h_171a11afaf879a 9-10,18,23-24,40-41,45-76,86,159,210-211,215-247,266-267
+  h_171a11afaf879a 1,8
+packages/core/src/lighting/enums/AmbientLightSource.ts
+  h_171a11afaf879a 1-9
+packages/shader/src/ShaderLibrary/PBR/LightIndirectPBR.glsl
+  h_171a11afaf879a 42-44
+packages/shader/src/ShaderLibrary/Lighting/Light.glsl
+  h_171a11afaf879a 123-124,152-153
+  h_171a11afaf879a 125-151
+packages/core/src/environment/SkyIBLPass.ts
+  h_171a11afaf879a 1-13,15-21,25-33,39-46,59-64,70-91,93-96,98-143,151-276,278-333
+  h_171a11afaf879a 14,22-24,34-38,47-58,65-69,92,97,144-150,277
+packages/shader/src/Shaders/index.ts
+  h_171a11afaf879a 15,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bb5ca5d76be844812effc4e5048945e5750dbaa4",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

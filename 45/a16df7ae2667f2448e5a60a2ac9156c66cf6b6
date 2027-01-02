@@ -1,0 +1,84 @@
+tests/src/cloth/Cloth.test.ts
+  s_5586e29d0992d5::t_fa916a81e67326 8,14,506-552,572-573,576-581,583-585,599-630
+  s_5586e29d0992d5::t_2325817748a584 1293,1302-1304,1310-1311,1315-1316,1320-1323,1327-1331
+  s_5586e29d0992d5::t_548b48c88d328a 631
+packages/core/src/mesh/ModelMesh.ts
+  s_5586e29d0992d5::t_cd9f2686feb917 895-897,1137-1138,1144
+tests/src/core/ModelMesh.test.ts
+  s_5586e29d0992d5::t_28e1f27c0e9af9 72-90
+packages/cloth/src/ClothFrame.ts
+  s_5586e29d0992d5::t_7ba5035436ac6e 100,103-107,247-257
+  s_5586e29d0992d5::t_4a5ae13939954f 170,245-246
+  s_5586e29d0992d5::t_fbc4994a51ca44 240-241,243-244,258
+packages/cloth/src/ClothSessionOps.ts
+  s_5586e29d0992d5::t_d8836ce2d51ca7 5,8-10,14,16-17,31,41,114,133,143-144,149-155,159,207-208,233-234
+  s_5586e29d0992d5::t_805990a8ce487e 139,145-148
+  s_5586e29d0992d5::t_19fbe0fc8146c7 1-2,34,102-113,115-132,134-135,140
+packages/cloth/src/TopologyBaker.ts
+  s_5586e29d0992d5::t_20629e3655c29b 9,139,203,272
+  s_5586e29d0992d5::t_c4831b6382fa18 136-138,144,204,274,277-278,424
+  s_5586e29d0992d5::t_40af84bd5339d2 84-95,115,134,142,149,153,258,268-271,273,275-276,282
+  s_5586e29d0992d5::t_4d1e804a3f9618 260-261,265-267,280
+  s_5586e29d0992d5::t_5ca4733b276b39 262-263
+  s_5586e29d0992d5::t_7fa97bde44e636 4,21,205-207,212,220,226-229,264,279,281,284-285,425-431
+tests/src/cloth/ClothPhase6.test.ts
+  s_5586e29d0992d5::t_28e1f27c0e9af9 292,305,308-309,311-314
+tests/src/cloth/ClothCharacter.test.ts
+  s_5586e29d0992d5::t_805990a8ce487e 841
+  s_5586e29d0992d5::t_7c97f25ebea764 769-770,775-778
+  s_5586e29d0992d5::t_fa916a81e67326 1155-1157
+  s_5586e29d0992d5::t_7d3a243492564d 26,802-803,805-806,813-814,816-818
+  s_5586e29d0992d5::t_20629e3655c29b 789-792,804,815,820-822
+  s_5586e29d0992d5::t_7ba5035436ac6e 771-774
+  s_5586e29d0992d5::t_aa6aede2a99b4d 761-768,779-788,793-801,807-812,819,823-824
+packages/cloth/src/ClothBaking.ts
+  s_5586e29d0992d5::t_d8836ce2d51ca7 2,6-7
+packages/cloth/src/ClothSession.ts
+  s_5586e29d0992d5::t_750d36b557bd17 74-75
+  s_5586e29d0992d5::t_805990a8ce487e 198-199,201
+  s_5586e29d0992d5::t_d8836ce2d51ca7 33,49,294-303
+packages/cloth/src/ClothFabric.ts
+  s_5586e29d0992d5::t_d8836ce2d51ca7 19,195
+  s_5586e29d0992d5::t_fbc4994a51ca44 24,31,62,264,267-268,373-375
+  s_5586e29d0992d5::t_a98b71c73045ee 68-90,447-450,455-456
+packages/cloth/src/Cloth.ts
+  s_5586e29d0992d5::t_750d36b557bd17 249
+  s_5586e29d0992d5::t_cd4472a338778f 16,20,42,46,57,241-248,252-255,300,305,307,310-323,368,370-371,451-453
+packages/cloth/src/ClothAbi.ts
+  s_5586e29d0992d5::t_e49341a6575ee0 237,242-246,253-255,261-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "45a16df7ae2667f2448e5a60a2ac9156c66cf6b6",
+  "prompts": {},
+  "sessions": {
+    "s_5586e29d0992d5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dc8-b1be-75d1-a0f4-5ed5c2c9af28",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_20629e3655c29b": 1,
+    "t_2325817748a584": 1,
+    "t_28e1f27c0e9af9": 1,
+    "t_40af84bd5339d2": 1,
+    "t_4a5ae13939954f": 1,
+    "t_4d1e804a3f9618": 1,
+    "t_5ca4733b276b39": 1,
+    "t_750d36b557bd17": 1,
+    "t_7ba5035436ac6e": 1,
+    "t_7c97f25ebea764": 1,
+    "t_7d3a243492564d": 1,
+    "t_805990a8ce487e": 1,
+    "t_c4831b6382fa18": 1,
+    "t_cd9f2686feb917": 1,
+    "t_d8836ce2d51ca7": 1,
+    "t_fa916a81e67326": 1,
+    "t_fbc4994a51ca44": 1
+  }
+}

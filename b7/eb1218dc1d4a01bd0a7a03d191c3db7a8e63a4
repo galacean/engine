@@ -1,0 +1,38 @@
+tests/src/loader/GLTFLoader.test.ts
+  s_f149fb5636aedb::t_28b28d4d1c3e06 38,659-660,663,666-684,690-693,695-699
+  s_f149fb5636aedb::t_644156b1be48d0 694
+  s_f149fb5636aedb::t_299aed27870380 685-689
+  s_f149fb5636aedb::t_b710eb14ab31c4 661-662,664-665
+  s_1998a2850ed742::t_1620cce9bc35e0 700
+packages/loader/src/gltf/parser/GLTFMeshParser.ts
+  s_f149fb5636aedb::t_644156b1be48d0 80,183
+packages/loader/src/gltf/parser/GLTFParserContext.ts
+  s_f149fb5636aedb::t_644156b1be48d0 20,306-309
+packages/loader/src/gltf/GLTFUtils.ts
+  s_f149fb5636aedb::t_644156b1be48d0 167
+  s_f149fb5636aedb::t_a47f6ad41c0338 159-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b7eb1218dc1d4a01bd0a7a03d191c3db7a8e63a4",
+  "prompts": {},
+  "sessions": {
+    "s_1998a2850ed742": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-ceb6-7a40-97b9-3f1b0db85558",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_f149fb5636aedb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ffb-dc2d-7a73-9e9a-e75f19a6fef5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

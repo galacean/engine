@@ -1,0 +1,116 @@
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_2227c6aafd3dee::t_80c2cede25eae3 110,141-145,637-638
+packages/ui/src/component/UICanvas.ts
+  s_2227c6aafd3dee::t_6d6dce84201755 33,54,379-385,507,567,624,630
+  s_2227c6aafd3dee::t_f283a62b397fd6 19
+packages/ui/src/component/UIRenderer.ts
+  s_2227c6aafd3dee::t_ccf2ef9cbc7ad1 16,53,206-207
+  s_2227c6aafd3dee::t_d59a2201649ec4 143
+  s_2227c6aafd3dee::t_503ecd30199e20 5,26,30,33,141,175-183,185-187,189-191,195,203-204,305-346
+tests/src/ui/UIMaskStencilOwnership.test.ts
+  s_2227c6aafd3dee::t_8f2cebe74fef06 122,135-136
+  s_2227c6aafd3dee::t_4989aad749ae42 126,128-130
+  s_2227c6aafd3dee::t_ea019743717278 141,148,154-155,164
+packages/ui/src/rendering/UIOverlayPass.ts
+  s_2227c6aafd3dee::t_8f2cebe74fef06 114,119,152
+  s_2227c6aafd3dee::t_80c2cede25eae3 58-60,81
+tests/src/ui/UIStencilAttachment.test.ts
+  s_2227c6aafd3dee::t_e7383469583388 17,20,148,160,164,172-179,182
+packages/shader/src/Shaders/2D/UIDefault.shader
+  s_2227c6aafd3dee::t_3a641da22abe69 37,39,45,47,56,58,67-69
+  s_2227c6aafd3dee::t_b2129a40dd8f5b 38,46,57,70
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_b633dabc20644c 75
+  s_2227c6aafd3dee::t_80c2cede25eae3 98-99
+  s_2227c6aafd3dee::t_99c28735091eb3 18,78,83,140,186-187
+  s_2227c6aafd3dee::t_6d6dce84201755 25,81-82
+  s_2227c6aafd3dee::t_67ab5a4704ac6a 41-44,80
+tests/src/ui/UIMaskEdgePicking.test.ts
+  s_2227c6aafd3dee::t_d0f221c65a2f6f 100-132
+packages/shader/src/ShaderLibrary/UI/MaskClip.glsl
+  s_2227c6aafd3dee::t_3a641da22abe69 1,23,27-28
+  s_2227c6aafd3dee::t_b8fa471b0bca6e 2-22,24-26
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_2227c6aafd3dee::t_80c2cede25eae3 51-57
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_2227c6aafd3dee::t_8f2cebe74fef06 292,311
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  s_2227c6aafd3dee::t_80c2cede25eae3 28-29
+packages/ui/src/component/advanced/mask/UIMaskPassPlan.ts
+  s_2227c6aafd3dee::t_6d6dce84201755 7,31-34
+  s_2227c6aafd3dee::t_11fc5742a1d37e 35-37,69,72
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_2227c6aafd3dee::t_ccf2ef9cbc7ad1 2,108-109,112
+packages/ui/src/component/UIBatchSorter.ts
+  s_2227c6aafd3dee::t_6d6dce84201755 4,78
+packages/shader/src/Shaders/2D/Text.shader
+  s_2227c6aafd3dee::t_3a641da22abe69 28,30,36,38,51,53,60-62
+  s_2227c6aafd3dee::t_afd3e87fe07255 29,37,52
+tests/src/ui/UIMaskRectBatch.test.ts
+  s_2227c6aafd3dee::t_594f6eec0809d6 6-26,31-34,38-46,145,150-180
+  s_2227c6aafd3dee::t_20730d063c7691 75-89
+  s_2227c6aafd3dee::t_a055eae8f3b37d 48-74
+  s_2227c6aafd3dee::t_f5f042f50a669d 1-3,5,47,90-122,136-144
+  s_2227c6aafd3dee::t_584d1af8a52b90 4,27-30,35-37,123-135,146-149
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_2227c6aafd3dee::t_80c2cede25eae3 151
+  s_2227c6aafd3dee::t_ccf2ef9cbc7ad1 14-15,58,62-63,74
+  s_2227c6aafd3dee::t_8f2cebe74fef06 53,69,77,83,89,153
+tests/src/ui/UIOverlayStencil.test.ts
+  s_2227c6aafd3dee::t_3b71e3e0195fae 54,66,69-70,78,89,96,345-351
+  s_2227c6aafd3dee::t_985ad85cc26c5a 168-169,185,196-200
+tests/src/ui/UIMaskReceiver.test.ts
+  s_2227c6aafd3dee::t_0113d591435f7c 181,186,221-226
+  s_2227c6aafd3dee::t_7e4ebf539ce170 83-88,90-112,124
+  s_2227c6aafd3dee::t_4989aad749ae42 5,79,182,205-206,209-210,214,217-218,227-251
+  s_2227c6aafd3dee::t_8771c2e6336ebb 32,75-78,89
+packages/ui/src/component/advanced/UIMask.ts
+  s_2227c6aafd3dee::t_6d6dce84201755 12
+  s_2227c6aafd3dee::t_99c28735091eb3 39,71-73,192-197,201-204,227
+packages/core/src/RenderPipeline/PrimitiveChunk.ts
+  s_2227c6aafd3dee::t_185d60390595ca 1,39-40,93-138,156-164,176
+packages/ui/README.md
+  s_2227c6aafd3dee::t_8779bd985bd85d 74-76
+tests/src/ui/UIBatchSorter.test.ts
+  s_2227c6aafd3dee::t_ecdc029832246c 2-10,32
+tests/src/ui/UIMask.test.ts
+  s_2227c6aafd3dee::t_4a57ef15deb046 9,19,26,124-125,129-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "6391b1b951d81f5c008e512bac3e7188efd4945d",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0113d591435f7c": 219,
+    "t_20730d063c7691": 238,
+    "t_3a641da22abe69": 233,
+    "t_3b71e3e0195fae": 1,
+    "t_4989aad749ae42": 219,
+    "t_594f6eec0809d6": 1,
+    "t_6d6dce84201755": 233,
+    "t_7e4ebf539ce170": 243,
+    "t_7f55994336acf7": 219,
+    "t_80c2cede25eae3": 215,
+    "t_8f2cebe74fef06": 204,
+    "t_985ad85cc26c5a": 215,
+    "t_99c28735091eb3": 219,
+    "t_a055eae8f3b37d": 1,
+    "t_b633dabc20644c": 219,
+    "t_ccf2ef9cbc7ad1": 219,
+    "t_d0f221c65a2f6f": 3,
+    "t_d59a2201649ec4": 233,
+    "t_e7383469583388": 1,
+    "t_f5f042f50a669d": 3
+  }
+}

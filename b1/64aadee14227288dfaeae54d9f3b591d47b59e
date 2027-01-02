@@ -1,0 +1,420 @@
+world/demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts
+  s_badbfeb8640bce::t_ac21116a846397 3117-3122,3163,3190,3192-3194,3962,3966-3972,3979-3981,3986,3995-4027,4029-4031,4033-4039
+  s_badbfeb8640bce::t_4f509eb6065a18 1554
+  s_badbfeb8640bce::t_a9a84518998678 2337-2343,3975-3978,3982-3985,3987-3994,4028,4171-4173
+world/demos/seed-world/agent-adapter/tools/building-tools.ts
+  s_badbfeb8640bce::t_8d9305a09f2e35 8-19,25,27,30-41,43-50,68-89
+packages/ai-chat/tests/AIChatAgentProtocol.spec.ts
+  s_badbfeb8640bce::t_91454d22f1ffdd 182
+  s_badbfeb8640bce::t_bb4d1a4809d9ed 180
+  s_badbfeb8640bce::t_52927933c9e9ae 181
+  s_badbfeb8640bce::t_df72593c139f2d 183
+packages/farming/src/farming/application/FarmingService.ts
+  s_badbfeb8640bce::t_92b3743f8878d0 606-607
+  s_badbfeb8640bce::t_d4972a32772107 37,592
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  s_badbfeb8640bce::t_4a3da6078c0624 26,39-41
+  s_badbfeb8640bce::t_a1c58ddb8cb2a1 30,42
+  s_badbfeb8640bce::t_3c7acdb8a0f3d7 31,38
+  s_badbfeb8640bce::t_9b903d58b3be22 32,37,43
+packages/farming/tests/native/FarmingEditor.spec.ts
+  s_badbfeb8640bce::t_27e2f8c3135c5a 99-102
+  s_badbfeb8640bce::t_634600b196ce05 95-98
+  s_badbfeb8640bce::t_bfa1aaa9222be4 92-94
+packages/world-planning/src/agent-adapter/SeedWorldAssetManager.ts
+  s_badbfeb8640bce::t_18a986b811d88c 148-151,197-200,206-207,627-632
+  s_3c0c5667fc80b3::t_33bcddf9b13664 633-634
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/seed-world-headless-fixture.ts
+  s_badbfeb8640bce::t_8754165e080e46 2049-2055,2058-2060,2062-2067,2085-2095,2097-2099,2132-2143
+  s_badbfeb8640bce::t_2976831ca8eb9f 298-301
+  s_badbfeb8640bce::t_95b41e9373db96 2242-2244
+  s_badbfeb8640bce::t_62574167682d83 1302-1381
+  s_badbfeb8640bce::t_fcda9dd3ee678c 1078-1080,1082,1461,1687
+  s_badbfeb8640bce::t_78af7584776589 710,717,747,752,891
+  s_badbfeb8640bce::t_8d60f0b88b84a9 88-90,721-726,744-745,757-758,827
+  s_badbfeb8640bce::t_2e53df2d967bde 719-720,727-743
+  s_badbfeb8640bce::t_9e61759805cc61 99-100,505,509-535,1152-1178,1180-1183,1190,1193-1194,1196-1199,1203,1257,1285,1430-1441,2368,2371-2375,2377-2386,2391,2394-2408,2411-2415,2417-2419,2421-2430,2432-2437,2439,2441-2443,2449-2479,2483-2485,2488-2489,2491-2504,2507,2509-2511,2612-2622,2624,2691
+  s_badbfeb8640bce::t_6536f6ed9a912e 1195
+  s_badbfeb8640bce::t_22b94406fe7ce0 753,828-874,2700,2702
+  s_badbfeb8640bce::t_13535aea4096da 9,47-49,104,275-297,302-328,667-676,1402-1429,1442-1448,1453,1455-1456,1464-1465,1467-1468,1476-1488,1496,1498,1504-1562,1565-1574,1576-1579,2366-2367,2369-2370,2376,2389-2390,2392-2393,2409-2410,2416,2420,2431,2444,2448,2480-2482,2486-2487,2490,2505-2506,2513-2535,2539-2544,2588-2609,2611,2623,2625-2627,2629,2631-2636,2644-2649,2661-2662,2673,2678,2682-2690,2692,3028
+  s_badbfeb8640bce::t_9fdd8cef05943e 87,92-98,101,541,646-647,2100,2106,2109,2121-2131,2144,2147-2151,2154
+  s_badbfeb8640bce::t_f61c10041f9a24 754,1583-1585,2034-2036,2101-2104,2112-2113,2120,2145-2146,2152-2153
+  s_badbfeb8640bce::t_8b6b86f08eb23a 789-810,1955
+  s_badbfeb8640bce::t_255a454182c8ef 1751-1757,1762,1852
+  s_badbfeb8640bce::t_d05129d5c3ef49 91,711-716,718,746,748,760-761,890,892-893,2215-2220,2226-2229,2233
+  s_3c0c5667fc80b3::t_362850bb490ba2 677
+packages/farming/src/farming/domain/FarmingGround.ts
+  s_badbfeb8640bce::t_d666a69b32c585 137,139
+  s_badbfeb8640bce::t_c8824d8847dda0 136,138,140-141
+packages/environment/src/skills/environment/SKILL.md
+  s_badbfeb8640bce::t_be116a83748f8d 14
+  s_badbfeb8640bce::t_0c90aaa56ea527 12
+packages/world-planning/src/spatial/runtime/PlanningNaturalVegetation.ts
+  s_badbfeb8640bce::t_dc7d026f7a900d 214,240-251,281,284-288
+world/tests/seed-world/SeedWorldRuntimeEnginePort.spec.ts
+  s_badbfeb8640bce::t_44e56bcd6b6905 489-514
+packages/building/src/skills/building/SKILL.md
+  s_badbfeb8640bce::t_304799d8313b0d 16,29,32
+  s_badbfeb8640bce::t_6fd7f1dd01be48 17
+  s_badbfeb8640bce::t_f2b1d4d6046b47 19
+packages/runtime-editor/src/runtime-editor/generated/editor-source-schema.d.ts
+  s_badbfeb8640bce::t_cbc59596cd9b99 143,162
+packages/runtime-editor/src/skills/assets/inspect/SKILL.md
+  s_badbfeb8640bce::t_690536d1a952af 10,12-15,21
+packages/terrain/src/skills/terrain/SKILL.md
+  s_badbfeb8640bce::t_49d2821a489fb9 8
+packages/runtime-editor/src/skills/assets/use-prefab/SKILL.md
+  s_badbfeb8640bce::t_a04d6c6d7f9c4d 3,8
+packages/building/src/skills/building/references/planning.md
+  s_badbfeb8640bce::t_353f16d1e18dca 20
+  s_badbfeb8640bce::t_b74161181e6e52 27
+  s_badbfeb8640bce::t_d54d23fe9164e5 16-17,25,35
+  s_badbfeb8640bce::t_0afa49ad4fe73a 5
+packages/ai-chat/src/ai-chat/agent-native-files.ts
+  s_badbfeb8640bce::t_7e19bc5d60ff6d 131,662,664-675,707-726,734-736,750,825-826,847-852,856-874,1113,1126,1131-1182,1188-1189,1191-1198,1201,1203-1206,1268-1274,1277-1283,1286-1293,1298,1301-1307,1326-1331,1339-1340,1343-1344,1346-1348,1355-1356,1358-1359,1361-1388,1393-1395,1397-1398,1401,1403-1404,1406,1408,1411,1415-1416
+  s_badbfeb8640bce::t_9b4f2a67abac97 119
+  s_badbfeb8640bce::t_56d1bd77edaaec 831-844,1341
+  s_badbfeb8640bce::t_9d3236f350e3e8 824,845-846,1183-1187,1190,1199-1200,1202
+  s_badbfeb8640bce::t_ebe8d6d266bd93 1209-1250,1260-1261,1284-1285,1294-1297,1299-1300,1308-1318,1320-1325,1332,1342,1354,1357,1360
+  s_badbfeb8640bce::t_fe1a8e4e6c50ef 1207-1208,1251-1259,1262-1267
+  s_badbfeb8640bce::t_734192f4fb3d3f 663,822-823,827-830,853-855,1116-1118,1122-1125,1127-1130,1275-1276,1319,1333-1338,1345,1349-1353,1389-1392,1396,1399-1400,1402,1405
+  s_badbfeb8640bce::t_e08a114a93e08d 727-729,731-733
+  s_badbfeb8640bce::t_2100953b9c15c4 737-738
+  s_badbfeb8640bce::t_c9194c6be51983 749
+  s_badbfeb8640bce::t_144cc588d81166 751-753
+  s_badbfeb8640bce::t_30da131f670c98 1407
+  s_badbfeb8640bce::t_3e7609cc54ada0 1409-1410
+  s_badbfeb8640bce::t_148a05a57342d3 1412-1414
+packages/retrieval/src/retrieval/src/keyword-index.ts
+  s_badbfeb8640bce::t_5a718779544d3c 75-106,133
+  s_badbfeb8640bce::t_caf0e1b04fd8fe 107-108,119-121,132,134-137,141
+packages/runtime-editor/src/runtime-editor/query-page.ts
+  s_badbfeb8640bce::t_4c8fd0650e705e 3
+packages/runtime-editor/src/skills/scripting/SKILL.md
+  s_badbfeb8640bce::t_15ed3393aa94c6 14-25
+world/demos/seed-world/agent-adapter/skills/runtime/SKILL.md
+  s_badbfeb8640bce::t_a662d72fb0442c 13
+packages/runtime-editor/src/skills/assets/SKILL.md
+  s_badbfeb8640bce::t_eb0b0b448882a5 27,29
+  s_badbfeb8640bce::t_296bee132c3822 8,24
+  s_badbfeb8640bce::t_24fb805fc23d4f 3,18
+packages/ai-chat/tests/context-compaction-loop.spec.ts
+  s_badbfeb8640bce::t_884f058d7e3ef1 290-291,296-297,300,316,322,596,604,620,622,628-629,631,635-636,658,661,697-698,706,720,736-737,752,757-758
+packages/runtime-editor/src/skills/assets/use-model/SKILL.md
+  s_badbfeb8640bce::t_efedb61edde20c 12,17-18,23,25-26,28-31,42-43
+  s_badbfeb8640bce::t_96842c8e9795b2 27
+packages/runtime-editor/src/skills/assets/mesh-material/SKILL.md
+  s_badbfeb8640bce::t_3c787815ed29ac 14
+  s_badbfeb8640bce::t_423bf5a6bf2e0f 8
+  s_badbfeb8640bce::t_e616f32d06b8a3 10
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/benchmark-cases.ts
+  s_badbfeb8640bce::t_b4a7ea7a6b51b8 512
+  s_badbfeb8640bce::t_30221639964cc5 1141-1142
+world/tests/seed-world/BuildingAgentGeneration.spec.ts
+  s_badbfeb8640bce::t_72d1ed08b124a0 57-61
+packages/world-planning/src/spatial/ecology/AuthoredVegetation.ts
+  s_badbfeb8640bce::t_c259b36b8d2b5e 22-38,74-75
+  s_badbfeb8640bce::t_08012e28649e76 73,76,108-113,130-133
+world/demos/seed-world/agent-adapter/runtime/SeedWorldRuntimeEnginePort.ts
+  s_badbfeb8640bce::t_a5fe7911f01c55 1483-1484,1491-1492,1498-1501,1503,1513,1517-1524
+  s_badbfeb8640bce::t_be1845c8dd6286 1461-1463,1465-1482,1485-1490,1493-1497,1502,1504-1512,1516,1525
+  s_badbfeb8640bce::t_5e3e9e5cf95210 1464
+packages/ai-chat/src/ai-chat/context-compaction.ts
+  s_badbfeb8640bce::t_c6f18ab0084ada 348-349,351,359
+packages/runtime-editor/src/runtime-editor-agent/runtime-native-knowledge.ts
+  s_badbfeb8640bce::t_e5d36fc706d01c 26
+packages/runtime-editor/src/skills/scene-nodes/SKILL.md
+  s_badbfeb8640bce::t_55db823c105b8b 43
+  s_badbfeb8640bce::t_0b1c57f07f073e 16-18,27
+  s_3c0c5667fc80b3::t_4554472a7a8efe 28
+world/tests/seed-world/AgentKnowledgeAudit.spec.ts
+  s_badbfeb8640bce::t_228175c48441d9 16,421-466
+  s_badbfeb8640bce::t_d44d847631e54a 329
+  s_badbfeb8640bce::t_d03569f70101a1 506-507,509-525
+  s_badbfeb8640bce::t_5d434e6a3a4491 467-505,508,526
+world/demos/seed-world/agent-adapter/tools/landscape-tools.ts
+  s_badbfeb8640bce::t_427619e343bee5 231-233,240-242
+packages/runtime-editor/src/retrieval-agent/search-cloud.md
+  s_badbfeb8640bce::t_44a29731fb1cdf 8
+  s_badbfeb8640bce::t_650c0dd742e8e4 10
+packages/retrieval/src/retrieval/README.md
+  s_badbfeb8640bce::t_f31f24a1acd75f 14,28
+packages/water/src/skills/water/SKILL.md
+  s_badbfeb8640bce::t_a50f81a94756d3 37
+  s_badbfeb8640bce::t_e457ca502b73f7 26,46
+  s_badbfeb8640bce::t_3b1af0332252ea 10,43-45,47-50,62
+  s_badbfeb8640bce::t_5d1b754b95b67a 12,42
+.agents/skills/seed-world-llm-rsi/resources/llm-benchmark/water-sampling.spec.ts
+  s_badbfeb8640bce::t_98643b8c16eb30 227-236
+  s_badbfeb8640bce::t_d108aaa382a8c5 250-275
+world/demos/seed-world/agent-adapter/skills/spatial/SKILL.md
+  s_badbfeb8640bce::t_4ac5743fdca3c2 25,58
+  s_badbfeb8640bce::t_a8b4fc3b1337f1 14,51
+world/tests/seed-world/Eval1214RootCauseFixes.spec.ts
+  s_badbfeb8640bce::t_aa0fe02f7c178d 41-45,1082-1083,1109,1113-1117,1119-1120,1264-1278,1288,1296-1297,1312-1317,1326-1347
+  s_badbfeb8640bce::t_e792f17dd9cbb7 1207-1212,1214,1228-1229,1241-1242
+  s_badbfeb8640bce::t_fd22b276973264 5,38-39,47,1002-1007,1015-1017,1019,1025-1081,1121-1182,1184-1206,1213,1215-1227,1243-1263,1279-1287,1293,1295,1298-1305,1310,1318-1319,1324,1348-1364,1374-1378,1381-1396
+  s_badbfeb8640bce::t_ffa312df2e83dd 46,1084-1108,1110-1112,1118
+  s_badbfeb8640bce::t_b57eb8103c045a 1365-1373,1379
+  s_badbfeb8640bce::t_2dc61ee8d12d38 1289-1292,1294,1306-1309,1311,1320-1323,1325
+  s_badbfeb8640bce::t_207d69b1088818 1183
+  s_badbfeb8640bce::t_0755979a0c4ed3 898-907,935-936
+  s_badbfeb8640bce::t_0a489f9d06f82f 1018,1020-1024
+  s_badbfeb8640bce::t_feb91e9b561ce8 1230-1240
+  s_badbfeb8640bce::t_c4915ed3b84974 1380
+  s_3c0c5667fc80b3::t_981c7c2ef9155b 1397
+packages/retrieval/src/retrieval/src/contracts.ts
+  s_badbfeb8640bce::t_da957902893bf6 86
+  s_badbfeb8640bce::t_e9b32e396f95c8 90-95
+packages/runtime-editor/src/runtime-editor-agent/runtime-scene-api.ts
+  s_badbfeb8640bce::t_763dd85f920edf 38,41-42,56,58-62
+packages/vegetation/src/skills/vegetation/SKILL.md
+  s_badbfeb8640bce::t_87841a1c950a06 19
+packages/farming/src/skills/farming/SKILL.md
+  s_badbfeb8640bce::t_24d5844e6833ea 12
+  s_badbfeb8640bce::t_1486deada03854 13,87,89-90
+  s_badbfeb8640bce::t_ffe82c47cf9f69 8-11,24
+packages/animals/src/skills/animals/SKILL.md
+  s_badbfeb8640bce::t_42e957ec043ae6 49
+packages/building/src/skills/building/references/wall.md
+  s_badbfeb8640bce::t_9211b7b09867de 30,32
+packages/ai-chat/tests/agent-native-files.spec.ts
+  s_badbfeb8640bce::t_0bb1f789678254 843-857
+  s_badbfeb8640bce::t_9f7fc3b968427a 859-869,871-873,875,882,884,887,890-891
+  s_badbfeb8640bce::t_2553589778e4d0 729-731,733,738,744-745,748-749,754,756-757,759,762-773,775-778,782-784,792-793,795-796,799-800,802-804,807,815,960
+  s_badbfeb8640bce::t_e49b04fde75d16 930
+  s_badbfeb8640bce::t_eb97e1a02fa4ff 906-910
+  s_badbfeb8640bce::t_0ef7b061c1d6ca 858,870,874,876-881,883,885-886,888-889
+  s_badbfeb8640bce::t_c533f8c5f70430 927
+  s_badbfeb8640bce::t_58499a6faf4ffa 959
+  s_badbfeb8640bce::t_8dc58438079ac0 810-811,816-842
+  s_badbfeb8640bce::t_359c5fd50e14a6 732,734-737,739-743,746-747,750-753,755,758,760-761,774,779-781,785-791,794,797-798,801,805-806,808-809,812-814
+  s_badbfeb8640bce::t_4ed528e55b1fc8 892-905,911-926,928-929,931-958
+packages/retrieval/src/retrieval/tests/retrieval.test.ts
+  s_badbfeb8640bce::t_778827645defd3 127-129
+  s_badbfeb8640bce::t_76956f25244feb 117-126,130-131
+packages/building/src/skills/building/references/structure.md
+  s_badbfeb8640bce::t_d9aadcb4c73809 7
+packages/ai-chat/src/ai-chat/agent-loop.ts
+  s_badbfeb8640bce::t_38744a0cf699cf 83-84
+packages/runtime-editor/src/runtime-editor-agent/runtime-native-tools.ts
+  s_badbfeb8640bce::t_0cb528433cad93 19
+packages/runtime-editor/src/skills/components/SKILL.md
+  s_badbfeb8640bce::t_361dcb8b20f08f 31-32
+  s_badbfeb8640bce::t_93e6ff749224be 43
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  s_badbfeb8640bce::t_4621835ab566d3 4,199,1073,1296
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/building.generate.d.ts
+  s_badbfeb8640bce::t_805249f302b110 11-12,16-22
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/vegetation.create.d.ts
+  s_badbfeb8640bce::t_92945d8aaa8ad3 22,24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "b164aadee14227288dfaeae54d9f3b591d47b59e",
+  "prompts": {},
+  "sessions": {
+    "s_3c0c5667fc80b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26480-5f2d-7a01-81d9-af4f66f08df9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    },
+    "s_badbfeb8640bce": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "33b146df-17cb-452c-8204-fca8ad5119e2",
+        "model": "claude-opus-5-5-medium"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_007fb26cf6e5d4": 69,
+    "t_0141ba5345f1f5": 76,
+    "t_0755979a0c4ed3": 83,
+    "t_08012e28649e76": 86,
+    "t_0a489f9d06f82f": 86,
+    "t_0afa49ad4fe73a": 76,
+    "t_0b1c57f07f073e": 86,
+    "t_0bb1f789678254": 76,
+    "t_0c90aaa56ea527": 83,
+    "t_0cb528433cad93": 86,
+    "t_0e7d977ef389c3": 77,
+    "t_0ef7b061c1d6ca": 83,
+    "t_10287963cb4fb0": 67,
+    "t_1202475119de8c": 86,
+    "t_13535aea4096da": 67,
+    "t_14295b6a4f2e34": 76,
+    "t_1486deada03854": 83,
+    "t_15ed3393aa94c6": 86,
+    "t_18a986b811d88c": 86,
+    "t_2049a4d8acf5e2": 69,
+    "t_207d69b1088818": 86,
+    "t_21b6e42b045a2b": 69,
+    "t_228175c48441d9": 76,
+    "t_22b94406fe7ce0": 69,
+    "t_24d5844e6833ea": 86,
+    "t_24fb805fc23d4f": 86,
+    "t_2553589778e4d0": 76,
+    "t_255a454182c8ef": 83,
+    "t_27e2f8c3135c5a": 83,
+    "t_280a30b8a60304": 69,
+    "t_296bee132c3822": 86,
+    "t_2976831ca8eb9f": 67,
+    "t_2a0d3ccea8f68e": 76,
+    "t_2b2308e9b2abe0": 76,
+    "t_2dc61ee8d12d38": 86,
+    "t_2e53df2d967bde": 77,
+    "t_30221639964cc5": 86,
+    "t_304799d8313b0d": 86,
+    "t_353f16d1e18dca": 67,
+    "t_359c5fd50e14a6": 76,
+    "t_361dcb8b20f08f": 67,
+    "t_38744a0cf699cf": 76,
+    "t_3b1af0332252ea": 83,
+    "t_3c1c41574e34df": 69,
+    "t_3c787815ed29ac": 76,
+    "t_3c7acdb8a0f3d7": 83,
+    "t_40bab35b299817": 83,
+    "t_423bf5a6bf2e0f": 86,
+    "t_4251819190882b": 67,
+    "t_427619e343bee5": 86,
+    "t_42e957ec043ae6": 86,
+    "t_44a29731fb1cdf": 69,
+    "t_44e56bcd6b6905": 67,
+    "t_48db5f6b31ddf6": 67,
+    "t_49d2821a489fb9": 86,
+    "t_4a3da6078c0624": 67,
+    "t_4ac5743fdca3c2": 86,
+    "t_4c8fd0650e705e": 86,
+    "t_4cb2b17311a8a7": 69,
+    "t_4ed528e55b1fc8": 86,
+    "t_4f509eb6065a18": 83,
+    "t_50a2d3511c9be0": 86,
+    "t_52927933c9e9ae": 77,
+    "t_54225d1a7eaca1": 67,
+    "t_55db823c105b8b": 83,
+    "t_566dc56c78a08b": 76,
+    "t_56d1bd77edaaec": 86,
+    "t_58499a6faf4ffa": 86,
+    "t_5a718779544d3c": 83,
+    "t_5d1b754b95b67a": 76,
+    "t_5d434e6a3a4491": 76,
+    "t_5e3e9e5cf95210": 67,
+    "t_62574167682d83": 76,
+    "t_634600b196ce05": 76,
+    "t_650c0dd742e8e4": 83,
+    "t_6536f6ed9a912e": 83,
+    "t_690536d1a952af": 86,
+    "t_6c1c4631a90c31": 69,
+    "t_6fd7f1dd01be48": 76,
+    "t_72d1ed08b124a0": 83,
+    "t_734192f4fb3d3f": 76,
+    "t_7475035c3a2325": 67,
+    "t_74a3cb49bbc417": 86,
+    "t_75a727070006fe": 83,
+    "t_763dd85f920edf": 86,
+    "t_76956f25244feb": 76,
+    "t_778827645defd3": 83,
+    "t_78af7584776589": 76,
+    "t_7e19bc5d60ff6d": 76,
+    "t_817448c78231f6": 69,
+    "t_8754165e080e46": 86,
+    "t_87841a1c950a06": 67,
+    "t_884f058d7e3ef1": 76,
+    "t_8b66421df5baef": 86,
+    "t_8b6b86f08eb23a": 76,
+    "t_8c806514fd0e8a": 77,
+    "t_8d60f0b88b84a9": 77,
+    "t_8d9305a09f2e35": 76,
+    "t_8dc58438079ac0": 76,
+    "t_8dee35b582c078": 76,
+    "t_91454d22f1ffdd": 76,
+    "t_9211b7b09867de": 67,
+    "t_92b3743f8878d0": 83,
+    "t_93e6ff749224be": 83,
+    "t_95b41e9373db96": 76,
+    "t_96842c8e9795b2": 70,
+    "t_98643b8c16eb30": 83,
+    "t_9b4f2a67abac97": 86,
+    "t_9b903d58b3be22": 67,
+    "t_9d3236f350e3e8": 76,
+    "t_9d7efa36573fb3": 86,
+    "t_9e61759805cc61": 83,
+    "t_9f7fc3b968427a": 83,
+    "t_9fdd8cef05943e": 69,
+    "t_a04d6c6d7f9c4d": 86,
+    "t_a1c58ddb8cb2a1": 83,
+    "t_a23aacd1811e6e": 77,
+    "t_a3e890a3dd44d8": 79,
+    "t_a50f81a94756d3": 76,
+    "t_a5fe7911f01c55": 67,
+    "t_a662d72fb0442c": 86,
+    "t_a78c0b4c9fa4b9": 76,
+    "t_a8b4fc3b1337f1": 86,
+    "t_a9a84518998678": 86,
+    "t_aa0fe02f7c178d": 86,
+    "t_ac21116a846397": 86,
+    "t_b4a7ea7a6b51b8": 70,
+    "t_b57eb8103c045a": 86,
+    "t_b74161181e6e52": 76,
+    "t_bb4d1a4809d9ed": 67,
+    "t_bbd69f7812f6de": 69,
+    "t_be116a83748f8d": 86,
+    "t_be1845c8dd6286": 67,
+    "t_bfa1aaa9222be4": 76,
+    "t_c06dfe5fa86bc8": 69,
+    "t_c190e7eb54557b": 67,
+    "t_c259b36b8d2b5e": 86,
+    "t_c4915ed3b84974": 86,
+    "t_c533f8c5f70430": 86,
+    "t_c6f18ab0084ada": 76,
+    "t_c8824d8847dda0": 76,
+    "t_caf0e1b04fd8fe": 76,
+    "t_cbc59596cd9b99": 67,
+    "t_d03569f70101a1": 76,
+    "t_d05129d5c3ef49": 76,
+    "t_d0a99463a36526": 86,
+    "t_d108aaa382a8c5": 83,
+    "t_d26b4258c02137": 76,
+    "t_d44d847631e54a": 69,
+    "t_d48c43114c6998": 91,
+    "t_d4972a32772107": 76,
+    "t_d54d23fe9164e5": 86,
+    "t_d666a69b32c585": 76,
+    "t_d9aadcb4c73809": 67,
+    "t_da957902893bf6": 83,
+    "t_dafa3c857e9377": 67,
+    "t_dc7d026f7a900d": 86,
+    "t_dd210b8db13190": 91,
+    "t_dd7055f6dc68c5": 70,
+    "t_df72593c139f2d": 83,
+    "t_e087474fb11101": 86,
+    "t_e457ca502b73f7": 86,
+    "t_e49b04fde75d16": 86,
+    "t_e5d36fc706d01c": 86,
+    "t_e616f32d06b8a3": 86,
+    "t_e792f17dd9cbb7": 86,
+    "t_e9b32e396f95c8": 76,
+    "t_eae3faaac1f0fe": 76,
+    "t_eb0b0b448882a5": 83,
+    "t_eb97e1a02fa4ff": 86,
+    "t_ebe8d6d266bd93": 86,
+    "t_efedb61edde20c": 69,
+    "t_f1111aed28c560": 83,
+    "t_f2b1d4d6046b47": 83,
+    "t_f31f24a1acd75f": 83,
+    "t_f61c10041f9a24": 77,
+    "t_fba7ae64c8f377": 86,
+    "t_fcda9dd3ee678c": 76,
+    "t_fd22b276973264": 86,
+    "t_fe1a8e4e6c50ef": 83,
+    "t_feb91e9b561ce8": 86,
+    "t_ffa312df2e83dd": 86,
+    "t_ffe82c47cf9f69": 76
+  }
+}

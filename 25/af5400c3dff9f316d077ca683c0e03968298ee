@@ -1,0 +1,29 @@
+packages/core/src/physics/RigidBodyScale.ts
+  s_4103cd942347f0::t_df0cf2dfff800a 14-17,51,53-60,63-67,71-73,80
+  s_4103cd942347f0::t_1d65cf97a33b99 1,50,52,61-62,75-79
+  s_4103cd942347f0::t_6ae2c57b186820 68-70,74
+  s_4103cd942347f0::t_50dc85a6f6c33f 13
+tests/src/core/physics/Joint.test.ts
+  s_4103cd942347f0::t_6ae2c57b186820 1560,1564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "25af5400c3dff9f316d077ca683c0e03968298ee",
+  "prompts": {},
+  "sessions": {
+    "s_4103cd942347f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bbd5-d315-7bf1-9c71-629fb593a961",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1d65cf97a33b99": 30,
+    "t_6ae2c57b186820": 32,
+    "t_df0cf2dfff800a": 30
+  }
+}

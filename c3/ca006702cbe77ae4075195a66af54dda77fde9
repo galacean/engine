@@ -1,0 +1,21 @@
+packages/core/src/input/pointer/PointerManager.ts
+  s_3aedf7b9b40cf7::t_3bfd5b432bf002 14-21,28,283
+tests/src/ui/UIPointerEventEmitter.test.ts
+  s_3aedf7b9b40cf7::t_de033ad74e6dda 1-10,176,180,197,222-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "c3ca006702cbe77ae4075195a66af54dda77fde9",
+  "prompts": {},
+  "sessions": {
+    "s_3aedf7b9b40cf7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b716-4b70-7493-a66f-6d0c55e53b53",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

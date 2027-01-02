@@ -1,0 +1,41 @@
+packages/design/src/physics/IPhysicsScene.ts
+  s_9ba2250838ed4e::t_2a8816a80c9969 230,238,240-243,265,271-273
+  s_9ba2250838ed4e::t_772db573ed6a97 219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "7a8cfafcf0c62269beccb961851d391f408400c4",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04862f7357bb46": 362,
+    "t_07ddb4c5de2375": 5,
+    "t_09cb3172685ab8": 5,
+    "t_1db694edd738e3": 5,
+    "t_24631fa89c97bf": 362,
+    "t_2a8816a80c9969": 364,
+    "t_3facc3cd3416fe": 5,
+    "t_54e9c7b5518d21": 5,
+    "t_76d8690795957a": 362,
+    "t_772db573ed6a97": 362,
+    "t_7ab4d1b914012a": 362,
+    "t_861def309eb88f": 362,
+    "t_900f64abb3b0dc": 362,
+    "t_979d2156004b89": 5,
+    "t_a35dfdd382ddcd": 5,
+    "t_ab9cfa11084a79": 5,
+    "t_b8f0e49dc49182": 362,
+    "t_c918fd3db6d16b": 362,
+    "t_e07f61dde5b135": 362
+  }
+}

@@ -1,0 +1,121 @@
+packages/cloth/wasm/src/normal.rs
+  s_187192caa4acbe::t_d2c50773b1e28b 1-66
+tests/src/cloth/Cloth.test.ts
+  s_187192caa4acbe::t_6acdbfb09df8cd 1-251,256-426
+  s_187192caa4acbe::t_0369a699092b27 252
+  s_187192caa4acbe::t_9f9561dea78ce4 253-255
+packages/cloth/src/index.ts
+  s_187192caa4acbe::t_879ee123224d42 1-6
+examples/src/cloth.ts
+  s_187192caa4acbe::t_579beae4bab47e 38
+  s_187192caa4acbe::t_e4db0c0efdf9e8 35-37
+  s_187192caa4acbe::t_1262a120684d43 39-41
+packages/cloth/wasm/build.sh
+  s_187192caa4acbe::t_68ecfb0359404a 1-5,7,9-18,20-27,29-31
+  s_187192caa4acbe::t_17e4ccac529c0a 6,8,19,28
+tests/src/cloth/ClothRendering.test.ts
+  s_187192caa4acbe::t_2b3f1befa855c4 87,91,98,113,116-118,121-122,127-128,136,138-140,142,145,150-153,155-157,159,168-188
+  s_187192caa4acbe::t_579beae4bab47e 79
+  s_187192caa4acbe::t_479926f124ce63 76-78
+  s_187192caa4acbe::t_14830c68849d7b 80-82,84-86
+  s_187192caa4acbe::t_31d50afb4e99e3 88-90
+  s_187192caa4acbe::t_ccf17ab188544b 92-97
+  s_187192caa4acbe::t_373e0e16541121 99-101,110-112
+  s_187192caa4acbe::t_473b97adf27c96 114-115
+  s_187192caa4acbe::t_a2bd6dba624a17 119-120
+  s_187192caa4acbe::t_d23e31242afa68 123-126
+  s_187192caa4acbe::t_e6fa0de60365db 129-131,133-135
+  s_187192caa4acbe::t_9d655c8a11fe90 137
+  s_187192caa4acbe::t_71e2c16f0b36d4 141
+  s_187192caa4acbe::t_49f9125cb22f4a 143-144
+  s_187192caa4acbe::t_4915338ae75012 146-149
+  s_187192caa4acbe::t_250809c7604ae4 154
+  s_187192caa4acbe::t_ee8fab68ca305c 158
+  s_187192caa4acbe::t_c7af89efad1a20 160-162,165-167
+  s_187192caa4acbe::t_d424cd5d889e2b 189-191
+packages/cloth/src/TopologyBaker.ts
+  s_187192caa4acbe::t_17e4ccac529c0a 107,116-149
+  s_187192caa4acbe::t_97330511e167d1 1-106,108-115,150-169,171-228
+  s_187192caa4acbe::t_802bb99471264b 170
+packages/cloth/src/ClothCollider.ts
+  s_187192caa4acbe::t_879ee123224d42 1-27,29-93
+  s_187192caa4acbe::t_b749e36067e0ec 28
+packages/cloth/wasm/src/lib.rs
+  s_187192caa4acbe::t_68ecfb0359404a 1-32,38-45,51-59,64-66,71-73,78-144,149-152,166-196,216-236,244-260,267-275
+  s_187192caa4acbe::t_d2c50773b1e28b 33-37,46-50,61-63,68-70,75-77,145-148,153-165,197-215,237-243,261-266
+  s_187192caa4acbe::t_52da3c1530c498 60,67,74
+packages/cloth/src/ClothRuntime.ts
+  s_187192caa4acbe::t_17e4ccac529c0a 60-72
+  s_187192caa4acbe::t_97330511e167d1 1-59,73-109
+packages/cloth/wasm/Cargo.toml
+  s_187192caa4acbe::t_68ecfb0359404a 1-17
+packages/cloth/src/Cloth.ts
+  s_187192caa4acbe::t_b749e36067e0ec 40-199,205,209-210,215,220,225-226,230-258,272,274-520,525-526,528,547,556
+  s_187192caa4acbe::t_17e4ccac529c0a 203,214,217,222,228,262-271
+  s_187192caa4acbe::t_1f1fd0a20cf6c3 1-39,200-202,204,206-208,211-213,216,218-219,221,223-224,227,229,259-261,273,521-524,527,529-546,548-555,557
+packages/cloth/wasm/src/collision.rs
+  s_187192caa4acbe::t_6b44a8b0478c51 1-15,20-21,27-28,34-46,52-64,74-76,84,93-100,104-107,110-122,128-132,135,141-143,147,160-162,169,180-189,198-201,205-206
+  s_187192caa4acbe::t_d2c50773b1e28b 16-19,22-26,29-33,47-51,65-73,85-87,101-103,108-109,123-127,133-134,136-140,144-146,148-159,163-168,170-179,190-197,202-204
+  s_187192caa4acbe::t_17e4ccac529c0a 77-83,88-92
+packages/cloth/wasm/src/solver.rs
+  s_187192caa4acbe::t_17e4ccac529c0a 201-257
+  s_187192caa4acbe::t_6b44a8b0478c51 1-19,23,27-33,44-55,68-69,73-81,90-105,109,113-114,116-123,126-129,133-138,140-147,150-151,155-161,169-184,189-200
+  s_187192caa4acbe::t_d2c50773b1e28b 20-22,24-26,34-43,56-67,70-72,82-89,106-108,110-112,115,124-125,130-132,139,148-149,152-154,162-168,185-188
+examples/package.json
+  s_187192caa4acbe::t_65b20af3e2d55b 16
+packages/cloth/LICENSE
+  s_187192caa4acbe::t_1c91af99c3b119 1-21
+packages/cloth/package.json
+  s_187192caa4acbe::t_3cc713b782c957 1-38
+packages/cloth/src/wasm.generated.ts
+  s_187192caa4acbe::t_c867188b556262 1-5
+packages/cloth/tsconfig.json
+  s_187192caa4acbe::t_ea67387d9959ed 1-18
+packages/cloth/wasm/Cargo.lock
+  s_187192caa4acbe::t_fef8a01e6c54ab 1-7
+packages/core/src/ComponentsManager.ts
+  s_187192caa4acbe::t_ef5a4758ccb117 10-13,44,248-262,309
+packages/core/src/Scene.ts
+  s_187192caa4acbe::t_7b97f7aec61ed9 471
+packages/core/src/mesh/MeshRenderer.ts
+  s_187192caa4acbe::t_7226aefca4e2c1 9,28-35,71-79,81-94,121-164,169-172,189,192,238,246
+pnpm-lock.yaml
+  s_187192caa4acbe::t_c513b2b57e076c 164-166,217-222,411-413
+tests/package-consumer/Cloth.test.ts
+  s_187192caa4acbe::t_f15541d3f7d293 1-153
+tests/package.json
+  s_187192caa4acbe::t_843d7b8295a941 19
+tests/src/cloth/ClothSolver.test.ts
+  s_187192caa4acbe::t_4119beb65f1c25 1-234
+tests/vitest.config.ts
+  s_187192caa4acbe::t_a9468bb4fc48aa 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "129bfbb69a823353c6a87cd94bfb4733b5f4142a",
+  "prompts": {},
+  "sessions": {
+    "s_187192caa4acbe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241e4-cfcd-78e2-b01a-a6c805ab57fb",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0369a699092b27": 1,
+    "t_17e4ccac529c0a": 1,
+    "t_2b3f1befa855c4": 1,
+    "t_579beae4bab47e": 1,
+    "t_68ecfb0359404a": 1,
+    "t_6acdbfb09df8cd": 1,
+    "t_6b44a8b0478c51": 1,
+    "t_879ee123224d42": 1,
+    "t_97330511e167d1": 1,
+    "t_b749e36067e0ec": 1,
+    "t_d2c50773b1e28b": 1
+  }
+}

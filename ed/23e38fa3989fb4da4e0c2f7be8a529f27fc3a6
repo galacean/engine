@@ -1,0 +1,167 @@
+e2e/case/.mockForE2E.ts
+  s_eb6dd6d1889001::t_28718329fc816f 27-28,53-55,60-62
+e2e/case/postProcess-lens-flare.ts
+  s_eb6dd6d1889001::t_d95a00e85761d2 1-130
+e2e/config.ts
+  s_eb6dd6d1889001::t_1404a54eb2cbda 558-563
+e2e/fixtures/originImage/PostProcess_postProcess-lens-flare.jpg
+  s_eb6dd6d1889001::t_25b93711e7ff49 1-3
+e2e/package.json
+  s_eb6dd6d1889001::t_16cde538fe441e 4
+examples/package.json
+  s_eb6dd6d1889001::t_67edc79b934b20 3
+package.json
+  s_eb6dd6d1889001::t_c0870d4ec137d4 3
+packages/core/package.json
+  s_eb6dd6d1889001::t_29f16bc9de56c1 3
+packages/core/src/2d/assembler/SimpleSpriteAssembler.ts
+  s_eb6dd6d1889001::t_fdbd9906585dac 70-71,73-98
+packages/core/src/2d/assembler/SlicedSpriteAssembler.ts
+  s_eb6dd6d1889001::t_1093f70918da07 132-135,139-140
+packages/core/src/2d/assembler/TiledSpriteAssembler.ts
+  s_eb6dd6d1889001::t_6d6f2a1d1381b2 6,134,148
+packages/core/src/2d/sprite/Sprite.ts
+  s_eb6dd6d1889001::t_51bbfcd4f873df 112,121-124,254-255,301-302,305,309,351-357
+packages/core/src/2d/sprite/SpriteRenderer.ts
+  s_eb6dd6d1889001::t_0b75d089e37449 462-465
+packages/core/src/animation/AnimationClip.ts
+  s_eb6dd6d1889001::t_f4b066205e4cba 21-22,43-51,206,214,226-229,232-234,239-241,245-249
+packages/core/src/animation/AnimationClipCurveBinding.ts
+  s_eb6dd6d1889001::t_eb6eb9b4059337 4,34-49,57,68-69,78-79,82
+packages/core/src/animation/Animator.ts
+  s_eb6dd6d1889001::t_71d9377d514deb 38-44,334,371-376,766,769-770
+packages/core/src/animation/animationCurve/AnimationArrayCurve.ts
+  s_eb6dd6d1889001::t_84905800860ebb 2,9-10
+packages/core/src/animation/animationCurve/AnimationBoolCurve.ts
+  s_eb6dd6d1889001::t_0911b6e6b3798f 11,13
+packages/core/src/animation/animationCurve/AnimationColorCurve.ts
+  s_eb6dd6d1889001::t_b27540a304443a 1,3,10,12,14-16
+packages/core/src/animation/animationCurve/AnimationCurve.ts
+  s_eb6dd6d1889001::t_6142d004e0a55a 1,7-8,13-17,19-20,22-40,43,50,59,62-70,74,76-77,81-86,88-90,92-111,113-114,118-123,125-127,131-134,136-141,143-148,150-179,182,186-188,190-191,195-203,205-215,218-221,223-243,245-247,251,253-282,295-543
+packages/core/src/animation/animationCurve/AnimationFloatArrayCurve.ts
+  s_eb6dd6d1889001::t_e3065381cec34a 2,9-10
+packages/core/src/animation/animationCurve/AnimationFloatCurve.ts
+  s_eb6dd6d1889001::t_f421517a19bf11 1,12,14-16,18,23-24,30-31,37-38,48-51,54-60,62-72,75-76
+packages/core/src/animation/animationCurve/AnimationMathCurve.ts
+  s_eb6dd6d1889001::t_71f1071dd18c35 1-175
+packages/core/src/animation/animationCurve/AnimationNumericArrayCurve.ts
+  s_eb6dd6d1889001::t_def6c3c594733f 1-189
+packages/core/src/animation/animationCurve/AnimationQuaternionCurve.ts
+  s_eb6dd6d1889001::t_8f2ae60eb9e194 1,3,10,12,14-16,18,23-29,36-43,50-51,53,60,65-68,72-78,81-92,94
+packages/core/src/animation/animationCurve/AnimationRectCurve.ts
+  s_eb6dd6d1889001::t_6444252b00ace8 3,10,12,14,16
+packages/core/src/animation/animationCurve/AnimationRefCurve.ts
+  s_eb6dd6d1889001::t_6af2ce18ecd76c 12,14
+packages/core/src/animation/animationCurve/AnimationStringCurve.ts
+  s_eb6dd6d1889001::t_3bb58242c244c8 11,13
+packages/core/src/animation/animationCurve/AnimationVector2Curve.ts
+  s_eb6dd6d1889001::t_b81e777599897e 3,10,12,14-15
+packages/core/src/animation/animationCurve/AnimationVector3Curve.ts
+  s_eb6dd6d1889001::t_0fb323c9036916 3,10,12,14-15
+packages/core/src/animation/animationCurve/AnimationVector4Curve.ts
+  s_eb6dd6d1889001::t_c2f430587467de 3,10,12,14
+packages/core/src/animation/animationCurve/interfaces/IAnimationCurveCalculator.ts
+  s_eb6dd6d1889001::t_a991497e69f552 3,8-10,12-14,16-33
+packages/core/src/animation/internal/animationCurveOwner/AnimationCurveOwner.ts
+  s_eb6dd6d1889001::t_1079af0ccf9604 71,84,86,89-91,99,101,105-107,109-111,144,146,148-150,156-163,165,167-196,198-200,203
+packages/core/src/postProcess/PostProcessEffectParameter.ts
+  s_eb6dd6d1889001::t_5d1606f973b69d 86-90
+packages/core/src/postProcess/PostProcessUberPass.ts
+  s_eb6dd6d1889001::t_c67d91f6df35a0 1,8-10,17-22,29-32,55-63,74-75,86,103-110,126,138,141,174-175,177,297-483
+packages/core/src/postProcess/effects/LensFlareEffect.ts
+  s_eb6dd6d1889001::t_1339e4a52e8a84 1-124
+packages/core/src/postProcess/effects/index.ts
+  s_eb6dd6d1889001::t_771fc003b27170 2
+packages/core/src/shader/BuiltinShaders.ts
+  s_eb6dd6d1889001::t_08f44719bd1d1d 25
+packages/design/package.json
+  s_eb6dd6d1889001::t_d18f98bac88676 3
+packages/galacean/package.json
+  s_eb6dd6d1889001::t_4c4cfc33439b67 3
+packages/galacean/src/ShaderPool.ts
+  s_eb6dd6d1889001::t_660102cd94fee2 24,66
+packages/galacean/tests/EntityLookupTypes.test.ts
+  s_eb6dd6d1889001::t_9e5a6bdc5b85fd 10,34,36-58
+packages/loader/package.json
+  s_eb6dd6d1889001::t_5c7168851e069f 3
+packages/loader/src/AnimationClipLoader.ts
+  s_eb6dd6d1889001::t_2c85fafed9966f 2,5,8,15-17
+packages/loader/src/gltf/parser/GLTFAnimationParser.ts
+  s_eb6dd6d1889001::t_630143fd7f7545 17,34,36-50,52,55-61,63,65-67,69-70,73,77,81,85,89,92-105,108-110,113,120-190,192-196,198-221,223,225-236,238-240,242,245-247,266-268
+packages/loader/src/resource-deserialize/resources/animationClip/AnimationClipDecoder.ts
+  s_eb6dd6d1889001::t_d4397dd67f861c 25-37,41-53,64,68,73,75,78-92,95,98,100,102,104,106-109,112-123,127-222
+packages/math/package.json
+  s_eb6dd6d1889001::t_fb9813e5a08dbe 3
+packages/math/src/Rect.ts
+  s_eb6dd6d1889001::t_6c4a500f541994 117-143
+packages/physics-physx/package.json
+  s_eb6dd6d1889001::t_0ad3a292577a42 3
+packages/rhi-null/package.json
+  s_eb6dd6d1889001::t_4d3a28bc80f44b 3
+packages/rhi-webgl/package.json
+  s_eb6dd6d1889001::t_b727cd97aac641 3
+packages/shader-analyzer/package.json
+  s_eb6dd6d1889001::t_e009b74ee93a5d 3
+packages/shader-compiler/package.json
+  s_eb6dd6d1889001::t_784a7ed3937dcb 3
+packages/shader-parser/package.json
+  s_eb6dd6d1889001::t_46da211f2a1b0c 3
+packages/shader/package.json
+  s_eb6dd6d1889001::t_6f007157d4463c 3
+packages/shader/src/ShaderLibrary/PostProcess/PostCommon.glsl
+  s_eb6dd6d1889001::t_146f9b67e8c321 8,19
+packages/shader/src/ShaderLibrary/PostProcess/UberPost.glsl
+  s_eb6dd6d1889001::t_52823704f87ce9 18-21,26-29,44-48,52-55
+packages/shader/src/Shaders/PostProcess/LensFlare.shader
+  s_eb6dd6d1889001::t_dbab9674988767 1-310
+packages/shader/src/Shaders/index.ts
+  s_eb6dd6d1889001::t_88b15cf6cb067d 22,55
+packages/spine-core-3.8/package.json
+  s_eb6dd6d1889001::t_f8f150efd5a96a 3
+packages/spine-core-4.2/package.json
+  s_eb6dd6d1889001::t_66fb4416acab4f 3
+packages/spine/package.json
+  s_eb6dd6d1889001::t_78de66eea93b22 3
+packages/ui/package.json
+  s_eb6dd6d1889001::t_1da559f57fccc5 3
+packages/ui/src/component/advanced/Image.ts
+  s_eb6dd6d1889001::t_b385e9898ffc33 299-300
+packages/xr-webxr/package.json
+  s_eb6dd6d1889001::t_ee45ac0b7fa0ae 3
+packages/xr/package.json
+  s_eb6dd6d1889001::t_17e2bfd22e712a 3
+tests/package.json
+  s_eb6dd6d1889001::t_f9d7ff14576517 4
+tests/src/core/AnimationCurve.test.ts
+  s_eb6dd6d1889001::t_f02ef3d2fb3d3c 1-769
+tests/src/core/Animator.test.ts
+  s_eb6dd6d1889001::t_f1d16f79452620 2-3,5,8-12,22,32,130-386,400-708
+tests/src/core/postProcess/LensFlare.test.ts
+  s_eb6dd6d1889001::t_40a4a2f78e2efd 1-1025
+tests/src/core/postProcess/PostProcess.test.ts
+  s_eb6dd6d1889001::t_1294b63e3ec0e3 21,323-333,395-396,404,421,432,438
+tests/src/loader/AnimationClipDecoder.test.ts
+  s_eb6dd6d1889001::t_97c5f5c38ec5ba 1,4,9,13-22,58-64,72-83,87,89-96,98,103,158-166,179,212-468
+tests/src/loader/GLTFLoader.test.ts
+  s_eb6dd6d1889001::t_7f3be2be8ccd6a 2-7,12,23-24,38,42-51,291,298-303,531,719-1315,1938-1940
+tests/src/math/Rect.test.ts
+  s_eb6dd6d1889001::t_bb0ac22064f444 32-55
+tests/src/ui/RotatedSpriteAtlas.test.ts
+  s_eb6dd6d1889001::t_89fb4d099ca8b8 1-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ed23e38fa3989fb4da4e0c2f7be8a529f27fc3a6",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

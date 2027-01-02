@@ -1,0 +1,62 @@
+packages/water/src/skills/water/SKILL.md
+  s_badbfeb8640bce::t_228d44773ae872 8,10,18
+world/demos/seed-world/agent-adapter/tools/landscape-tools.ts
+  s_badbfeb8640bce::t_8a3c640942e83f 449
+world/demos/seed-world/agent-adapter/tools/water-tools.ts
+  s_badbfeb8640bce::t_7033258f0afdfd 5-10,17-18,20-35,47-48,50-65
+  s_badbfeb8640bce::t_e5192a56c55c07 15-16,45-46
+world/demos/seed-world/agent-adapter/SeedWorldAgentApplication.ts
+  s_badbfeb8640bce::t_8f8c50fe484895 1561-1562,1962-1972,1975-1981,1983,1993-2009,2012-2016,2023-2024,2026,2029-2034,2042-2044,2048-2053,2055-2056,2070-2082,2089-2095,2111,2114,2124-2130,2132,2148-2152,2186-2202,2206,2218-2238,2242-2244,2247-2248,2262-2264
+  s_badbfeb8640bce::t_cb000f2cf85f9a 1988-1992,2045,2141-2145,2216,3227-3277
+  s_badbfeb8640bce::t_23163799826b5b 2306-2309,2311-2313,3202-3210
+  s_badbfeb8640bce::t_45c22c11456511 3278
+world/tests/seed-world/Eval1214RootCauseFixes.spec.ts
+  s_badbfeb8640bce::t_571a452396b5eb 978-988
+  s_badbfeb8640bce::t_2fb397a79ed5b0 44,847-887,889-977
+  s_badbfeb8640bce::t_cd67198f5fa4cc 888
+  s_badbfeb8640bce::t_dcfaf59524f47e 989
+packages/ai-chat/tests/AIChatAgentProtocol.spec.ts
+  s_badbfeb8640bce::t_1c57a843312525 178-180
+packages/ai-chat/src/ai-chat/agent-protocol.ts
+  s_badbfeb8640bce::t_74bde4f793ac13 42,136
+  s_badbfeb8640bce::t_7d8c9ec9a06e03 59,186
+world/demos/seed-world/agent-adapter/contracts/generated/SeedWorldApiSearchRegistry.ts
+  s_badbfeb8640bce::t_47544b96110f30 4,204,209,1084,1086-1087,1095,1097-1098,1207
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/terrain.patch.d.ts
+  s_badbfeb8640bce::t_60424e0fdad88c 22
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/water.digLake.d.ts
+  s_badbfeb8640bce::t_23a57cab3f7e31 5,11-12,16-18
+world/demos/seed-world/agent-adapter/contracts/generated/api/tools/water.digRiver.d.ts
+  s_badbfeb8640bce::t_dc5eb075147f83 5,11-12,16-18,20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "e7af52f208616ae59177b42ff20a63da36c9a8db",
+  "prompts": {},
+  "sessions": {
+    "s_badbfeb8640bce": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "33b146df-17cb-452c-8204-fca8ad5119e2",
+        "model": "gemini-4-carbon-high"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c57a843312525": 62,
+    "t_228d44773ae872": 62,
+    "t_23163799826b5b": 62,
+    "t_2fb397a79ed5b0": 62,
+    "t_571a452396b5eb": 62,
+    "t_7033258f0afdfd": 62,
+    "t_74bde4f793ac13": 62,
+    "t_7d8c9ec9a06e03": 62,
+    "t_8a3c640942e83f": 62,
+    "t_8f8c50fe484895": 62,
+    "t_cb000f2cf85f9a": 62,
+    "t_cd67198f5fa4cc": 62,
+    "t_e5192a56c55c07": 62
+  }
+}

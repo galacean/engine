@@ -1,0 +1,29 @@
+packages/shader-compiler/src/codeGen/GLES300.ts
+  s_84d5f2c95f5707::t_15a3b81f31c835 53-54
+tests/src/shader-compiler/InterfaceValueSemantics.test.ts
+  s_bb01870dae2998::t_e82045f5043d36 64-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "60b8ae2fb117f64bb4ab27deba8037128ae5adcb",
+  "prompts": {},
+  "sessions": {
+    "s_84d5f2c95f5707": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a767-48f8-7f00-ba7e-31f2cc8a8f84",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_bb01870dae2998": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b06a-8c96-7d01-8a3e-1ede81e45103",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

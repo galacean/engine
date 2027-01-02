@@ -1,0 +1,142 @@
+tests/src/ui/UICanvasEdge.test.ts
+  s_2227c6aafd3dee::t_ab613eec37e7ba 46,63,125,156,224,233
+packages/ui/src/component/UICanvas.ts
+  s_2227c6aafd3dee::t_f5161eddd78bb2 738,752,777,781,793
+  s_2227c6aafd3dee::t_4da710bd24fd9d 630-633,635-637,639,653,659
+  s_2227c6aafd3dee::t_66d46917d8c934 68,297-306,309-327,331,592,597,606
+  s_2227c6aafd3dee::t_10f6bd6ebea22d 330,477,524
+  s_2227c6aafd3dee::t_ff904a72033e4b 581-587,589,608-617,621-626,643-645
+  s_2227c6aafd3dee::t_a94ab178ba685b 744,765,783-788,790
+  s_2227c6aafd3dee::t_7a9389fbd654f5 647-652
+  s_2227c6aafd3dee::t_469fb9725ee435 745,789
+  s_2227c6aafd3dee::t_a859511c4e11c8 189,215,219,664-666,687,691,814-815
+  s_2227c6aafd3dee::t_cb198e40641069 296
+  s_2227c6aafd3dee::t_91d74ca6b2a742 479-480,526-527
+  s_2227c6aafd3dee::t_fc00a1941da8eb 97-106,108
+  s_2227c6aafd3dee::t_fdf45720104a21 110,113-117,590,641-642,646,654-658,766
+  s_2227c6aafd3dee::t_ab613eec37e7ba 107,109,111-112,473-474,520-521,560-562,564-567,572-580,593-596,598-605,618-620,627,629,634,638
+  s_2227c6aafd3dee::t_5a8f3f71110eca 823,826
+  s_2227c6aafd3dee::t_9e3bbc31c9043f 118
+  s_2227c6aafd3dee::t_e7274115ca8ba7 591
+  s_2227c6aafd3dee::t_28089cce322861 607
+  s_2227c6aafd3dee::t_851cd6acd96063 628
+  s_2227c6aafd3dee::t_9e60b800bf6dd9 640
+  s_2227c6aafd3dee::t_55b85b7bc056f3 791
+examples/src/ui-mask.ts
+  s_2227c6aafd3dee::t_420b5b7eca07cc 20,62-63,66,73,79
+e2e/case/ui-mask.ts
+  s_2227c6aafd3dee::t_420b5b7eca07cc 11,80
+packages/ui/src/input/UIPointerEventEmitter.ts
+  s_2227c6aafd3dee::t_66d46917d8c934 52,76,90
+packages/ui/src/component/UIRenderer.ts
+  s_2227c6aafd3dee::t_a1cd8db8a0fbf5 347-351
+  s_2227c6aafd3dee::t_91d74ca6b2a742 332
+  s_2227c6aafd3dee::t_66d46917d8c934 331,334
+  s_2227c6aafd3dee::t_cb198e40641069 338-346,352-355,357-363
+packages/ui/README.md
+  s_2227c6aafd3dee::t_420b5b7eca07cc 68
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_d5721129229fa6 19-20,31,192-194,202-203,205,212,220
+packages/ui/src/enums/UIMaskInteraction.ts
+  s_2227c6aafd3dee::t_420b5b7eca07cc 2
+packages/ui/src/component/advanced/UIMask.ts
+  s_2227c6aafd3dee::t_ab613eec37e7ba 189,194
+  s_2227c6aafd3dee::t_88faa62e6af87f 44,46,48-52,54,59,70-71,75-79,81-85,90,93-95,97-98,100-101
+  s_2227c6aafd3dee::t_0615e2030f5a77 73,166-167,169,172,331-332,334,423-431
+  s_2227c6aafd3dee::t_fc00a1941da8eb 88,102,105
+  s_2227c6aafd3dee::t_a94ab178ba685b 55
+  s_2227c6aafd3dee::t_f116c8cda9b9a9 2,89,107-109,173-185,206,214-215,385
+  s_2227c6aafd3dee::t_420b5b7eca07cc 18,45,104,112-113,116-119,131,152,191,195,221,235-236,246,260,262-263,266,291,307,388,401,410,413-414,441-444
+  s_2227c6aafd3dee::t_91d74ca6b2a742 57,257-258,280
+  s_2227c6aafd3dee::t_74b17c89b4a66a 192-193
+  s_2227c6aafd3dee::t_b295c27030a1a1 198-199,202
+  s_2227c6aafd3dee::t_7a9389fbd654f5 207-213
+  s_2227c6aafd3dee::t_740e5ec9ec94c8 432-433
+examples/src/ui-rect-mask.ts
+  s_2227c6aafd3dee::t_420b5b7eca07cc 10,109-110,113,118-125,128,157,159-160,162-163,165-166,176,178-179,182-183,186-187
+tests/src/ui/UICanvas.test.ts
+  s_2227c6aafd3dee::t_ab613eec37e7ba 419,440
+packages/ui/src/component/UIBounds.ts
+  s_2227c6aafd3dee::t_f30ab554032390 95-109,113
+  s_2227c6aafd3dee::t_66d46917d8c934 36
+packages/ui/src/index.ts
+  s_2227c6aafd3dee::t_420b5b7eca07cc 18
+tests/src/ui/UIMask.test.ts
+  s_2227c6aafd3dee::t_96df206809d628 565-573,575-589,652,657,704
+  s_2227c6aafd3dee::t_469fb9725ee435 564,574
+  s_2227c6aafd3dee::t_66d46917d8c934 518,694,791
+  s_2227c6aafd3dee::t_0b75beeaa4cf2f 26,95,177,363,369,389-393,404,406,441,464-470,473,712,758
+  s_2227c6aafd3dee::t_cb198e40641069 514,528,531,539,660,662-680
+  s_2227c6aafd3dee::t_fdf142b9d50820 512-513
+  s_2227c6aafd3dee::t_320bf4048e347a 515
+  s_2227c6aafd3dee::t_2801b9b0e5c6b6 517
+  s_2227c6aafd3dee::t_83d1f1e18e3807 519-521
+  s_2227c6aafd3dee::t_7a7b6d5a22d37d 526-527
+  s_2227c6aafd3dee::t_28cef2ed6cbc9b 529-530
+  s_2227c6aafd3dee::t_2e0809dc2a13bc 532-534,536-538
+  s_2227c6aafd3dee::t_dc60679f01dac9 540
+  s_2227c6aafd3dee::t_267d28bdeb2641 649-651
+  s_2227c6aafd3dee::t_9c8a6abf0d2da4 653-656
+  s_2227c6aafd3dee::t_360d2b54338e18 658-659
+  s_2227c6aafd3dee::t_ea5691bba8287b 661
+  s_2227c6aafd3dee::t_b14d86f9b9d2d5 705-707
+tests/src/ui/UIMaskEdgePicking.test.ts
+  s_2227c6aafd3dee::t_b56117cbc87c20 11,40
+tests/src/ui/UIMaskOutside.test.ts
+  s_2227c6aafd3dee::t_79f827bfaa4ac4 2,40,63,65
+tests/src/ui/UIMaskReceiver.test.ts
+  s_2227c6aafd3dee::t_791e60d7df4e4f 15,116,118
+tests/src/ui/UIMaskRectBatch.test.ts
+  s_2227c6aafd3dee::t_b99175a8f25872 3,50,52,65,78
+tests/src/ui/UIMaskStencilOwnership.test.ts
+  s_2227c6aafd3dee::t_5c4fcdc8c50655 17,39,170,172,176,188,199,201,277
+tests/src/ui/UIOverlayStencil.test.ts
+  s_2227c6aafd3dee::t_2abe8626cf2be7 17,57-72,112,310,338,416,472
+tests/src/ui/UIReservedStencil.test.ts
+  s_2227c6aafd3dee::t_f5d6ec577eb111 3,58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d73bb3db2c0c795c153224e62d01c1f981832323",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0615e2030f5a77": 434,
+    "t_0b75beeaa4cf2f": 434,
+    "t_10f6bd6ebea22d": 458,
+    "t_420b5b7eca07cc": 434,
+    "t_469fb9725ee435": 462,
+    "t_4da710bd24fd9d": 434,
+    "t_5a8f3f71110eca": 452,
+    "t_66d46917d8c934": 460,
+    "t_74b17c89b4a66a": 434,
+    "t_7a9389fbd654f5": 434,
+    "t_88faa62e6af87f": 430,
+    "t_91d74ca6b2a742": 423,
+    "t_96df206809d628": 462,
+    "t_a1cd8db8a0fbf5": 460,
+    "t_a859511c4e11c8": 452,
+    "t_a94ab178ba685b": 462,
+    "t_ab613eec37e7ba": 438,
+    "t_b295c27030a1a1": 434,
+    "t_cb198e40641069": 460,
+    "t_d5721129229fa6": 434,
+    "t_e37a530e5808ad": 434,
+    "t_f116c8cda9b9a9": 434,
+    "t_f30ab554032390": 447,
+    "t_f5161eddd78bb2": 402,
+    "t_fc00a1941da8eb": 430,
+    "t_fdf45720104a21": 434,
+    "t_ff904a72033e4b": 440
+  }
+}

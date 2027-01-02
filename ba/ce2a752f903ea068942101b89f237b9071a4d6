@@ -1,0 +1,30 @@
+tests/src/core/ComponentLifecycle.test.ts
+  s_256c8f59e45f32::t_1b886073e4718c 1-62,91-111,113-149
+  s_256c8f59e45f32::t_fb554a244d6bcc 63-90,112
+packages/core/src/Entity.ts
+  s_256c8f59e45f32::t_8e402babc9853d 58-65,69,147,178,184,459,461,631-652,714,731,736,778-782,787-789,796
+packages/core/src/Component.ts
+  s_256c8f59e45f32::t_8e402babc9853d 36-38,88,91,93-97,102-111,139-140
+packages/core/src/Scene.ts
+  s_256c8f59e45f32::t_8e402babc9853d 69-70,363,376,390,458
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bace2a752f903ea068942101b89f237b9071a4d6",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1b886073e4718c": 255,
+    "t_8e402babc9853d": 255
+  }
+}

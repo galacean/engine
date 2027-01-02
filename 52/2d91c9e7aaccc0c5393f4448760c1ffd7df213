@@ -1,0 +1,44 @@
+tests/src/core/Camera.test.ts
+  s_592ca01b077105::t_37d98c7750a7fc 205-209,211-220,402-403,416,420,426
+  s_592ca01b077105::t_c2e589c6e7c651 23,272-316,356,407-411,417-419
+  s_592ca01b077105::t_c73b44f938aa23 210
+  s_592ca01b077105::t_e55ed3287aee83 404-406
+tests/src/core/BuiltinShaderIdentity.test.ts
+  s_592ca01b077105::t_04962956ed75b4 151,153-163
+packages/core/src/lighting/ambientOcclusion/AmbientOcclusion.ts
+  s_592ca01b077105::t_98cc9e8c38243b 108-110
+docs/en/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_04962956ed75b4 91-93
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_592ca01b077105::t_98cc9e8c38243b 153-157
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_592ca01b077105::t_98cc9e8c38243b 53,84,101-102,129-130,219,222-223,225,227
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_592ca01b077105::t_04962956ed75b4 20,725-726,728-735
+docs/zh/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_04962956ed75b4 76-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "522d91c9e7aaccc0c5393f4448760c1ffd7df213",
+  "prompts": {},
+  "sessions": {
+    "s_592ca01b077105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6fa-d252-73a1-b2a8-e6a9bfe7dae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_04962956ed75b4": 27,
+    "t_37d98c7750a7fc": 27,
+    "t_98cc9e8c38243b": 27,
+    "t_c2e589c6e7c651": 27,
+    "t_c73b44f938aa23": 27,
+    "t_e55ed3287aee83": 27
+  }
+}

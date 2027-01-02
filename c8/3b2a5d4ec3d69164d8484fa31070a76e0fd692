@@ -1,0 +1,25 @@
+packages/core/src/Entity.ts
+  s_1b83bbe5a9af41::t_52a142e4291de7 23-32,666,858-901
+packages/core/src/UpdateFlagManager.ts
+  s_1b83bbe5a9af41::t_ddbe39e2b81b3a 14
+packages/ui/src/component/UIRenderer.ts
+  s_1b83bbe5a9af41::t_bf0affbce7a6cc 107-116,223,230-233
+tests/src/ui/UIHierarchy.test.ts
+  s_1b83bbe5a9af41::t_a0b0fa4fe8a9da 1-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c83b2a5d4ec3d69164d8484fa31070a76e0fd692",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

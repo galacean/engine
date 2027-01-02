@@ -1,0 +1,34 @@
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_2227c6aafd3dee::t_8e703ecda898e9 203-204
+tests/src/ui/UIOverlayStencil.test.ts
+  s_2227c6aafd3dee::t_e13158f32e7dc0 15,171,174,177,180-181,183-184
+  s_2227c6aafd3dee::t_db230d3aed224f 178-179,182
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_2227c6aafd3dee::t_8e703ecda898e9 45-50
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_8e703ecda898e9 239-243
+packages/ui/src/rendering/UIOverlayPass.ts
+  s_2227c6aafd3dee::t_ea939e6cf18cd7 55-58,60-62,72,119-121,124-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "33430d82165d2430157dc0fcd6578346e2e04f60",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8e703ecda898e9": 281,
+    "t_db230d3aed224f": 282,
+    "t_e13158f32e7dc0": 282,
+    "t_ea939e6cf18cd7": 282
+  }
+}

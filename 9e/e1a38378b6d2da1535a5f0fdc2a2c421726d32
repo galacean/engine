@@ -1,0 +1,33 @@
+packages/core/src/physics/CharacterController.ts
+  s_a20fbf413cca3c::t_fc1e45cc757a7c 291
+tests/src/core/physics/PhysicsGameplay.test.ts
+  s_a20fbf413cca3c::t_eee8629cd8abb0 161-173,304-305
+packages/core/src/physics/PhysicsUtils.ts
+  s_a20fbf413cca3c::t_89cf280dcd731b 95-97
+  s_a20fbf413cca3c::t_fc1e45cc757a7c 80,86,89
+tests/src/core/physics/HingeJoint.test.ts
+  s_a20fbf413cca3c::t_eee8629cd8abb0 517,540,748,755,763,767-768,770,788,798-800
+packages/core/src/physics/joint/HingeJoint.ts
+  s_a20fbf413cca3c::t_fc1e45cc757a7c 14-15,32-33,183,190-192,195
+  s_a20fbf413cca3c::t_c6d645e9365bd4 193-194
+docs/zh/physics/joint/hingeJoint.mdx
+  s_a20fbf413cca3c::t_fc1e45cc757a7c 48
+docs/en/physics/joint/hingeJoint.mdx
+  s_a20fbf413cca3c::t_fc1e45cc757a7c 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9ee1a38378b6d2da1535a5f0fdc2a2c421726d32",
+  "prompts": {},
+  "sessions": {
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

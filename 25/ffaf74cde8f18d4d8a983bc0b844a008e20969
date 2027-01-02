@@ -1,0 +1,42 @@
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  h_ddbf152d31b140 23
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_ddbf152d31b140 292,312,467
+packages/core/src/RenderPipeline/MaskManager.ts
+  h_ddbf152d31b140 61,77,85,90,102,107-108,113,120,132-137
+packages/core/src/RenderPipeline/RenderQueue.ts
+  h_ddbf152d31b140 109
+packages/core/src/shader/ShaderPass.ts
+  h_ddbf152d31b140 174,177
+packages/core/src/sky/Sky.ts
+  h_ddbf152d31b140 92
+packages/shader/src/ShaderLibrary/UI/MaskClip.glsl
+  h_ddbf152d31b140 1,3
+packages/shader/src/Shaders/2D/Text.shader
+  h_ddbf152d31b140 52
+packages/shader/src/Shaders/2D/UIDefault.shader
+  h_ddbf152d31b140 55-57,60
+packages/shader/src/Shaders/2D/UIMaskStencil.shader
+  h_ddbf152d31b140 45
+packages/ui/README.md
+  h_ddbf152d31b140 74
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  h_ddbf152d31b140 18,87,133-134,164,214
+packages/ui/src/component/advanced/mask/UIMaskPassPlan.ts
+  h_ddbf152d31b140 17
+packages/ui/src/rendering/UIOverlayPass.ts
+  h_ddbf152d31b140 27,34,78,86,95-96,100-101,109,113,127,130,134-135,152,156,159,161,165,167,170-172
+tests/src/ui/UIOverlayStencil.test.ts
+  h_ddbf152d31b140 249,333,337,339-341,357,369-371
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "25ffaf74cde8f18d4d8a983bc0b844a008e20969",
+  "prompts": {},
+  "humans": {
+    "h_ddbf152d31b140": {
+      "author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

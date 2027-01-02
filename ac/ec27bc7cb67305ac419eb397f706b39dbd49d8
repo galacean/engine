@@ -1,0 +1,33 @@
+tests/src/core/physics/PhysicsScene.test.ts
+  s_c1c82716df2773::t_674b0b78ebce1d 572-623
+  s_c1c82716df2773::t_f2b46e81ea523d 641,648-649,653-654
+  s_c1c82716df2773::t_5a2ac32df7ab07 549,551
+  s_c1c82716df2773::t_7c15dd936c2ad2 716
+packages/core/src/Entity.ts
+  s_c1c82716df2773::t_0654addd71adcc 696-697
+packages/core/src/physics/PhysicsScene.ts
+  s_c1c82716df2773::t_bdd32211d77fd2 21,825-830,860-870,1011-1013,1015-1016,1021-1022,1028-1030,1032-1033,1035-1036,1038
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "acec27bc7cb67305ac419eb397f706b39dbd49d8",
+  "prompts": {},
+  "sessions": {
+    "s_c1c82716df2773": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b182-9aa7-7b91-a055-5848b313a977",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_202d30edb740a4": 4,
+    "t_5a2ac32df7ab07": 12,
+    "t_674b0b78ebce1d": 4,
+    "t_7c15dd936c2ad2": 7,
+    "t_f2b46e81ea523d": 4
+  }
+}

@@ -1,0 +1,47 @@
+packages/shader/src/ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl
+  h_171a11afaf879a 83-87
+packages/core/src/environment/Environment.ts
+  h_171a11afaf879a 1,6,19,26-56,78
+packages/core/src/environment/VolumetricCloud.ts
+  h_171a11afaf879a 1-144
+packages/core/src/environment/VolumetricCloudPass.ts
+  h_171a11afaf879a 1-391
+packages/shader/src/ShaderLibrary/index.ts
+  h_171a11afaf879a 13,76
+packages/shader/src/Shaders/index.ts
+  h_171a11afaf879a 15,48
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  h_171a11afaf879a 9-11
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 12,53,88-89,132,140-149,324
+tests/src/core/EnvironmentVolumetricCloud.test.ts
+  h_171a11afaf879a 1-336
+packages/shader/src/Shaders/Environment/VolumetricCloud.shader
+  h_171a11afaf879a 1-229,233-242,244-339
+  h_171a11afaf879a 230-232,243
+packages/core/src/environment/index.ts
+  h_171a11afaf879a 3
+packages/shader/src/ShaderLibrary/PBR/LightDirectPBR.glsl
+  h_171a11afaf879a 103-108
+packages/galacean/src/ShaderPool.ts
+  h_171a11afaf879a 27-28,69-70
+packages/core/src/environment/VolumetricCloudResources.ts
+  h_171a11afaf879a 1-293
+packages/shader/src/ShaderLibrary/PBR/ForwardPassPBR.glsl
+  h_171a11afaf879a 24-26
+packages/shader/src/ShaderLibrary/Environment/CloudShadow.glsl
+  h_171a11afaf879a 1-61
+packages/core/src/shader/BuiltinShaders.ts
+  h_171a11afaf879a 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbe308f9552e44b2ca8df740fa5ec7fa77755498",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

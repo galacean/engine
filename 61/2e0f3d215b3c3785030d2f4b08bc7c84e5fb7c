@@ -1,0 +1,22 @@
+packages/core/src/renderingHardwareInterface/ICommandEncoder.ts
+  h_171a11afaf879a 16-21,28-31,33
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  h_171a11afaf879a 82-84,89-94,122-123
+packages/rhi-null/src/NullGraphicDevice.ts
+  h_171a11afaf879a 46,49,52-53,55,65-66,68,93,96-98,100,107-108,126,186-194,197-202,233-235
+packages/rhi-webgl/src/WebGLCommandEncoder.ts
+  h_171a11afaf879a 22-23,30-36,39-40,45-46,76,80-83,85,91,101-102,104-110,137,140-142,144,151-152
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 128,534-542,840
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "612e0f3d215b3c3785030d2f4b08bc7c84e5fb7c",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

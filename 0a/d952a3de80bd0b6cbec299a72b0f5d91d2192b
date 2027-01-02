@@ -1,0 +1,38 @@
+docs/zh/physics/query/raycast.mdx
+  s_9ba2250838ed4e::t_0cb0747b8b815c 89,122
+  s_9ba2250838ed4e::t_bbe3e8dff58fbe 100
+docs/en/physics/query/sweep.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 15
+docs/en/physics/query/overlap.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 14
+docs/zh/physics/query/sweep.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 15
+docs/en/physics/query/raycast.mdx
+  s_9ba2250838ed4e::t_bbe3e8dff58fbe 100
+  s_9ba2250838ed4e::t_eb72252e279928 122
+  s_9ba2250838ed4e::t_0cb0747b8b815c 89
+docs/zh/physics/query/overlap.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "0ad952a3de80bd0b6cbec299a72b0f5d91d2192b",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0cb0747b8b815c": 851,
+    "t_8991e4d8a79695": 851,
+    "t_bbe3e8dff58fbe": 851,
+    "t_eb72252e279928": 851
+  }
+}

@@ -1,0 +1,55 @@
+docs/en/physics/collider/overview.mdx
+  s_4103cd942347f0::t_36de20230c7ba4 62,64-66
+packages/ui/src/component/UITransform.ts
+  s_4103cd942347f0::t_b0b63fc5324f08 243,245,392,407-408,412,417,419
+  s_4103cd942347f0::t_1899fed99ba64d 406
+packages/core/src/physics/RigidBody.ts
+  s_4103cd942347f0::t_b0b63fc5324f08 9,909,911,913
+  s_4103cd942347f0::t_16ce15c9fd275d 548,603,897
+  s_4103cd942347f0::t_b96ccef4154ac2 900-904,906
+packages/core/src/physics/RigidBodyScale.ts
+  s_4103cd942347f0::t_b0b63fc5324f08 26,39-41,90
+  s_4103cd942347f0::t_4cf08935374f8a 96-104
+  s_4103cd942347f0::t_16ce15c9fd275d 1,22-25,27-33
+  s_4103cd942347f0::t_194b5593e30f48 20-21
+  s_4103cd942347f0::t_dedb16b0f4bf3a 91
+packages/core/src/physics/collider/Collider.ts
+  s_4103cd942347f0::t_b0b63fc5324f08 10,582,586
+tests/src/core/physics/Joint.test.ts
+  s_4103cd942347f0::t_52cddb3d811115 1519,1541
+  s_4103cd942347f0::t_4cf08935374f8a 1813-1815
+tests/src/core/physics/Collider.test.ts
+  s_4103cd942347f0::t_fa767531823bd5 1982-1995
+  s_4103cd942347f0::t_36de20230c7ba4 2406
+  s_4103cd942347f0::t_52cddb3d811115 2012-2018,2055,2073-2075,2427
+  s_4103cd942347f0::t_3151482047dc4a 1996
+packages/core/src/Transform.ts
+  s_4103cd942347f0::t_b0b63fc5324f08 321,611,613,630,659-660,666,693-694,699,710,811,813-815,819,822,970,972
+packages/core/src/Entity.ts
+  s_4103cd942347f0::t_b0b63fc5324f08 651,737,829,836,839
+docs/zh/physics/collider/overview.mdx
+  s_4103cd942347f0::t_36de20230c7ba4 62,64-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "9451c0ca4b99d65f5dac2579565b13fb4d883957",
+  "prompts": {},
+  "sessions": {
+    "s_4103cd942347f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bbd5-d315-7bf1-9c71-629fb593a961",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16ce15c9fd275d": 21,
+    "t_4cf08935374f8a": 24,
+    "t_52cddb3d811115": 21,
+    "t_b0b63fc5324f08": 21,
+    "t_fa767531823bd5": 21
+  }
+}

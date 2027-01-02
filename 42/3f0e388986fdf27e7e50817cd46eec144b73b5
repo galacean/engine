@@ -1,0 +1,86 @@
+tests/src/core/Camera.test.ts
+  s_592ca01b077105::t_8a9e692eb5fe94 4,8,18,23
+  s_824aaacca9b3a9::t_246bde1cdccdbd 12
+  s_592ca01b077105::t_28fb30dd2157b2 188-198,277,295
+  s_592ca01b077105::t_0983462c679047 152,155-156,158-174,178,180-184,186,199-213,215,217-226,228-231,234-237,239-244,247,249-258,263-265,267-276,278-283,285-294,296-297,300-338
+  s_824aaacca9b3a9::t_b7368128e9b24d 214,216,227,238,245,284,298-299
+  s_5b9ff901d010ae::t_fc7a4787a5818b 187
+docs/zh/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_a61f1f43da3fbd 17-18,64,66-76
+e2e/case/camera-ssao.ts
+  s_592ca01b077105::t_4c775fed7c7999 12,42
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_592ca01b077105::t_858218d8801a1b 149-150,158-159
+tests/src/core/BuiltinShaderIdentity.test.ts
+  s_592ca01b077105::t_995e9268b29f71 5,149-161
+packages/core/src/env-probe/CubeProbe.ts
+  s_824aaacca9b3a9::t_246bde1cdccdbd 30,32
+packages/core/src/Scene.ts
+  s_592ca01b077105::t_4c775fed7c7999 61
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_592ca01b077105::t_995e9268b29f71 7,719,809-812
+packages/shader-compiler/src/bundler/precompile.ts
+  s_592ca01b077105::t_d7b7a199eda1db 264
+  s_592ca01b077105::t_b82c2a12211469 116,232-233,250,258,260-263
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_592ca01b077105::t_858218d8801a1b 5,47-48,105,187,197-201
+  s_592ca01b077105::t_28fb30dd2157b2 79,188,202-229
+  s_5b9ff901d010ae::t_a2f79187d2184c 230
+packages/core/src/Engine.ts
+  s_592ca01b077105::t_4c775fed7c7999 577
+docs/en/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_a61f1f43da3fbd 16-17,79,81-91
+tests/src/loader/SceneFormatV2.test.ts
+  s_592ca01b077105::t_995e9268b29f71 8,672-682,697-698
+packages/core/src/Camera.ts
+  s_592ca01b077105::t_4c775fed7c7999 11,13,44,141-142,396-405,407-408,411-413,417,645-649,874-876,878-884,886,888-893
+  s_592ca01b077105::t_28fb30dd2157b2 406,423,877,885,887
+  s_5b9ff901d010ae::t_a00d604ba221c7 409-410,894
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "423f0e388986fdf27e7e50817cd46eec144b73b5",
+  "prompts": {},
+  "sessions": {
+    "s_592ca01b077105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6fa-d252-73a1-b2a8-e6a9bfe7dae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_5b9ff901d010ae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2969b-9112-73e3-97ec-204533706343",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    },
+    "s_824aaacca9b3a9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23088-f67b-70c3-ba5d-946f9bb5ac8b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0983462c679047": 3,
+    "t_246bde1cdccdbd": 6,
+    "t_28fb30dd2157b2": 3,
+    "t_4c775fed7c7999": 3,
+    "t_858218d8801a1b": 3,
+    "t_8a9e692eb5fe94": 3,
+    "t_995e9268b29f71": 3,
+    "t_a61f1f43da3fbd": 3,
+    "t_b7368128e9b24d": 8,
+    "t_b82c2a12211469": 3,
+    "t_bf1e5fd0de325d": 8,
+    "t_d7b7a199eda1db": 3,
+    "t_e06a65e81ff47b": 6
+  }
+}

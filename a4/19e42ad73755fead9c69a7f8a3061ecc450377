@@ -1,0 +1,58 @@
+tests/src/core/BuiltinShaderIdentity.test.ts
+  s_592ca01b077105::t_35edda69b84071 159
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_592ca01b077105::t_39a94c97f09791 4,11,26-29,43-44,47-48,59-60,62-72,75-80,82-86,89-101,122,124,194,198-205,209-212
+  s_592ca01b077105::t_988604e280afac 195-197,206
+  s_592ca01b077105::t_2cf6949cf88055 87-88
+  s_592ca01b077105::t_8c03f1be029e00 12-19
+tests/src/core/postProcess/PostProcessGC.test.ts
+  s_592ca01b077105::t_3e67e4799363e4 724,726-727,740-741
+packages/core/src/Camera.ts
+  s_592ca01b077105::t_56a91b003e82ee 649
+tests/src/core/Camera.test.ts
+  s_592ca01b077105::t_5088993931e826 7,27,162-165,168-172,175-178,183-184,186,197-202,206-207,209,219-224,226-229,233-234,244-248,250-253,256,258,260,263-265,267,269-270,276,279,282-283,285-286,288,291-310,316-325
+  s_592ca01b077105::t_cf7aabe72cc464 225
+  s_592ca01b077105::t_7180df1d63c2a4 179-182,189-190,192-193,195-196,210-215,218,311,313-315
+  s_592ca01b077105::t_5e831971e7076c 312
+  s_592ca01b077105::t_35edda69b84071 187,205,208
+  s_592ca01b077105::t_4cf442b52a3686 203
+  s_592ca01b077105::t_e37cc4b37a24f4 326
+docs/zh/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_2cf6949cf88055 74-76
+tests/src/loader/SceneFormatV2.test.ts
+  s_592ca01b077105::t_7180df1d63c2a4 670,673,688
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_592ca01b077105::t_8c03f1be029e00 91-94
+  s_592ca01b077105::t_56a91b003e82ee 80,87-90,95-101,115,204,213-220
+docs/en/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_2cf6949cf88055 89-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a419e42ad73755fead9c69a7f8a3061ecc450377",
+  "prompts": {},
+  "sessions": {
+    "s_592ca01b077105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6fa-d252-73a1-b2a8-e6a9bfe7dae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2cf6949cf88055": 41,
+    "t_35edda69b84071": 41,
+    "t_39a94c97f09791": 41,
+    "t_3e67e4799363e4": 43,
+    "t_5088993931e826": 43,
+    "t_56a91b003e82ee": 41,
+    "t_5e831971e7076c": 43,
+    "t_7180df1d63c2a4": 43,
+    "t_8c03f1be029e00": 41,
+    "t_988604e280afac": 41,
+    "t_cf7aabe72cc464": 43
+  }
+}

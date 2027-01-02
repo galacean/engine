@@ -1,0 +1,27 @@
+packages/ui/src/Utils.ts
+  s_8d0984aeb6a624::t_ec780d1a42b915 18,20,36
+packages/ui/src/component/UICanvas.ts
+  s_8d0984aeb6a624::t_3706ddd0bcc54c 396-412,566-569,641-646,649-664,681
+tests/src/ui/UICanvasEdge.test.ts
+  s_8d0984aeb6a624::t_50e050039dc661 3,39,57-58,82,114-117,139,155,167-207,244,248,261-262
+tests/src/ui/UIPointerEventEmitter.test.ts
+  s_8d0984aeb6a624::t_dba606cd0a3bc1 429-478
+tests/src/ui/UICanvas.test.ts
+  s_8d0984aeb6a624::t_5f13c8fa7e9167 106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "16eafdb16f366d08472234084180bca59bfe53dc",
+  "prompts": {},
+  "sessions": {
+    "s_8d0984aeb6a624": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2743f-401e-7eb2-9938-74e4e36c136c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

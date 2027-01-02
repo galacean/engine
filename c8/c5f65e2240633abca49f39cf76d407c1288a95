@@ -1,0 +1,23 @@
+package.json
+  s_1b83bbe5a9af41::t_b6da8120f4bcda 13
+tests/src/shader-compiler/Precompile.benchmark.ts
+  s_1b83bbe5a9af41::t_ee9904c8cfe686 2,5,14,127
+tests/vitest.shader-benchmark.config.ts
+  s_1b83bbe5a9af41::t_c9e409eb824464 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c8c5f65e2240633abca49f39cf76d407c1288a95",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

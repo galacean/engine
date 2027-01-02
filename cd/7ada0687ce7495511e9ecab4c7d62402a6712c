@@ -1,0 +1,23 @@
+packages/core/src/Entity.ts
+  s_256c8f59e45f32::t_b6cf4502a8bbfc 822
+packages/core/src/Transform.ts
+  s_256c8f59e45f32::t_8eb3747ce39504 626-641,650
+tests/src/core/Transform.test.ts
+  s_256c8f59e45f32::t_f1c55a08f4162d 2,414-444,637
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cd7ada0687ce7495511e9ecab4c7d62402a6712c",
+  "prompts": {},
+  "sessions": {
+    "s_256c8f59e45f32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fbf-e788-7e50-966e-aaddc7b23f8f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

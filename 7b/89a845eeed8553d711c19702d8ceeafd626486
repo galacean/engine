@@ -1,0 +1,54 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 135,142,156,291,310,440,455-456
+packages/core/src/2d/sprite/SpriteMaskHandler.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 15,44-45,48,54,62,71-72,85,90
+packages/ui/src/component/UIRenderer.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 311,317
+  s_2227c6aafd3dee::t_8ecb96fcaab7a9 373
+tests/src/ui/UIMaskOutside.test.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 1-2
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 79,117
+tests/src/ui/UIMaskStencilOwnership.test.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 131,157
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 8,64-65,115-122
+packages/ui/README.md
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 80,84
+packages/core/src/RenderPipeline/MaskManager.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 24-25,27,62,67,74,77,81,84,155
+packages/core/src/sky/Sky.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 92
+packages/ui/src/index.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 94,97,101,116
+  s_2227c6aafd3dee::t_8ecb96fcaab7a9 111-112
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 18,28,41
+packages/ui/src/rendering/UIOverlayPass.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 84,120
+packages/ui/src/component/advanced/UIMask.ts
+  s_2227c6aafd3dee::t_1a9d537cc8d7c2 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7b89a845eeed8553d711c19702d8ceeafd626486",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1a9d537cc8d7c2": 302,
+    "t_34b40ce2881f3c": 298,
+    "t_8ebb898aee807a": 298,
+    "t_8ecb96fcaab7a9": 302,
+    "t_dd1f4d73557c7b": 298
+  }
+}

@@ -1,0 +1,63 @@
+packages/loader/src/schema/CommonSchema.ts
+  s_35d70052d9257e::t_a1a3b1093b0a76 43,45
+  s_35d70052d9257e::t_b93f8fbf8924a8 37
+  s_35d70052d9257e::t_6cc583bde6dc36 23
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_35d70052d9257e::t_4a9780067a6cd0 2,4-6,9-12,14-15,17,31-38,41-68,95,100-104,127,185,194,213-216,245,249,251,253-254,287,295,308-312,316,318-319
+  s_35d70052d9257e::t_b93f8fbf8924a8 314-315
+  s_35d70052d9257e::t_a1a3b1093b0a76 123,125
+  s_35d70052d9257e::t_b74b4fa8d7c151 29-30,120,124
+packages/loader/src/resource-deserialize/resources/parser/ParserContext.ts
+  s_35d70052d9257e::t_72e7814ff9d77c 23,40-45,47-61,63-65
+  s_35d70052d9257e::t_7944e864b61683 20-22,62
+packages/loader/src/prefab/PrefabParser.ts
+  s_35d70052d9257e::t_b93f8fbf8924a8 10-15,21-22,24
+packages/loader/src/SceneLoader.ts
+  s_35d70052d9257e::t_72e7814ff9d77c 171,177,184-185
+packages/loader/src/PrefabLoader.ts
+  s_35d70052d9257e::t_b93f8fbf8924a8 21
+  s_35d70052d9257e::t_72e7814ff9d77c 11-18,20,22-23
+tests/src/loader/SceneFormatV2.test.ts
+  s_35d70052d9257e::t_99e6ed0a0104f0 9,45,51,63-64,66,275,277,279-281,285,292,299-301,305-306,310,313-315,317,319,324,326-328,330-334,340,375,719,762,765-767,769,774,776-777,797-801,803-808
+  s_35d70052d9257e::t_a1a3b1093b0a76 37,57-59,278,282-284,286-290,293-298,303,318,320-323,325,335-339,341,345,349-352,355,358-374,768,770-772,775,778-796,802
+  s_35d70052d9257e::t_b93f8fbf8924a8 4,18,809,811-820,822,825-828
+  s_35d70052d9257e::t_395fadbf44f65e 8,14,24,302,344
+packages/core/src/asset/ResourceManager.ts
+  s_35d70052d9257e::t_4a9780067a6cd0 2,31-34,46-47,366-367,389,393-396,417,543,688,690,692,694,698-700,703-705
+  s_35d70052d9257e::t_a1a3b1093b0a76 36-43,45,696-697,701-702
+  s_35d70052d9257e::t_0324b2befa5f78 35,44
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_35d70052d9257e::t_72e7814ff9d77c 52,58,68-85,100,103,283-289
+tests/package-consumer/HeadlessEngine.test.ts
+  s_35d70052d9257e::t_a1a3b1093b0a76 257-276,278-322,324-328,330
+  s_35d70052d9257e::t_3aed8107c5d49e 277,323,329,331,340-342,349
+tests/src/loader/PrefabResource.test.ts
+  s_35d70052d9257e::t_a1a3b1093b0a76 411-417,526,672
+  s_35d70052d9257e::t_99e6ed0a0104f0 29,39,381,399,436-438,448,453,472-473,488,524-525,536-538,600-636,670-671,688-690
+tests/src/loader/LoaderSecurity.test.ts
+  s_35d70052d9257e::t_c4efc8069e5e2b 1,38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "d79d048113285aa2ea7a14671a8bd380e7d53504",
+  "prompts": {},
+  "sessions": {
+    "s_35d70052d9257e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2abef-5fbd-7d12-b15e-ed75630913b5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3aed8107c5d49e": 18,
+    "t_4a9780067a6cd0": 18,
+    "t_72e7814ff9d77c": 18,
+    "t_99e6ed0a0104f0": 18,
+    "t_a1a3b1093b0a76": 18,
+    "t_b93f8fbf8924a8": 18
+  }
+}

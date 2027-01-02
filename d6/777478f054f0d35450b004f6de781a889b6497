@@ -1,0 +1,56 @@
+packages/core/src/physics/joint/Joint.ts
+  s_9ba2250838ed4e::t_7e73bde7f94fa1 123,269-271,289,304-306,385-390,392-397,434-437,439,463-468,478
+  s_9ba2250838ed4e::t_4a775e3078d350 7,45-49,58-60,74,111-112,121,124-128,198-199,247-248,263,265-266,268,469-472,474,477
+  s_9ba2250838ed4e::t_cf9512237831bb 18,251,308,339-344
+docs/zh/physics/joint/overview.mdx
+  s_9ba2250838ed4e::t_e5499077df8a8b 34
+  s_9ba2250838ed4e::t_54218ee6436805 35-36,94
+  s_9ba2250838ed4e::t_8a91b758065f94 50-51,102
+tests/src/core/physics/HingeJoint.test.ts
+  s_9ba2250838ed4e::t_6c9cbb864b3205 232-243
+  s_9ba2250838ed4e::t_f8828f0aba183c 186,212,214,216,227-228,230,244-262
+  s_9ba2250838ed4e::t_248a9ba2e6ae72 166-185,187-211,213
+  s_9ba2250838ed4e::t_203f3df5b447c0 215,217-218,219-223,229,231
+tests/src/core/physics/Joint.test.ts
+  s_9ba2250838ed4e::t_f8828f0aba183c 445,447-452,455-475,477,480-490,829
+  s_9ba2250838ed4e::t_6c9cbb864b3205 218,220,224-242,492,497,1142-1152,1740-1743,1755
+  s_9ba2250838ed4e::t_4d2f73ec989396 209-217,219,221-223,491,493-496,498,1137-1141,1744-1746,1748,1750-1751,1753-1754
+  s_9ba2250838ed4e::t_8a91b758065f94 8
+docs/en/physics/joint/overview.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 34,50-51,102
+  s_9ba2250838ed4e::t_7e42a5bfba78a1 35-36,94
+packages/core/src/Entity.ts
+  s_9ba2250838ed4e::t_9066e38b6b99c6 16,58
+packages/core/src/enums/EntityModifyFlags.ts
+  s_9ba2250838ed4e::t_59f0ed66af6b06 10-15
+packages/core/src/physics/RigidBody.ts
+  s_9ba2250838ed4e::t_8310fed8c3ad7a 573,575-581
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_319f34c82af375 98-99,732-735
+packages/design/src/physics/IPhysicsEvents.ts
+  s_9ba2250838ed4e::t_319f34c82af375 38-39
+packages/design/src/physics/joints/IJoint.ts
+  s_9ba2250838ed4e::t_319f34c82af375 34,36
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_9ba2250838ed4e::t_319f34c82af375 39-40,115,306,398,402-405,476,479-480
+packages/physics-physx/src/PhysXApi.ts
+  s_9ba2250838ed4e::t_319f34c82af375 312
+packages/physics-physx/src/joint/PhysXJoint.ts
+  s_9ba2250838ed4e::t_319f34c82af375 36,40-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d6777478f054f0d35450b004f6de781a889b6497",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

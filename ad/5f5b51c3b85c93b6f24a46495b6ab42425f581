@@ -1,0 +1,58 @@
+docs/en/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_5038fb0d4f5c00 88,90
+  s_592ca01b077105::t_a4c948ad0f4df8 89
+packages/core/src/Camera.ts
+  s_592ca01b077105::t_ae933df1610d2e 87,621-625,642
+tests/src/core/Camera.test.ts
+  s_592ca01b077105::t_a989c0c33327b2 337
+  s_592ca01b077105::t_e86f5ddf853bc3 316,319-323,333-334,361
+  s_592ca01b077105::t_3922a5a15d6638 345
+  s_592ca01b077105::t_5038fb0d4f5c00 310,317,325,327,338-341
+  s_592ca01b077105::t_5d8a2619759a26 24,313,324,326,328,330-332,335-336,342-344,346-352,354-357,359,362-372
+packages/core/src/RenderPipeline/DepthOnlyPass.ts
+  s_592ca01b077105::t_ae933df1610d2e 24-25
+docs/zh/graphics/light/ambientOcclusion.mdx
+  s_592ca01b077105::t_a4c948ad0f4df8 74
+  s_592ca01b077105::t_5038fb0d4f5c00 73,75
+packages/core/src/env-probe/CubeProbe.ts
+  s_592ca01b077105::t_ae933df1610d2e 34
+packages/core/src/RenderPipeline/Blitter.ts
+  s_592ca01b077105::t_1d6635af47a1c3 79-80,83-84,86
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_592ca01b077105::t_1d6635af47a1c3 32-33
+  s_592ca01b077105::t_ae933df1610d2e 31,34-35
+packages/shader/src/ShaderLibrary/PBR/BSDF.glsl
+  s_592ca01b077105::t_5625f174037df1 467-469
+packages/core/src/lighting/ambientOcclusion/ScalableAmbientObscurancePass.ts
+  s_592ca01b077105::t_ae933df1610d2e 71,101
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_592ca01b077105::t_ae933df1610d2e 123-124,134-142,191-192,206-207
+  s_592ca01b077105::t_1d6635af47a1c3 132-133,219,236,248-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ad5f5b51c3b85c93b6f24a46495b6ab42425f581",
+  "prompts": {},
+  "sessions": {
+    "s_592ca01b077105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a6fa-d252-73a1-b2a8-e6a9bfe7dae5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "hhhhkrx <guanzi.zy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1d6635af47a1c3": 81,
+    "t_3922a5a15d6638": 81,
+    "t_5038fb0d4f5c00": 81,
+    "t_5625f174037df1": 81,
+    "t_5d8a2619759a26": 81,
+    "t_a4c948ad0f4df8": 81,
+    "t_a989c0c33327b2": 81,
+    "t_ae933df1610d2e": 81,
+    "t_e86f5ddf853bc3": 81
+  }
+}

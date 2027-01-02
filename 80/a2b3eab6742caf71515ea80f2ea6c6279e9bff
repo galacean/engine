@@ -1,0 +1,23 @@
+packages/core/src/input/pointer/Pointer.ts
+  s_f149fb5636aedb::t_4fd57d6799b6eb 88
+packages/core/src/input/pointer/PointerManager.ts
+  s_f149fb5636aedb::t_86f1527b81d803 14,16-17,50-52,70,82,90-91,96-98,101-103,108,110-111,117-125,139-140,142,149,154-155,164-167,176-180,185-192,194-218,220-222,249-257,261-267,278,288,293,297,301,330
+tests/src/ui/UIPointerEventEmitter.test.ts
+  s_f149fb5636aedb::t_410f7185c5d4c3 1,3,160-161,166,169-171,173-174,179-183,186-189,191-195,197-198,200-202,204-209,211,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "80a2b3eab6742caf71515ea80f2ea6c6279e9bff",
+  "prompts": {},
+  "sessions": {
+    "s_f149fb5636aedb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26ffb-dc2d-7a73-9e9a-e75f19a6fef5",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

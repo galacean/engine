@@ -1,0 +1,39 @@
+packages/loader/src/AnimatorControllerLoader.ts
+  s_755a9109458656::t_a51ca2dceff60e 19,40-41,50,60,66-68,71,77-78,83,98,104-106,112-113
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_755a9109458656::t_e4b13f0a849653 18,198-201,203-204,206-210,302,312,324
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_755a9109458656::t_81895cda7cd0c1 136-142,144-146,148-159,161-166,188,196-201,266,270-279,285-299,301-310,312-316,331,341,350
+tests/package-consumer/HeadlessEngine.test.ts
+  s_755a9109458656::t_44806c109dff9b 257-337
+tests/src/loader/LoaderSecurity.test.ts
+  s_755a9109458656::t_518391896ead9a 5-6,23-24,27-36,38,49-53,55-56,58,61-63,66-67,69,72-74,76-77,79-84,86-91,93-95,97-105,113-122,124-129,131-152,154-157,175,179,182-183,189
+tests/src/loader/PrefabResource.test.ts
+  s_2725d3957f98ee::t_c3ba5c4c5fee5f 30,459,479,496
+tests/src/loader/SceneFormatV2.test.ts
+  s_755a9109458656::t_d6b65c554c2855 138-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "53b1ffe4cb41f9ecf3276a1e97a1bc7ae429a66f",
+  "prompts": {},
+  "sessions": {
+    "s_2725d3957f98ee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a71e-99a4-78d3-9909-659158f7c217",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_755a9109458656": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a71b-2217-7640-b1de-8a1083d36c5b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

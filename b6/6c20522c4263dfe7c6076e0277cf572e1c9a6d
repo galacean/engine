@@ -1,0 +1,16 @@
+packages/shader-compiler/src/codeGen/GLESVisitor.ts
+  h_171a11afaf879a 38-39,94,128,145,247,358-362,396-417
+tests/src/shader-compiler/InterfaceValueSemantics.test.ts
+  h_171a11afaf879a 65-66,70-100,531-533
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "b66c20522c4263dfe7c6076e0277cf572e1c9a6d",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

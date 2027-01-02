@@ -1,0 +1,21 @@
+packages/core/src/asset/AssetPromise.ts
+  s_1b83bbe5a9af41::t_ac06705cfda59a 53-56,58-64,66
+tests/src/core/AssetPromise.test.ts
+  s_1b83bbe5a9af41::t_94fbc0607300ae 179-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "67712f1f00efcf027f5cd12ab2a03d711745bc23",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

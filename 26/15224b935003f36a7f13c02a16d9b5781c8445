@@ -1,0 +1,21 @@
+packages/core/src/Transform.ts
+  s_2180d985f4e67c::t_2a47a968f21b5f 8-10,241-242,277,288-289,622,720,722-733,735-737,740-745,789-795,897-900,902
+tests/src/core/Transform.test.ts
+  s_2180d985f4e67c::t_9038af30bf48b2 104,153-244,677-683,685
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "2615224b935003f36a7f13c02a16d9b5781c8445",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

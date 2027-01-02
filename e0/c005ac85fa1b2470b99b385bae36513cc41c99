@@ -1,0 +1,14 @@
+packages/core/src/RenderPipeline/RenderPassEncoder.ts
+  h_171a11afaf879a 21,387-388,396,405-424
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e0c005ac85fa1b2470b99b385bae36513cc41c99",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

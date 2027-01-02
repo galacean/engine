@@ -1,0 +1,40 @@
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 7-15,93-94,103-104
+packages/design/src/physics/shape/IMeshShape.ts
+  h_dd004f51a3e5ec 5-31,38-39,45-46
+packages/core/src/physics/collider/MeshCollider.ts
+  s_d2c65ec75a2f3e::t_2e36a82964a119 208
+  h_dd004f51a3e5ec 1-7,177-178,196-197,204-205,210,212,214-222,224-226
+  h_dd004f51a3e5ec 172-176,201-203,206-207,213
+packages/core/src/mesh/ModelMesh.ts
+  h_dd004f51a3e5ec 31-35,137,439,444,509,729-738,740-754,1329-1330
+  h_dd004f51a3e5ec 739
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 2,19-20,26-27,29-30,35-36,39-45,47-57,59,74,85-87,141,147,154,159-160,164-165,167-169,174,179,182-183,185-191,202-211
+  h_dd004f51a3e5ec 46,58,82,84,180-181,184,192
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 10,14-15,22,35-36,150-151,157
+packages/design/src/physics/shape/index.ts
+  h_dd004f51a3e5ec 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "625a5c0d1c1189711e1a1701ec56a6a89aa38b3d",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_d2c65ec75a2f3e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f2c1-96c2-77f3-a2dd-e76c94ab0c6d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

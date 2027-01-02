@@ -1,0 +1,22 @@
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  h_171a11afaf879a 298-300,303-313,325-335,344,350-355,357-359,361-364
+packages/core/src/RenderPipeline/CopyDepthPass.ts
+  h_171a11afaf879a 23-24,84,88,108-109
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  h_171a11afaf879a 91-92
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 720-721,742-744
+tests/src/core/RenderPipeline/CopyDepthPass.test.ts
+  h_171a11afaf879a 679-765
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0e97a02e8dea0b6a8bdb6045ae4417144335d4e6",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+tests/src/core/AssetPromise.test.ts
+  s_1b83bbe5a9af41::t_4a648c203b7541 303,305,310,317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ec5e7ad5caa3ad79cfea0f482858164dca4c402b",
+  "prompts": {},
+  "sessions": {
+    "s_1b83bbe5a9af41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b078-7722-7d01-8d6e-17ec9aa4430f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  }
+}

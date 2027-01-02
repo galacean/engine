@@ -1,0 +1,34 @@
+tests/src/core/physics/PhysicsScene.test.ts
+  s_9ba2250838ed4e::t_cbdc2909216b54 257,259-261,264,268
+  s_9ba2250838ed4e::t_115311b9aa4b86 467-471
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_115311b9aa4b86 212-213,220-221
+docs/en/physics/manager.mdx
+  s_9ba2250838ed4e::t_6236b7aeae0bd8 14
+  s_9ba2250838ed4e::t_115311b9aa4b86 12-13
+docs/zh/physics/manager.mdx
+  s_9ba2250838ed4e::t_115311b9aa4b86 12-13
+  s_9ba2250838ed4e::t_6236b7aeae0bd8 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "1fc0494b0b88f3a76cf287689d35f1b59452eafd",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_37989db96e2377": 435,
+    "t_43f2f0ea585085": 435,
+    "t_6236b7aeae0bd8": 435,
+    "t_ec75980b6ea581": 433
+  }
+}

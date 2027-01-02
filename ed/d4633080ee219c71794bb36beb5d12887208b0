@@ -1,0 +1,73 @@
+packages/core/src/physics/joint/Joint.ts
+  s_9ba2250838ed4e::t_7f835fecf83b43 7,17,45-49,58-60,74,111-112,121,123-128,198-199,237-245,252-253,256,263-264,266,268-276,304,317-320,322-329,336,354-359,373-376,402-414,419-424,427-436,440-446,460-463,465,475,486
+packages/core/src/physics/RigidBody.ts
+  s_9ba2250838ed4e::t_7f835fecf83b43 423,437,448,610,612-618
+docs/en/physics/collider/rigidBody.mdx
+  s_9ba2250838ed4e::t_aaf19afef162e7 118
+docs/en/physics/joint/overview.mdx
+  s_9ba2250838ed4e::t_2d58251e9085ed 34-36,50-51,94,104
+docs/en/physics/query/overlap.mdx
+  s_9ba2250838ed4e::t_4415f004ceed39 14
+docs/en/physics/query/raycast.mdx
+  s_9ba2250838ed4e::t_9c83142fc8ac6e 89,100,122
+docs/en/physics/query/sweep.mdx
+  s_9ba2250838ed4e::t_d0aaabe2bee1c3 15
+docs/zh/physics/collider/rigidBody.mdx
+  s_9ba2250838ed4e::t_8ff3c25600eb0a 118
+docs/zh/physics/joint/overview.mdx
+  s_9ba2250838ed4e::t_f3d2be2d3fdd0f 34-36,50-51,94,104
+docs/zh/physics/query/overlap.mdx
+  s_9ba2250838ed4e::t_0282b418db8800 14
+docs/zh/physics/query/raycast.mdx
+  s_9ba2250838ed4e::t_da22855949ca80 89,100,122
+docs/zh/physics/query/sweep.mdx
+  s_9ba2250838ed4e::t_123a1270c3c741 15
+packages/core/src/Entity.ts
+  s_9ba2250838ed4e::t_977bb07b01dc5c 16,58
+packages/core/src/base/EngineObject.ts
+  s_9ba2250838ed4e::t_dd6c88e6cd3db3 16
+packages/core/src/enums/EntityModifyFlags.ts
+  s_9ba2250838ed4e::t_199284228443b8 10-15
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_0dadf3853fd023 98-99,732-737
+packages/design/src/physics/IPhysicsEvents.ts
+  s_9ba2250838ed4e::t_a331f0ee19453f 38-39
+packages/design/src/physics/joints/IJoint.ts
+  s_9ba2250838ed4e::t_b33bd7b7becb07 34,36
+packages/physics-physx/src/PhysXApi.ts
+  s_9ba2250838ed4e::t_24b05229463d19 312
+packages/physics-physx/src/PhysXPhysics.ts
+  s_9ba2250838ed4e::t_7fef56ff551e20 47,50
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_9ba2250838ed4e::t_dccd2598239d95 39-40,115,306,398,402-405,476,479-480
+packages/physics-physx/src/joint/PhysXJoint.ts
+  s_9ba2250838ed4e::t_f5e9d0f948d925 36,40-41
+tests/src/core/Entity.test.ts
+  s_9ba2250838ed4e::t_36771e6c769b0a 60-80
+tests/src/core/physics/HingeJoint.test.ts
+  s_9ba2250838ed4e::t_b856fac6e81d55 166-262
+tests/src/core/physics/Joint.test.ts
+  s_9ba2250838ed4e::t_f3561628ed5c9f 8,210-243,446,448-453,456-477,479-517,847,1155-1170,1925-1940
+tests/src/core/physics/RigidBody.test.ts
+  s_9ba2250838ed4e::t_9a591997afb316 1359-1375
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "edd4633080ee219c71794bb36beb5d12887208b0",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7f835fecf83b43": 862,
+    "t_c303c24eaf1c29": 862
+  }
+}

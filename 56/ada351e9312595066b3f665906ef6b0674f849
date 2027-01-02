@@ -1,0 +1,26 @@
+packages/core/src/physics/PhysicsUtils.ts
+  s_2180d985f4e67c::t_12f570464d62f7 70-72
+  s_2180d985f4e67c::t_95ddc6f6c008d7 38-39
+  s_2180d985f4e67c::t_4fa8fe4aedf9a0 73-74
+packages/core/src/physics/Rigidbody.ts
+  s_2180d985f4e67c::t_95ddc6f6c008d7 517,519,588,592
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "56ada351e9312595066b3f665906ef6b0674f849",
+  "prompts": {},
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_dcb1595def2b43": 191
+  }
+}

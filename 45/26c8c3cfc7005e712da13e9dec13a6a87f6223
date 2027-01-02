@@ -1,0 +1,67 @@
+packages/core/src/environment/Fog.ts
+  s_2e4e1916a9b3f4::t_b342e138354107 1-364
+packages/core/src/environment/FogVolumetricPass.ts
+  s_2e4e1916a9b3f4::t_7a7625c2e1d5cf 1-942
+packages/core/src/environment/LocalFogVolume.ts
+  s_2e4e1916a9b3f4::t_78c8dec0001f85 1-127
+packages/core/src/environment/enums/FogColorMode.ts
+  s_2e4e1916a9b3f4::t_b42b5ff21c37b0 1-9
+packages/core/src/environment/enums/FogMode.ts
+  s_2e4e1916a9b3f4::t_ba6499137163df 2,5-16
+packages/core/src/environment/enums/FogVolumetricQuality.ts
+  s_2e4e1916a9b3f4::t_db2d1bf4ae99e8 1-17
+packages/core/src/environment/enums/LocalFogVolumeShape.ts
+  s_2e4e1916a9b3f4::t_63b71fc9dbe80b 1-9
+packages/core/src/lighting/Light.ts
+  s_2e4e1916a9b3f4::t_d124563028282c 43,59-71
+packages/core/src/material/BaseMaterial.ts
+  s_2e4e1916a9b3f4::t_1d58241a64a738 19,155,162
+packages/loader/src/SceneLoader.ts
+  s_2e4e1916a9b3f4::t_b449d212b05ebe 131-154
+packages/loader/src/schema/SceneSchema.ts
+  s_2e4e1916a9b3f4::t_437a025245d663 5,7,43-58
+packages/shader/src/ShaderLibrary/Common/Fog.glsl
+  s_2e4e1916a9b3f4::t_f9c5d935c588a0 4-88,90,92,94-105,107-164,168-314
+packages/shader/src/ShaderLibrary/Environment/FogVolumetricCommon.glsl
+  s_2e4e1916a9b3f4::t_9dfea477227d3f 1-182
+packages/shader/src/ShaderLibrary/Particle/ParticleVert.glsl
+  s_2e4e1916a9b3f4::t_b8dee0225949fa 33,113-115
+packages/shader/src/Shaders/Effect/Particle.shader
+  s_2e4e1916a9b3f4::t_cc79b9eac254f0 61,75-77,103-106
+packages/shader/src/Shaders/Effect/Trail.shader
+  s_2e4e1916a9b3f4::t_03c23b80bd807f 62,73-75,81-83,130-132,156-158
+packages/shader/src/Shaders/Environment/FogVolumetric.shader
+  s_2e4e1916a9b3f4::t_dd4eedb72b9aaa 1-897
+packages/shader/src/Shaders/Sky/Skybox.shader
+  s_2e4e1916a9b3f4::t_27b0f08110aa54 31-32,39-41,45-47,65-69,76-78
+tests/src/core/BuiltinShaderIdentity.test.ts
+  s_2e4e1916a9b3f4::t_6d77a6c5d1a8c3 164
+tests/src/core/environment/Fog.test.ts
+  s_2e4e1916a9b3f4::t_8de603365a79a6 1-706
+tests/src/core/environment/FogVolumetric.test.ts
+  s_2e4e1916a9b3f4::t_6370675af17210 1-609
+tests/src/core/environment/LocalFogVolume.test.ts
+  s_2e4e1916a9b3f4::t_fd51d9ac4fb7ed 1-403
+tests/src/core/environment/VolumetricFog3D.test.ts
+  s_2e4e1916a9b3f4::t_dab401ef5ec5cc 1-368
+tests/src/loader/SceneFormatV2.test.ts
+  s_2e4e1916a9b3f4::t_44aee7517f0327 10,1270,1277-1287,1294-1305,1376
+tests/src/shader-compiler/PrecompileABTest.test.ts
+  s_2e4e1916a9b3f4::t_6b6d1191f9e6c5 293-297,300-305,308-314,318-321,463-467,620
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4526c8c3cfc7005e712da13e9dec13a6a87f6223",
+  "prompts": {},
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

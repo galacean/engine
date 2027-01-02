@@ -1,0 +1,45 @@
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 122,141-144,435
+packages/core/src/renderingHardwareInterface/IHardwareRenderer.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 28-29,75
+packages/core/src/RenderPipeline/RenderContext.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 94
+packages/core/src/RenderPipeline/RenderQueue.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 207
+packages/core/src/RenderPipeline/PrimitiveChunk.ts
+  s_2227c6aafd3dee::t_a2cfa0f7704e0e 91-93,96-103,105-107
+  s_2227c6aafd3dee::t_3c623bd3a64145 94
+packages/ui/src/rendering/UIOverlayPass.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 61
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 142,168,192
+packages/rhi-null/src/NullGraphicDevice.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 16
+tests/src/ui/UIOverlayStencil.test.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 15,177-179,182
+tests/src/rhi-webgl/GLRenderTarget.test.ts
+  s_2227c6aafd3dee::t_b422646b97bf16 21,27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d3c1956afe2aab7e7161ae9eea8419ae2c9e52e3",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3c623bd3a64145": 308,
+    "t_86f0a4d304624d": 312,
+    "t_a2cfa0f7704e0e": 308,
+    "t_b422646b97bf16": 313,
+    "t_f725ba42e905d8": 317
+  }
+}

@@ -1,0 +1,19 @@
+packages/ui/src/component/UIBatchSorter.ts
+  s_1998a2850ed742::t_5eeee1db4e5f20 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "294ee58362c83e84b0298a6e2811e972ef5b32d2",
+  "prompts": {},
+  "sessions": {
+    "s_1998a2850ed742": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-ceb6-7a40-97b9-3f1b0db85558",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  }
+}

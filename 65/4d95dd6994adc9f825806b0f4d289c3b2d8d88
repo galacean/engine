@@ -1,0 +1,14 @@
+tests/src/core/RenderPipeline/CommandBuffer.test.ts
+  h_171a11afaf879a 864-871
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "654d95dd6994adc9f825806b0f4d289c3b2d8d88",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

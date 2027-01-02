@@ -1,0 +1,19 @@
+tests/src/core/physics/PhysicsScene.test.ts
+  s_a906facbc0e1c1::t_1394a0f78bfb2a 310-312,336,345
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "793685ee2377bd6266e940d33bad113b5b4ebdd7",
+  "prompts": {},
+  "sessions": {
+    "s_a906facbc0e1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a210ed-3fc5-7302-b74d-8f2376b79692",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

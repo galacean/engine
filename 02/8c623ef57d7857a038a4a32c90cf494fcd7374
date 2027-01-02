@@ -1,0 +1,74 @@
+packages/design/src/physics/shape/index.ts
+  h_dd004f51a3e5ec 3
+packages/design/src/physics/shape/IMeshShape.ts
+  h_dd004f51a3e5ec 5-15,22,27
+packages/physics-physx/src/shape/PhysXMeshShape.ts
+  h_dd004f51a3e5ec 2,19,25-26,28-29,34,37-76,91,99,101-104,158,164,171,175-177,179-181,186,191-204,214-223
+packages/core/src/physics/collider/MeshCollider.ts
+  h_dd004f51a3e5ec 172,174
+  h_dd004f51a3e5ec 34
+tests/src/core/physics/PhysicsMaterial.test.ts
+  h_dd004f51a3e5ec 127
+  s_87cc7a3b1b4ffa::t_f0e0d0c5da8030 229,237-238
+packages/physics-physx/src/PhysXPhysics.ts
+  h_dd004f51a3e5ec 10,21,34-35,149,155
+tests/src/core/physics/MeshCollider.test.ts
+  s_2180d985f4e67c::t_7078f40042cdfd 25,111-112
+  s_a20fbf413cca3c::t_a34cd7ec8a4719 115,117-118,121,123,140,212,220,387,429,435,455-456,500-558,561-667
+  s_a20fbf413cca3c::t_27582d4772eb36 457-458,463,467,470
+  s_a20fbf413cca3c::t_b782a447d52afe 116
+  s_a20fbf413cca3c::t_6d3fba7548a0ab 119-120
+  s_a20fbf413cca3c::t_a42f8d8c25e661 122
+  s_a20fbf413cca3c::t_b9d468aa0dc2fc 124-126,137-139
+  s_a20fbf413cca3c::t_3a2ec6218ca68f 141-143,209-211
+  s_a20fbf413cca3c::t_c17d04b28b7cac 213-215,217-219
+  s_a20fbf413cca3c::t_922cc7f9a4856b 221
+  s_a20fbf413cca3c::t_34c5229eff3e32 384-386
+  s_a20fbf413cca3c::t_9c815aa8e49df3 388-390,426-428
+  s_a20fbf413cca3c::t_d14aa83f10614d 430-434
+  s_a20fbf413cca3c::t_70b003385a6f60 436-438,452-454
+  h_dd004f51a3e5ec 127-136,144-208,216,301,326,372-380,383,391-425,439-451,478-479,484-497
+packages/design/src/physics/IPhysics.ts
+  h_dd004f51a3e5ec 7,85,94
+packages/core/src/mesh/ModelMesh.ts
+  h_dd004f51a3e5ec 31-35,137,439,444,509,729-754,1329-1330
+tests/src/core/ModelMesh.test.ts
+  h_dd004f51a3e5ec 878-931
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "028c623ef57d7857a038a4a32c90cf494fcd7374",
+  "prompts": {},
+  "humans": {
+    "h_dd004f51a3e5ec": {
+      "author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_2180d985f4e67c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2130e-b48c-7362-85fc-be69f9dfd87b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_87cc7a3b1b4ffa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f72a317a-6fd5-4cfb-824b-a6a922a66a1d",
+        "model": "unknown"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_a20fbf413cca3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2088c-3f7f-7131-8505-b699d01f3e8d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

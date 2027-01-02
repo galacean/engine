@@ -1,0 +1,37 @@
+tests/src/ui/RotatedSpriteAtlas.test.ts
+  s_eb6dd6d1889001::t_9ffc5365bc6d3a 146,155-156,167
+  s_eb6dd6d1889001::t_7bba2ec23e5656 1-144,147-154,157-166,168-176
+  s_eb6dd6d1889001::t_8456700e0ac61b 145
+packages/core/src/2d/assembler/SimpleSpriteAssembler.ts
+  s_eb6dd6d1889001::t_0fb743f5bc1f90 70-71,73-98
+packages/core/src/2d/assembler/SlicedSpriteAssembler.ts
+  s_eb6dd6d1889001::t_8b1c2a639a5c23 132-135,139-140
+packages/core/src/2d/assembler/TiledSpriteAssembler.ts
+  s_eb6dd6d1889001::t_43b1546be4c179 6,134,148
+packages/core/src/2d/sprite/Sprite.ts
+  s_eb6dd6d1889001::t_35728e5c0e6a5d 112,121-124,254-255,301-302,305,309,351-357
+packages/core/src/2d/sprite/SpriteRenderer.ts
+  s_eb6dd6d1889001::t_be794592429b05 453-456
+packages/ui/src/component/advanced/Image.ts
+  s_eb6dd6d1889001::t_b345dcaf941007 294-295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "25e418b5ef0ef67d7375304f6a152fb674a81375",
+  "prompts": {},
+  "sessions": {
+    "s_eb6dd6d1889001": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26574-5594-78c0-ae04-876757050a52",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "cptbtptpbcptdtptp <njktsmshh@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7bba2ec23e5656": 50,
+    "t_9ffc5365bc6d3a": 50
+  }
+}

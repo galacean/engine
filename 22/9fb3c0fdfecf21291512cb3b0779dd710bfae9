@@ -1,0 +1,55 @@
+packages/ai-chat/src/ai-chat/agent-native-files.ts
+  s_1998a2850ed742::t_0e80ba2940f0ce 412-415
+  s_1998a2850ed742::t_7d05f84f283149 402-410
+packages/ai-chat/tests/SessionFileResults.spec.ts
+  s_1998a2850ed742::t_5aeae9718a3560 53,72-74,100-101,114,121-129
+packages/ai-chat/tests/agent-native-files.spec.ts
+  s_1998a2850ed742::t_d2d207558403ee 230-231,237-246
+packages/project/src/runtime-editor/project/runtime-project-edit.ts
+  s_1998a2850ed742::t_79adab04b75549 17,159,163-198,664-668,674-683,754
+packages/project/src/runtime-editor/project/runtime-project.ts
+  s_1998a2850ed742::t_c178a7e50eb620 264-271,273-276,282-286,382-387,560-565
+packages/project/tests/project-write-boundary.test.ts
+  s_1998a2850ed742::t_d9f1a6b778137e 63-89
+packages/runtime-editor/src/project/runtime-asset-changes.ts
+  s_1998a2850ed742::t_717b7d676aa080 12,14
+packages/runtime-editor/src/project/runtime-project-history.ts
+  s_1998a2850ed742::t_28e13f31c45f35 6-10,73-77,375,426
+packages/runtime-editor/src/project/runtime-project-session.ts
+  s_1998a2850ed742::t_4c2e7000ff3de8 44,121-127,836,892-903,1307,1543,1592
+packages/runtime-editor/src/runtime-editor/README.md
+  s_1998a2850ed742::t_e857c774c47649 184-185
+packages/runtime-editor/src/runtime-editor/runtime-editor.ts
+  s_1998a2850ed742::t_ce76f4af239564 437
+packages/runtime-editor/tests/runtime-history-fixture.ts
+  s_1998a2850ed742::t_998cedc9353a7d 9,14
+packages/runtime-editor/tests/runtime-legacy-history.spec.ts
+  s_1998a2850ed742::t_eb4cb349143275 1-89
+world/demos/seed-world/src/planning/spatial/runtime/PlanningProjectSource.ts
+  s_1998a2850ed742::t_e9b8a317d07ade 797-799,801-802,804-805,807-809,811,813-814,816-817,820
+world/tests/seed-world-browser/RuntimeScriptPreload.test.ts
+  s_1998a2850ed742::t_8841ba5549fabc 17-25,78,186-207
+world/tests/seed-world/PlanningWaterOwnership.spec.ts
+  s_1998a2850ed742::t_9271a2d09e39d0 493-520
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "229fb3c0fdfecf21291512cb3b0779dd710bfae9",
+  "prompts": {},
+  "sessions": {
+    "s_1998a2850ed742": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0a8-ceb6-7a40-97b9-3f1b0db85558",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0e80ba2940f0ce": 181,
+    "t_1cf0e84d9594ee": 167,
+    "t_6a21fcadcf5513": 1
+  }
+}

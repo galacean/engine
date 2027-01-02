@@ -1,0 +1,84 @@
+examples/environment-bay/art/karst.py
+  s_2e4e1916a9b3f4::t_c2fcdaaf46cf04 59-65,114-115,165,184,186,279,282
+  s_2e4e1916a9b3f4::t_13e93a4720f84a 54-55,77,81,83,91-98,106-107,137-143,145,185,187-188,190-195
+  s_2e4e1916a9b3f4::t_5dfb5821fec23a 1-53,56-58,66-76,78-80,82,84-90,108-110,113,116-136,153-161,163-164,166-167,169-170,172-183,189,196,198-236,238-251,268-278,280-281,283-349
+  s_2e4e1916a9b3f4::t_c28d0cfea6ede4 99-105,111-112,144,146-152,168,171,197,237,252-256,258-259
+  s_2e4e1916a9b3f4::t_3f3d897784795d 162,257,260-267
+examples/environment-bay/art/pines.py
+  s_2e4e1916a9b3f4::t_5dfb5821fec23a 1-244
+examples/environment-bay/.gitignore
+  s_2e4e1916a9b3f4::t_86db43dd21d77c 1-5
+examples/environment-bay/Estuary.shader
+  s_2e4e1916a9b3f4::t_6f2896db304b84 1-59
+examples/environment-bay/README.md
+  s_2e4e1916a9b3f4::t_4b396f40ffd376 1-51
+examples/environment-bay/app.js
+  s_2e4e1916a9b3f4::t_556bfaad72e545 1-454
+examples/environment-bay/art/bounce.py
+  s_2e4e1916a9b3f4::t_9c6719f18b8595 1-153
+examples/environment-bay/art/coast.py
+  s_2e4e1916a9b3f4::t_8afcc47ff5776c 1-427
+examples/environment-bay/art/fjords.py
+  s_2e4e1916a9b3f4::t_296d2f2c1474e8 1-259
+examples/environment-bay/art/lamps.py
+  s_2e4e1916a9b3f4::t_1cdc071858d56f 1-173
+examples/environment-bay/art/layout.py
+  s_2e4e1916a9b3f4::t_be96228448bcb6 1-284
+examples/environment-bay/art/pavilion.py
+  s_2e4e1916a9b3f4::t_8ed28f8dcdf0d0 1-410
+examples/environment-bay/bay.css
+  s_2e4e1916a9b3f4::t_a7b72151db5bbb 1-446
+examples/environment-bay/bounce.js
+  s_2e4e1916a9b3f4::t_25ff1382708afc 1-57
+examples/environment-bay/build.cjs
+  s_2e4e1916a9b3f4::t_9e0ecadb5a79f1 1-23
+examples/environment-bay/front.js
+  s_2e4e1916a9b3f4::t_4d79128708fd43 1-48
+examples/environment-bay/index.html
+  s_2e4e1916a9b3f4::t_821e98cfb89e74 1-61
+examples/environment-bay/qa/beams.cjs
+  s_2e4e1916a9b3f4::t_b8dd8129d8c7ab 1-117
+examples/environment-bay/qa/frame.html
+  s_2e4e1916a9b3f4::t_b5cd7dd5142bd6 1-8
+examples/environment-bay/qa/inputs.csv
+  s_2e4e1916a9b3f4::t_bcac63a116ae72 1-24
+examples/environment-bay/qa/matrix.cjs
+  s_2e4e1916a9b3f4::t_450b81b3b8da97 1-206
+examples/environment-bay/qa/shoot.cjs
+  s_2e4e1916a9b3f4::t_5be89909fbd7dd 1-64
+examples/environment-bay/qa/ui.cjs
+  s_2e4e1916a9b3f4::t_6822922792a833 1-93
+examples/environment-bay/refs.json
+  s_2e4e1916a9b3f4::t_635862da5317d5 1-68
+examples/environment-bay/scene.js
+  s_2e4e1916a9b3f4::t_f3c2fba9bad278 1-641
+examples/environment-bay/serve.cjs
+  s_2e4e1916a9b3f4::t_2280f80151026c 1-35
+examples/environment-bay/views.json
+  s_2e4e1916a9b3f4::t_0b7b1b843a99ec 1-328
+examples/environment-bay/water.js
+  s_2e4e1916a9b3f4::t_1189b84e5abf2d 1-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0ead045b89c5555e900c27326d82aaa55495eab4",
+  "prompts": {},
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "trace_turns": {
+    "t_13e93a4720f84a": 15,
+    "t_5dfb5821fec23a": 15,
+    "t_7085009a3dcb69": 15,
+    "t_c28d0cfea6ede4": 15,
+    "t_c2fcdaaf46cf04": 15
+  }
+}

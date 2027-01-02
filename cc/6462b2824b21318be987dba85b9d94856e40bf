@@ -1,0 +1,34 @@
+docs/en/physics/collider/rigidBody.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 118
+docs/zh/physics/collider/rigidBody.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 118
+packages/core/src/physics/RigidBody.ts
+  s_9ba2250838ed4e::t_319f34c82af375 415,429,440
+tests/src/core/physics/RigidBody.test.ts
+  s_9ba2250838ed4e::t_f8828f0aba183c 1359-1375
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "cc6462b2824b21318be987dba85b9d94856e40bf",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_248a9ba2e6ae72": 827,
+    "t_319f34c82af375": 825,
+    "t_6c9cbb864b3205": 825,
+    "t_7e73bde7f94fa1": 825,
+    "t_8a91b758065f94": 825,
+    "t_e5499077df8a8b": 825,
+    "t_f8828f0aba183c": 825
+  }
+}

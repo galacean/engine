@@ -1,0 +1,23 @@
+packages/loader/src/AnimatorControllerLoader.ts
+  s_755a9109458656::t_d28580fc5a3bfd 51-57,62,70,98-100
+packages/loader/src/resource-deserialize/resources/parser/HierarchyParser.ts
+  s_755a9109458656::t_d342e6626f534a 8,202,218,226,320
+packages/loader/src/resource-deserialize/resources/parser/ReflectionParser.ts
+  s_755a9109458656::t_7ddc4bdea30770 286-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "8a4e43d9fce25be09e2e5aa3dd7a104b0578867d",
+  "prompts": {},
+  "sessions": {
+    "s_755a9109458656": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a71b-2217-7640-b1de-8a1083d36c5b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+tests/src/core/Transform.test.ts
+  s_4103cd942347f0::t_eb77cf86da64c5 138-139,141,149,154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "2d6efe0d493f9dc8161cc32e867026d97df515a6",
+  "prompts": {},
+  "sessions": {
+    "s_4103cd942347f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bbd5-d315-7bf1-9c71-629fb593a961",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2bba0439a6f49f": 815,
+    "t_b2e466019f49d8": 5,
+    "t_eb77cf86da64c5": 5
+  }
+}

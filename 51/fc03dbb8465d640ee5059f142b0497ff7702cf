@@ -1,0 +1,33 @@
+tests/src/core/physics/PhysicsScene.test.ts
+  s_9ba2250838ed4e::t_dabfe695ec9550 709-710
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_dabfe695ec9550 1036-1040,1043-1044,1046
+  s_bb01870dae2998::t_2de9470d13d835 1035
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "51fc03dbb8465d640ee5059f142b0497ff7702cf",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    },
+    "s_bb01870dae2998": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b06a-8c96-7d01-8a3e-1ede81e45103",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_dabfe695ec9550": 710
+  }
+}

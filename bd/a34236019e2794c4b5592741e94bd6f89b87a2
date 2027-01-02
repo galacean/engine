@@ -1,0 +1,18 @@
+tests/src/core/RenderPipeline/CommandBuffer.test.ts
+  h_171a11afaf879a 1-323,324-348,349-366,367,368-370,371,372-376,377-378,379-916
+packages/rhi-webgl/src/WebGLGraphicDevice.ts
+  h_171a11afaf879a 510,518-529
+packages/core/src/RenderPipeline/RenderPassEncoder.ts
+  h_171a11afaf879a 1,7,54-57,79-80,286-307,317,399-403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "bda34236019e2794c4b5592741e94bd6f89b87a2",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

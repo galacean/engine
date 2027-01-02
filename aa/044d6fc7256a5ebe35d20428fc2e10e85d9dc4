@@ -1,0 +1,16 @@
+packages/core/src/environment/LocalFogVolume.ts
+  h_171a11afaf879a 17,27
+tests/src/core/environment/LocalFogVolume.test.ts
+  h_171a11afaf879a 303-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa044d6fc7256a5ebe35d20428fc2e10e85d9dc4",
+  "prompts": {},
+  "humans": {
+    "h_171a11afaf879a": {
+      "author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  }
+}

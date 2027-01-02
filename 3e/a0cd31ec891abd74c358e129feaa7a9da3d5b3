@@ -1,0 +1,75 @@
+packages/core/src/physics/joint/Joint.ts
+  s_9ba2250838ed4e::t_7e73bde7f94fa1 123,278-280,298,399-404,406-411,448-451,453,477-482,492
+  s_9ba2250838ed4e::t_4a775e3078d350 7,45-49,58-60,74,111-112,121,124-128,198-199,256-257,272,274-275,277,483-486,488,491
+  s_9ba2250838ed4e::t_cf9512237831bb 18,260,349-350,352-354
+  s_9ba2250838ed4e::t_57b7be2961610a 267-268,270,273,276,405,415-419,421-430,434-441
+  s_9ba2250838ed4e::t_e4ef2c0ae9c7fd 244-249,312-315,317-324,331,351,368-370
+  s_9ba2250838ed4e::t_c33ed8c9f1b9dd 241-243
+  s_9ba2250838ed4e::t_bf068b97fd1ef6 371
+docs/zh/physics/joint/overview.mdx
+  s_9ba2250838ed4e::t_e5499077df8a8b 34
+  s_9ba2250838ed4e::t_54218ee6436805 35-36,94
+  s_9ba2250838ed4e::t_8a91b758065f94 50-51,102
+tests/src/core/physics/HingeJoint.test.ts
+  s_9ba2250838ed4e::t_6c9cbb864b3205 232-243
+  s_9ba2250838ed4e::t_f8828f0aba183c 186,212,214,216,227-228,230,244-262
+  s_9ba2250838ed4e::t_248a9ba2e6ae72 166-185,187-211,213
+  s_9ba2250838ed4e::t_203f3df5b447c0 215,217-218,219-223,229,231
+  s_9ba2250838ed4e::t_ad3332e06a8a8a 224-225
+  s_9ba2250838ed4e::t_3c04274dc5f8fc 226
+tests/src/core/physics/Joint.test.ts
+  s_9ba2250838ed4e::t_f8828f0aba183c 447-452,456-458,461-462,464-469,471-476,478,500-510,849
+  s_9ba2250838ed4e::t_6c9cbb864b3205 218,220,224-242,512,517,1162-1172,1760-1763,1775
+  s_9ba2250838ed4e::t_4d2f73ec989396 209-217,219,221-223,511,513-516,518,1157-1161,1764-1766,1768,1770-1771,1773-1774
+  s_9ba2250838ed4e::t_8a91b758065f94 8
+  s_9ba2250838ed4e::t_ad3332e06a8a8a 1767,1769,1772
+  s_9ba2250838ed4e::t_bb1453b46fed2f 481
+  s_9ba2250838ed4e::t_c0d5f33ce8b209 445,455,459-460,463,470,482-497
+  s_9ba2250838ed4e::t_f1b3696b3e7c07 498-499
+docs/en/physics/joint/overview.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 34,50-51,102
+  s_9ba2250838ed4e::t_7e42a5bfba78a1 35-36,94
+packages/core/src/Entity.ts
+  s_9ba2250838ed4e::t_9066e38b6b99c6 16,58
+packages/core/src/enums/EntityModifyFlags.ts
+  s_9ba2250838ed4e::t_59f0ed66af6b06 10-15
+packages/core/src/physics/RigidBody.ts
+  s_9ba2250838ed4e::t_8310fed8c3ad7a 573,575-581
+packages/core/src/physics/PhysicsScene.ts
+  s_9ba2250838ed4e::t_319f34c82af375 98-99,737
+  s_9ba2250838ed4e::t_e4ef2c0ae9c7fd 732-736
+packages/design/src/physics/IPhysicsEvents.ts
+  s_9ba2250838ed4e::t_319f34c82af375 38-39
+packages/design/src/physics/joints/IJoint.ts
+  s_9ba2250838ed4e::t_319f34c82af375 34,36
+packages/physics-physx/src/PhysXPhysicsScene.ts
+  s_9ba2250838ed4e::t_319f34c82af375 39-40,115,306,398,402-405,476,479-480
+packages/physics-physx/src/PhysXApi.ts
+  s_9ba2250838ed4e::t_319f34c82af375 312
+packages/physics-physx/src/joint/PhysXJoint.ts
+  s_9ba2250838ed4e::t_319f34c82af375 36,40-41
+docs/en/physics/query/sweep.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 15
+docs/zh/physics/query/sweep.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 15
+docs/zh/physics/query/overlap.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 14
+docs/en/physics/query/overlap.mdx
+  s_9ba2250838ed4e::t_8a91b758065f94 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "3ea0cd31ec891abd74c358e129feaa7a9da3d5b3",
+  "prompts": {},
+  "sessions": {
+    "s_9ba2250838ed4e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-8b63-7373-b7d7-814e413882d2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "luzhuang <wz84888@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+packages/ui/src/component/advanced/mask/UIMaskHandler.ts
+  s_2227c6aafd3dee::t_cfcf2f9210716f 20,44
+packages/ui/src/component/advanced/UIMask.ts
+  s_2227c6aafd3dee::t_64cd3d4c01a4aa 193,310
+  s_2227c6aafd3dee::t_cfcf2f9210716f 20-27,191,213,307-308
+tests/src/ui/UIMaskRectBatch.test.ts
+  s_2227c6aafd3dee::t_c6cd007b299f72 103-107
+packages/ui/src/component/UIBounds.ts
+  s_2227c6aafd3dee::t_cfcf2f9210716f 120-124
+  s_2227c6aafd3dee::t_a2f0fde93b2c7e 117-119
+packages/ui/src/component/UICanvas.ts
+  s_2227c6aafd3dee::t_cfcf2f9210716f 33-39,487-489,491,493-498,545,547,549
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "c6f7c4bc97d6c956add4f3e658b83e02acf855ae",
+  "prompts": {},
+  "sessions": {
+    "s_2227c6aafd3dee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a290fc-44a7-7640-8d33-ab4ed0b44bfa",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "詹应威 <njktsmshh@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_64cd3d4c01a4aa": 369,
+    "t_7047797442a645": 367,
+    "t_a2f0fde93b2c7e": 367,
+    "t_aadb8d6be04d3d": 369,
+    "t_c6cd007b299f72": 367,
+    "t_cfcf2f9210716f": 367
+  }
+}

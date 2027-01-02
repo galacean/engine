@@ -1,0 +1,105 @@
+packages/core/src/lighting/AmbientLight.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1,8-10,18,23-24,40-41,45-76,86,159,210-211,215-247,266-267
+packages/shader/src/Shaders/Environment/VolumetricCloud.shader
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-339
+packages/core/src/environment/Environment.ts
+  s_2e4e1916a9b3f4::t_da2f752c21c437 2-6,8-9,12-13,16-18,27-36,38
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 88,91-203,207-212
+packages/shader/src/ShaderLibrary/Environment/AtmosphereCommon.glsl
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-234
+packages/shader/src/Shaders/Environment/SkyIBL.shader
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-229
+packages/core/src/Scene.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 407-408
+tests/src/core/EnvironmentSkyIBL.test.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-421
+packages/core/src/environment/AtmospherePass.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-562
+packages/shader/src/Shaders/Unlit.shader
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 66-68,86-88,135-138,161-164
+  s_2e4e1916a9b3f4::t_da2f752c21c437 83,130
+packages/core/src/lighting/index.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 2
+packages/core/src/environment/VolumetricCloud.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-144
+packages/core/src/index.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 59
+packages/galacean/src/ShaderPool.ts
+  s_2e4e1916a9b3f4::t_da2f752c21c437 27,71
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 28-30,72-74
+packages/shader/src/ShaderLibrary/Lighting/Light.glsl
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 129-161
+  s_2e4e1916a9b3f4::t_adb269d7354879 162
+packages/shader/src/Shaders/Environment/Atmosphere.shader
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-264
+packages/core/src/lighting/enums/AmbientLightSource.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-9
+packages/shader/src/ShaderLibrary/PBR/ForwardPassPBR.glsl
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 21-26,127-129
+packages/core/src/Camera.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 89-90,92,95,97,935,937
+packages/core/src/RenderPipeline/BasicRenderPipeline.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 13-14,55-56,91-94,137-173,342
+packages/core/src/environment/Atmosphere.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-173
+packages/shader/src/Shaders/Sky/SkyProcedural.shader
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 41-52,56-101,107-108,359
+  s_2e4e1916a9b3f4::t_da2f752c21c437 53-55,102-106
+packages/core/src/lighting/DirectLight.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1,30-40,44-54
+  s_2e4e1916a9b3f4::t_f2654955cc8a66 55
+packages/core/src/environment/index.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 8-10
+packages/shader/src/ShaderLibrary/Environment/CloudShadow.glsl
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-61
+packages/core/src/environment/SkyIBLPass.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-333
+packages/shader/src/ShaderLibrary/index.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 13-14,77-78
+packages/core/src/shader/BuiltinShaders.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 29-31
+packages/shader/src/ShaderLibrary/BlinnPhong/MobileBlinnPhong.glsl
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 52-56,83-91
+packages/shader/src/ShaderLibrary/BlinnPhong/ForwardPassBlinnPhong.glsl
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 6-11,171-173,191-193
+  s_2e4e1916a9b3f4::t_97a65a326769f8 194
+packages/shader/src/ShaderLibrary/PBR/LightIndirectPBR.glsl
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 42-44
+packages/core/src/environment/enums/EnvironmentQuality.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-11
+packages/core/src/environment/VolumetricCloudResources.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-293
+packages/shader/src/ShaderLibrary/PBR/LightDirectPBR.glsl
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 99-108
+tests/src/core/EnvironmentAtmosphere.test.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-574
+tests/src/core/EnvironmentVolumetricCloud.test.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-336
+packages/core/src/environment/VolumetricCloudPass.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 1-394
+packages/core/src/environment/Fog.ts
+  s_2e4e1916a9b3f4::t_88249b6d4d60fe 7,325-329
+packages/shader/src/Shaders/index.ts
+  s_2e4e1916a9b3f4::t_ece6e81cddf801 15-17,50-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1a98d28b326be365537fae398eca162dc04481a",
+  "prompts": {},
+  "sessions": {
+    "s_2e4e1916a9b3f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26f70-75b5-79e3-8110-c6c15313bb39",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "shensi.zxd <shensi.zxd@alibaba-inc.com>"
+    }
+  },
+  "trace_turns": {
+    "t_88249b6d4d60fe": 10,
+    "t_da2f752c21c437": 10,
+    "t_ece6e81cddf801": 10
+  }
+}
