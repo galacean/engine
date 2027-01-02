@@ -43,7 +43,8 @@ export class WebCanvas extends Canvas {
     if (this._resizeObserver) {
       this._resolutionDirty = true;
     } else if (typeof ResizeObserver !== "undefined") {
-      // observe() fires an initial entry, which sets the pending device pixel size
+      // observe() fires an initial entry asynchronously; mark dirty up front so initial sync can also size immediately
+      this._resolutionDirty = true;
       this._resizeObserver = new ResizeObserver((entries) => {
         const box = entries[entries.length - 1].devicePixelContentBoxSize?.[0];
         this._pendingDevicePixelWidth = box ? box.inlineSize : 0;
@@ -80,6 +81,15 @@ export class WebCanvas extends Canvas {
    */
   _isOffscreenCanvas(): boolean {
     return typeof OffscreenCanvas !== "undefined" && this._webCanvas instanceof OffscreenCanvas;
+  }
+
+  /**
+   * @internal
+   */
+  _syncInitialResolution(): void {
+    if (!this._resizeObserver || this._isOffscreenCanvas()) return;
+    if (!this._webCanvas.isConnected) return;
+    this._pumpPendingResolution();
   }
 
   /**

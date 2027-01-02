@@ -93,7 +93,7 @@ The engine uses a `ResizeObserver` to monitor the canvas element. On each resize
 - **`devicePixelContentBoxSize` (Chrome/Edge/Firefox)**: Already represents exact device pixels, so only `scale` is applied
 - **`clientWidth × devicePixelRatio` (Safari fallback)**: CSS pixels are multiplied by the device pixel ratio, then by `scale`
 
-The resize is deferred to the next frame (`engine.update()`) to prevent tearing.
+If the canvas is already mounted with a valid CSS size, `WebGLEngine.create()` performs an initial resolution sync before resolving; subsequent runtime resizes are deferred to the next frame (`engine.update()`) to avoid clearing an already-drawn buffer or causing tearing.
 
 ### Energy-Saving Mode
 
